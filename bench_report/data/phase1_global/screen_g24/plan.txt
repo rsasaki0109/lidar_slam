@@ -41,3 +41,4 @@ Record
     Tunnel2 1.53998 / 1.80159 / 1.170, UndergroundCarPark2 0.13143 / 0.12409 / 0.944,
     UndergroundCarPark1 0.10611 / 0.10022 / 0.944, Beltway3 1.56059 / 1.68710 / 1.081.
     Harness check: Tunnel2's G22 equals its sealed H9 score (1.5400).
+    Restarted run: Beltway1 1.66517 / 1.77465 / 1.066, Beltway2 1.48857 / 1.61951 / 1.088 (Marketplace3 pending).
