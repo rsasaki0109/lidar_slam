@@ -2503,3 +2503,33 @@ scores removals against sessions outside the store follows these rules, fixed be
 
 Earlier results are not rescored: the comparison of D and E is paired (the same audit sessions,
 removals by the same sessions in both), and its rule was fixed before its data.
+
+### The long-term store at a second site (preregistered 2026-11-28, before the run)
+
+Every check of the long-term store so far is on NCLT (one campus, one Segway, one Velodyne).
+This one asks whether the pipeline, with its defaults as they are now, also holds on another
+site, rig and kind of motion: Oxford Spires (handheld Hesai QT64 and Alphasense IMU, CC BY-NC-SA
+4.0). Nothing is tuned on it; no ground truth is read.
+
+- **Data** (converted without ROS 2 by `scripts/convert_oxford_spires_sequence.py`, every second
+  point; the odometry settings are those of the earlier Oxford Spires runs,
+  `oxford/rko_lio_oxford.yaml`):
+  - **Bodleian Library:** 2024-03-15-bodleian-library-01 starts the store, and
+    2024-05-20-bodleian-library-02, recorded 66 days later, is added. Neither has been used by
+    this project.
+  - **Christ Church:** 2024-03-18-christ-church-01 starts the store, then 02, 03 and 04 (the
+    same day) and 2024-03-20-christ-church-05 and 06 (two days later) are added in this order.
+    01-04 and 06 were used before, in the offline multi-session join (not by the live store).
+- **Runs (`oxford/oxford_chain.sh`):** `live` with its defaults (tilt correction, height profile,
+  height check at 1.5 m), each update with `--relocalize-anywhere --detect-changes`, offline
+  (not `--realtime`). Then `lifelong/consistency_score.py` and `store export` per store.
+  A smoke run of the converter and `live` on 2024-03-13-observatory-quarter-02, which is in
+  neither store, came first.
+- **Rule:** the long-term store **holds at the second site** when all of the following hold:
+  - (a) every update anchors and is committed;
+  - (b) both stores export;
+  - (c) in each store, every session with at least 20 compared submaps has a height
+    consistency (95th percentile of |dz| against the other sessions) of at most 0.30 m.
+  Anything else fails, and each failure is reported with its cause as far as the logs show it.
+  Reported alongside: anchor times, the corrections applied, removed voxels, wall time and peak
+  memory. The result is reported whatever it is.
