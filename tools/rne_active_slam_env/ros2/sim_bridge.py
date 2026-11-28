@@ -26,9 +26,10 @@ import time
 import numpy as np
 import rclpy
 from rclpy.node import Node
-from rclpy.qos import QoSProfile, ReliabilityPolicy
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 
 from geometry_msgs.msg import Twist
+from nav_msgs.msg import OccupancyGrid
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import Imu, PointCloud2, PointField
 from std_msgs.msg import Bool, String
@@ -79,6 +80,11 @@ class SimBridge(Node):
         self.bumper_pub = self.create_publisher(Bool, '/bumper', 10)
         self.create_subscription(Twist, '/cmd_vel', self.on_cmd, 10)
         self.create_subscription(String, '/exploration_status', self.on_status, 10)
+        grid_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
+        grid_qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
+        self.create_subscription(OccupancyGrid, '/exploration_grid', self.on_grid, grid_qos)
+        self.grid = None
+        self.snapshots: list[dict] = []  # for the GIF: the explorer's grid and the tracks
         self.tf_buffer = tf2_ros.Buffer()
         self.tf_listener = tf2_ros.TransformListener(self.tf_buffer, self)
         self.map_save = self.create_client(Empty, '/map_save')
@@ -97,6 +103,7 @@ class SimBridge(Node):
         self.coverage_90 = None
         self.finished = False
         self.pose_frame = None
+        self.end_reason = ''
         self.frames = open(self.out / 'frames.csv', 'w', encoding='utf-8')
         self.frames.write('frame,t,truth_x,truth_y,truth_yaw,est_x,est_y,est_yaw,v,w,status,'
                           'kind,coverage,collided\n')
@@ -112,6 +119,20 @@ class SimBridge(Node):
         self.status = msg.data
         if msg.data in ('exploration_done', 'no_reachable_goal'):
             self.done_seen = True
+
+    def on_grid(self, msg: OccupancyGrid) -> None:
+        self.grid = msg
+
+    def snapshot(self, truth: tuple, est) -> None:
+        """Keep the explorer's grid (odometry frame = the truth's start frame) every 5 s."""
+        g = self.grid
+        if g is None:
+            return
+        self.snapshots.append({
+            't': self.frame * FRAME_S, 'x0': g.info.origin.position.x,
+            'y0': g.info.origin.position.y, 'res': g.info.resolution,
+            'w': g.info.width, 'h': g.info.height,
+            'cells': np.asarray(g.data, dtype=np.int8).copy()})
 
     def slam_pose(self) -> tuple[float, float, float] | None:
         for frame in ('map', 'odom'):
@@ -167,7 +188,10 @@ class SimBridge(Node):
         if self.finished:
             return
         if self.frame >= self.max_frames or self.done_seen:
-            self.finish('exploration_done' if self.done_seen else 'budget')
+            # finish() spins for the map_save reply, which a callback must not do: main() runs it.
+            self.finished = True
+            self.end_reason = 'exploration_done' if self.done_seen else 'budget'
+            self.timer.cancel()
             return
         header, points, imu = self.env.step(self.v, self.w)
         self.publish_frame(header, points, imu)
@@ -194,6 +218,8 @@ class SimBridge(Node):
             f'{self.frame},{self.frame * FRAME_S:.1f},{truth[0]:.4f},{truth[1]:.4f},'
             f'{truth[2]:.5f},{e[0]:.4f},{e[1]:.4f},{e[2]:.5f},{self.v:.3f},{self.w:.3f},'
             f'{self.status},,{cov:.4f},{int(header["collided"])}\n')
+        if self.frame % 50 == 0:
+            self.snapshot(truth, est)
         if self.frame % 100 == 0:
             error = self.errors[-1] if self.errors else float('nan')
             self.get_logger().info(
@@ -201,8 +227,9 @@ class SimBridge(Node):
                 f'{self.distance:.0f} m error {error:.2f} m status {self.status}')
         self.frame += 1
 
-    def finish(self, reason: str) -> None:
-        self.finished = True
+    def finish(self) -> None:
+        """Save the map, write metrics.json and stop the simulator (outside any callback)."""
+        reason = self.end_reason or 'interrupted'
         self.v = self.w = 0.0
         self.frames.close()
         saved = False
@@ -230,19 +257,28 @@ class SimBridge(Node):
             'live_pose_frame': self.pose_frame,
             'collisions': self.collisions, 'map_saved': saved,
         }
+        try:
+            np.savez_compressed(
+                self.out / 'snapshots.npz',
+                meta=np.asarray([[d['t'], d['x0'], d['y0'], d['res'], d['w'], d['h']]
+                                 for d in self.snapshots]).reshape(-1, 6),
+                **{f'cells{i}': d['cells'] for i, d in enumerate(self.snapshots)})
+        except (OSError, ValueError) as error:
+            self.get_logger().warning(f'no snapshots.npz: {error}')
         (self.out / 'metrics.json').write_text(json.dumps(metrics, indent=2) + '\n',
                                                encoding='utf-8')
         self.get_logger().info(f'run ended ({reason}): {json.dumps(metrics)}')
         self.env.close()
-        raise SystemExit(0)
 
 
 def main() -> int:
     rclpy.init()
     node = SimBridge()
     try:
-        rclpy.spin(node)
-    except SystemExit:
+        while rclpy.ok() and not node.finished:
+            rclpy.spin_once(node, timeout_sec=0.1)
+        node.finish()
+    except KeyboardInterrupt:
         pass
     finally:
         node.destroy_node()
