@@ -12,7 +12,8 @@ existing navigation stack (Nav2). This repository gains no motion planner or con
 Status (2026-11-28): P1 done except the live topic; P2/P3 done (`active_exploration.hpp`); P5's
 closed-loop evaluation runs in the prototype harness `tools/rne_active_slam_env` (simulated
 Mid-360, RKO-LIO + graph_based_slam in process), not yet over ROS 2; P4 (the node) not started.
-P4 (`lidarslam_active`, frontier exploration only) implemented 2026-11-28. Four holdouts have
+P4 (`lidarslam_active`, frontier exploration only) implemented 2026-11-28 and run in a
+closed loop over ROS 2 in simulation (one world, to `exploration_done`). Four holdouts have
 been run; none passed. A translation-only frontend fix (RKO-LIO fork)
 is adopted in the harness; with it, `active` no longer beats `frontier_info` even on the
 development worlds, and on real data (HILTI exp07) the fix with its simulated settings made
@@ -1481,6 +1482,29 @@ nothing is tuned on it.
   and a GIF of the run. Reference, for the reader only: the harness's `frontier_info` run of
   the same world and seed (0.036 m ATE, 0.99 coverage).
 - Not covered: Nav2 (not installed here), real time on a robot.
+
+### Closed loop over ROS 2: result (2026-11-28, demonstration)
+
+One run as planned (`tunnel_loop` seed 1, 1.0 m/s, real time), all nodes over ROS 2 topics:
+
+| | ROS 2 run | harness `frontier_info`, same world and seed (reference) |
+| --- | --- | --- |
+| end | `exploration_done` at 406 s | `exploration_done` at 409 s |
+| coverage | 0.987 | 0.99 |
+| distance | 376 m | 391 m |
+| final map ATE (SE(2)-aligned / raw) | 0.033 m / 0.075 m | 0.036 m / 0.083 m |
+| collisions | 0 | 0 |
+| live error (odometry frame) | RMSE 0.15 m, max 0.28 m | (graph-corrected frame) |
+
+![ROS 2 closed loop](../../lidarslam/images/active_exploration_ros2_tunnel_loop.gif)
+
+The explorer (lidarslam_active) chose goals until no frontier was left, the follower drove there,
+and the graph's saved trajectory has the harness's accuracy. One goal was rejected on the way
+(no progress). Found while building it: the live graph node did not read the loop degeneracy
+gate (`loop_min_translation_information_ratio`, offline only until now; now read by both), and
+it publishes no `map` -> `odom` TF, so exploration runs in the odometry frame. One world and one
+seed: a demonstration that the parts work together over ROS 2, not a measurement. Not covered:
+Nav2 (not installed here), a real robot.
 
 ### To build before the runs
 

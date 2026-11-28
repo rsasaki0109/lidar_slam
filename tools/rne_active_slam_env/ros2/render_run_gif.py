@@ -27,9 +27,10 @@ TEXT = (25, 25, 25)
 TEXT_SECONDARY = (102, 102, 102)
 SLAM = (37, 125, 224)  # categorical slot 1
 TRUTH = (244, 114, 48)  # categorical slot 2
-SCALE = 6  # pixels per grid cell (0.5 m)
-MARGIN = 12
-HEADER = 54
+SCALE = 4  # pixels per grid cell (0.5 m)
+MARGIN = 16
+HEADER = 84
+PAD_M = 3.0  # [m] shown around the explored area
 
 
 def load_frames(path: Path) -> list[dict]:
@@ -59,17 +60,24 @@ def main(argv: list[str] | None = None) -> int:
     if len(meta) == 0:
         raise SystemExit('no snapshots')
 
-    # One canvas covering every snapshot's grid (the grid grows as the robot explores).
+    # One canvas: the area the last snapshot knows (seen cells), plus a margin.
     res = float(meta[0, 3])
-    x_lo = float(meta[:, 1].min())
-    y_lo = float(meta[:, 2].min())
-    x_hi = float((meta[:, 1] + meta[:, 4] * res).max())
-    y_hi = float((meta[:, 2] + meta[:, 5] * res).max())
+    last_w, last_h = int(meta[-1, 4]), int(meta[-1, 5])
+    known = data[f'cells{len(meta) - 1}'].reshape(last_h, last_w) >= 0
+    ys, xs = np.nonzero(known)
+    x_lo = float(meta[-1, 1] + xs.min() * res - PAD_M)
+    x_hi = float(meta[-1, 1] + (xs.max() + 1) * res + PAD_M)
+    y_lo = float(meta[-1, 2] + ys.min() * res - PAD_M)
+    y_hi = float(meta[-1, 2] + (ys.max() + 1) * res + PAD_M)
     cols = int(round((x_hi - x_lo) / res))
     rows = int(round((y_hi - y_lo) / res))
     width = cols * SCALE + 2 * MARGIN
     height = rows * SCALE + 2 * MARGIN + HEADER
-    font = ImageFont.load_default()
+    try:
+        font = ImageFont.load_default(size=18)
+        small = ImageFont.load_default(size=15)
+    except TypeError:  # Pillow < 10.1
+        font = small = ImageFont.load_default()
 
     def pixel(x: float, y: float) -> tuple[float, float]:
         return (MARGIN + (x - x_lo) / res * SCALE,
@@ -102,21 +110,21 @@ def main(argv: list[str] | None = None) -> int:
         last = upto[-1] if upto else {'coverage': 0.0}
         draw.text((MARGIN, 8), f't = {t:4.0f} s   coverage {last["coverage"] * 100:4.1f} %',
                   fill=TEXT, font=font)
-        draw.text((MARGIN, 24), 'ROS 2: RKO-LIO + graph_based_slam + lidarslam_active '
+        draw.text((MARGIN, 32), 'ROS 2: RKO-LIO + graph_based_slam + lidarslam_active '
                   f'({metrics["world"]}, seed {metrics["seed"]})', fill=TEXT_SECONDARY,
-                  font=font)
-        lx = width - MARGIN - 170
+                  font=small)
+        lx = width - MARGIN - 190
         for k, (label, color) in enumerate((('true path', TRUTH), ('SLAM odometry', SLAM))):
-            y = 10 + 16 * k
-            draw.line([(lx, y + 5), (lx + 22, y + 5)], fill=color, width=3)
-            draw.text((lx + 28, y), label, fill=TEXT, font=font)
+            y = 10 + 24 * k
+            draw.line([(lx, y + 9), (lx + 26, y + 9)], fill=color, width=3)
+            draw.text((lx + 34, y), label, fill=TEXT, font=small)
         images.append(img)
     end = images[-1]
     draw = ImageDraw.Draw(end)
     ate = metrics.get('final_map_ate_rmse_m')
-    draw.text((MARGIN, 40), f'end: {metrics["end"]}, final map ATE '
+    draw.text((MARGIN, 56), f'end: {metrics["end"]}, final map ATE '
               f'{ate if ate is not None else "n/a"} m, {metrics["distance_m"]:.0f} m driven',
-              fill=TEXT, font=font)
+              fill=TEXT, font=small)
     images += [end] * 12  # hold the last frame
     args.out.parent.mkdir(parents=True, exist_ok=True)
     images[0].save(args.out, save_all=True, append_images=images[1:], duration=args.frame_ms,
