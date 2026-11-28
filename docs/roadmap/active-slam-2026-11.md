@@ -1496,7 +1496,8 @@ One run as planned (`tunnel_loop` seed 1, 1.0 m/s, real time), all nodes over RO
 | collisions | 0 | 0 |
 | live error (odometry frame) | RMSE 0.15 m, max 0.28 m | (graph-corrected frame) |
 
-![ROS 2 closed loop](../../lidarslam/images/active_exploration_ros2_tunnel_loop.gif)
+GIF of the run: `lidarslam/images/active_exploration_ros2_tunnel_loop.gif`
+(`tools/rne_active_slam_env/ros2/render_run_gif.py`).
 
 The explorer (lidarslam_active) chose goals until no frontier was left, the follower drove there,
 and the graph's saved trajectory has the harness's accuracy. One goal was rejected on the way
