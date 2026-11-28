@@ -1507,6 +1507,38 @@ it publishes no `map` -> `odom` TF, so exploration runs in the odometry frame. O
 seed: a demonstration that the parts work together over ROS 2, not a measurement. Not covered:
 Nav2 (not installed here), a real robot.
 
+### Closed loop over ROS 2: Nav2 and map -> odom (2026-11-28, demonstration)
+
+Added after the first ROS 2 run: graph_based_slam's `publish_map_to_odom_tf` (default off:
+map <- odometry frame, the newest submap's optimized pose times the inverse of its odometry
+pose, updated after each optimization) and Nav2 as the navigator (`navigator:=nav2`: controller
+with regulated pure pursuit, NavFn through unknown cells, behaviours, BT navigator, on
+lidarslam_active's grid and the deskewed scan, driving to its `/goal_pose`). The bridge now
+reports the live error in `map` and the odometry's own. One run each, not a measurement.
+
+| run | end | coverage | distance | final map ATE aligned / raw | loops | live error map / odom |
+| --- | --- | --- | --- | --- | --- | --- |
+| `tunnel_loop` s1, Nav2, real time | budget at 90 s (trial) | 0.20 | 66 m | 0.083 / 0.256 m | 0 | 0.33 m / - |
+| `tunnel_loop` s1, Nav2, half speed | `exploration_done` 404 s | 0.985 | 374 m | 0.065 / 0.181 m | 0 | 0.26 m / - |
+| `ladder_tunnels` s101, follower, real time | `exploration_done` 827 s | 0.998 | 741 m | 1.070 / 1.197 m | 8 | 0.96 / 1.05 m |
+| `ladder_tunnels` s101, follower, half speed | `exploration_done` 1019 s | 0.983 | 778 m | 0.138 / 1.604 m | 10 | 1.61 / 1.62 m |
+
+Reading:
+
+- Nav2 explores the world to the end. At real time on this 4-core machine the SLAM lags (a 90 s
+  trial at half speed gave 0.012 / 0.022 m and 0.12 m live error instead), so full Nav2 runs use
+  `real_time_factor:=0.5`. Its ATE is twice the follower's (0.065 against 0.033 m): it turns
+  harder (mean yaw rate 2.4x) and in place (82 frames, rotate-to-heading), the motion RKO-LIO
+  slides on in these simulated scans. Not tuned here.
+- map -> odom does what it is for: in the real-time `ladder_tunnels` run the odometry jumped from
+  0.4 to 1.6 m between 360 and 420 s, and once loops closed the map-frame pose was back at 0.6 m
+  by 720 s. In the half-speed run the jump came in the first 120 s and stayed as an offset no
+  loop observes, so map and odometry errors are alike there.
+- `ladder_tunnels` seed 101 had 0.22 m raw / 0.063 m ATE in the lockstep harness. Over ROS 2 the
+  frontend's corridor events (roadmap "Diagnosis") hit at other places, because the pipeline is
+  not lockstep; the harness saw 1.0-1.3 m raw on other seeds of this world. The ROS 2 runs are
+  not deterministic, so a single run here says nothing about a policy.
+
 ### To build before the runs
 
 `--seed` in the harness (start pose and noise seeds), the two holdout worlds, the final-map ATE

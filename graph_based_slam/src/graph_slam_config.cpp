@@ -238,6 +238,8 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(imu_rotation_info_roll_pitch_, "imu_rotation_info_roll_pitch");
   LOAD(imu_rotation_info_yaw_, "imu_rotation_info_yaw");
   LOAD(use_odom_input_, "use_odom_input");
+  LOAD(publish_map_to_odom_tf_, "publish_map_to_odom_tf");
+  LOAD(map_to_odom_tf_rate_, "map_to_odom_tf_rate");
   LOAD(submap_distance_threshold_, "submap_distance_threshold");
   LOAD(odom_cloud_sync_queue_size_, "odom_cloud_sync_queue_size");
   LOAD(odom_cloud_sync_use_exact_time_, "odom_cloud_sync_use_exact_time");
@@ -275,6 +277,7 @@ ConfigNormalization normalizeGraphSlamConfig(GraphSlamConfig & config)
     };
 
   positiveOr(config.adjacent_edge_info_weight_, 1000.0, "adjacent_edge_info_weight");
+  positiveOr(config.map_to_odom_tf_rate_, 20.0, "map_to_odom_tf_rate");
   if (config.adjacent_edge_info_weight_trans_ <= 0.0) {
     config.adjacent_edge_info_weight_trans_ = config.adjacent_edge_info_weight_;
   }

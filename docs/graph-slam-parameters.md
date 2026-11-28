@@ -191,6 +191,8 @@ the header, then run the script; a test fails while the page is out of date.
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `use_odom_input` | `bool` | `false` |  |
+| `publish_map_to_odom_tf` | `bool` | `false` | Broadcast TF map -> (the odometry's frame): the latest optimized submap pose times the inverse of its odometry pose, identity until the first optimization, at this rate [Hz]. |
+| `map_to_odom_tf_rate` | `double` | `20.0` |  |
 | `submap_distance_threshold` | `double` | `1.5` | Odometry input (use_odom_input): a scan becomes a new submap once the odometry has moved this far (m) from the last submap. |
 | `odom_cloud_sync_queue_size` | `int` | `100` | Odometry input: queue size of the odometry/cloud synchronizer and history depth of both subscriptions. |
 | `odom_cloud_sync_use_exact_time` | `bool` | `false` | Odometry input: pair odometry and cloud only by identical stamps (ExactTime); false: ApproximateTime. |
@@ -199,4 +201,4 @@ the header, then run the script; a test fails while the page is out of date.
 | `degeneracy_diagnostics_csv_path` | `std::string` | `""` |  |
 | `save_degeneracy_report` | `bool` | `false` |  |
 
-160 parameters.
+162 parameters.

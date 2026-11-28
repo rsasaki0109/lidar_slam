@@ -98,6 +98,7 @@ class SimBridge(Node):
         self.collisions = 0
         self.prev_truth = None
         self.errors: list[float] = []
+        self.odom_errors: list[float] = []  # with map available: the odometry's own error
         self.truth_stamps: list[float] = []
         self.truth_xy: list[tuple[float, float]] = []
         self.coverage_90 = None
@@ -134,8 +135,9 @@ class SimBridge(Node):
             'w': g.info.width, 'h': g.info.height,
             'cells': np.asarray(g.data, dtype=np.int8).copy()})
 
-    def slam_pose(self) -> tuple[float, float, float] | None:
-        for frame in ('map', 'odom'):
+    def slam_pose(self, frames=('map', 'odom')) -> tuple[float, float, float] | None:
+        """Return the robot's pose in the first of these frames TF has, or None."""
+        for frame in frames:
             try:
                 t = self.tf_buffer.lookup_transform(frame, 'livox_frame', rclpy.time.Time())
             except tf2_ros.TransformException:
@@ -210,6 +212,10 @@ class SimBridge(Node):
         est = self.slam_pose()
         if est is not None:
             self.errors.append(math.hypot(est[0] - truth[0], est[1] - truth[1]))
+        odom = self.slam_pose(('odom',)) if self.pose_frame == 'map' else None
+        if odom is not None:
+            self.odom_errors.append(math.hypot(odom[0] - truth[0], odom[1] - truth[1]))
+            self.pose_frame = 'map'
         cov = self.coverage.fraction()
         if self.coverage_90 is None and cov >= 0.9:
             self.coverage_90 = (round(self.frame * FRAME_S, 1), round(self.distance, 2))
@@ -255,6 +261,9 @@ class SimBridge(Node):
             'live_position_error_rmse_m': round(float(np.sqrt(np.nanmean(errors ** 2))), 4),
             'live_position_error_max_m': round(float(np.nanmax(errors)), 4),
             'live_pose_frame': self.pose_frame,
+            'live_odometry_error_rmse_m': (
+                round(float(np.sqrt(np.mean(np.asarray(self.odom_errors) ** 2))), 4)
+                if self.odom_errors else None),
             'collisions': self.collisions, 'map_saved': saved,
         }
         try:
