@@ -133,6 +133,31 @@
   `python -m lidarslam store info|export|rollback STORE`. For one session the
   export is byte-identical to the backend's bundle (CI, and LUH S3). The map
   bundle writing moved into `map_export::writeBundle`; outputs are unchanged.
+- Change detection for long-term map updates (`live --detect-changes`, `--filter-new-points`,
+  `--refine-visibility`, experimental): the session's anchored keyframe scans are traced through
+  the stored submaps (0.15 m voxels), and stored voxels seen through repeatedly are removed from
+  the store's export; the two other modes also hold back new points without repeated support.
+  Evaluated on LUH and NCLT ([roadmap](docs/roadmap/long-term-mapping-2026-11.md)).
+- `live --relocalize-anywhere` (experimental): a session searches the whole store for its start
+  (Scan Context candidates under a 0.18 gate, then registration), for as long as it runs, and
+  anchors once two searches agree. With `--realtime` the search and the backend's loop search
+  run on worker threads. Startup registration runs ten iterations per stage (the same verdicts
+  on 1416 recorded registrations, 2.5 times faster).
+- Height fitting for long-term updates (`live`, on by default): before an anchored session is
+  committed its roll, pitch and height are fitted to the stored sessions where the paths overlap
+  (`--no-tilt-correction`), then a height offset along the session (`--no-height-profile`); a
+  session whose remaining height difference is above `--max-height-drift` (1.5 m at the 95th
+  percentile) is refused. Each step needs 20 compared submaps. On a 20-session NCLT store the
+  median height consistency fell to 0.11 m; on sessions outside the chain the profile cut it
+  from 0.21 m to 0.11 m (preregistered checks).
+- With a height correction on, the change evidence is traced where the session is committed,
+  after the corrections. On NCLT the removed voxels that a later session still sees fell from
+  22% to 17% (preregistered audit). Without a correction the evidence is unchanged.
+- Memory of a long-lived store: `live` releases the store before exporting it, loads the change
+  evidence once anchored, reads stored keyframes on demand and keeps the evidence compact. On
+  the 20-session NCLT store a session's peak fell from about 14 GB (killed) to 5.1 GB, with
+  outputs unchanged.
+- Guide: [Keep One Map Over Time](docs/long-term-maps.md).
 
 ## 0.13.0 - 2026-11-18
 
