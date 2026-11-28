@@ -42,3 +42,9 @@ Record
     UndergroundCarPark1 0.10611 / 0.10022 / 0.944, Beltway3 1.56059 / 1.68710 / 1.081.
     Harness check: Tunnel2's G22 equals its sealed H9 score (1.5400).
     Restarted run: Beltway1 1.66517 / 1.77465 / 1.066, Beltway2 1.48857 / 1.61951 / 1.088 (Marketplace3 pending).
+    Marketplace3 0.49821 / 0.48292 / 0.969. Seven-drive geometric mean G22 0.6345, G24 0.6563 (ratio 1.034): G24 would
+    also fail the Odyssey criterion.
+  Summary (information): G24 / G22 is below 1 on FoMo (4/4), MapsHD (7/8), the two car parks and Marketplace3, and
+  above 1 on exp04 (1.073), Tunnel2 (1.170) and the three Beltways (1.066-1.088): it helps where structure is dense
+  and near, and hurts in feature-poor or open-road scenes. G24 is dropped; G22 stays. An adaptive keypoint multiplier
+  (1.5 only where the scan is well conditioned) is a separate candidate needing its own preregistration.
