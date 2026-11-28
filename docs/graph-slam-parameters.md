@@ -35,6 +35,7 @@ the header, then run the script; a test fails while the page is out of date.
 | `loop_overlap_max_distance_m` | `double` | `0.5` |  |
 | `loop_max_drift_ratio` | `double` | `0.0` | If above 0, rejects a loop that moves the query submap by more than loop_max_drift_offset_m + this x the distance travelled between the two submaps. |
 | `loop_max_drift_offset_m` | `double` | `0.5` | Constant term (m) of the drift check (loop_max_drift_ratio). |
+| `loop_min_translation_information_ratio` | `double` | `0.0` | If above 0, rejects a loop whose registration constrains its weakest translation direction less than this fraction of its strongest (loop_verifier GateConfig, the degeneracy gate). |
 | `loop_max_translation_delta_descriptor` | `double` | `-1.0` |  |
 | `loop_max_rotation_delta_deg_descriptor` | `double` | `-1.0` |  |
 
@@ -198,4 +199,4 @@ the header, then run the script; a test fails while the page is out of date.
 | `degeneracy_diagnostics_csv_path` | `std::string` | `""` |  |
 | `save_degeneracy_report` | `bool` | `false` |  |
 
-159 parameters.
+160 parameters.

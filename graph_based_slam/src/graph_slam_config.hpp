@@ -97,6 +97,9 @@ struct GraphSlamConfig
   double loop_max_drift_ratio_ {0.0};
   // Constant term (m) of the drift check (loop_max_drift_ratio).
   double loop_max_drift_offset_m_ {0.5};
+  // If above 0, rejects a loop whose registration constrains its weakest translation direction
+  // less than this fraction of its strongest (loop_verifier GateConfig, the degeneracy gate).
+  double loop_min_translation_information_ratio_ {0.0};
   double loop_max_translation_delta_descriptor_ {-1.0};
   double loop_max_rotation_delta_deg_descriptor_ {-1.0};
 

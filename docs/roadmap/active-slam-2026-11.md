@@ -12,7 +12,8 @@ existing navigation stack (Nav2). This repository gains no motion planner or con
 Status (2026-11-28): P1 done except the live topic; P2/P3 done (`active_exploration.hpp`); P5's
 closed-loop evaluation runs in the prototype harness `tools/rne_active_slam_env` (simulated
 Mid-360, RKO-LIO + graph_based_slam in process), not yet over ROS 2; P4 (the node) not started.
-P4 (`lidarslam_active`, frontier exploration only) implemented 2026-11-28. Four holdouts have
+P4 (`lidarslam_active`, frontier exploration only) implemented 2026-11-28 and run in a
+closed loop over ROS 2 in simulation (one world, to `exploration_done`). Four holdouts have
 been run; none passed. A translation-only frontend fix (RKO-LIO fork)
 is adopted in the harness; with it, `active` no longer beats `frontier_info` even on the
 development worlds, and on real data (HILTI exp07) the fix with its simulated settings made
@@ -1457,6 +1458,54 @@ Reading: on this sensor the effect of the blend is not a smooth function of its 
 three of four thresholds weight 0.25 is worse than both 0.1 and 0.5), and on exp04 it barely
 acts. With 6 control points, a 10 % difference is about 2.5 cm of RMSE. The translation-only
 blend is not shown to help on real data; it stays an off-by-default option of the fork.
+
+### Closed loop over ROS 2: plan (2026-11-28, before any run)
+
+The harness runs the SLAM in process (`lidarslam.live.Session`). This step runs the same loop
+through the ROS 2 nodes a user would launch, to show that autonomous exploration and mapping
+work as a ROS 2 system. It is a demonstration, not a test of a policy: no rule is compared and
+nothing is tuned on it.
+
+- Nodes (one launch file, `tools/rne_active_slam_env/ros2/closed_loop.launch.py`):
+  - `sim_bridge.py`: wraps the same simulator process and publishes `/clock`, `/livox/lidar`
+    (`livox_ros_driver2` layout), `/livox/imu` and `/bumper`, and drives with `/cmd_vel`. It
+    steps one 0.1 s frame per `1 / real_time_factor` of wall time and writes the truth-based
+    metrics (coverage, live error against TF `map` <- `livox_frame`, distance, collisions).
+  - `rko_lio_slam.launch.py` (online, no bag), with the harness's odometry and backend files.
+  - `lidarslam_active` (P4 node) on `/rko_lio/frame`, `frontier_info`, inflation 0.8 m as in
+    the harness.
+  - `path_follower.py`: pure pursuit on `exploration_path` with the robot pose from TF, backing
+    off 0.8 s on `/bumper` (the harness's controller).
+- World: `tunnel_loop` seed 1, development world (`tunnels` set), 1.0 m/s, 900 s budget.
+- Reported: the run's coverage, final map ATE (`diagnose_map_error.py`'s measure on the saved
+  trajectory), live error, distance, collisions, whether the node reported `exploration_done`,
+  and a GIF of the run. Reference, for the reader only: the harness's `frontier_info` run of
+  the same world and seed (0.036 m ATE, 0.99 coverage).
+- Not covered: Nav2 (not installed here), real time on a robot.
+
+### Closed loop over ROS 2: result (2026-11-28, demonstration)
+
+One run as planned (`tunnel_loop` seed 1, 1.0 m/s, real time), all nodes over ROS 2 topics:
+
+| | ROS 2 run | harness `frontier_info`, same world and seed (reference) |
+| --- | --- | --- |
+| end | `exploration_done` at 406 s | `exploration_done` at 409 s |
+| coverage | 0.987 | 0.99 |
+| distance | 376 m | 391 m |
+| final map ATE (SE(2)-aligned / raw) | 0.033 m / 0.075 m | 0.036 m / 0.083 m |
+| collisions | 0 | 0 |
+| live error (odometry frame) | RMSE 0.15 m, max 0.28 m | (graph-corrected frame) |
+
+GIF of the run: `lidarslam/images/active_exploration_ros2_tunnel_loop.gif`
+(`tools/rne_active_slam_env/ros2/render_run_gif.py`).
+
+The explorer (lidarslam_active) chose goals until no frontier was left, the follower drove there,
+and the graph's saved trajectory has the harness's accuracy. One goal was rejected on the way
+(no progress). Found while building it: the live graph node did not read the loop degeneracy
+gate (`loop_min_translation_information_ratio`, offline only until now; now read by both), and
+it publishes no `map` -> `odom` TF, so exploration runs in the odometry frame. One world and one
+seed: a demonstration that the parts work together over ROS 2, not a measurement. Not covered:
+Nav2 (not installed here), a real robot.
 
 ### To build before the runs
 
