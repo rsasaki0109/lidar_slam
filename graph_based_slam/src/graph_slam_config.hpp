@@ -297,6 +297,10 @@ struct GraphSlamConfig
 
   // Direct odometry input and diagnostics.
   bool use_odom_input_ {false};
+  // Broadcast TF map -> (the odometry's frame): the latest optimized submap pose times the
+  // inverse of its odometry pose, identity until the first optimization, at this rate [Hz].
+  bool publish_map_to_odom_tf_ {false};
+  double map_to_odom_tf_rate_ {20.0};
   // Odometry input (use_odom_input): a scan becomes a new submap once the odometry has moved this
   // far (m) from the last submap.
   double submap_distance_threshold_ {1.5};

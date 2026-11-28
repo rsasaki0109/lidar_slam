@@ -8,7 +8,12 @@ Starts, with simulated time:
   (eval_config.yaml: the walking preset plus the translation-only blend, the walking backend,
   the loop degeneracy gate);
 - lidarslam_active's exploration node (frontier_info, inflation 0.8 m as in the harness);
-- ``path_follower.py``: pure pursuit on the explorer's path.
+- the navigator (``navigator:=``): ``follower`` (default), ``path_follower.py``, pure pursuit on
+  the explorer's path; or ``nav2``, Nav2's controller, planner, behaviour and BT navigator servers
+  (``nav2_params.yaml``) driving to the explorer's ``/goal_pose``.
+
+graph_based_slam broadcasts map -> odom (``publish_map_to_odom_tf``); lidarslam_active plans in
+odom, where its coverage grid stays consistent.
 
 ros2 here may run on another Python than rclpy's, so start it with the ROS one, e.g.::
 
@@ -33,7 +38,20 @@ PYTHON = '/usr/bin/python3.12'
 RKO_PARAM = os.path.join(ROOT, 'tools', 'rne_active_slam_env',
                          'rko_lio_mid360_walking_translation_prior.yaml')
 GRAPH_PARAM = os.path.join(ROOT, 'lidarslam', 'param', 'lidarslam_mid360_rko_graph_walking.yaml')
+NAV2_PARAM = os.path.join(HERE, 'nav2_params.yaml')
 EXPLORATION_PARAM = os.path.join(ROOT, 'lidarslam_active', 'config', 'exploration.yaml')
+
+
+def navigation_nodes():
+    """Return Nav2's servers for nav2_params.yaml and their lifecycle manager."""
+    servers = [('nav2_controller', 'controller_server'), ('nav2_planner', 'planner_server'),
+               ('nav2_behaviors', 'behavior_server'), ('nav2_bt_navigator', 'bt_navigator')]
+    nodes = [Node(package=package, executable=name, name=name, parameters=[NAV2_PARAM],
+                  output='log') for package, name in servers]
+    nodes.append(Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
+                      name='lifecycle_manager_navigation', parameters=[NAV2_PARAM],
+                      output='log'))
+    return nodes
 
 
 def nodes(context):
@@ -58,7 +76,11 @@ def nodes(context):
             [float(v) for v in rko['extrinsic_lidar2base_quat_xyzw_xyz']],
         # eval_config.yaml: the loop degeneracy gate (roadmap "False loop edges in the tunnels")
         'loop_min_translation_information_ratio': 0.002,
+        'publish_map_to_odom_tf': True,
     }
+    navigator = LaunchConfiguration('navigator').perform(context)
+    if navigator not in ('follower', 'nav2'):
+        raise RuntimeError(f"navigator must be 'follower' or 'nav2', not {navigator!r}")
     bridge = ExecuteProcess(
         cmd=[PYTHON, os.path.join(HERE, 'sim_bridge.py'), '--ros-args',
              '-p', ['world:=', LaunchConfiguration('world')],
@@ -81,10 +103,10 @@ def nodes(context):
                  'use_sim_time': True, 'global_frame': 'odom', 'robot_frame': 'livox_frame',
                  'inflation_radius': 0.8}],
              remappings=[('cloud', '/rko_lio/frame')], output='screen'),
-        ExecuteProcess(
+        *(navigation_nodes() if navigator == 'nav2' else [ExecuteProcess(
             cmd=[PYTHON, os.path.join(HERE, 'path_follower.py'), '--ros-args',
                  '-p', 'use_sim_time:=true', '-p', ['speed:=', LaunchConfiguration('speed')]],
-            output='log'),
+            output='log')]),
         RegisterEventHandler(OnProcessExit(target_action=bridge,
                                            on_exit=[EmitEvent(event=Shutdown())])),
     ]
@@ -99,6 +121,8 @@ def generate_launch_description():
         DeclareLaunchArgument('max_seconds', default_value='900.0'),
         DeclareLaunchArgument('real_time_factor', default_value='1.0'),
         DeclareLaunchArgument('speed', default_value='1.0'),
+        DeclareLaunchArgument('navigator', default_value='follower',
+                              description="'follower' (pure pursuit) or 'nav2'"),
         DeclareLaunchArgument('out_dir', default_value='/tmp/active_slam_ros2'),
         OpaqueFunction(function=nodes),
     ])
