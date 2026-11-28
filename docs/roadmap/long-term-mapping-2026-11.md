@@ -2503,3 +2503,62 @@ scores removals against sessions outside the store follows these rules, fixed be
 
 Earlier results are not rescored: the comparison of D and E is paired (the same audit sessions,
 removals by the same sessions in both), and its rule was fixed before its data.
+
+### The long-term store at a second site (preregistered 2026-11-28, before the run)
+
+Every check of the long-term store so far is on NCLT (one campus, one Segway, one Velodyne).
+This one asks whether the pipeline, with its defaults as they are now, also holds on another
+site, rig and kind of motion: Oxford Spires (handheld Hesai QT64 and Alphasense IMU, CC BY-NC-SA
+4.0). Nothing is tuned on it; no ground truth is read.
+
+- **Data** (converted without ROS 2 by `scripts/convert_oxford_spires_sequence.py`, every second
+  point; the odometry settings are those of the earlier Oxford Spires runs,
+  `oxford/rko_lio_oxford.yaml`):
+  - **Bodleian Library:** 2024-03-15-bodleian-library-01 starts the store, and
+    2024-05-20-bodleian-library-02, recorded 66 days later, is added. Neither has been used by
+    this project.
+  - **Christ Church:** 2024-03-18-christ-church-01 starts the store, then 02, 03 and 04 (the
+    same day) and 2024-03-20-christ-church-05 and 06 (two days later) are added in this order.
+    01-04 and 06 were used before, in the offline multi-session join (not by the live store).
+- **Runs (`oxford/oxford_chain.sh`):** `live` with its defaults (tilt correction, height profile,
+  height check at 1.5 m), each update with `--relocalize-anywhere --detect-changes`, offline
+  (not `--realtime`). Then `lifelong/consistency_score.py` and `store export` per store.
+  A smoke run of the converter and `live` on 2024-03-13-observatory-quarter-02, which is in
+  neither store, came first.
+- **Rule:** the long-term store **holds at the second site** when all of the following hold:
+  - (a) every update anchors and is committed;
+  - (b) both stores export;
+  - (c) in each store, every session with at least 20 compared submaps has a height
+    consistency (95th percentile of |dz| against the other sessions) of at most 0.30 m.
+  Anything else fails, and each failure is reported with its cause as far as the logs show it.
+  Reported alongside: anchor times, the corrections applied, removed voxels, wall time and peak
+  memory. The result is reported whatever it is.
+
+**Result (2026-11-28): fails.** The run stopped at the two-hour limit of the session's background
+jobs with Christ Church 04, 05 and 06 not run, and was not resumed: Christ Church 03 had
+already failed (a). The Christ Church store, as committed (01 and 02), was then scored and
+exported by hand with the same two commands. Results: `oxford/bodleian/`,
+`oxford/christ_church/` (`chain.jsonl`, `consistency.jsonl`, the tail of the export log).
+
+| Update | Anchor (s after start) | Compared submaps | Corrections | Height check (p95 \|dz\|) | Outcome | Removed voxels | Wall / data | Peak memory |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Bodleian 02 | 472 (of 499) | 15 | none (below 20) | 0.60 m, not checked | committed | 460,360 | 673 s / 499 s | 1.9 GiB |
+| Christ Church 02 | 113 | 11 | none (below 20) | 0.11 m, not checked | committed | 429,141 | 1519 s / 592 s | 1.8 GiB |
+| Christ Church 03 | 3 | 44 | tilt (roll -4.0°, -0.28 m), profile (3 knots, up to 0.95 m) | 3.48 m | **refused** | - | 223 s / 312 s | 1.0 GiB |
+
+- (a) fails: Christ Church 03 anchored 3 s after its start but was refused by the height check.
+  Its median height difference is -0.04 m and its 95th percentile 3.8 m before the corrections,
+  3.3 m after the tilt and 3.5 m after the profile, so most of its submaps agree with the store
+  and a part of them is metres off, which a tilt and a smooth offset cannot fit. The logs do not
+  show which part or why (a wrong anchor of that part, odometry drift, or a different floor of
+  the building were not examined).
+- (b) holds: both stores export (Christ Church with its two committed sessions).
+- (c) holds vacuously: no session in either store has 20 compared submaps (Bodleian 0 and 15,
+  Christ Church 11 and 11), so none is scored and none of the height fits ran on a committed
+  session. Bodleian 02 went in at its anchor transform with a median height difference of 0.43 m
+  (p95 0.60 m), well above the 0.11 m of NCLT.
+
+So the long-term store does not hold at the second site as it is: the refusal kept a session that
+disagreed in height out of the map, as it is meant to, but an update was lost, and both committed
+updates overlap their store too briefly for the height corrections, so Bodleian 02 is 0.4 m off.
+Bodleian 02 also anchored only 27 s before its end. Nothing was tuned after the run.
