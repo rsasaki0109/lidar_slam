@@ -4,6 +4,12 @@
 
 ### Added
 
+- graph_based_slam: `publish_map_to_odom_tf` (default off) broadcasts TF map -> the odometry's
+  frame at `map_to_odom_tf_rate` (20 Hz): the newest submap's optimized pose times the inverse of
+  its odometry pose, identity until the first optimization. The live node also reads
+  `loop_min_translation_information_ratio`, the loop degeneracy gate of the offline pipeline.
+- `tools/rne_active_slam_env/ros2`: autonomous exploration over ROS 2 in the active SLAM
+  simulator (`closed_loop.launch.py`, `navigator:=follower|nav2`).
 - `lidarslam_active` (opt-in package): a frontier exploration node that keeps a coverage grid
   from the point clouds and TF and sends the next goal on `goal_pose` (Nav2's `bt_navigator`
   topic; no Nav2 dependency), with `exploration_grid`, `exploration_path` and
