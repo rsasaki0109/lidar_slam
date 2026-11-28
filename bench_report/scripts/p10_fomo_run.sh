@@ -24,6 +24,8 @@ for p in sys.argv[1:]:
             and 'ros__parameters' in next(iter(d.values())):
         d = next(iter(d.values()))['ros__parameters']
     merged.update(d)
+if merged.get('keypoint_observability_voxel_multiplier', 0) > 0:
+    merged['keypoint_observability_log_path'] = 'obslog.txt'
 merged.update({'odom_frame': 'odom', 'lidar_frame': '', 'imu_frame': '', 'publish_deskewed_scan': False})
 yaml.safe_dump({'/**': {'ros__parameters': merged}}, sys.stdout, sort_keys=True)
 EOF

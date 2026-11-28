@@ -1,0 +1,45 @@
+Screen of candidate G25 (observability-gated keypoint voxel), preregistered 2026-11-28 before any G25 run on the
+screen data. Written after screen_g24 and after one diagnostic on FoMo red 2025-09-24 (below).
+
+Why
+  G24 (keypoint voxel multiplier 1.5 instead of G22's 2.25) lowered the ATE where structure is dense and near (FoMo
+  4/4, MapsHD 7/8, both Odyssey car parks, Marketplace3) and raised it in feature-poor or open-road scenes (exp04
+  +7.3 %, Tunnel2 +17 %, the three Beltways +6.6 to +8.8 %); it failed the exp04 and Odyssey criteria. Hypothesis: the
+  finer keypoint grid helps when the scan constrains translation in every direction and hurts when a few planes
+  dominate. G25 applies the 1.5 voxel only on scans that look well constrained.
+
+What G25 is (rko_lio fork, new keys keypoint_observability_*; default off, G22 unchanged)
+  Per scan, after preprocessing at G22's 2.25 keypoint voxel (and after the shortfall refinement, which keeps its
+  scans as they are): place the keypoints with the initial guess, look up the local map's per-voxel surface normal
+  for each (G22 already maintains these normals for its close-scene weighting), and form I = sum(n n^T). If at least
+  100 keypoints have a normal and lambda_min(I) / lambda_max(I) >= tau, the keypoints are taken again at the 1.5
+  voxel (exactly G24's keypoints); otherwise G22's are used. Cost: one normal lookup per keypoint and a 3x3 eigen
+  decomposition per scan.
+  Implementation checks (FoMo red 2025-09-24, pip path): tau = 0 gives G24's odometry byte for byte (md5 ccf68499,
+  = G22_kp15) and tau = 2 gives G22's (7f0b6889). So G25 at any tau lies between G22 and G24 scan by scan.
+  Diagnostic seen before writing this (tau = 2, i.e. G22's output): on that forest drive the ratio's 5/25/50/75/95th
+  percentiles are 0.16/0.17/0.21/0.23/0.26 over 1816 scans (median 9754 keypoints with a normal). The ratio on the
+  other screen sequences has not been looked at.
+
+Candidates (bench_report/data/phase1_global/rko_lio_candidate_G25{a,b,c}_2026-11-28.yaml, laid over G22 and the rig)
+  G25a tau 0.10, G25b tau 0.15, G25c tau 0.20. Every run logs the per-scan ratio (obslog.txt: time_ns ratio normals
+  refined), which does not change the output.
+
+Runs (pip package lidarslam 0.13.0 of this branch + the fork change; frontend only; one run each; G22's and G24's
+scores are those of screen_g24 (same harness; G22 is byte-identical between the two builds on FoMo, checked above))
+  1. exp04 (p10_screen_exp04.sh; ape_from_tum.py --interpolate).
+  2. FoMo red 2025-01-10, 03-10, 08-20, 09-24 (p10_fomo_run.sh SKIP_BACKEND=1; p10_fomo_score.py dense ATE).
+  3. Odyssey's seven drives (p10_screen_odyssey.sh; p8_blind_score_h9 ATE).
+  4. MapsHD's eight trials (p10_screen_mapshd.sh; front_score.py APE).
+
+Selection (fixed now). A tau passes if, against G22: MapsHD geometric mean of ratios <= 1.02, exp04 <= 1.05, and
+Odyssey geometric mean over the seven drives < 1 (screen_g24's criteria). Among passing taus the one with the lowest
+FoMo red geometric mean (all four drives) is selected; a tie goes to the larger tau (closer to G22). If no tau passes,
+G25 is dropped and G22 stays. Peak RSS and wall time are reported, not judged.
+Because tau is selected on these development sequences, the selected G25 is not adopted on this screen. It goes to
+the forest holdout: FoMo's three reserved deployments (2024-11-21, 2025-01-29, 2025-06-26; red route, frontend, dense
+ATE), G22 vs the selected G25, preregistered separately before those data are read. Adoption into the global
+configuration G is the maintainer's decision under the project's decision-rule procedure.
+If a family cannot be fetched or converted on this VM, the screen is incomplete and no selection is written.
+
+Record

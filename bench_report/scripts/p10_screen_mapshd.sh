@@ -3,6 +3,7 @@
 # per scenario, download (zenodo record 21318128, md5 as p1_mapshd_get.sh), extract the trials, convert with
 # mapshd_to_ros2_rosbags.py, run G22 and G24 (p10_screen_pair.sh), score (front_score.py), delete.
 # Writes $W/mapshd.csv: trial,config,ape,md5,peak_rss_kb,wall_s
+# Env: PAIRS (passed to p10_screen_pair.sh), CONFIGS (the run names scored; default "G22 G24").
 set -uo pipefail
 R=${R:-/home/user/lidar_slam}; S=$R/bench_report/scripts; W=${W:-/home/user/screen/mapshd}
 VENV=${VENV:-/tmp/claude-0/-home-user-lidar-slam/4b11ccc8-557f-56c0-a590-ad3546c86573/scratchpad/venv}
@@ -35,7 +36,7 @@ with py7zr.SevenZipFile(sys.argv[1]) as z:
     rm -rf "$tdir"
     bash "$S/p10_screen_pair.sh" "$R/bench_report/params/mapshd_gyro002_jerk1000.yaml" "$bag" "$W/runs/$tr" \
       /livox/pointcloud /livox/imu
-    for c in G22 G24; do
+    for c in ${CONFIGS:-G22 G24}; do
       o=$W/runs/$tr/$c
       ape=$(EVO_APE=$VENV/bin/evo_ape PATH=$VENV/bin:$PATH "$PY" "$S/front_score.py" "$tr" "$o/front/odometry_tum.txt" \
             "$W/gt/$tr/ground_truth.tum" 2>/dev/null | cut -d, -f2)

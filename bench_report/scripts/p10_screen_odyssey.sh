@@ -4,6 +4,7 @@
 # extraction (p8_odyssey_fetch_reference.py); G22 and G24 run (p10_screen_pair.sh) on the rig of H9
 # (g_params_odyssey.yaml); the ATE is p8_blind_score_h9.py's (estimate at the reference stamps, SE(3), no time offset).
 # Writes $W/odyssey.csv: drive,config,ate,md5,peak_rss_kb,wall_s
+# Env: PAIRS (passed to p10_screen_pair.sh), CONFIGS (the run names scored; default "G22 G24").
 set -uo pipefail
 R=${R:-/home/user/lidar_slam}; S=$R/bench_report/scripts; W=${W:-/home/user/screen/odyssey}
 VENV=${VENV:-/tmp/claude-0/-home-user-lidar-slam/4b11ccc8-557f-56c0-a590-ad3546c86573/scratchpad/venv}; PY=$VENV/bin/python
@@ -23,7 +24,7 @@ for d in ${@:-Tunnel2 UndergroundCarPark2 UndergroundCarPark1 Beltway3 Beltway1 
   fi
   bash "$S/p10_screen_pair.sh" "$R/bench_report/data/blind_v7_run2_2026-11-10/g_params_odyssey.yaml" "$o/bag" "$o/runs" \
     /ouster/points /m300/imu
-  for c in G22 G24; do
+  for c in ${CONFIGS:-G22 G24}; do
     t=$o/runs/$c/front/odometry_tum.txt
     a=$("$PY" -I - "$t" "$o/ref" <<'PYEOF'
 import sys, importlib.util, numpy as np
