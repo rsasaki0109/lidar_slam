@@ -89,3 +89,6 @@ can be reviewed and edited, by a person or an agent, before it is used:
   did not anchor in real time, and 2012-02-12 anchored only at the end of its first 17 s visit.
   The search itself is fast enough at the shipped Scan Context gate (the median search takes
   0.05-2.3 s per session in real time).
+- **Shown on one site only.** On a second site (Oxford Spires, handheld), one of three updates
+  was refused by the height check and a committed one, with too little overlap to be corrected,
+  is 0.4 m off in height ([the check](roadmap/long-term-mapping-2026-11.md)).
