@@ -1458,6 +1458,30 @@ three of four thresholds weight 0.25 is worse than both 0.1 and 0.5), and on exp
 acts. With 6 control points, a 10 % difference is about 2.5 cm of RMSE. The translation-only
 blend is not shown to help on real data; it stays an off-by-default option of the fork.
 
+### Closed loop over ROS 2: plan (2026-11-28, before any run)
+
+The harness runs the SLAM in process (`lidarslam.live.Session`). This step runs the same loop
+through the ROS 2 nodes a user would launch, to show that autonomous exploration and mapping
+work as a ROS 2 system. It is a demonstration, not a test of a policy: no rule is compared and
+nothing is tuned on it.
+
+- Nodes (one launch file, `tools/rne_active_slam_env/ros2/closed_loop.launch.py`):
+  - `sim_bridge.py`: wraps the same simulator process and publishes `/clock`, `/livox/lidar`
+    (`livox_ros_driver2` layout), `/livox/imu` and `/bumper`, and drives with `/cmd_vel`. It
+    steps one 0.1 s frame per `1 / real_time_factor` of wall time and writes the truth-based
+    metrics (coverage, live error against TF `map` <- `livox_frame`, distance, collisions).
+  - `rko_lio_slam.launch.py` (online, no bag), with the harness's odometry and backend files.
+  - `lidarslam_active` (P4 node) on `/rko_lio/frame`, `frontier_info`, inflation 0.8 m as in
+    the harness.
+  - `path_follower.py`: pure pursuit on `exploration_path` with the robot pose from TF, backing
+    off 0.8 s on `/bumper` (the harness's controller).
+- World: `tunnel_loop` seed 1, development world (`tunnels` set), 1.0 m/s, 900 s budget.
+- Reported: the run's coverage, final map ATE (`diagnose_map_error.py`'s measure on the saved
+  trajectory), live error, distance, collisions, whether the node reported `exploration_done`,
+  and a GIF of the run. Reference, for the reader only: the harness's `frontier_info` run of
+  the same world and seed (0.036 m ATE, 0.99 coverage).
+- Not covered: Nav2 (not installed here), real time on a robot.
+
 ### To build before the runs
 
 `--seed` in the harness (start pose and noise seeds), the two holdout worlds, the final-map ATE
