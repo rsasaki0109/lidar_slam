@@ -1781,6 +1781,53 @@ Both parts read the blind zone from the robot's own exploration grid (70 m axial
 - fail: report which part failed (no loop goals, loops that do not form, or loops that do not
   repair the slip).
 
+### Closing a loop around a blind crossing. Result (2026-11-29)
+
+**Void.** Validity check 1 failed. The grid's blind flag agreed with the true-geometry flag on
+78.8 % of frames, below the 80 % the rule set. Most disagreements are frames the grid calls
+blind and the truth does not (7858, against 1845 the other way). The grid treats unmapped
+cells beyond the corridor as "no wall seen", so it calls the zone early. The other two checks
+passed:
+- C set loop goals in all 20 ladder runs;
+- every ladder run of B and C sent weighted messages.
+
+No verdict is drawn. The numbers, for the record:
+
+| arm | broken maps / 26 | mean ATE | median ATE | median t(90 %) | collisions | crossings bracketed by a loop |
+|---|---|---|---|---|---|---|
+| A (flags off) | 8 | 0.552 | 0.103 | 752 s | 56 | 65 / 101 |
+| B (weighting) | 8 | 0.545 | 0.101 | 752 s | 56 | 65 / 101 |
+| C (weighting + loop policy) | 9 | 0.578 | 0.084 | 809 s | 87 | 122 / 138 |
+
+Had the check passed, the primary would have failed: C has 9 broken maps against B's 8 (the
+rule needed 6 or fewer), and a higher mean ATE. The guards would have passed: median C/B
+ratio 0.90, t(90 %) +8 %, coverage not lower.
+
+**What the runs show** (descriptive):
+- **The backend weighting alone changes almost nothing live.** A and B are within a few
+  millimetres on every run, the same 8 broken maps. This is consistent with the offline check:
+  down-weighting needs a loop around the slip, and A has as many as B.
+- **The policy does what it was built to do.**
+  - Crossings bracketed by a loop rose from 64 % to 88 %.
+  - Five of B's broken maps were repaired: ladder s106 1.30 → 0.03, s109 2.05 → 0.07,
+    s113 1.77 → 0.08, s120 1.90 → 0.08, s112 0.70 → 0.25.
+  - The median ATE fell 17 %.
+- **It breaks about as many as it repairs.** Five maps that were fine in B break in C: ladder
+  s103, s105, s107, s111 and s114 (1.2–2.1 m).
+  - Four of the five collide in C (7, 14, 7 and 23 collisions, against 0 in B).
+  - 28 of C's 93 large slips happen while driving a loop route. That is 0.47 per 100 s on loop
+    routes, against 0.31 while exploring. The routes cross the other tunnel's blind stretch and
+    turn through rung corners on an estimate that may already be off.
+
+**Next.** Before running a new rule:
+- fix the detector: treat unknown cells as "unseen", and call a direction blind only when the
+  ray reaches the sensor's range through free cells;
+- make the loop routes safer: more clearance at corners, slower in the zone, and plan to the
+  anchor in the map frame. That attacks the collisions that cause the new breaks.
+
+Run directories: scratchpad `bl/` (not kept). Judged with
+`tools/rne_active_slam_env/analysis/blind_loop_compare.py`.
+
 ### To build before the runs
 
 `--seed` in the harness (start pose and noise seeds), the two holdout worlds, the final-map ATE
