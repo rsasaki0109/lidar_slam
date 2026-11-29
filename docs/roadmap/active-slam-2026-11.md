@@ -1915,6 +1915,45 @@ development check").
 **Reported:** collisions, share of crossings bracketed by a loop, detector agreement, and
 slips by goal kind.
 
+### Loop policy, second try. Result (2026-11-29)
+
+**Fail.** Validity passed:
+- C3 set loop goals in all 20 ladder runs;
+- every ladder run sent weighted messages;
+- the ten development runs reproduced exactly.
+
+Two of the three primary conditions failed.
+
+| | B | C3 | rule |
+|---|---|---|---|
+| broken maps / 26 | 8 | **7** | ≤ 6: fail |
+| mean ATE | 0.545 | **0.412** (−24 %) | lower: pass |
+| broken maps, 16 runs not used in development | 3 | **4** | not more than B: fail |
+| median C3/B ATE ratio | | 0.853 | ≤ 1.05: pass |
+| median t(90 %) | 752 s | 775 s | ≤ 940 s: pass |
+| median coverage | 0.990 | 0.998 | pass |
+| collisions | 56 | 99 | reported |
+| crossings bracketed by a loop | 65 / 101 | 117 / 133 | reported |
+
+What C3 does:
+- **Repairs five maps:** ladder s106 1.30 → 0.37, s109 2.05 → 0.06, s112 0.70 → 0.10,
+  s113 1.77 → 0.11, s120 1.90 → 0.07.
+- **Halves two more,** which stay broken: s115 2.61 → 1.69, s117 1.53 → 0.95.
+- **Breaks three:**
+  - s103 0.10 → 2.03: one 9 m slip while turning in place in the zone during frontier
+    exploration;
+  - s105 0.08 → 1.21: 28 collisions;
+  - s116 0.07 → 1.83: 11 collisions; this run was not used in development.
+- s108 stays broken (0.70 → 0.88, 14 collisions).
+
+On average the policy helps: mean ATE −24 %, median per-run ratio 0.85. It still turns some
+good runs bad, almost always with collisions on the way. That is the remaining problem. The
+next lever is not when to close loops but how the robot moves while its estimate is off:
+- clearance on loop routes;
+- no turning in place inside the zone.
+
+Run directories: scratchpad `bl/C3_*` (not kept).
+
 ### To build before the runs
 
 `--seed` in the harness (start pose and noise seeds), the two holdout worlds, the final-map ATE
