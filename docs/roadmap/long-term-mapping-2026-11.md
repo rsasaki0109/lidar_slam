@@ -2648,3 +2648,36 @@ repository's `height_check.py` (`oxford/with_module.py`).
   - (d) the new Christ Church store exports.
   Anything else does not hold, and the result is reported whatever it is, with 03, the
   corrections, wall time and peak memory.
+
+**Result of the localization check (2026-11-29): holds.** In all 18 scored sessions (2012-02-02
+to 2013-02-23) the kept map B gives a higher median inlier fraction than the first map A (rule:
+at least 75%), and the median difference is +0.105 (rule: at least 0.05).
+`lifelong/localization/localization.jsonl` has every scan.
+
+| Session | Scans | Inlier fraction A → B | Scans below 0.5, A → B | NDT probability A → B |
+| --- | --- | --- | --- | --- |
+| 2012-02-02 | 335 | 0.902 → 0.952 | 2.4% → 0.9% | 5.86 → 6.63 |
+| 2012-03-31 | 137 | 0.851 → 0.979 | 22.6% → 5.8% | 5.56 → 6.95 |
+| 2012-06-15 | 175 | 0.832 → 0.981 | 3.4% → 0.0% | 5.62 → 7.63 |
+| 2012-08-04 | 192 | 0.765 → 0.983 | 4.7% → 0.0% | 5.58 → 7.61 |
+| 2012-09-28 | 222 | 0.758 → 0.984 | 5.4% → 0.0% | 5.46 → 7.61 |
+| 2012-12-01 | 170 | 0.905 → 0.995 | 1.2% → 0.0% | 5.96 → 7.92 |
+| 2013-02-23 | 104 | 0.897 → 0.983 | 2.9% → 0.0% | 5.65 → 7.65 |
+
+(Seven of the 18 rows; the others lie between them.)
+
+- **The first map ages with the seasons.** A's median falls from 0.90 in winter 2012 to 0.76 in
+  August and September and comes back to about 0.90 by December and February: the first map was
+  made in January. B stays between 0.95 and 0.996 all year.
+- Scans below 0.5 with A, a rough share of failed localizations: 1.2-6.1% in most sessions,
+  22.6% in 2012-03-31. With B: 0.9% for 2012-02-02, 5.8% for 2012-03-31, and none in the other 16.
+- The distance of the NDT result from the store pose is not lower with B in every session (median
+  0.12-0.68 m with B, 0.19-0.86 m with A). It was not ruled on.
+- As preregistered, B has more sessions than A, so it covers more and is denser. A denser map
+  has more points within 0.3 m of a scan. The seasonal fall and recovery of A's fraction point
+  to the map getting old, not only to density, but the check does not separate the two.
+
+**The freshness of the kept map** (`lifelong/freshness/`, from the same store; the share of the
+map's 0.5 m cells last observed more than N days before the date). On 2013-02-23, after the last
+session, 54% of the map's 37,000 m² had been observed in the last 30 days and 7.1% not in the
+last 180 days. The first map alone would have been 405 days old everywhere.
