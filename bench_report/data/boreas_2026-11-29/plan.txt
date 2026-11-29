@@ -1,0 +1,54 @@
+Boreas: snowfall and rain, phase A (G22 as it is), preregistered 2026-11-29 before any full-sequence run
+
+Why
+  Adverse weather (falling snow, rain) is the next environment after the boreal forest (FoMo). Boreas (University of
+  Toronto; s3://boreas, CC BY 4.0 by pyboreas DATA_LICENSE.md) drives the same ~8 km Glen Shields loop in Toronto
+  through a year, with a 128-beam Velodyne Alpha Prime, a raw Applanix IMU (200 Hz) and post-processed Applanix
+  poses (RMS 2-4 cm by DATA_REFERENCE.md). Same route in different weather: the weather's effect can be read
+  against a clear drive on the same streets.
+
+Sequences (tags from the dataset's download page, read 2026-11-29; "Benchmark" sequences have no public reference
+and are not used)
+  Development (reference read after each run):
+    boreas-2021-01-26-11-22  Overcast, Snow, Snowing        (23.5 min, 7.9 km, 13624 LiDAR frames)
+    boreas-2021-04-29-15-55  Overcast, Rain
+    boreas-2021-04-08-12-44  Sun                            (clear control)
+  Holdout (no reference file is fetched until a separate preregistration names them):
+    boreas-2020-12-01-13-26  Overcast, Snow, Snowing
+    boreas-2021-07-20-17-33  Clouds, Rain
+    boreas-2021-06-17-17-52  Sun
+    Boreas-RT, for later: boreas-2025-02-15-16-58 (Snowing, Glen Shields), boreas-2024-12-23-17-01 (Night, Snowing,
+    Industrial route).
+  These are the only two Snowing and two Rain sequences with a public reference in Boreas (2021-01-26-10-59 and
+  2021-11-28-09-18, Snowing, are Benchmark): one of each goes to development, one to the holdout.
+  Already read before this plan: boreas-2021-01-26-11-22's applanix/imu_raw.csv, imu.csv and lidar_poses.csv
+  (for the IMU frame fit and a 300-frame check, below). Nothing of the holdout has been read beyond the tag list.
+
+Input (bench_report/scripts/p11_boreas_stream.py; frames streamed from S3 into the pip package's driver, no bag:
+one sequence is ~45-70 GB of LiDAR)
+  Every point kept; the scan stamp is the file time + the frame's earliest point time, per-point time from it.
+  IMU: imu_raw.csv (IMU body frame x back, y left, z down), not imu.csv (which comes out of the post-processed
+  solution). Its rotation to the Applanix frame (x_app = -y_imu, y_app = -x_imu, z_app = -z_imu) was fitted on
+  boreas-2021-01-26-11-22 from imu_raw.csv against imu.csv: angular-velocity residual 7e-5 rad/s. No lever arm is
+  documented; none is used. base_frame = the LiDAR (calib/T_applanix_lidar.txt), so the odometry is the LiDAR pose.
+  Tactical-gyro keys (rig_tactical_gyro_2026-11-09.yaml) stay off: the POS LV's IMU model and its published gyro
+  figures are not known here (decision_rule_G21's rule needs both).
+  Checks done: on a 300-frame slice of boreas-2021-01-26-11-22 (frames 2000-2299), the streaming path and a bag
+  written by the same script (--bag) run through python -m lidarslam odometry give byte-identical outputs (md5
+  aa9bc6af); that slice scores ATE 0.039 m over 137 m.
+
+Runs (p11_boreas_run.sh; G22 + the rig keys; frontend only; one run each)
+  The three development sequences, full length.
+Scores (p11_boreas_score.py; reference applanix/lidar_poses.csv interpolated in time to the estimate's stamps)
+  ATE after an SE(3) fit (m), the KITTI odometry measure (translational % and deg / 100 m over 100..800 m segments:
+  the Boreas leaderboard's), Sim(3) scale (diagnostic), coverage, wall time and peak RSS.
+
+Reading (fixed now)
+  Phase A only describes: G22's error in snowfall and in rain against the clear drive of the same loop. A weather
+  effect is named only if the snowfall or rain sequence's KITTI translational error is above 1.25 x the clear
+  drive's; otherwise "no weather effect visible on one drive each". Where an effect is seen, the scans of the
+  worst stretches are looked at (near-range point counts as a falling-snow indicator, per-scan inlier fraction) to
+  propose a candidate; a candidate is screened on the development data and then judged on the holdout, each under
+  its own preregistration. No parameter is changed in this phase.
+
+Record
