@@ -155,7 +155,10 @@
   session whose remaining height difference is above `--max-height-drift` (1.5 m at the 95th
   percentile) is refused. Each step needs 20 compared submaps. On a 20-session NCLT store the
   median height consistency fell to 0.11 m; on sessions outside the chain the profile cut it
-  from 0.21 m to 0.11 m (preregistered checks).
+  from 0.21 m to 0.11 m (preregistered checks). Where the stored paths pass under and over a
+  place, the heights there are split into levels (more than 2 m apart) and the nearest is
+  compared: on Oxford Spires Christ Church all six sessions then went into one store at
+  0.11-0.16 m, and NCLT is unchanged (preregistered check).
 - With a height correction on, the change evidence is traced where the session is committed,
   after the corrections. On NCLT the removed voxels that a later session still sees fell from
   22% to 17% (preregistered audit). Without a correction the evidence is unchanged.
