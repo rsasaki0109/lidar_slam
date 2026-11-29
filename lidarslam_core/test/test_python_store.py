@@ -561,3 +561,67 @@ def test_height_check_keeps_a_drifting_session_out(tmp_path: Path, monkeypatch) 
                           detect_changes=True, max_height_drift=0)
     assert len(checked) == 1 and 'store_refused' not in summary
     assert len(Store.open(store_path).sessions) == 2
+
+
+def _written_session(store: Store) -> str:
+    """A session directory that commit accepts (its contents are not read here)."""
+    session_id, directory = store.new_session()
+    (directory / 'submaps.bin').write_bytes(b'')
+    return session_id
+
+
+def test_robots_sharing_a_store_never_drop_each_others_commits(tmp_path: Path) -> None:
+    Store.create(tmp_path / 'store')
+    robot_a, robot_b = Store.open(tmp_path / 'store'), Store.open(tmp_path / 'store')
+    # Both opened the empty store; their new sessions still get distinct directories.
+    first, second = _written_session(robot_a), _written_session(robot_b)
+    assert first != second
+    robot_a.commit(first)
+    entry = robot_b.commit(second)  # robot_b's list predates robot_a's commit
+    assert entry['concurrent_with'] == [first]
+    assert [e['id'] for e in Store.open(tmp_path / 'store').sessions] == [first, second]
+    assert 'concurrent_with' not in Store.open(tmp_path / 'store').sessions[0]
+    # A rollback through a stale handle takes the latest session off, not its own view's.
+    assert robot_a.rollback()['id'] == second
+    assert [e['id'] for e in Store.open(tmp_path / 'store').sessions] == [first]
+
+
+def _commit_one(path: str) -> None:
+    store = Store.open(path)
+    store.commit(_written_session(store))
+
+
+def test_concurrent_processes_all_commit(tmp_path: Path) -> None:
+    import multiprocessing
+    Store.create(tmp_path / 'store')
+    context = multiprocessing.get_context('fork')
+    workers = [context.Process(target=_commit_one, args=(str(tmp_path / 'store'),))
+               for _ in range(8)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join()
+        assert worker.exitcode == 0
+    assert len({e['id'] for e in Store.open(tmp_path / 'store').sessions}) == 8
+
+
+def test_an_export_built_from_an_old_list_is_dropped(tmp_path: Path, monkeypatch) -> None:
+    from lidarslam import store as store_module
+    Store.create(tmp_path / 'store')
+    writer = Store.open(tmp_path / 'store')
+    writer.commit(_written_session(writer))
+    exporter = Store.open(tmp_path / 'store')
+
+    def build(dirs, params, out, log=None, **extra):
+        Path(out).mkdir()
+        (Path(out) / 'sessions.txt').write_text(str(len(dirs)))
+        if len(dirs) == 1:  # another robot commits while this bundle is built
+            writer.commit(_written_session(writer), {'store_from_session': np.eye(4).tolist()})
+
+    monkeypatch.setattr(store_module._core, 'export_store_bundle', build)
+    monkeypatch.setattr(Store, 'backend_params', lambda self, session_id: {})
+    final = exporter.export()
+    assert not final.exists()  # the one-session bundle was not installed
+    assert not list((tmp_path / 'store').glob('export.tmp.*'))
+    Store.open(tmp_path / 'store').export()
+    assert (final / 'sessions.txt').read_text() == '2'

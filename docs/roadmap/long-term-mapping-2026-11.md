@@ -2705,3 +2705,33 @@ last 180 days. The first map alone would have been 405 days old everywhere.
 -4.0° (the edge of the search), and its p95 is 0.15 m. The first run stopped at the two-hour
 limit of the session's background jobs during 06's conversion; 06 was run again from the start,
 with 03-05 kept. The level-aware comparison is in the repository, not yet in a release.
+
+### Several robots updating one store at the same time (preregistered 2026-11-29, before the run)
+
+Until now sessions were added to a store one after another. Two at once lost one: `Store.commit`
+wrote the list it had read when it opened the store, plus its own session, over `store.json`.
+Every change of `store.json` (commit, rollback, edits) now holds a lock (`store.lock`) and reads
+the list again first. A session committed while another ran is recorded in the later one's
+entry (`concurrent_with`). An export is installed only if the list has not changed while it
+was built, and new session directories are claimed atomically. Each robot still localizes in,
+fits its heights to and traces its changes through the sessions committed when it started; it
+does not see the robots running beside it.
+
+- **Run** (`lifelong/multi_robot/multi_robot_run.sh`): store E cut after its first 15 sessions
+  (2012-01-15 to 2012-10-28), twice. Into one copy, the three robots 2012-11-04, 2012-11-16 and
+  2012-11-17 run at the same time; into the other, the same three run one after another. Same
+  bags and options as the chain, `--relocalize-anywhere --detect-changes`, with the installed
+  package and the repository's `store.py` and `height_check.py`. Then
+  `lifelong/consistency_score.py` and `store export` on both. If the 15 GB machine runs out of
+  memory with three at once, the check is repeated with the first two robots and reported so.
+- **Rule:** robots **can share a store** when all of the following hold:
+  - (a) in the concurrent store, all three robots anchor and are committed (18 sessions listed);
+  - (b) the concurrent store exports;
+  - (c) in the concurrent store, each robot's height consistency (95th percentile of |dz|
+    against all other sessions) is at most 0.30 m;
+  - (d) each robot's height consistency in the concurrent store is within 0.10 m of the same
+    robot's in the sequential store.
+  Anything else does not hold, and the result is reported whatever it is.
+- **Reported alongside:** anchor times, `concurrent_with`, the removed voxels of each robot in
+  both stores (a concurrent robot does not see the others, so their changes are not traced
+  against each other), wall time of the three at once against one after another, and peak memory.
