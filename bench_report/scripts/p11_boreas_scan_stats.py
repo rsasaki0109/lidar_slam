@@ -17,15 +17,15 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from p11_boreas_stream import POINT, get, list_keys  # noqa: E402
+from p11_boreas_stream import get, list_keys  # noqa: E402
 
 VOXEL = 0.5
 NEAR, FAR = 2.5, 15.0
 
 
 def stats(raw):
-    p = np.frombuffer(raw, dtype=POINT)
-    xyz = np.stack([p['x'], p['y'], p['z']], axis=1).astype(np.float64)
+    p = np.frombuffer(raw, np.float32).reshape(-1, 6)  # x y z intensity ring t
+    xyz = p[:, :3].astype(np.float64)
     r = np.linalg.norm(xyz, axis=1)
     band = (r >= NEAR) & (r < FAR)
     q = xyz[band]
@@ -34,7 +34,7 @@ def stats(raw):
     key = np.floor(q / VOXEL).astype(np.int64)
     _, inv, cnt = np.unique(key, axis=0, return_inverse=True, return_counts=True)
     iso = cnt[inv.ravel()] <= 2
-    inten = p['intensity'][band][iso]
+    inten = p[:, 3][band][iso]
     return len(p), int(band.sum()), int(iso.sum()), float(np.median(inten)) if len(inten) else float('nan')
 
 
@@ -55,7 +55,7 @@ def main():
         raw = get(keys[i])
         if i in save and a.save_dir:
             Path(a.save_dir).mkdir(parents=True, exist_ok=True)
-            np.save(Path(a.save_dir) / f'{a.seq}_{i:05d}.npy', np.frombuffer(raw, dtype=POINT))
+            np.save(Path(a.save_dir) / f'{a.seq}_{i:05d}.npy', np.frombuffer(raw, np.float32).reshape(-1, 6))
         return (i, int(Path(keys[i]).stem)) + stats(raw)
 
     with cf.ThreadPoolExecutor(a.jobs) as ex, open(a.out, 'w', newline='') as f:
