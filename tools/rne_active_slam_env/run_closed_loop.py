@@ -304,6 +304,9 @@ def final_map_ate(tum_path: Path, truth_stamps: list[float],
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--world', default='ring', choices=sorted(WORLDS))
+    parser.add_argument('--world-file', type=Path,
+                        help="a world JSON (boxes, start, free_region) instead of --world's; "
+                        '--world then only names it in the outputs')
     parser.add_argument('--policy', default='active', choices=POLICIES)
     parser.add_argument('--seed', type=int, default=1,
                         help="start pose (seed %% 10 of the world's starts) and noise seeds")
@@ -356,8 +359,12 @@ def main(argv: list[str] | None = None) -> int:
 
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    world = world_for(args.world, args.seed, args.pilaster_spacing, args.imu_noise_scale,
-                      route=args.route)
+    if args.world_file:
+        world = json.loads(args.world_file.read_text(encoding='utf-8'))
+        world.setdefault('route', [])
+    else:
+        world = world_for(args.world, args.seed, args.pilaster_spacing, args.imu_noise_scale,
+                          route=args.route)
     route_path = densify(world['route']) if args.route else []
     world_file = out / 'world.json'
     world_file.write_text(json.dumps(world, indent=1) + '\n', encoding='utf-8')

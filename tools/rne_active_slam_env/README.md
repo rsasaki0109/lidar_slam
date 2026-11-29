@@ -35,3 +35,27 @@ true pose at each point's own time, all land on the world's surfaces; with one p
 whole frame (no deskew) 80-88 % do while turning at 0.8 rad/s. On these scans RKO-LIO's car and
 handheld-outdoor presets slide 1-2 m along a corridor when the robot stops and turns in place;
 the indoor (walking) preset does not, so it is the default here.
+
+## Exploring a 3D Gaussian Splatting scene
+
+`splat_world.py` turns a Gaussian-splat scene (an RNE `*.rne.splat.toml` manifest) into a world
+for the simulator: opaque splats at wall height become a shell of boxes, floor splats the free
+area. The robot then explores the real room layout with the simulated Mid-360, and
+`render_splat_run.py` renders the run photoreal from the splats (`rne_splat_render`, RNE's
+renderer; on a machine without a GPU it runs on Mesa's lavapipe) with the scan, the path, the
+robot and the scans so far drawn over it.
+
+```bash
+cargo build --release --manifest-path tools/rne_active_slam_env/Cargo.toml --bin rne_splat_render
+python3 tools/rne_active_slam_env/splat_world.py SCENE.rne.splat.toml --out /tmp/world.json
+python3 tools/rne_active_slam_env/run_closed_loop.py --world-file /tmp/world.json --world ring \
+  --policy frontier_info --speed 0.4 --inflation-radius 0.45 --out /tmp/splat_run \
+  --rko-param tools/rne_active_slam_env/rko_lio_mid360_walking_translation_prior.yaml
+python3 tools/rne_active_slam_env/render_splat_run.py /tmp/splat_run \
+  --manifest SCENE.rne.splat.toml --out /tmp/splat_run.gif
+```
+
+`lidarslam/images/active_exploration_3dgs_drjohnson.{gif,mp4}`: RobotNativeEngine's Dr Johnson
+scene, a real indoor capture from the Voxel51 Gaussian Splatting dataset (author Paula Ramos,
+Apache-2.0; RNE keeps every fourth Gaussian). Exploration done in 31 s, 8 m driven, 81 % of the
+free area seen, final map error 0.011 m. The splat units are taken as metres.
