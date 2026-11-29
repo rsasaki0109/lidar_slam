@@ -72,6 +72,8 @@ directory, so the robots must share one file system (not a network share without
 
 Robots on their own computers share a store through a map server:
 
+![Three robots sharing a store through the map server](assets/images/long_term_map_server_robots.gif)
+
 ```bash
 python -m lidarslam serve STORE --host 0.0.0.0 --port 8770      # on the server
 
