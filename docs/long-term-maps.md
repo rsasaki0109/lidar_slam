@@ -89,10 +89,11 @@ can be reviewed and edited, by a person or an agent, before it is used:
   did not anchor in real time, and 2012-02-12 anchored only at the end of its first 17 s visit.
   The search itself is fast enough at the shipped Scan Context gate (the median search takes
   0.05-2.3 s per session in real time).
-- **Shown on one site only.** On a second site (Oxford Spires, handheld), one of three updates
-  was refused by the height check and a committed one, with too little overlap to be corrected,
-  is 0.4 m off in height ([the check](roadmap/long-term-mapping-2026-11.md)).
-- **A place on two levels confuses the height check.** The check compares a submap with the
-  median stored height near it in plan view, so where the store has passed both under and over a
-  place, a session on one level can be refused (Oxford Spires, Christ Church 03), and the height
-  fits are pulled towards the other level.
+- **A second site.** On Oxford Spires (handheld), with stacked levels kept apart, the six Christ
+  Church sessions went into one store with a height consistency of 0.11-0.16 m each; at the
+  Bodleian Library the second session overlapped the first too little to be corrected and is
+  0.4 m off in height ([the checks](roadmap/long-term-mapping-2026-11.md)).
+- **Stacked levels.** Where the store has passed both under and over a place, the height check
+  and fits compare with the nearest stored level (heights more than 2 m apart), so a session that
+  drifts by about a floor height onto another level would be taken as on it. Comparing with the
+  median of both levels had refused a session on the upper one (Oxford Spires, Christ Church 03).

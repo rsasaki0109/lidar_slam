@@ -2587,3 +2587,121 @@ of the session on the store (median difference 0.00 m before the fits). No NCLT 
 refused, and whether its overlaps have stacked places was not checked. A comparison that keeps
 levels apart (the nearest stored height, or a 3D neighbourhood) is the candidate fix; it is not
 made here, and it would be checked on data this diagnosis has not used.
+
+### Does the kept map localize later drives better than the first map? (preregistered 2026-11-29, before the run)
+
+The long-term store has been checked for whether sessions anchor, agree in height and remove what
+has gone. Its purpose is that a later drive can localize in the map. This asks, on NCLT, whether
+a later drive localizes better in the map the store had kept up to then than in the first map.
+No ground truth is read.
+
+- **Maps** (store E, `stores/lifelong_trace`, 20 sessions): for each session k = 2..19,
+  A is session 0000 (2012-01-15) alone, and B is sessions 0000..k-1 as the store exported them
+  before session k was added: their points less the removals their own change evidence decided.
+  Session k is in neither. Both are downsampled to 0.2 m voxels.
+- **Scans:** session k's submaps within 5 m (XY) of a submap position of 0000, so that A covers
+  them, at their store poses, downsampled to 0.5 m voxels.
+- **Registration** (`lifelong/localization/`, PCL NDT built from `ndt_eval.cpp`): resolution
+  2.0 m, step 0.1, 30 iterations as Autoware's defaults, transformation epsilon 0.001 (at
+  Autoware's 0.01 PCL's NDT stops after one iteration; chosen on k = 1, where B is A, which is not
+  scored). Each scan starts from its store pose perturbed by a fixed draw (x and y uniform in
+  ±1 m, yaw in ±5°, seed k), the same for A and B.
+- **Per scan:** the inlier fraction, the share of scan points within 0.3 m of a map point at the
+  NDT result. **Per session:** the median over its scans. Sessions with fewer than 20 scans are
+  left out.
+- **Rule:** the kept map **localizes later drives better** when both of the following hold:
+  - (a) B's median inlier fraction is higher than A's in at least 75% of the scored sessions;
+  - (b) the median over the scored sessions of B's minus A's median is at least 0.05.
+  Anything else does not hold, and the result is reported whatever it is.
+- **Reported alongside:** the share of scans with an inlier fraction below 0.5 for A and B; the
+  NDT transformation probability; B minus A against the days since 2012-01-15; the distance of
+  the NDT result from the store pose. That distance is not ruled on: the store poses were fitted
+  to the stored sessions, with height corrections.
+- **What it cannot tell apart:** B holds more sessions than A, so it covers more and is denser
+  as well as newer. A gain says the kept map serves later drives better, not why.
+
+### Height comparison that keeps stacked levels apart (preregistered 2026-11-29, before the run)
+
+Christ Church 03 was refused because the height check compared it with the median of two
+levels. `lidarslam.height_check.HeightReference` now splits the stored heights near a position
+where they are more than 2.0 m apart (`LEVEL_GAP_M`), keeps the levels with at least three
+positions, and compares with the median of the level nearest the position. Where there is one
+level, nothing changes. The tilt fit, the height profile and the height check all use it. A
+session that drifts by about a floor height onto another level would now be taken as on it.
+
+The installed release does not have the change, so the runs use the installed package with the
+repository's `height_check.py` (`oxford/with_module.py`).
+
+- **No harm on NCLT:** `lifelong/consistency_score.py` on store E (20 sessions, poses unchanged),
+  with the median as before and with the levels.
+- **Christ Church** (`oxford/levels_chain.sh`): a copy of the Christ Church store (01 and 02,
+  without the refused 03) gets 03, 04, 05 and 06 in order, with the live defaults and
+  `--relocalize-anywhere --detect-changes`, as in the second-site check. 04, 05 and 06 have
+  never been run into this store. 03 is the session the change was made for, so it is reported
+  and not scored.
+- **Rule:** the change **holds** when all of the following hold:
+  - (a) on NCLT, every session with at least 20 compared submaps changes its height consistency
+    (95th percentile of |dz| against the other sessions) by at most 0.02 m;
+  - (b) Christ Church 04, 05 and 06 each anchor and are committed;
+  - (c) in the new Christ Church store, every session with at least 20 compared submaps has a
+    height consistency of at most 0.30 m;
+  - (d) the new Christ Church store exports.
+  Anything else does not hold, and the result is reported whatever it is, with 03, the
+  corrections, wall time and peak memory.
+
+**Result of the localization check (2026-11-29): holds.** In all 18 scored sessions (2012-02-02
+to 2013-02-23) the kept map B gives a higher median inlier fraction than the first map A (rule:
+at least 75%), and the median difference is +0.105 (rule: at least 0.05).
+`lifelong/localization/localization.jsonl` has every scan.
+
+| Session | Scans | Inlier fraction A → B | Scans below 0.5, A → B | NDT probability A → B |
+| --- | --- | --- | --- | --- |
+| 2012-02-02 | 335 | 0.902 → 0.952 | 2.4% → 0.9% | 5.86 → 6.63 |
+| 2012-03-31 | 137 | 0.851 → 0.979 | 22.6% → 5.8% | 5.56 → 6.95 |
+| 2012-06-15 | 175 | 0.832 → 0.981 | 3.4% → 0.0% | 5.62 → 7.63 |
+| 2012-08-04 | 192 | 0.765 → 0.983 | 4.7% → 0.0% | 5.58 → 7.61 |
+| 2012-09-28 | 222 | 0.758 → 0.984 | 5.4% → 0.0% | 5.46 → 7.61 |
+| 2012-12-01 | 170 | 0.905 → 0.995 | 1.2% → 0.0% | 5.96 → 7.92 |
+| 2013-02-23 | 104 | 0.897 → 0.983 | 2.9% → 0.0% | 5.65 → 7.65 |
+
+(Seven of the 18 rows; the others lie between them.)
+
+- **The first map ages with the seasons.** A's median falls from 0.90 in winter 2012 to 0.76 in
+  August and September and comes back to about 0.90 by December and February: the first map was
+  made in January. B stays between 0.95 and 0.996 all year.
+- Scans below 0.5 with A, a rough share of failed localizations: 1.2-6.1% in most sessions,
+  22.6% in 2012-03-31. With B: 0.9% for 2012-02-02, 5.8% for 2012-03-31, and none in the other 16.
+- The distance of the NDT result from the store pose is not lower with B in every session (median
+  0.12-0.68 m with B, 0.19-0.86 m with A). It was not ruled on.
+- As preregistered, B has more sessions than A, so it covers more and is denser. A denser map
+  has more points within 0.3 m of a scan. The seasonal fall and recovery of A's fraction point
+  to the map getting old, not only to density, but the check does not separate the two.
+
+**The freshness of the kept map** (`lifelong/freshness/`, from the same store; the share of the
+map's 0.5 m cells last observed more than N days before the date). On 2013-02-23, after the last
+session, 54% of the map's 37,000 m² had been observed in the last 30 days and 7.1% not in the
+last 180 days. The first map alone would have been 405 days old everywhere.
+
+![Freshness of the kept NCLT map](../assets/images/long_term_freshness_nclt.gif)
+
+**Result of the level-aware comparison (2026-11-29): holds.** `lifelong/consistency_median.jsonl`,
+`lifelong/consistency_levels.jsonl`, `oxford/christ_church_levels/`.
+
+- (a) On NCLT store E, no session's height consistency changed (0.000 m in all 20): its overlaps
+  have no stacked levels 2 m apart.
+- (b) Christ Church 04, 05 and 06 anchored and were committed, and so was 03.
+- (c) Every session of the new Christ Church store has at least 20 compared submaps and a height
+  consistency of 0.108-0.159 m (scored with the levels).
+- (d) The store exports.
+
+| Update | Anchor (s after start) | Tilt (roll, pitch, offset) | Profile (max offset) | Height check (compared, p95) | Removed voxels | Wall / data | Peak memory |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 03 (not scored) | 3 | 0.5°, 0.5°, -0.01 m | 0.05 m | 42, 0.15 m | 87,588 | 335 s / 312 s | 1.7 GiB |
+| 04 | 47 | -0.5°, -0.25°, -0.32 m | 0.06 m | 102, 0.15 m | 559,942 | 1761 s / 599 s | 2.8 GiB |
+| 05 (two days later) | 16 | 0.5°, 0.25°, -0.09 m | 0.98 m | 272, 0.13 m | 363,861 | 2027 s / 800 s | 3.4 GiB |
+| 06 (two days later) | 59 | -0.5°, -0.5°, -0.07 m | 0.32 m | 402, 0.14 m | 1,447,240 | 2397 s / 1044 s | 4.1 GiB |
+
+03, refused before at 3.48 m, now goes in with a 0.5° tilt where the median had pulled it to
+-4.0° (the edge of the search), and its p95 is 0.15 m. The first run stopped at the two-hour
+limit of the session's background jobs during 06's conversion; 06 was run again from the start,
+with 03-05 kept. The level-aware comparison is in the repository, not yet in a release.
