@@ -1613,6 +1613,68 @@ before building a policy on top of it. Runs: frontier_info, eval_config,
 tunnel_loop and long_tunnels s1-3, ladder_tunnels s101-110; analysis via
 diagnose_map_error.py `edge_sigma_err_spearman`.
 
+### Where the bad maps break (diagnosis, 2026-11-29)
+
+Exploratory analysis of the 16 arm-A runs above, not a pre-registered test.
+
+**The three bad maps.** These are ladder_tunnels s106 (ATE 1.30 m), s108 (0.82 m) and s109
+(2.06 m). The other 13 runs are all ≤ 0.22 m. The three bad runs are also the only runs with
+collisions (12, 6 and 13), but the collisions come after the error, not before. At each
+collision the live position error was already 1.0–4.7 m, and the robot was backing into a
+wall it had mislocated.
+
+**The error is raw odometry slipping along the corridor axis.** In s109 the RKO-LIO odometry
+error went from 0.36 m to 4.5 m in four seconds (t = 400–404 s), along the direction of
+travel. Over the same four seconds the degeneracy diagnostics were constant: 2 non-observable
+directions, as on most scans. They did not mark the moment.
+
+**Every large slip is in the sensor's axial blind zone.** A large slip means the odometry
+error jumping by more than 0.3 m within one second. There were 30 across the 16 runs. The
+blind zone is defined as follows: along the corridor axis, no surface wider than 1 m within
+70 m (the Mid-360 range) in either direction. Pilasters do not count.
+
+| | time | large slips | per 100 s |
+|---|---|---|---|
+| in the blind zone | 2652 s (20 %) | 30 | 1.13 |
+| elsewhere | 10254 s | 0 | 0 |
+
+The 70 m threshold is the sensor's specified range, not fitted. At 100 m the blind zone
+vanishes in these worlds.
+
+In ladder_tunnels the blind zone is the middle of the 60–110 m stretch of both tunnels. The
+120–170 stretch has the same 50 m between features and as much traversal time (858 s versus
+960 s), but no slips: the tunnel's end wall at x = 200 is in range from there. Pilasters at
+13–30 m (0.3 × 0.2 m, seen at grazing incidence) are not enough to hold the axis.
+
+Slip rate inside the zone by motion:
+
+| motion | per 100 s | time |
+|---|---|---|
+| straight | 0.85 | 2128 s |
+| curving | 2.90 | 345 s |
+| turning in place | 1.20 | 166 s |
+
+The counts are small (18, 10 and 2 slips).
+
+**Why loops do not repair it.** All loop closures form near junctions, and none spans the blind
+zone, because scan matching there is as unconstrained as the odometry. A slip is therefore
+carried by the one odometry edge that crosses the zone. With constant edge information, that
+edge is trusted like any other. In s108 the map ends up in two rigid blocks offset by about
+1.7 m along x, joined through the slipped crossing at the start of the run.
+
+**What this means.**
+- Accuracy failures in these worlds are not spread across the run. They are a few discrete
+  events at places the robot's own map can predict: an axial raycast against the occupancy
+  map, compared with the sensor range.
+- RKO-LIO's per-scan degeneracy flag, on about 86 % of scans, does not single these places out.
+- The predictor is geometric and available before the robot enters the zone. An active policy
+  or the backend can therefore act on it:
+  - the policy can avoid curving, stopping and starting inside the zone, and cross each zone as
+    few times as possible;
+  - the backend can down-weight the odometry edge that crosses a zone.
+
+Reproduce with `tools/rne_active_slam_env/diagnose_axial_blind_zone.py 'RUNS/*'`.
+
 ### To build before the runs
 
 `--seed` in the harness (start pose and noise seeds), the two holdout worlds, the final-map ATE
