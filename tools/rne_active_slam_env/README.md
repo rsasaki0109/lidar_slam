@@ -78,12 +78,16 @@ The robot is RNE's LeKiwi asset, vendored from SIGRobotics-UIUC/LeKiwi (Apache-2
 The layout follows RNE's visual active SLAM GIF.
 
 - **Left:** the last second of Mid-360 returns from the Gaussians, seen from behind and above
-  the robot, with the ceiling cut away and colour by height. The robot is a Unitree Go2 drawn
-  from its URDF (`urdf_points.py`: forward kinematics and the STL meshes as shaded points in the
-  same depth buffer), trotting with the commanded motion. The Mid-360 sits on a mount on its
-  back at the simulator's sensor height. The Go2 model comes from `unitreerobotics/unitree_ros`
-  (BSD-3-Clause), as vendored in RNE's `assets/robots/go2_description`. `--robot marker`
-  draws a disc instead.
+  the robot, with the ceiling cut away and colour by height, over a 1 m floor grid.
+  - The robot is a Clearpath Jackal drawn from its URDF:
+    `robots/jackal_description/jackal_mid360.urdf`, with the upstream meshes, BSD-3-Clause,
+    see its `PROVENANCE.md`.
+  - The Mid-360 sits on a tower at the simulator's 0.5 m sensor height.
+  - The wheels turn with the commanded motion.
+  - `urdf_points.py` computes the forward kinematics and samples the meshes as shaded points in
+    the scan's depth buffer.
+  - `--robot go2` draws a Unitree Go2 instead (RNE's `go2_description`), and `--robot marker`
+    draws a disc.
 - **Right:** the explorer's grid as the robot holds it, with:
   - frontiers in orange, the chosen goal in pink and the path in yellow;
   - the scans accumulated at the estimated poses in cyan;

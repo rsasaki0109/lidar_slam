@@ -34,9 +34,10 @@ parser.add_argument('--ms', type=int, default=120)
 parser.add_argument('--accumulate', type=int, default=10, help='scans shown on the left')
 parser.add_argument('--hold', type=int, default=14, help='frames held at the end')
 parser.add_argument('--margin', type=float, default=0.8)
-parser.add_argument('--robot', choices=('go2', 'marker'), default='go2',
-                    help="go2: Unitree Go2 from its URDF (RNE's go2_description, "
-                    'BSD-3-Clause) with the Mid-360 on a mount at the sensor; marker: a disc')
+parser.add_argument('--robot', choices=('jackal', 'go2', 'marker'), default='jackal',
+                    help='jackal: Clearpath Jackal from its URDF (robots/jackal_description, '
+                    'BSD-3-Clause) with the Mid-360 on a tower; go2: Unitree Go2 (RNE\'s '
+                    'go2_description); marker: a disc')
 parser.add_argument('--robot-dir', type=Path,
                     help='go2_description directory (default: the RNE checkout cargo uses)')
 args = parser.parse_args()
@@ -83,7 +84,12 @@ def scan(frame: int) -> np.ndarray:
 # ------------------------------------------------------------------ the robot model
 
 ROBOT = None
-if args.robot == 'go2':
+JACKAL_WHEEL_R, JACKAL_TRACK = 0.098, 0.37559
+if args.robot == 'jackal':
+    from urdf_points import UrdfPoints
+    jackal_dir = Path(__file__).resolve().parent / 'robots' / 'jackal_description'
+    ROBOT = UrdfPoints(jackal_dir / 'jackal_mid360.urdf', jackal_dir, spacing=0.006)
+elif args.robot == 'go2':
     from urdf_points import GO2_STAND_HEIGHT, UrdfPoints, go2_trot
     robot_dir = args.robot_dir or Path(sorted(glob.glob(
         str(Path.home() / '.cargo/git/checkouts/robotnativeengine-*/*/assets/robots/'
@@ -120,12 +126,21 @@ def mount_points() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return np.concatenate(pts), np.concatenate(nrm), np.array(np.concatenate(col), float)
 
 
-MOUNT = mount_points() if ROBOT is not None else None
-gait = {'phase': 0.0}
+MOUNT = mount_points() if args.robot == 'go2' else None
+gait = {'phase': 0.0, 'left': 0.0, 'right': 0.0}
 
 
 def robot_points(st: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Go2 and its Mid-360 in the sensor frame, trotting with the commanded motion."""
+    """The robot and its Mid-360 in the sensor frame, moving with the commanded motion."""
+    if args.robot == 'jackal':
+        v, w = st.get('v') or 0.0, st.get('w') or 0.0
+        gait['left'] += (v - w * JACKAL_TRACK / 2) / JACKAL_WHEEL_R * 0.1
+        gait['right'] += (v + w * JACKAL_TRACK / 2) / JACKAL_WHEEL_R * 0.1
+        base = np.eye(4)
+        base[2, 3] = -0.4365  # base_link below the Mid-360 (jackal_mid360.urdf)
+        return ROBOT.points({'front_left_wheel': gait['left'], 'rear_left_wheel': gait['left'],
+                             'front_right_wheel': gait['right'],
+                             'rear_right_wheel': gait['right']}, base)
     moving = abs(st.get('v') or 0.0) > 0.02 or abs(st.get('w') or 0.0) > 0.05
     gait['phase'] += (abs(st.get('v') or 0.0) / 0.22 + abs(st.get('w') or 0.0) * 1.2) * \
         math.pi * 0.1
@@ -186,7 +201,7 @@ def lidar_view(st: dict, history: list[dict]) -> Image.Image:
         light /= np.linalg.norm(light)
         view = np.stack([-(rp[:, 0] + CAM_BACK), -rp[:, 1], CAM_UP - rp[:, 2]], 1)
         facing = np.sign(np.sum(rn * view, 1))  # STL normals may point either way
-        shade = 0.35 + 0.65 * np.clip(np.sum(rn * light, 1) * np.where(facing < 0, -1, 1),
+        shade = 0.55 + 0.75 * np.clip(np.sum(rn * light, 1) * np.where(facing < 0, -1, 1),
                                        0, 1)
         rcx, rcz = rp[:, 0] + CAM_BACK, rp[:, 2] - CAM_UP
         rd = cp * rcx - sp * rcz
@@ -201,10 +216,33 @@ def lidar_view(st: dict, history: list[dict]) -> Image.Image:
     img = np.zeros((PH, PW, 3), np.uint8)
     grad = np.linspace(10, 22, PH).astype(np.uint8)[:, None]
     img[:] = np.stack([grad, grad, grad + 4], 2)
+    # A faint 1 m floor grid, fixed in the odometry frame: it shows the robot moving.
+    gx, gy, gyaw = pose
+    cg, sg = math.cos(gyaw), math.sin(gyaw)
+    grid_img = Image.fromarray(img)
+    gd = ImageDraw.Draw(grid_img)
+    for k in range(-10, 11):
+        for horiz in (True, False):
+            t = np.linspace(-10, 10, 81)
+            wx = (math.floor(gx) + k) * np.ones_like(t) if horiz else math.floor(gx) + t
+            wy = math.floor(gy) + t if horiz else (math.floor(gy) + k) * np.ones_like(t)
+            dx, dy = wx - gx, wy - gy
+            q = view_yaw(np.stack([cg * dx + sg * dy, -sg * dx + cg * dy,
+                                   np.full_like(t, -SENSOR_HEIGHT_M)], 1))
+            qcx, qcz = q[:, 0] + CAM_BACK, q[:, 2] - CAM_UP
+            qd = cp * qcx - sp * qcz
+            keep = qd > 0.3
+            if keep.sum() < 2:
+                continue
+            qu = PW / 2 - FOCAL * q[keep, 1] / qd[keep]
+            qv = PH / 2 - FOCAL * (sp * qcx[keep] + cp * qcz[keep]) / qd[keep]
+            gd.line(list(zip(qu, qv)), fill=(34, 37, 47), width=1)
+    img = np.asarray(grid_img).copy()
     if ROBOT is not None:  # a soft shadow on the floor under the robot
         a = np.linspace(0, math.tau, 40)
         for k, alpha in ((1.0, 40), (0.75, 60), (0.5, 80)):
-            fx, fy = 0.36 * k * np.cos(a) - 0.02, 0.2 * k * np.sin(a)
+            rx_, ry_ = (0.33, 0.28) if args.robot == 'jackal' else (0.36, 0.2)
+            fx, fy = rx_ * k * np.cos(a) - 0.02, ry_ * k * np.sin(a)
             fz = np.full_like(a, -SENSOR_HEIGHT_M)
             f3 = view_yaw(np.stack([fx, fy, fz], 1))
             fx, fy = f3[:, 0], f3[:, 1]
