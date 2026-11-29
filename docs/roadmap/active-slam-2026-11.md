@@ -1575,6 +1575,44 @@ coupling is needed. Development worlds only; no holdout is used.
   No signal -> the loosely coupled interface does not carry it, and a tighter LiDAR-IMU
   coupling (or degeneracy handled inside the LIO) is the next thing to examine.
 
+### Does the backend know where the odometry is weak? Result (2026-11-29)
+
+**Fail.** Weighting the adjacent edges by RKO-LIO's covariance does not make
+the backend's edge uncertainty track the actual odometry error. The weighted
+σ points the wrong way slightly more often than the right way.
+
+Validity check: passed. Diagnostics were present on 99.99 % of the 128,958
+scans in arm B. 86 % of scans had at least one degenerate or non-observable
+direction (34 % non-observable).
+
+| | A (constant edges) | B (covariance-weighted) |
+|---|---|---|
+| median per-run edge σ–error Spearman | 0 (constant σ, all ties) | **−0.107** |
+| pairs B > A | | 6 / 16 (rule: ≥ 11) |
+| median final-map ATE | 0.0903 m | 0.0905 m (+0.2 %) |
+| median per-pose sigma_err_spearman | 0.193 | 0.188 |
+| diverged runs | 0 | 0 |
+
+Per run, B's edge Spearman ranged from −0.28 (long_tunnels s1) to +0.14
+(ladder s105). 10 of 16 runs were negative. Map accuracy and the per-pose
+uncertainty ranking did not move: the weighting reshapes the information
+matrix, but loop closures dominate the final graph.
+
+Reading: the directions RKO-LIO flags as weak are flagged on most scans,
+including segments whose odometry was fine. In this simulator the IMU-coupled
+odometry carries the robot through the geometrically degenerate stretches, so
+"degenerate in the scan-matching Hessian" is not "large error in the
+odometry". Passing a better covariance through a loosely coupled interface
+does not supply the missing information. The covariance itself is not
+predictive here.
+
+Then, per the rule: do not feed the weighted σ to the active policy. Look at
+tighter coupling, meaning a covariance that reflects the fused LiDAR+IMU
+estimate (the filter's own posterior) rather than the LiDAR-only Hessian,
+before building a policy on top of it. Runs: frontier_info, eval_config,
+tunnel_loop and long_tunnels s1-3, ladder_tunnels s101-110; analysis via
+diagnose_map_error.py `edge_sigma_err_spearman`.
+
 ### To build before the runs
 
 `--seed` in the harness (start pose and noise seeds), the two holdout worlds, the final-map ATE
