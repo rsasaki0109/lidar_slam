@@ -43,6 +43,10 @@ sets:
     # the fourth holdout's world, spent (roadmap "Fourth holdout: result"); development now
     worlds: [ladder_tunnels]
     seeds: [101, 102, 103, 104, 105, 106, 107, 108, 109, 110]
+  ladder2:
+    # the same world and starts with new noise seeds (seed % 10 picks the start), for power
+    worlds: [ladder_tunnels]
+    seeds: [111, 112, 113, 114, 115, 116, 117, 118, 119, 120]
   holdout:
     # none yet: the fourth was run once; a fifth needs new worlds, built and approved first
     worlds: []

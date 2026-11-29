@@ -1728,6 +1728,59 @@ Candidate next comparison, with the rule to be written first:
 - **Backend**: blind-zone axis down-weighting, on everywhere.
 - **Policy**: after a blind crossing, a revisit goal that closes a loop around the crossed
   stretch.
+### Closing a loop around a blind crossing. Rule (written before its runs, 2026-11-29)
+
+**Question.** On top of the backend's blind-zone down-weighting, does returning after a blind
+crossing to close a loop around it reduce broken maps?
+
+**Implementation** (`tools/rne_active_slam_env/blind_zone.py`, commits ea416e9 and 53e04dc).
+Both parts read the blind zone from the robot's own exploration grid (70 m axial raycast).
+- `--blind-weighting`: inside the zone, the odometry covariance sent to the backend is weak
+  along the corridor axis only, and `use_degeneracy_covariance_weighting` scales that
+  direction's adjacent-edge information by 0.01. Outside the zone the covariance is isotropic,
+  so edges are unchanged. RKO-LIO's own covariance is not used.
+- `--blind-loop-policy`: after a crossing of at least 10 m, plan a route back to a point 5 m
+  before the entry. The route avoids the crossed stretch (except 5 m at each end) and is at
+  most 400 m. The policy takes this route as soon as it exists, with up to 5 attempts without
+  progress. Crossings made on a loop route are not queued, nor are stretches already looped.
+- The smoke runs used ladder s108 only, to check that the policy engages and does not loop
+  forever. In the last smoke run ATE was 0.87 m against 0.82 m for the baseline. That run
+  does not count.
+
+**Runs.** `frontier_info`, eval_config otherwise, `--degeneracy-csv` off.
+- Worlds: tunnels (tunnel_loop and long_tunnels, s1-3), ladder (s101-110) and the new ladder2
+  (ladder_tunnels s111-120: same starts, new noise). 26 runs per arm.
+- Arm B: `--blind-weighting`.
+- Arm C: `--blind-weighting --blind-loop-policy`.
+- Arm A (reference, flags off): reuse the 16 arm-A runs of the covariance comparison (a rerun
+  of ladder s101 on the new harness reproduced them exactly) and run ladder2.
+
+**Validity** (otherwise the comparison is void):
+1. The grid's blind flag agrees with the true-geometry flag (the diagnosis's definition) on at
+   least 80 % of frames, pooled over arm B.
+2. Arm C sets at least one loop goal in at least half of its 20 ladder runs.
+3. Every ladder run of B and C sends at least one blind-weighted odometry message.
+
+**Primary.** A broken map is final-map ATE above 0.5 m, or a diverged run. **Pass** needs both:
+- C has at least 2 fewer broken maps than B, out of 26;
+- C's mean ATE over the 26 runs is lower than B's.
+
+**Guards** (failing any one fails the comparison):
+- the median of C/B per-run ATE ratios is at most 1.05 (typical maps are not made worse);
+- median time to 90 % coverage is at most 1.25 × B's;
+- median final coverage is not more than 0.02 below B's.
+
+**Reported:**
+- collisions per arm;
+- for each arm, the share of blind crossings bracketed by a loop edge;
+- B vs A: broken maps and median ATE, the backend part alone (secondary, no verdict).
+
+**Then:**
+- pass: the policy and the weighting become the frontier_info configuration for the tunnel
+  worlds, and a holdout run needs new worlds;
+- fail: report which part failed (no loop goals, loops that do not form, or loops that do not
+  repair the slip).
+
 ### To build before the runs
 
 `--seed` in the harness (start pose and noise seeds), the two holdout worlds, the final-map ATE
