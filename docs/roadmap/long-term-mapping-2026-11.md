@@ -2755,6 +2755,6 @@ the concurrent store's `store.json`).
 | 2012-11-17 | 3.5 | 1,187,830 / 1,316,451 | 426 s / 306 s | 3.8 GiB / 4.2 GiB |
 
 The three at once took 520 s, one after another 984 s, on 4 cores. In order, 2012-11-16 and
-2012-11-17 also traced their scans through the robots before them and removed 7% and 10% more;
+2012-11-17 also traced their scans through the robots before them and removed 8% and 11% more;
 at once they did not see each other, so what one robot saw gone in another's fresh points is
 left for a later session.
