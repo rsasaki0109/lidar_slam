@@ -2587,3 +2587,35 @@ of the session on the store (median difference 0.00 m before the fits). No NCLT 
 refused, and whether its overlaps have stacked places was not checked. A comparison that keeps
 levels apart (the nearest stored height, or a 3D neighbourhood) is the candidate fix; it is not
 made here, and it would be checked on data this diagnosis has not used.
+
+### Does the kept map localize later drives better than the first map? (preregistered 2026-11-29, before the run)
+
+The long-term store has been checked for whether sessions anchor, agree in height and remove what
+has gone. Its purpose is that a later drive can localize in the map. This asks, on NCLT, whether
+a later drive localizes better in the map the store had kept up to then than in the first map.
+No ground truth is read.
+
+- **Maps** (store E, `stores/lifelong_trace`, 20 sessions): for each session k = 2..19,
+  A is session 0000 (2012-01-15) alone, and B is sessions 0000..k-1 as the store exported them
+  before session k was added: their points less the removals their own change evidence decided.
+  Session k is in neither. Both are downsampled to 0.2 m voxels.
+- **Scans:** session k's submaps within 5 m (XY) of a submap position of 0000, so that A covers
+  them, at their store poses, downsampled to 0.5 m voxels.
+- **Registration** (`lifelong/localization/`, PCL NDT built from `ndt_eval.cpp`): resolution
+  2.0 m, step 0.1, 30 iterations as Autoware's defaults, transformation epsilon 0.001 (at
+  Autoware's 0.01 PCL's NDT stops after one iteration; chosen on k = 1, where B is A, which is not
+  scored). Each scan starts from its store pose perturbed by a fixed draw (x and y uniform in
+  ±1 m, yaw in ±5°, seed k), the same for A and B.
+- **Per scan:** the inlier fraction, the share of scan points within 0.3 m of a map point at the
+  NDT result. **Per session:** the median over its scans. Sessions with fewer than 20 scans are
+  left out.
+- **Rule:** the kept map **localizes later drives better** when both of the following hold:
+  - (a) B's median inlier fraction is higher than A's in at least 75% of the scored sessions;
+  - (b) the median over the scored sessions of B's minus A's median is at least 0.05.
+  Anything else does not hold, and the result is reported whatever it is.
+- **Reported alongside:** the share of scans with an inlier fraction below 0.5 for A and B; the
+  NDT transformation probability; B minus A against the days since 2012-01-15; the distance of
+  the NDT result from the store pose. That distance is not ruled on: the store poses were fitted
+  to the stored sessions, with height corrections.
+- **What it cannot tell apart:** B holds more sessions than A, so it covers more and is denser
+  as well as newer. A gain says the kept map serves later drives better, not why.
