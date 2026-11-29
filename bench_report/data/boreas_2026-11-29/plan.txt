@@ -57,11 +57,17 @@ Record
       wall 62.6 min for 23.5 min of data, peak RSS 1.83 GB.
     boreas-2021-04-29-15-55 (Rain):    ATE 11.34 m over 7945 m, KITTI 0.400 % / 0.141 deg/100 m, scale 0.99969,
       wall 42.6 min for 17.9 min, peak RSS 1.27 GB.
-    boreas-2021-04-08-12-44 (Sun):     running.
+    boreas-2021-04-08-12-44 (Sun):     ATE  9.70 m over 7954 m, KITTI 0.462 % / 0.156 deg/100 m, scale 0.99963,
+      wall 33.3 min for 15.3 min, peak RSS 1.25 GB.
   Scan clutter (p11_boreas_scan_stats.py, every 50th frame; scan_stats/*.csv): returns at 2.5..15 m alone or with one
     other in their 0.5 m voxel, per frame, median (95th percentile), share of the 2.5..15 m returns, median intensity:
       Snowing 4231 (6417), 6.9 %, intensity 0
       Rain     496 (1164), 1.5 %, intensity 2
       Sun      549 (1093), 1.3 %, intensity 5
     Falling snow is visible as ~8x the isolated near returns at zero intensity (figures/bev_snow_rain_sun.png, frame
-    3000 of each); the rain drive shows no such clutter. Descriptive only; the weather reading waits for the Sun run.
+    3000 of each); the rain drive shows no such clutter.
+  Reading (as fixed above): Snowing 0.268 % = 0.58 x Sun, Rain 0.400 % = 0.87 x Sun; neither is above 1.25 x.
+    "No weather effect visible on one drive each." No candidate is proposed from phase A.
+    Not a claim that weather helps: the three drives differ in speed (mean 20 / 27 / 31 km/h over the same 7.9 km;
+    the snowfall drive is the slowest) and in traffic and season (leaves); one drive each cannot separate these.
+    Figures: figures/traj_snow_rain_sun.png (reference and SE(3)-aligned odometry), figures/bev_snow_rain_sun.png.
