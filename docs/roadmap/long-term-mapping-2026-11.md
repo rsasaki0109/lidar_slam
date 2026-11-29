@@ -2562,3 +2562,28 @@ So the long-term store does not hold at the second site as it is: the refusal ke
 disagreed in height out of the map, as it is meant to, but an update was lost, and both committed
 updates overlap their store too briefly for the height corrections, so Bodleian 02 is 0.4 m off.
 Bodleian 02 also anchored only 27 s before its end. Nothing was tuned after the run.
+
+**Why Christ Church 03 was refused (2026-11-29, after the result).** It was on two levels the
+height check cannot tell apart, not off in height. The check compares each submap with the median
+height of the stored submap positions within 1.5 m (XY). Where Christ Church 02 had passed both
+under a place and over it, about 3.9 m higher, that median falls on the level the session was
+not on. `oxford/height_levels.py` (`oxford/christ_church/height_levels_03.json`, the session's
+poses as corrected before the refusal; the animation is
+`oxford/render_height_levels_3d.py`, Oxford Spires data, CC BY-NC-SA 4.0):
+
+![Christ Church 03 on the upper level](../assets/images/long_term_two_levels_christ_church.gif)
+
+
+- 4 of the 44 compared submaps differ by more than 1.5 m from the median (3.95, 3.99, 3.76 and
+  1.85 m). Each is about 3.5 m up, where the stored heights within 1.5 m are two groups, -0.45 to
+  -0.31 m and 3.33 to 3.68 m, and each is within 0.09 m of the upper group.
+- Measured to the nearest stored height instead of the median, no submap differs by more than
+  1.5 m and the 95th percentile is 0.40 m, not 3.48 m. The session would have passed the check.
+- 11 of the 584 neighbourhoods of the stored submaps themselves span more than 2 m in height.
+
+The tilt and height-profile fits use the same median, so they were also fitted partly to the
+wrong level; the -4.0° roll is at the edge of the tilt search (±4°). The anchor itself places most
+of the session on the store (median difference 0.00 m before the fits). No NCLT session was
+refused, and whether its overlaps have stacked places was not checked. A comparison that keeps
+levels apart (the nearest stored height, or a 3D neighbourhood) is the candidate fix; it is not
+made here, and it would be checked on data this diagnosis has not used.
