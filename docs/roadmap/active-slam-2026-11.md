@@ -1539,6 +1539,42 @@ Reading:
   not lockstep; the harness saw 1.0-1.3 m raw on other seeds of this world. The ROS 2 runs are
   not deterministic, so a single run here says nothing about a policy.
 
+### Does the backend know where the odometry is weak? Rule (written before its runs, 2026-11-29)
+
+Why: the diagnosis above found the final graph's sigma uncorrelated with the error (rank
+correlation -0.05 / 0.07) and 74 % of the tunnels' squared error along the heading. The adjacent
+edges' information is a fixed tuning weight (`adjacent_edge_info_weight_trans/rot`, chi-square
+auto scale); RKO-LIO's per-scan Hessian covariance reaches the backend but only feeds the
+report-only degeneracy diagnostics. So the sigma an active policy acts on cannot know which
+stretch of the odometry was weakly constrained. Question: if the frontend's covariance shapes
+the adjacent edges (the existing `use_degeneracy_covariance_weighting`: information scaled by
+0.25 along DEGENERATE and 0.05 along NON_OBSERVABLE directions of the Phase-1 localizability
+categories), does the edges' uncertainty track where the odometry actually erred? This decides
+whether a loosely coupled stack can give an active policy a usable signal, or whether a tighter
+coupling is needed. Development worlds only; no holdout is used.
+
+- Runs: `frontier_info` (no revisits, so the route does not depend on sigma), `eval_config.yaml`
+  otherwise, worlds `tunnel_loop`, `long_tunnels` (seeds 1-3) and `ladder_tunnels` (seeds
+  101-110): 16 runs per arm. Arm A: as configured. Arm B: plus
+  `use_degeneracy_covariance_weighting: true` with its default scales. Both arms from the same
+  clean commit; `degeneracy_diagnostics_csv_path` on in both (report-only).
+- Validity check first (one 120 s run of `tunnel_loop` seed 1, arm B): at least half the scans
+  have `diagnostics_available`, and some are DEGENERATE or NON_OBSERVABLE. If not, the frontend
+  passes no direction information and the comparison is void: reported as such, not run.
+- Primary metric, per run: Spearman rank correlation, over consecutive submap pairs (k-1, k),
+  between the edge's predicted translation sigma (square root of the largest eigenvalue of the
+  translation block of the inverse of its 6x6 information in the final `pose_graph.g2o`) and
+  the odometry's actual error on that segment (2D norm of the raw trajectory's relative
+  translation, in submap k-1's frame, minus the truth's).
+- Signal exists if, in arm B, the median correlation is >= 0.3 and B's correlation exceeds A's
+  in >= 11 of the 16 paired runs.
+- Guard (reported, not part of the verdict on the signal): diverged runs per arm, median
+  final-map ATE (B more than 10 % above A means the weighting costs accuracy even if the signal
+  exists), the final-graph `sigma_err_spearman`, and the share of scans with diagnostics.
+- Then: signal exists -> the weighted sigma becomes the active policy's input (next rule).
+  No signal -> the loosely coupled interface does not carry it, and a tighter LiDAR-IMU
+  coupling (or degeneracy handled inside the LIO) is the next thing to examine.
+
 ### To build before the runs
 
 `--seed` in the harness (start pose and noise seeds), the two holdout worlds, the final-map ATE
