@@ -54,6 +54,9 @@ def run_one(config: dict[str, Any], world: str, seed: int, policy: str, out: Pat
         '--speed', str(config.get('speed', 0.7)),
         '--rko-param', str(ROOT / config['rko_param']),
         '--lidarslam-param', str(ROOT / config['lidarslam_param']),
+        *[f'--backend-param={k}={json.dumps(v)}'
+          for k, v in config.get('backend_params', {}).items()],
+        *(['--degeneracy-csv'] if config.get('degeneracy_csv') else []),
     ]
     out.mkdir(parents=True, exist_ok=True)
     with open(out / 'run.log', 'w', encoding='utf-8') as log:
@@ -157,11 +160,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--jobs', type=int, default=2)
     parser.add_argument('--frozen', action='store_true',
                         help='holdout: the configuration is frozen and committed')
+    parser.add_argument('--policies', nargs='+', help="override the config's policies")
+    parser.add_argument('--backend-param', action='append', default=[], metavar='KEY=VALUE',
+                        help='extra backend parameter (YAML value) for every run, repeatable')
+    parser.add_argument('--degeneracy-csv', action='store_true',
+                        help="write each run's per-scan degeneracy diagnostics (report-only)")
     args = parser.parse_args(argv)
 
     config_bytes = args.config.read_bytes()
     config = yaml.safe_load(config_bytes)
     provenance = {'config_sha256': hashlib.sha256(config_bytes).hexdigest()}
+    if args.policies:
+        config['policies'] = args.policies
+    for item in args.backend_param:
+        key, _, value = item.partition('=')
+        config.setdefault('backend_params', {})[key] = yaml.safe_load(value)
+    config['degeneracy_csv'] = config.get('degeneracy_csv') or args.degeneracy_csv
+    provenance['overrides'] = {'policies': args.policies, 'backend_params':
+                               config.get('backend_params', {}),
+                               'degeneracy_csv': config['degeneracy_csv']}
     commit = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], capture_output=True,
                             text=True, check=False).stdout.strip()
     dirty = subprocess.run(['git', '-C', str(ROOT), 'status', '--porcelain'],

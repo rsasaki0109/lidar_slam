@@ -30,6 +30,7 @@ import sys
 from typing import Any
 
 import numpy as np
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 ENV_BINARY = Path(__file__).resolve().parent / 'target' / 'release' / 'rne_active_slam_env'
@@ -350,6 +351,10 @@ def main(argv: list[str] | None = None) -> int:
                         'lidarslam_mid360_rko_graph_walking.yaml',
                         help='graph_based_slam parameters (the indoor preset, as the odometry; '
                         'the car preset only searches loops 100 m of travel apart)')
+    parser.add_argument('--degeneracy-csv', action='store_true',
+                        help='write the per-scan degeneracy diagnostics to OUT/degeneracy.csv')
+    parser.add_argument('--backend-param', action='append', default=[], metavar='KEY=VALUE',
+                        help='extra backend parameter (YAML value), repeatable')
     args = parser.parse_args(argv)
 
     from lidarslam import _core, backend
@@ -381,6 +386,11 @@ def main(argv: list[str] | None = None) -> int:
                                    args.revisit_release_sigma, args.uncertainty_weight,
                                    args.min_predicted_drop, args.absolute_gain,
                                    args.map_objective))
+    for item in args.backend_param:
+        key, _, value = item.partition('=')
+        graph[key] = yaml.safe_load(value)
+    if args.degeneracy_csv:
+        graph['degeneracy_diagnostics_csv_path'] = str(out / 'degeneracy.csv')
     if args.loop_min_translation_information_ratio > 0.0:
         graph['loop_min_translation_information_ratio'] = \
             args.loop_min_translation_information_ratio
