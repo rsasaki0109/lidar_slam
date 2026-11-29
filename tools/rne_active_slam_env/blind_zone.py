@@ -109,6 +109,7 @@ class BlindLoopPolicy:
         self.pending: list[dict[str, Any]] = []  # crossings waiting for a loop
         self.active: dict[str, Any] | None = None
         self.log: list[dict[str, Any]] = []
+        self.closed: list[list[tuple[float, float]]] = []  # stretches a loop went around
 
     def update(self, est: tuple[float, float], blind: bool, t: float) -> None:
         """Record the estimated position and close a crossing when the zone is left."""
@@ -122,7 +123,11 @@ class BlindLoopPolicy:
         if blind and self.entry is None:
             self.entry = i
         elif not blind and self.entry is not None:
-            if self.dist[i] - self.dist[self.entry] >= self.min_crossing:
+            if self.dist[i] - self.dist[self.entry] >= self.min_crossing and \
+                    self.active is not None:
+                # Crossed while driving a loop route: that route is the loop.
+                self.log.append({'event': 'crossing_on_loop', 't': t})
+            elif self.dist[i] - self.dist[self.entry] >= self.min_crossing:
                 back = self.dist[self.entry] - self.anchor_back
                 j = max(k for k in range(self.entry + 1) if self.dist[k] <= max(back, 0.0))
                 # Forbid only the stretch's middle: its ends meet the anchor and the exit.
@@ -130,10 +135,27 @@ class BlindLoopPolicy:
                 crossing = {'t': t, 'anchor': self.track[j], 'attempts': 0,
                             'stretch': [self.track[k] for k in range(self.entry, i + 1, 5)
                                         if lo <= self.dist[k] <= hi]}
+                if self._known(crossing['stretch']):
+                    self.log.append({'event': 'crossing_known', 't': t})
+                    self.entry = None
+                    return
                 self.pending.append(crossing)
                 self.log.append({'event': 'crossing', 't': t, 'anchor': crossing['anchor'],
                                  'length_m': round(self.dist[i] - self.dist[self.entry], 1)})
             self.entry = None
+
+    def _known(self, stretch: list[tuple[float, float]]) -> bool:
+        """True when most of this stretch lies within 5 m of a stretch already looped."""
+        if not stretch:
+            return False
+        for old in self.closed + [c['stretch'] for c in self.pending]:
+            if not old:
+                continue
+            near = sum(min(math.hypot(p[0] - q[0], p[1] - q[1]) for q in old) < 5.0
+                       for p in stretch)
+            if near > len(stretch) / 2:
+                return True
+        return False
 
     def plan(self, grid: dict[str, Any], est: tuple[float, float]
              ) -> list[tuple[float, float]] | None:
@@ -217,6 +239,7 @@ class BlindLoopPolicy:
         if self.active and math.hypot(est[0] - self.active['anchor'][0],
                                       est[1] - self.active['anchor'][1]) < self.reach:
             self.log.append({'event': 'loop_reached', 't': t, 'anchor': self.active['anchor']})
+            self.closed.append(self.active['stretch'])
             self.active = None
             return True
         return False
