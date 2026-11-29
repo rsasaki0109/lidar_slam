@@ -367,6 +367,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--blind-detector', choices=('loose', 'strict'), default='loose',
                         help='loose: unknown cells count as no surface (calls the zone early); '
                         'strict: free cells must reach the range')
+    parser.add_argument('--blind-route-clearance', type=float, default=0.0,
+                        help='--blind-loop-policy: extra wall clearance of loop routes [m]')
+    parser.add_argument('--blind-arc-turn', action='store_true',
+                        help='inside the blind zone, turn on an arc instead of in place')
     parser.add_argument('--blind-route-cost', type=float, default=0.0,
                         help='--blind-loop-policy: extra cost factor of a loop route through '
                         'blind cells (0: none)')
@@ -422,9 +426,11 @@ def main(argv: list[str] | None = None) -> int:
                       'non_observable_adjacent_edge_information_scale': args.blind_edge_scale})
     blind_policy = (BlindLoopPolicy(args.inflation_radius, blind_cost=args.blind_route_cost,
                                     range_m=args.blind_range,
-                                    strict=args.blind_detector == 'strict')
+                                    strict=args.blind_detector == 'strict',
+                                    extra_clearance_m=args.blind_route_clearance)
                     if args.blind_loop_policy else None)
-    track_blind = args.blind_weighting or args.blind_loop_policy or args.blind_slow_speed > 0
+    track_blind = (args.blind_weighting or args.blind_loop_policy or args.blind_slow_speed > 0
+                   or args.blind_arc_turn)
     blind_now = False
     blind_frames = 0
     if args.degeneracy_csv:
@@ -437,6 +443,8 @@ def main(argv: list[str] | None = None) -> int:
          'seed': args.seed, 'blind_weighting': args.blind_weighting,
          'blind_loop_policy': args.blind_loop_policy, 'blind_range': args.blind_range,
          'blind_route_cost': args.blind_route_cost, 'blind_detector': args.blind_detector,
+         'blind_route_clearance': args.blind_route_clearance,
+         'blind_arc_turn': args.blind_arc_turn,
          'blind_slow_speed': args.blind_slow_speed},
         indent=2, sort_keys=True, default=str) + '\n', encoding='utf-8')
 
@@ -605,6 +613,10 @@ def main(argv: list[str] | None = None) -> int:
                     blind_now or (blind_policy is not None and blind_policy.active is not None))
                 v, w, _ = pure_pursuit(est, path,
                                        speed=args.blind_slow_speed if slow else args.speed)
+                if args.blind_arc_turn and blind_now and v < 0.05:
+                    # No turning in place where the LiDAR does not hold the axis: an arc of
+                    # radius 0.8 m keeps the robot moving (it fits the 3-4 m corridors).
+                    v, w = 0.4, (0.5 if w >= 0 else -0.5)
             elif path:
                 v, w = 0.0, 0.0
                 path = []

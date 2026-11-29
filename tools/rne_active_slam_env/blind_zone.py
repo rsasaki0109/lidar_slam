@@ -129,8 +129,11 @@ class BlindLoopPolicy:
     def __init__(self, inflation_m: float, min_crossing_m: float = 10.0,
                  max_route_m: float = 400.0, anchor_back_m: float = 5.0,
                  reach_m: float = 3.0, stretch_clearance_m: float = 3.0,
-                 blind_cost: float = 0.0, range_m: float = 70.0, strict: bool = False):
-        self.inflation = inflation_m
+                 blind_cost: float = 0.0, range_m: float = 70.0, strict: bool = False,
+                 extra_clearance_m: float = 0.0):
+        # Loop routes are driven on an estimate that may be off: keep further from walls.
+        self.inflation = inflation_m + extra_clearance_m
+        self.base_inflation = inflation_m
         self.blind_cost = blind_cost  # extra cost factor through blind cells (0: none)
         self.range = range_m
         self.strict = strict
