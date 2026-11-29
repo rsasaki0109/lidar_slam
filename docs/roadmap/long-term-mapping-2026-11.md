@@ -2681,3 +2681,5 @@ at least 75%), and the median difference is +0.105 (rule: at least 0.05).
 map's 0.5 m cells last observed more than N days before the date). On 2013-02-23, after the last
 session, 54% of the map's 37,000 m² had been observed in the last 30 days and 7.1% not in the
 last 180 days. The first map alone would have been 405 days old everywhere.
+
+![Freshness of the kept NCLT map](../assets/images/long_term_freshness_nclt.gif)
