@@ -1828,6 +1828,39 @@ ratio 0.90, t(90 %) +8 %, coverage not lower.
 Run directories: scratchpad `bl/` (not kept). Judged with
 `tools/rne_active_slam_env/analysis/blind_loop_compare.py`.
 
+### Loop policy fixes: development check (2026-11-29, not a test)
+
+Ten ladder runs: the five that the loop policy broke (s103, s105, s107, s111, s114) and the
+five it repaired (s106, s109, s112, s113, s120). Settings (commit d47f585):
+- the stricter detector: free cells to 70 m both ways, unknown cells unseen;
+- route cost ×4 through blind cells;
+- 0.5 m/s inside the zone and on loop routes.
+
+| seed | A | B | C (old) | C2 (fixes) | loop goals C2 |
+|---|---|---|---|---|---|
+| s103 | 0.10 | 0.10 | 2.03 | 0.94 | 1 |
+| s105 | 0.08 | 0.08 | 1.49 | 0.70 | 0 |
+| s107 | 0.14 | 0.13 | 1.24 | 0.30 | 1 |
+| s111 | 0.05 | 0.05 | 1.51 | 0.47 | 1 |
+| s114 | 0.05 | 0.05 | 2.13 | 1.15 | 2 |
+| s106 | 1.30 | 1.30 | 0.03 | 2.08 | 0 |
+| s109 | 2.06 | 2.05 | 0.07 | 2.06 | 0 |
+| s112 | 0.70 | 0.70 | 0.25 | 0.70 | 0 |
+| s113 | 1.77 | 1.77 | 0.08 | 1.39 | 4 |
+| s120 | 1.91 | 1.90 | 0.08 | 1.89 | 0 |
+
+**Worse overall.** The detector now agrees with the truth on 86 % of frames (it was 78.8 %),
+but it fires far less often. Five runs set no loop goal at all, and every repair is lost. The
+grid rarely holds 70 m of free cells both ways, so the early "false" calls of the old detector
+were what started the useful loops.
+
+**The slow speed hurts.** s105 sets no loop goal, so it differs from B only by driving at
+0.5 m/s in the zone, and its ATE goes from 0.08 to 0.70. s106 goes from 1.30 to 2.08 the same
+way. Slower means more time with the axis held only by the IMU. Crossing the zone fast is
+likely the better rule, and it is worth testing on its own.
+
+Kept from this round: the route cost, which is not yet separated from the rest.
+
 ### To build before the runs
 
 `--seed` in the harness (start pose and noise seeds), the two holdout worlds, the final-map ATE
