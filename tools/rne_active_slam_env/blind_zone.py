@@ -36,6 +36,42 @@ def grid_array(grid: dict[str, Any]) -> tuple[np.ndarray, float, int, int]:
     return cells, float(grid['resolution']), int(grid['x0']), int(grid['y0'])
 
 
+def _runs(cells: np.ndarray, axis: int, reverse: bool) -> np.ndarray:
+    """Per cell: free cells in a row from its neighbour along an axis (+ or -), as a count."""
+    free = (cells == FREE).astype(np.int32)
+    if axis == 1:
+        free = free.T
+    if reverse:
+        free = free[::-1]
+    run = np.zeros_like(free)
+    for i in range(free.shape[0] - 2, -1, -1):
+        run[i] = (run[i + 1] + 1) * free[i + 1]
+    if reverse:
+        run = run[::-1]
+    return run.T if axis == 1 else run
+
+
+def blind_mask(grid: dict[str, Any], range_m: float = 70.0) -> tuple[np.ndarray, np.ndarray]:
+    """Return (blind[y, x], axis along x[y, x]) for the grid's cells.
+
+    A direction shows no surface within range only when the grid holds free cells all the way
+    to the range; a ray that meets an occupied or an unknown cell first does not count (an
+    unknown cell is unseen, not empty). A cell is blind when both directions along its corridor
+    axis (the longer free extent of x and y) show no surface within range.
+    """
+    cells, res, _, _ = grid_array(grid)
+    px, mx = _runs(cells, 0, False), _runs(cells, 0, True)  # along rows: +y / -y
+    py, my = _runs(cells, 1, False), _runs(cells, 1, True)  # along columns: +x / -x
+    # _runs(axis=0) walks the first index (y); axis=1 walks x.
+    ry_p, ry_m, rx_p, rx_m = px, mx, py, my
+    along_x = rx_p + rx_m >= ry_p + ry_m
+    need = int(math.ceil(range_m / res))
+    blind_x = (rx_p >= need) & (rx_m >= need)
+    blind_y = (ry_p >= need) & (ry_m >= need)
+    blind = np.where(along_x, blind_x, blind_y) & (cells == FREE)
+    return blind, along_x
+
+
 def blind_state(grid: dict[str, Any], x: float, y: float, range_m: float = 70.0
                 ) -> tuple[bool, float]:
     """Return (in the blind zone, corridor axis angle in the grid frame) at (x, y)."""
@@ -46,21 +82,8 @@ def blind_state(grid: dict[str, Any], x: float, y: float, range_m: float = 70.0
     cx, cy = int(math.floor(x / res)) - x0, int(math.floor(y / res)) - y0
     if not (0 <= cx < w and 0 <= cy < h):
         return False, 0.0
-
-    def ray(line: np.ndarray) -> tuple[float, float]:
-        # (free extent, distance to the first occupied cell; inf when unknown or the grid's
-        # edge comes first: no surface seen that way)
-        blocked = np.nonzero(line != FREE)[0]
-        if len(blocked) == 0:
-            return len(line) * res, math.inf
-        first = blocked[0]
-        return first * res, (first * res if line[first] == OCCUPIED else math.inf)
-
-    rays = {'+x': ray(cells[cy, cx + 1:]), '-x': ray(cells[cy, :cx][::-1]),
-            '+y': ray(cells[cy + 1:, cx]), '-y': ray(cells[:cy, cx][::-1])}
-    along_x = rays['+x'][0] + rays['-x'][0] >= rays['+y'][0] + rays['-y'][0]
-    a, b = ('+x', '-x') if along_x else ('+y', '-y')
-    return min(rays[a][1], rays[b][1]) > range_m, (0.0 if along_x else math.pi / 2)
+    blind, along_x = blind_mask(grid, range_m)
+    return bool(blind[cy, cx]), (0.0 if along_x[cy, cx] else math.pi / 2)
 
 
 class BlindEdgeWeighting:
@@ -96,8 +119,11 @@ class BlindLoopPolicy:
 
     def __init__(self, inflation_m: float, min_crossing_m: float = 10.0,
                  max_route_m: float = 400.0, anchor_back_m: float = 5.0,
-                 reach_m: float = 3.0, stretch_clearance_m: float = 3.0):
+                 reach_m: float = 3.0, stretch_clearance_m: float = 3.0,
+                 blind_cost: float = 0.0, range_m: float = 70.0):
         self.inflation = inflation_m
+        self.blind_cost = blind_cost  # extra cost factor through blind cells (0: none)
+        self.range = range_m
         self.min_crossing = min_crossing_m
         self.max_route = max_route_m
         self.anchor_back = anchor_back_m
@@ -169,7 +195,11 @@ class BlindLoopPolicy:
         wall = ndimage.distance_transform_edt(cells != OCCUPIED) * res
         base = free & (wall > self.inflation)
         # Keep to the corridor's middle: up to 4x the cost within 0.8 m of the inflation edge.
-        penalty = (1.0 + 3.0 * np.clip((self.inflation + 0.8 - wall) / 0.8, 0.0, 1.0)).ravel()
+        penalty = 1.0 + 3.0 * np.clip((self.inflation + 0.8 - wall) / 0.8, 0.0, 1.0)
+        if self.blind_cost > 0:
+            # Prefer a route that does not cross another blind stretch.
+            penalty = penalty + self.blind_cost * blind_mask(grid, self.range)[0]
+        penalty = penalty.ravel()
         idx = np.arange(h * w).reshape(h, w)
 
         def cell(p: tuple[float, float]) -> tuple[int, int]:

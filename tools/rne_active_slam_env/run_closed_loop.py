@@ -364,6 +364,12 @@ def main(argv: list[str] | None = None) -> int:
                         'avoiding the crossed stretch (blind_zone.py)')
     parser.add_argument('--blind-range', type=float, default=70.0,
                         help='LiDAR range for the blind zone [m] (Mid-360: 70)')
+    parser.add_argument('--blind-route-cost', type=float, default=0.0,
+                        help='--blind-loop-policy: extra cost factor of a loop route through '
+                        'blind cells (0: none)')
+    parser.add_argument('--blind-slow-speed', type=float, default=0.0,
+                        help='drive at this speed inside the blind zone and on loop routes '
+                        '(0: --speed everywhere)')
     parser.add_argument('--blind-edge-scale', type=float, default=0.01,
                         help='--blind-weighting: information scale along the axis')
     parser.add_argument('--dump', type=Path,
@@ -411,8 +417,10 @@ def main(argv: list[str] | None = None) -> int:
         graph.update({'use_degeneracy_covariance_weighting': True,
                       'degeneracy_adjacent_edge_information_scale': args.blind_edge_scale,
                       'non_observable_adjacent_edge_information_scale': args.blind_edge_scale})
-    blind_policy = (BlindLoopPolicy(args.inflation_radius) if args.blind_loop_policy else None)
-    track_blind = args.blind_weighting or args.blind_loop_policy
+    blind_policy = (BlindLoopPolicy(args.inflation_radius, blind_cost=args.blind_route_cost,
+                                    range_m=args.blind_range)
+                    if args.blind_loop_policy else None)
+    track_blind = args.blind_weighting or args.blind_loop_policy or args.blind_slow_speed > 0
     blind_now = False
     blind_frames = 0
     if args.degeneracy_csv:
@@ -423,7 +431,9 @@ def main(argv: list[str] | None = None) -> int:
     (out / 'params.json').write_text(json.dumps(
         {'odometry': odometry, 'backend': graph, 'policy': args.policy, 'world': args.world,
          'seed': args.seed, 'blind_weighting': args.blind_weighting,
-         'blind_loop_policy': args.blind_loop_policy, 'blind_range': args.blind_range},
+         'blind_loop_policy': args.blind_loop_policy, 'blind_range': args.blind_range,
+         'blind_route_cost': args.blind_route_cost,
+         'blind_slow_speed': args.blind_slow_speed},
         indent=2, sort_keys=True, default=str) + '\n', encoding='utf-8')
 
     latest: dict[str, Any] = {}
@@ -587,7 +597,10 @@ def main(argv: list[str] | None = None) -> int:
             frames_since_decision += 1
             status = decision.get('status', 'init')
             if path and len(path) > 1:
-                v, w, _ = pure_pursuit(est, path, speed=args.speed)
+                slow = args.blind_slow_speed > 0 and (
+                    blind_now or (blind_policy is not None and blind_policy.active is not None))
+                v, w, _ = pure_pursuit(est, path,
+                                       speed=args.blind_slow_speed if slow else args.speed)
             elif path:
                 v, w = 0.0, 0.0
                 path = []
