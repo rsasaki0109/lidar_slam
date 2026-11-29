@@ -1675,6 +1675,59 @@ edge is trusted like any other. In s108 the map ends up in two rigid blocks offs
 
 Reproduce with `tools/rne_active_slam_env/diagnose_axial_blind_zone.py 'RUNS/*'`.
 
+### Down-weighting blind-zone edges, offline check (2026-11-29)
+
+Exploratory analysis on the 16 arm-A runs, not a pre-registered test. Script:
+`tools/rne_active_slam_env/analysis/blind_reweight/run_b.py`.
+
+The blind-zone flag is computed from the true world geometry. A robot would raycast its own
+occupancy map instead. At a 70 m threshold the two should agree, but this has not been tested.
+
+**Does the flag predict edge error? Yes.**
+- Per run, the Spearman correlation between an adjacent edge's blind fraction and its actual
+  odometry error is positive in all 16 runs, median 0.23. The RKO-LIO covariance weighting
+  scored −0.107.
+- Blind edges are 10–27 % of the edges but carry:
+  - 24–77 % of the squared edge error in the good runs;
+  - 95–100 % in the three bad runs.
+- The median error of a blind edge is about twice that of the other edges.
+
+**Does down-weighting them fix the map? Only where a loop brackets the slip.**
+
+Method:
+- Re-optimize each run's g2o in 2D, using the same optimizer for every variant.
+- In each variant, scale the information of the odometry edges that touch the zone (all hop
+  lengths).
+- Control: an equal number of random non-blind edges.
+
+| variant | median ATE vs re-optimized baseline | better / worse (> 1 %) |
+|---|---|---|
+| axis-only ×0.05 | −0.5 % | 7 / 3 |
+| axis-only ×0.01 | −0.8 % | 8 / 4 |
+| translation ×0.05 | −0.1 % | 6 / 3 |
+| random edges ×0.05 (control) | 0.0 % | 1 / 0 |
+
+- Large gains:
+  - ladder s104: 0.103 → 0.064 m (axis ×0.01);
+  - ladder s108: 0.680 → 0.541 m;
+  - long_tunnels s2: 0.153 → 0.132 m.
+- s106 (1.26 m) and s109 (2.06 m) barely move.
+- The deciding factor is whether a loop brackets the slip:
+  - s104's slip lies inside 17 loops' spans;
+  - s108's early slips have none and its later slips one;
+  - s106's slips have none.
+- Down-weighting the slipped edge adds no information. It only lets an existing loop pull the
+  slip out. s109 has bracketing loops yet barely improves; not yet explained.
+
+**Reading.** The map-predicted blind zone is the right signal for the backend. RKO-LIO's
+covariance was not. But the backend alone cannot repair a slip that no loop spans. The worst
+maps need the policy to create a constraint across the zone: close a loop around it, or reach
+the end wall, after crossing it. That makes it an active-SLAM problem.
+
+Candidate next comparison, with the rule to be written first:
+- **Backend**: blind-zone axis down-weighting, on everywhere.
+- **Policy**: after a blind crossing, a revisit goal that closes a loop around the crossed
+  stretch.
 ### To build before the runs
 
 `--seed` in the harness (start pose and noise seeds), the two holdout worlds, the final-map ATE
