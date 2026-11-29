@@ -55,6 +55,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('manifest', type=Path)
     parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('--box-lidar', action='store_true',
+                        help='let the LiDAR hit the proxy boxes instead of the Gaussians')
     args = parser.parse_args()
     p, op = load_splats(args.manifest)
     # simulator frame (z-up): x = rne x, y = -rne z, z = rne y
@@ -149,6 +151,14 @@ def main() -> int:
     start = [round(x0 + (sx + 0.5) * RES, 3), round(y0 + (sy + 0.5) * RES, 3), 0.0]
     world = {'boxes': boxes, 'start': start, 'starts': [start], 'seed': 1,
              'free_region': {'free_rects': free_rects}, 'imu_noise_scale': 1.0}
+    if not args.box_lidar:
+        # the LiDAR hits the Gaussians themselves; the boxes only stop the robot
+        spec = tomllib.loads(args.manifest.read_text(encoding='utf-8'))
+        world['splat'] = {
+            'ply': str((args.manifest.parent / spec['ply_path']).resolve()),
+            'rotation_xyzw': spec.get('rotation_xyzw', [0.0, 0.0, 0.0, 1.0]),
+            'translation_m': spec.get('translation_m', [0.0, 0.0, 0.0]),
+            'scale': spec.get('scale', 1.0)}
     args.out.write_text(json.dumps(world, indent=0) + '\n', encoding='utf-8')
     print(f'{len(boxes)} boxes, free area {free.sum() * RES * RES:.1f} m2, start {start}, '
           f'clearance {dist.max() * RES:.1f} m')

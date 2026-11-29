@@ -18,6 +18,8 @@ rne_physics = { git = "https://github.com/rsasaki0109/RobotNativeEngine", rev = 
 rne_sensor = { git = "https://github.com/rsasaki0109/RobotNativeEngine", rev = "1c39c50ddb8a0043ba2a500485fec687728d8a6d" }
 rne_world = { git = "https://github.com/rsasaki0109/RobotNativeEngine", rev = "1c39c50ddb8a0043ba2a500485fec687728d8a6d" }
 rne_render = { git = "https://github.com/rsasaki0109/RobotNativeEngine", rev = "1c39c50ddb8a0043ba2a500485fec687728d8a6d" }
+rne_ai = { git = "https://github.com/rsasaki0109/RobotNativeEngine", rev = "1c39c50ddb8a0043ba2a500485fec687728d8a6d" }
+rne_assets = { git = "https://github.com/rsasaki0109/RobotNativeEngine", rev = "1c39c50ddb8a0043ba2a500485fec687728d8a6d" }
 rne_render_3dgs = { git = "https://github.com/rsasaki0109/RobotNativeEngine", rev = "1c39c50ddb8a0043ba2a500485fec687728d8a6d" }
 rne_render_wgpu = { git = "https://github.com/rsasaki0109/RobotNativeEngine", rev = "1c39c50ddb8a0043ba2a500485fec687728d8a6d" }
 png = "0.18"

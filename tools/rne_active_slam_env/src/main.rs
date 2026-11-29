@@ -25,6 +25,9 @@
 
 use std::io::{self, BufRead, BufWriter, Write};
 
+mod splat;
+use splat::{SplatSpec, SplatWorld};
+
 use rne_ecs::{spawn_named, Entity, World};
 use rne_math::{Quat, Vec3};
 use rne_physics::{PhysicsError, PhysicsWorldId, RaycastHit, RaycastQuery};
@@ -61,6 +64,9 @@ struct WorldSpec {
     /// Scales the IMU noise and bias (1: the defaults; 0: an ideal IMU).
     #[serde(default = "default_noise_scale")]
     imu_noise_scale: f64,
+    /// A Gaussian-splat scene for the LiDAR (the boxes then only stop the robot).
+    #[serde(default)]
+    splat: Option<SplatSpec>,
 }
 
 fn default_noise_scale() -> f64 {
@@ -203,6 +209,7 @@ fn to_livox(local: Vec3) -> [f64; 3] {
 struct Env {
     world: World,
     boxes: BoxWorld,
+    splat: Option<SplatWorld>,
     spec: rne_sensor::LidarSpec,
     pattern: LivoxMid360Pattern,
     seed: u64,
@@ -240,6 +247,15 @@ impl Env {
                 obstacles_2d.push(([b.min[0], b.min[1]], [b.max[0], b.max[1]]));
             }
         }
+        let splat = match &world_spec.splat {
+            Some(spec) => {
+                let entity = spawn_named(&mut world, "splat".to_string());
+                let loaded = SplatWorld::load(spec, entity)?;
+                eprintln!("splat scene: {} Gaussians", loaded.len());
+                Some(loaded)
+            }
+            None => None,
+        };
         let mut noise = Noise(world_spec.seed ^ 0xA5A5_5A5A_1234_5678);
         let gyro_bias = [
             0.001 * noise.gaussian(),
@@ -252,6 +268,7 @@ impl Env {
                 boxes,
                 obstacles_2d,
             },
+            splat,
             spec: livox_mid360_spec(),
             pattern: LivoxMid360Pattern::new(),
             seed: world_spec.seed,
@@ -318,17 +335,31 @@ impl Env {
         }
 
         let sweep = LidarSweep::new(sensor_transform(&start), sensor_transform(&self.state));
-        let cloud = sample_livox_mid360(
-            &self.boxes,
-            PhysicsWorldId::DEFAULT,
-            &self.world,
-            &sweep,
-            &self.spec,
-            &self.pattern,
-            self.frame,
-            None,
-            SensorNoiseKey::new(self.seed, self.spec.seed, 1, self.frame),
-        );
+        let key = SensorNoiseKey::new(self.seed, self.spec.seed, 1, self.frame);
+        let cloud = match &self.splat {
+            Some(splat) => sample_livox_mid360(
+                splat,
+                PhysicsWorldId::DEFAULT,
+                &self.world,
+                &sweep,
+                &self.spec,
+                &self.pattern,
+                self.frame,
+                None,
+                key,
+            ),
+            None => sample_livox_mid360(
+                &self.boxes,
+                PhysicsWorldId::DEFAULT,
+                &self.world,
+                &sweep,
+                &self.spec,
+                &self.pattern,
+                self.frame,
+                None,
+                key,
+            ),
+        };
         let mut points = Vec::with_capacity(cloud.points_m.len() * 26);
         let mut count = 0;
         // In emission order, as the driver publishes them (stable: ties keep ray order).
@@ -469,11 +500,14 @@ mod tests {
         let left = count(&p, |q| wall(q) && (q[1] - 3.0).abs() < 0.1);
         let right = count(&p, |q| wall(q) && (q[1] + 1.0).abs() < 0.1);
         let ahead = count(&p, |q| wall(q) && (q[0] - 10.0).abs() < 0.1);
-        assert!(left > 1000 && right > 1000 && ahead > 100, "{left} {right} {ahead}");
+        assert!(
+            left > 1000 && right > 1000 && ahead > 100,
+            "{left} {right} {ahead}"
+        );
         // The floor is 0.5 m below the sensor.
         let floor = count(&p, |q| (q[2] + SENSOR_HEIGHT_M as f32).abs() < 0.05);
         assert!(floor > 100, "{floor}"); // seen from about 4 m out (lowest beam -7 deg)
-        // Nothing is below the floor or behind the walls.
+                                         // Nothing is below the floor or behind the walls.
         assert_eq!(count(&p, |q| q[2] < -0.6 || q[1] > 3.2 || q[1] < -1.2), 0);
     }
 

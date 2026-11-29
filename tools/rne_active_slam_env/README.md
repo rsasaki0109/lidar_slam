@@ -39,11 +39,21 @@ the indoor (walking) preset does not, so it is the default here.
 ## Exploring a 3D Gaussian Splatting scene
 
 `splat_world.py` turns a Gaussian-splat scene (an RNE `*.rne.splat.toml` manifest) into a world
-for the simulator: opaque splats at wall height become a shell of boxes, floor splats the free
-area. The robot then explores the real room layout with the simulated Mid-360, and
+for the simulator: opaque splats at wall height become a shell of boxes (they only stop the
+robot), floor splats the free area, and the world's `splat` section points the simulated Mid-360
+at the Gaussians themselves (`src/splat.rs`, an RNE `LidarRaycaster`). Each ray walks a grid of
+the Gaussians' 3-sigma boxes; a Gaussian takes alpha = opacity * exp(-m^2 / 2) of what is left,
+m the ray's Mahalanobis distance at its closest approach, as 3DGS composites colour, and the
+return is where the transmittance falls below 0.5. The scan therefore sees what the capture holds:
+chairs, table legs, door frames, the fireplace (about 0.15 s per frame for 0.53 M Gaussians on
+one core; `--box-lidar` keeps the box proxy instead).
+
 `render_splat_run.py` renders the run photoreal from the splats (`rne_splat_render`, RNE's
-renderer; on a machine without a GPU it runs on Mesa's lavapipe) with the scan, the path, the
-robot and the scans so far drawn over it.
+renderer; on a machine without a GPU it runs on Mesa's lavapipe) with the returns, a few laser
+rays, the path and the scans so far drawn over it. With `--robot`, RNE spawns a robot asset and
+renders its CAD meshes in the scene (depth-composited with the splats), with a mast and a Mid-360
+at the simulator's sensor height; RNE's LeKiwi (`assets/robots/lekiwi.rne.robot.toml`, its
+front at `--robot-yaw-offset -1.5708`) is used below.
 
 ```bash
 cargo build --release --manifest-path tools/rne_active_slam_env/Cargo.toml --bin rne_splat_render
@@ -52,10 +62,12 @@ python3 tools/rne_active_slam_env/run_closed_loop.py --world-file /tmp/world.jso
   --policy frontier_info --speed 0.4 --inflation-radius 0.45 --out /tmp/splat_run \
   --rko-param tools/rne_active_slam_env/rko_lio_mid360_walking_translation_prior.yaml
 python3 tools/rne_active_slam_env/render_splat_run.py /tmp/splat_run \
-  --manifest SCENE.rne.splat.toml --out /tmp/splat_run.gif
+  --manifest SCENE.rne.splat.toml --out /tmp/splat_run.gif \
+  --robot RNE/assets/robots/lekiwi.rne.robot.toml --robot-yaw-offset -1.5708
 ```
 
 `lidarslam/images/active_exploration_3dgs_drjohnson.{gif,mp4}`: RobotNativeEngine's Dr Johnson
 scene, a real indoor capture from the Voxel51 Gaussian Splatting dataset (author Paula Ramos,
-Apache-2.0; RNE keeps every fourth Gaussian). Exploration done in 31 s, 8 m driven, 81 % of the
-free area seen, final map error 0.011 m. The splat units are taken as metres.
+Apache-2.0; RNE keeps every fourth Gaussian), the LiDAR on the Gaussians. Exploration done in
+16 s, 4.8 m driven, 66 % of the free area seen (81 % in 31 s with the box-proxy LiDAR), no collision, final map error 0.024 m. The splat units are taken as metres.
+The robot is RNE's LeKiwi asset, vendored from SIGRobotics-UIUC/LeKiwi (Apache-2.0).

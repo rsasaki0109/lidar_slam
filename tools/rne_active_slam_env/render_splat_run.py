@@ -5,10 +5,13 @@ For a run made in a world built from a 3DGS capture (run_closed_loop.py --world-
 the run in the simulator (the speed commands of frames.csv), renders the splat scene with
 ``rne_splat_render`` from a chase camera behind the robot, and draws over each image the current
 Mid-360 scan (hidden behind surfaces with the splat depth), the path, the robot, and a mini-map
-of the LiDAR map built so far. The simulator frame is z-up; the splat scene is RNE's y-up frame
-(x, y, z) -> (x, z, -y).
+of the LiDAR map built so far. With ``--robot`` (an RNE robot asset, e.g. RNE's LeKiwi), the
+robot is rendered by RNE in the splat scene from its CAD meshes, with a mast and a Mid-360 at the
+simulator's sensor height; otherwise it is drawn as two boxes. The simulator frame is z-up; the
+splat scene is RNE's y-up frame (x, y, z) -> (x, z, -y).
 
-  python3 render_splat_run.py RUN_DIR --manifest SCENE.rne.splat.toml --out run.gif
+  python3 render_splat_run.py RUN_DIR --manifest SCENE.rne.splat.toml --out run.gif \
+      [--robot RNE/assets/robots/lekiwi.rne.robot.toml --robot-yaw-offset -1.5708]
 """
 
 from __future__ import annotations
@@ -71,10 +74,14 @@ class Camera:
         u = self.w / 2 + self.f * (d @ self.right) / zs
         return u, self.h / 2 - self.f * (d @ self.up) / zs, z
 
-    def rne_line(self) -> str:
-        """Return the pose line for rne_splat_render (RNE y-up)."""
+    def rne_line(self, robot=None) -> str:
+        """Return the pose line for rne_splat_render (RNE y-up), with the robot's base pose."""
         e, t = self.eye, self.target
-        return f'{e[0]} {e[2]} {-e[1]} {t[0]} {t[2]} {-t[1]}'
+        line = f'{e[0]} {e[2]} {-e[1]} {t[0]} {t[2]} {-t[1]}'
+        if robot is not None:
+            x, y, yaw = robot
+            line += f' {x} 0.0 {-y} {yaw}'
+        return line
 
 
 def robot_faces(x, y, yaw):
@@ -106,6 +113,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--title', default='Autonomous exploration in a 3D Gaussian Splatting '
                         'house: lidarslam')
     parser.add_argument('--frame-ms', type=int, default=80)
+    parser.add_argument('--robot', type=Path, help='RNE robot asset (*.rne.robot.toml) to render')
+    parser.add_argument('--robot-yaw-offset', type=float, default=0.0,
+                        help="rotation from the asset's front to +x [rad]")
+    parser.add_argument('--rays', type=int, default=60, help='laser rays drawn per frame')
     args = parser.parse_args(argv)
 
     with open(args.run / 'frames.csv', encoding='utf-8') as f:
@@ -129,8 +140,8 @@ def main(argv: list[str] | None = None) -> int:
             if k % args.every:
                 continue
             fx, fy = math.cos(smooth_yaw), math.sin(smooth_yaw)
-            eye = [cur[0] - 1.7 * fx, cur[1] - 1.7 * fy, 2.0]
-            target = [cur[0] + 1.6 * fx, cur[1] + 1.6 * fy, 0.45]
+            eye = [cur[0] - 1.25 * fx, cur[1] - 1.25 * fy, 1.2]
+            target = [cur[0] + 1.4 * fx, cur[1] + 1.4 * fy, 0.3]
             cams.append((k, Camera(eye, target, args.width, args.height, args.fov)))
             coverage.append(float(row['coverage']))
     finally:
@@ -139,9 +150,13 @@ def main(argv: list[str] | None = None) -> int:
     frames_dir = args.out.parent / (args.out.stem + '_splat')
     frames_dir.mkdir(parents=True, exist_ok=True)
     poses = frames_dir / 'poses.txt'
-    poses.write_text('\n'.join(c.rne_line() for _, c in cams) + '\n', encoding='utf-8')
+    poses.write_text('\n'.join(c.rne_line(trace[k] if args.robot else None) for k, c in cams)
+                     + '\n', encoding='utf-8')
+    robot = (['--robot', str(args.robot), '--robot-yaw-offset', str(args.robot_yaw_offset),
+              '--sensor-height', str(SENSOR_HEIGHT_M)] if args.robot else [])
     subprocess.run([str(RENDERER), str(args.manifest), str(poses), str(frames_dir),
-                    str(args.width), str(args.height), str(args.fov)], check=True)
+                    str(args.width), str(args.height), str(args.fov), *robot], check=True)
+    rng = np.random.default_rng(0)
 
     try:
         font = ImageFont.load_default(size=19)
@@ -173,17 +188,26 @@ def main(argv: list[str] | None = None) -> int:
             iu, iv = u.astype(int), v.astype(int)
             ok = (z > 0.2) & (iu >= 0) & (iu < args.width) & (iv >= 0) & (iv < args.height)
             ok[ok] &= z[ok] <= depth[iv[ok], iu[ok]] * 1.04 + 0.15
+            # a few laser rays from the sensor to their returns in this scan
+            x, y, _ = trace[k]
+            su, sv, sz = cam.project(np.array([[x, y, SENSOR_HEIGHT_M]]))
+            hits = np.flatnonzero(ok)
+            hits = hits[hits >= len(pts) - len(scans[k])]  # this frame's returns
+            if sz[0] > 0.2 and len(hits):
+                for j in rng.choice(hits, min(args.rays, len(hits)), replace=False):
+                    draw.line([(su[0], sv[0]), (u[j], v[j])], fill=SCAN + (55,), width=1)
             for a, b in zip(u[ok], v[ok]):
                 draw.ellipse([a - 1.1, b - 1.1, a + 1.1, b + 1.1], fill=SCAN + (200,))
         # robot
         x, y, yaw = trace[k]
-        faces = []
-        for corners, color in robot_faces(x, y, yaw):
-            fu, fv, fz = cam.project(corners)
-            if (fz > 0.1).all():
-                faces.append((float(fz.mean()), list(zip(fu, fv)), color))
-        for _, poly, color in sorted(faces, key=lambda f: -f[0]):
-            draw.polygon(poly, fill=color)
+        if not args.robot:
+            faces = []
+            for corners, color in robot_faces(x, y, yaw):
+                fu, fv, fz = cam.project(corners)
+                if (fz > 0.1).all():
+                    faces.append((float(fz.mean()), list(zip(fu, fv)), color))
+            for _, poly, color in sorted(faces, key=lambda f: -f[0]):
+                draw.polygon(poly, fill=color)
         # mini-map of the LiDAR map so far
         for s in scans[max(0, k - args.every + 1):k + 1]:
             for key in map(tuple, np.floor(s[(s[:, 2] > 0.2) & (s[:, 2] < 2.0), :2] / 0.08)
@@ -208,7 +232,8 @@ def main(argv: list[str] | None = None) -> int:
         draw.rounded_rectangle([10, 8, 10 + 560, 62], 8, fill=PANEL + (205,))
         draw.text((20, 12), args.title, fill=TEXT, font=font)
         draw.text((20, 38), f't = {k * FRAME_S:4.1f} s   explored {coverage[i] * 100:3.0f} %   '
-                  'orange: Mid-360 scan   blue: path', fill=TEXT, font=small)
+                  f'orange: {"Mid-360 returns" if args.robot else "Mid-360 scan"}   blue: path',
+                  fill=TEXT, font=small)
         images.append(img)
     end = images[-1].copy()
     ImageDraw.Draw(end, 'RGBA').text(
