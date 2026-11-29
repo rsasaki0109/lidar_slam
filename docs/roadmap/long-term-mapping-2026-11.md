@@ -2683,3 +2683,25 @@ session, 54% of the map's 37,000 m² had been observed in the last 30 days and 7
 last 180 days. The first map alone would have been 405 days old everywhere.
 
 ![Freshness of the kept NCLT map](../assets/images/long_term_freshness_nclt.gif)
+
+**Result of the level-aware comparison (2026-11-29): holds.** `lifelong/consistency_median.jsonl`,
+`lifelong/consistency_levels.jsonl`, `oxford/christ_church_levels/`.
+
+- (a) On NCLT store E, no session's height consistency changed (0.000 m in all 20): its overlaps
+  have no stacked levels 2 m apart.
+- (b) Christ Church 04, 05 and 06 anchored and were committed, and so was 03.
+- (c) Every session of the new Christ Church store has at least 20 compared submaps and a height
+  consistency of 0.108-0.159 m (scored with the levels).
+- (d) The store exports.
+
+| Update | Anchor (s after start) | Tilt (roll, pitch, offset) | Profile (max offset) | Height check (compared, p95) | Removed voxels | Wall / data | Peak memory |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 03 (not scored) | 3 | 0.5°, 0.5°, -0.01 m | 0.05 m | 42, 0.15 m | 87,588 | 335 s / 312 s | 1.7 GiB |
+| 04 | 47 | -0.5°, -0.25°, -0.32 m | 0.06 m | 102, 0.15 m | 559,942 | 1761 s / 599 s | 2.8 GiB |
+| 05 (two days later) | 16 | 0.5°, 0.25°, -0.09 m | 0.98 m | 272, 0.13 m | 363,861 | 2027 s / 800 s | 3.4 GiB |
+| 06 (two days later) | 59 | -0.5°, -0.5°, -0.07 m | 0.32 m | 402, 0.14 m | 1,447,240 | 2397 s / 1044 s | 4.1 GiB |
+
+03, refused before at 3.48 m, now goes in with a 0.5° tilt where the median had pulled it to
+-4.0° (the edge of the search), and its p95 is 0.15 m. The first run stopped at the two-hour
+limit of the session's background jobs during 06's conversion; 06 was run again from the start,
+with 03-05 kept. The level-aware comparison is in the repository, not yet in a release.
