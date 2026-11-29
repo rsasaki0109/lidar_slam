@@ -2568,7 +2568,11 @@ height check cannot tell apart, not off in height. The check compares each subma
 height of the stored submap positions within 1.5 m (XY). Where Christ Church 02 had passed both
 under a place and over it, about 3.9 m higher, that median falls on the level the session was
 not on. `oxford/height_levels.py` (`oxford/christ_church/height_levels_03.json`, the session's
-poses as corrected before the refusal):
+poses as corrected before the refusal; the animation is
+`oxford/render_height_levels_3d.py`, Oxford Spires data, CC BY-NC-SA 4.0):
+
+![Christ Church 03 on the upper level](../assets/images/long_term_two_levels_christ_church.gif)
+
 
 - 4 of the 44 compared submaps differ by more than 1.5 m from the median (3.95, 3.99, 3.76 and
   1.85 m). Each is about 3.5 m up, where the stored heights within 1.5 m are two groups, -0.45 to
