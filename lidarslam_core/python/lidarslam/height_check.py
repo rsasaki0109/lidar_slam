@@ -33,6 +33,7 @@ from lidarslam.relocalization import tracked_poses
 
 RADIUS_M = 1.5
 MIN_NEIGHBOURS = 3
+LEVEL_GAP_M = 2.0  # stored heights near a position further apart than this are separate levels
 MIN_COMPARED = 20
 TILT_STEP_DEG = 0.25
 MAX_TILT_DEG = 4.0
@@ -73,7 +74,9 @@ class HeightReference:
     def differences(self, update: np.ndarray, with_index: bool = False):
         """For each update position with at least ``min_neighbours`` reference positions within
         ``radius`` (XY): its height minus their median height (and, ``with_index``, the indices
-        of those positions)."""
+        of those positions). Reference heights there that are more than LEVEL_GAP_M apart are
+        separate levels; the median is that of the level (of at least ``min_neighbours``) nearest
+        the position."""
         radius, reference = self.radius, self.reference
         differences, indices = [], []
         for i, position in enumerate(np.asarray(update, dtype=float).reshape(-1, 3)):
@@ -85,9 +88,18 @@ class HeightReference:
             near = np.concatenate(parts)
             offsets = reference[near, :2] - position[:2]
             near = near[np.sum(offsets ** 2, axis=1) <= radius * radius]
-            if len(near) >= self.min_neighbours:
-                differences.append(position[2] - float(np.median(reference[near, 2])))
-                indices.append(i)
+            if len(near) < self.min_neighbours:
+                continue
+            # Where the stored paths pass under and over a place (a bridge, a gallery, a floor
+            # above), their heights form levels; compare with the level nearest the position.
+            heights = np.sort(reference[near, 2])
+            levels = [level for level in np.split(heights, np.where(np.diff(heights) > LEVEL_GAP_M)[0] + 1)
+                      if len(level) >= self.min_neighbours]
+            if not levels:
+                continue
+            medians = np.array([float(np.median(level)) for level in levels])
+            differences.append(position[2] - medians[np.argmin(np.abs(medians - position[2]))])
+            indices.append(i)
         differences = np.asarray(differences, dtype=float)
         return (differences, np.asarray(indices, dtype=np.int64)) if with_index else differences
 

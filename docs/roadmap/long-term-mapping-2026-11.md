@@ -2619,3 +2619,32 @@ No ground truth is read.
   to the stored sessions, with height corrections.
 - **What it cannot tell apart:** B holds more sessions than A, so it covers more and is denser
   as well as newer. A gain says the kept map serves later drives better, not why.
+
+### Height comparison that keeps stacked levels apart (preregistered 2026-11-29, before the run)
+
+Christ Church 03 was refused because the height check compared it with the median of two
+levels. `lidarslam.height_check.HeightReference` now splits the stored heights near a position
+where they are more than 2.0 m apart (`LEVEL_GAP_M`), keeps the levels with at least three
+positions, and compares with the median of the level nearest the position. Where there is one
+level, nothing changes. The tilt fit, the height profile and the height check all use it. A
+session that drifts by about a floor height onto another level would now be taken as on it.
+
+The installed release does not have the change, so the runs use the installed package with the
+repository's `height_check.py` (`oxford/with_module.py`).
+
+- **No harm on NCLT:** `lifelong/consistency_score.py` on store E (20 sessions, poses unchanged),
+  with the median as before and with the levels.
+- **Christ Church** (`oxford/levels_chain.sh`): a copy of the Christ Church store (01 and 02,
+  without the refused 03) gets 03, 04, 05 and 06 in order, with the live defaults and
+  `--relocalize-anywhere --detect-changes`, as in the second-site check. 04, 05 and 06 have
+  never been run into this store. 03 is the session the change was made for, so it is reported
+  and not scored.
+- **Rule:** the change **holds** when all of the following hold:
+  - (a) on NCLT, every session with at least 20 compared submaps changes its height consistency
+    (95th percentile of |dz| against the other sessions) by at most 0.02 m;
+  - (b) Christ Church 04, 05 and 06 each anchor and are committed;
+  - (c) in the new Christ Church store, every session with at least 20 compared submaps has a
+    height consistency of at most 0.30 m;
+  - (d) the new Christ Church store exports.
+  Anything else does not hold, and the result is reported whatever it is, with 03, the
+  corrections, wall time and peak memory.

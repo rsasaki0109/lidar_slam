@@ -349,6 +349,20 @@ def test_height_differences_compare_overlapping_paths() -> None:
     assert np.allclose(differences, [0.] * 5 + [2.] * 5)
 
 
+def test_height_differences_keep_stacked_levels_apart() -> None:
+    from lidarslam.height_check import height_differences
+    line = np.arange(0., 10., .5)
+    # The stored paths pass under (z = 0) and over (z = 3.9) the same place, five times as often
+    # under; two stray positions at z = 8 are too few to be a level.
+    reference = np.array([[x, 0., 0.] for x in line for _ in range(5)] +
+                         [[x, 0., 3.9] for x in line] + [[4., 0., 8.], [4.2, 0., 8.]])
+    upper = np.array([[x, .1, 3.95] for x in range(10)])
+    assert np.allclose(height_differences(reference, upper), .05)
+    # A session drifting between the levels is still off by its distance to the nearest one.
+    between = np.array([[x, .1, 1.5] for x in range(10)])
+    assert np.allclose(height_differences(reference, between), 1.5)
+
+
 def test_fit_tilt_recovers_a_tilted_session() -> None:
     from lidarslam.height_check import fit_tilt, tilt_matrix
     xs, ys = np.meshgrid(np.arange(0.0, 34.0, 1.0), np.arange(0.0, 34.0, 1.0))
