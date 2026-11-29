@@ -34,6 +34,11 @@ parser.add_argument('--ms', type=int, default=120)
 parser.add_argument('--accumulate', type=int, default=10, help='scans shown on the left')
 parser.add_argument('--hold', type=int, default=14, help='frames held at the end')
 parser.add_argument('--margin', type=float, default=0.8)
+parser.add_argument('--robot', choices=('go2', 'marker'), default='go2',
+                    help="go2: Unitree Go2 from its URDF (RNE's go2_description, "
+                    'BSD-3-Clause) with the Mid-360 on a mount at the sensor; marker: a disc')
+parser.add_argument('--robot-dir', type=Path,
+                    help='go2_description directory (default: the RNE checkout cargo uses)')
 args = parser.parse_args()
 PW, PH = (int(v) for v in args.size.split('x'))
 steps = [json.loads(line) for line in open(args.dump / 'steps.jsonl')]
@@ -75,11 +80,76 @@ def scan(frame: int) -> np.ndarray:
     return np.load(args.dump / f'scan_{frame:05d}.npy')
 
 
+# ------------------------------------------------------------------ the robot model
+
+ROBOT = None
+if args.robot == 'go2':
+    from urdf_points import GO2_STAND_HEIGHT, UrdfPoints, go2_trot
+    robot_dir = args.robot_dir or Path(sorted(glob.glob(
+        str(Path.home() / '.cargo/git/checkouts/robotnativeengine-*/*/assets/robots/'
+            'go2_description')))[-1])
+    ROBOT = UrdfPoints(robot_dir / 'go2_description.rne.urdf', robot_dir, colours={
+        'base': (205, 207, 212), 'hip': (60, 62, 68), 'thigh': (200, 202, 207),
+        'calf': (52, 54, 60), 'foot': (30, 30, 32)})
+    _p, _, _ = ROBOT.points(go2_trot(0.0, 0.0), np.eye(4))
+    BASE_TOP = float(np.percentile(_p[np.hypot(_p[:, 0], _p[:, 1]) < 0.15, 2], 99))
+
+
+def mount_points() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The Mid-360 (65 mm, 60 mm tall, centred on the sensor) on a post from the Go2's back."""
+    pts, nrm, col = [], [], []
+    base_z = -SENSOR_HEIGHT_M + GO2_STAND_HEIGHT + BASE_TOP
+
+    def cylinder(r, z0, z1, colour, n=900):
+        a = np.linspace(0, math.tau, 60, endpoint=False)
+        z = np.linspace(z0, z1, max(2, n // 60))
+        aa, zz = np.meshgrid(a, z)
+        pts.append(np.stack([r * np.cos(aa).ravel(), r * np.sin(aa).ravel(), zz.ravel()], 1))
+        nrm.append(np.stack([np.cos(aa).ravel(), np.sin(aa).ravel(), 0 * zz.ravel()], 1))
+        col.append(np.tile(colour, (aa.size, 1)))
+        rr, a2 = np.meshgrid(np.linspace(0, r, 8), a)
+        pts.append(np.stack([rr.ravel() * np.cos(a2).ravel(), rr.ravel() * np.sin(a2).ravel(),
+                             np.full(rr.size, z1)], 1))
+        nrm.append(np.tile([0, 0, 1.0], (rr.size, 1)))
+        col.append(np.tile(colour, (rr.size, 1)))
+    cylinder(0.012, base_z, -0.03, (150, 152, 158))           # post
+    cylinder(0.045, base_z, base_z + 0.008, (60, 62, 68))      # plate
+    cylinder(0.033, -0.03, 0.005, (40, 42, 46))                # Mid-360 body
+    cylinder(0.0335, 0.005, 0.022, (25, 60, 75))               # window
+    cylinder(0.033, 0.022, 0.03, (40, 42, 46))                 # cap
+    return np.concatenate(pts), np.concatenate(nrm), np.array(np.concatenate(col), float)
+
+
+MOUNT = mount_points() if ROBOT is not None else None
+gait = {'phase': 0.0}
+
+
+def robot_points(st: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Go2 and its Mid-360 in the sensor frame, trotting with the commanded motion."""
+    moving = abs(st.get('v') or 0.0) > 0.02 or abs(st.get('w') or 0.0) > 0.05
+    gait['phase'] += (abs(st.get('v') or 0.0) / 0.22 + abs(st.get('w') or 0.0) * 1.2) * \
+        math.pi * 0.1
+    base = np.eye(4)
+    base[2, 3] = -SENSOR_HEIGHT_M + GO2_STAND_HEIGHT
+    p, n, c = ROBOT.points(go2_trot(gait['phase'], 1.0 if moving else 0.0), base)
+    return (np.concatenate([p, MOUNT[0]]), np.concatenate([n, MOUNT[1]]),
+            np.concatenate([c, MOUNT[2]]))
+
+
 # ------------------------------------------------------------------ left: the LiDAR's view
 
-CAM_BACK, CAM_UP, CAM_PITCH, HFOV = 3.2, 2.3, math.radians(34), math.radians(84)
+CAM_BACK, CAM_UP, CAM_PITCH, HFOV = 1.9, 1.35, math.radians(28), math.radians(90)
 CEILING_CUT = 1.75  # [m] above the floor: cut away, so the room reads from above
 FOCAL = (PW / 2) / math.tan(HFOV / 2)
+CAM_YAW = math.radians(30)  # the camera stands behind and to the robot's right
+
+
+def view_yaw(xyz: np.ndarray) -> np.ndarray:
+    """Rotate sensor-frame points so the chase camera looks from CAM_YAW to the side."""
+    c, s = math.cos(-CAM_YAW), math.sin(-CAM_YAW)
+    out = xyz.copy()
+    out[:, 0], out[:, 1] = c * xyz[:, 0] - s * xyz[:, 1], s * xyz[:, 0] + c * xyz[:, 1]
+    return out
 
 
 def lidar_view(st: dict, history: list[dict]) -> Image.Image:
@@ -97,6 +167,7 @@ def lidar_view(st: dict, history: list[dict]) -> Image.Image:
     p = p[height < CEILING_CUT]
     height = height[height < CEILING_CUT]
     # camera: behind and above the sensor, pitched down; looks along +x
+    p = view_yaw(p)
     cx, cz = p[:, 0] + CAM_BACK, p[:, 2] - CAM_UP
     cp, sp = math.cos(CAM_PITCH), math.sin(CAM_PITCH)
     depth = cp * cx - sp * cz
@@ -105,14 +176,46 @@ def lidar_view(st: dict, history: list[dict]) -> Image.Image:
     u = PW / 2 - FOCAL * p[ok, 1] / depth[ok]
     v = PH / 2 - FOCAL * up[ok] / depth[ok]
     d, r = depth[ok], height[ok]
-    inside = (u >= 0) & (u < PW - 1) & (v >= 0) & (v < PH - 1)
-    u, v, d, r = u[inside].astype(int), v[inside].astype(int), d[inside], r[inside]
-    order = np.argsort(-d)  # far first, near overwrites
-    u, v, d, r = u[order], v[order], d[order], r[order]
     colour = turbo(0.08 + 0.9 * np.clip(r / CEILING_CUT, 0, 1))
+    if ROBOT is not None:
+        # The robot joins the same depth buffer: Lambert shading, a light from the camera's
+        # upper left.
+        rp, rn, rc = robot_points(st)
+        rp, rn = view_yaw(rp), view_yaw(rn)
+        light = np.array([0.35, 0.45, 0.82])
+        light /= np.linalg.norm(light)
+        view = np.stack([-(rp[:, 0] + CAM_BACK), -rp[:, 1], CAM_UP - rp[:, 2]], 1)
+        facing = np.sign(np.sum(rn * view, 1))  # STL normals may point either way
+        shade = 0.35 + 0.65 * np.clip(np.sum(rn * light, 1) * np.where(facing < 0, -1, 1),
+                                       0, 1)
+        rcx, rcz = rp[:, 0] + CAM_BACK, rp[:, 2] - CAM_UP
+        rd = cp * rcx - sp * rcz
+        ru = PW / 2 - FOCAL * rp[:, 1] / rd
+        rv = PH / 2 - FOCAL * (sp * rcx + cp * rcz) / rd
+        u, v, d = np.concatenate([u, ru]), np.concatenate([v, rv]), np.concatenate([d, rd])
+        colour = np.concatenate([colour, np.clip(rc * shade[:, None], 0, 255).astype(np.uint8)])
+    inside = (u >= 0) & (u < PW - 1) & (v >= 0) & (v < PH - 1)
+    u, v, d, colour = u[inside].astype(int), v[inside].astype(int), d[inside], colour[inside]
+    order = np.argsort(-d)  # far first, near overwrites
+    u, v, d, colour = u[order], v[order], d[order], colour[order]
     img = np.zeros((PH, PW, 3), np.uint8)
     grad = np.linspace(10, 22, PH).astype(np.uint8)[:, None]
     img[:] = np.stack([grad, grad, grad + 4], 2)
+    if ROBOT is not None:  # a soft shadow on the floor under the robot
+        a = np.linspace(0, math.tau, 40)
+        for k, alpha in ((1.0, 40), (0.75, 60), (0.5, 80)):
+            fx, fy = 0.36 * k * np.cos(a) - 0.02, 0.2 * k * np.sin(a)
+            fz = np.full_like(a, -SENSOR_HEIGHT_M)
+            f3 = view_yaw(np.stack([fx, fy, fz], 1))
+            fx, fy = f3[:, 0], f3[:, 1]
+            ccx, ccz = fx + CAM_BACK, fz - CAM_UP
+            dd = cp * ccx - sp * ccz
+            su = PW / 2 - FOCAL * fy / dd
+            sv = PH / 2 - FOCAL * (sp * ccx + cp * ccz) / dd
+            shadow = Image.new('L', (PW, PH), 0)
+            ImageDraw.Draw(shadow).polygon(list(zip(su, sv)), fill=alpha)
+            m = np.asarray(shadow, dtype=np.float64)[:, :, None] / 255.0
+            img[:] = (img * (1 - m) + np.array([2, 2, 4]) * m).astype(np.uint8)
     size = np.where(d < 5.0, 2, 1)
     for du in range(2):
         for dv in range(2):
@@ -120,21 +223,19 @@ def lidar_view(st: dict, history: list[dict]) -> Image.Image:
             img[v[m] + dv, u[m] + du] = colour[m]
     out = Image.fromarray(img)
     draw = ImageDraw.Draw(out, 'RGBA')
-    # the robot's Mid-360, where the camera sees it
-    def project(x, y, z):
-        cx_, cz_ = x + CAM_BACK, z - CAM_UP
-        dd, uu = cp * cx_ - sp * cz_, sp * cx_ + cp * cz_
-        return PW / 2 - FOCAL * y / dd, PH / 2 - FOCAL * uu / dd
-    base = [project(0.25 * math.cos(a), 0.25 * math.sin(a), -SENSOR_HEIGHT_M + 0.1)
-            for a in np.linspace(0, math.tau, 24)]
-    draw.polygon(base, fill=(40, 40, 46, 255), outline=(200, 200, 210, 255))
-    mx, my = project(0, 0, -SENSOR_HEIGHT_M + 0.1)
-    sx, sy = project(0, 0, 0)
-    draw.line([(mx, my), (sx, sy)], fill=(200, 200, 210, 255), width=3)
-    draw.ellipse([sx - 6, sy - 6, sx + 6, sy + 6], fill=(30, 30, 34, 255),
-                 outline=CYAN + (255,), width=2)
-    hx, hy = project(0.45, 0, -SENSOR_HEIGHT_M + 0.1)
-    draw.line([(mx, my), (hx, hy)], fill=RED + (255,), width=3)
+    if ROBOT is None:  # a disc and a mast where the camera sees the robot
+        def project(x, y, z):
+            cx_, cz_ = x + CAM_BACK, z - CAM_UP
+            dd, uu = cp * cx_ - sp * cz_, sp * cx_ + cp * cz_
+            return PW / 2 - FOCAL * y / dd, PH / 2 - FOCAL * uu / dd
+        base = [project(0.25 * math.cos(a), 0.25 * math.sin(a), -SENSOR_HEIGHT_M + 0.1)
+                for a in np.linspace(0, math.tau, 24)]
+        draw.polygon(base, fill=(40, 40, 46, 255), outline=(200, 200, 210, 255))
+        mx, my = project(0, 0, -SENSOR_HEIGHT_M + 0.1)
+        sx, sy = project(0, 0, 0)
+        draw.line([(mx, my), (sx, sy)], fill=(200, 200, 210, 255), width=3)
+        draw.ellipse([sx - 6, sy - 6, sx + 6, sy + 6], fill=(30, 30, 34, 255),
+                     outline=CYAN + (255,), width=2)
     draw.rectangle([0, 0, PW, 50], fill=(10, 11, 15, 170))
     draw.text((10, 8), 'robot LiDAR: no map, no goals', font=FONT, fill=WHITE)
     draw.text((10, 30), f'Mid-360, last {len(history)} scans, ceiling cut away, '

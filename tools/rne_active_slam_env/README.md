@@ -78,7 +78,12 @@ The robot is RNE's LeKiwi asset, vendored from SIGRobotics-UIUC/LeKiwi (Apache-2
 The layout follows RNE's visual active SLAM GIF.
 
 - **Left:** the last second of Mid-360 returns from the Gaussians, seen from behind and above
-  the robot, with the ceiling cut away and colour by height.
+  the robot, with the ceiling cut away and colour by height. The robot is a Unitree Go2 drawn
+  from its URDF (`urdf_points.py`: forward kinematics and the STL meshes as shaded points in the
+  same depth buffer), trotting with the commanded motion. The Mid-360 sits on a mount on its
+  back at the simulator's sensor height. The Go2 model comes from `unitreerobotics/unitree_ros`
+  (BSD-3-Clause), as vendored in RNE's `assets/robots/go2_description`. `--robot marker`
+  draws a disc instead.
 - **Right:** the explorer's grid as the robot holds it, with:
   - frontiers in orange, the chosen goal in pink and the path in yellow;
   - the scans accumulated at the estimated poses in cyan;
