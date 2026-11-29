@@ -1861,6 +1861,60 @@ likely the better rule, and it is worth testing on its own.
 
 Kept from this round: the route cost, which is not yet separated from the rest.
 
+### Loop policy, second try. Rule (written before its runs, 2026-11-29)
+
+**Development check C3** (ten ladder runs, not a test). Settings (commit 5414b31):
+- the first ("loose") detector;
+- route cost ×4 through blind cells;
+- no slow speed.
+
+| seed | B | C (old) | C3 |
+|---|---|---|---|
+| s103 | 0.10 | 2.03 | 2.03 |
+| s105 | 0.08 | 1.49 | 1.21 |
+| s107 | 0.13 | 1.24 | 0.10 |
+| s111 | 0.05 | 1.51 | 0.06 |
+| s114 | 0.05 | 2.13 | 0.29 |
+| s106 | 1.30 | 0.03 | 0.37 |
+| s109 | 2.05 | 0.07 | 0.06 |
+| s112 | 0.70 | 0.25 | 0.10 |
+| s113 | 1.77 | 0.08 | 0.11 |
+| s120 | 1.90 | 0.08 | 0.07 |
+
+Broken maps among these ten: B 5, C 5, C3 2. The two left (s103, s105) slip while turning
+inside the zone during frontier exploration, not on a loop route.
+
+**Question.** Does C3 (weighting, loop policy, loose detector, route cost ×4) reduce broken
+maps against B (weighting only)?
+
+**Runs.**
+- Arm C3: `frontier_info`, eval_config, `--blind-weighting --blind-loop-policy
+  --blind-route-cost 4 --blind-detector loose`, on tunnels, ladder and ladder2 (26 runs).
+- Arm B: reuse the 26 B runs of the void comparison. Its flags behave the same at this commit:
+  the loose detector is the first one, and the runs are deterministic.
+- Ten of C3's runs are the development runs above. They are deterministic and will reproduce.
+
+**Validity** (otherwise void):
+1. C3 sets at least one loop goal in at least half of its 20 ladder runs.
+2. Every ladder run of C3 sends at least one blind-weighted odometry message.
+
+Detector agreement with the truth is reported, not gated. The loose detector calls the zone
+early by design, because those calls are what start the loops (roadmap "Loop policy fixes:
+development check").
+
+**Primary. Pass** needs all of:
+- C3 has at most 6 broken maps out of 26 (B has 8);
+- C3's mean ATE is lower than B's;
+- on the 16 runs not used in development, C3 does not have more broken maps than B.
+
+**Guards** (same as before; failing one fails):
+- median C3/B ATE ratio ≤ 1.05;
+- median t(90 %) ≤ 1.25 × B's;
+- median coverage not more than 0.02 below B's.
+
+**Reported:** collisions, share of crossings bracketed by a loop, detector agreement, and
+slips by goal kind.
+
 ### To build before the runs
 
 `--seed` in the harness (start pose and noise seeds), the two holdout worlds, the final-map ATE
