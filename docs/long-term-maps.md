@@ -92,3 +92,7 @@ can be reviewed and edited, by a person or an agent, before it is used:
 - **Shown on one site only.** On a second site (Oxford Spires, handheld), one of three updates
   was refused by the height check and a committed one, with too little overlap to be corrected,
   is 0.4 m off in height ([the check](roadmap/long-term-mapping-2026-11.md)).
+- **A place on two levels confuses the height check.** The check compares a submap with the
+  median stored height near it in plan view, so where the store has passed both under and over a
+  place, a session on one level can be refused (Oxford Spires, Christ Church 03), and the height
+  fits are pulled towards the other level.
