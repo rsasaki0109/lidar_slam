@@ -364,6 +364,9 @@ def main(argv: list[str] | None = None) -> int:
                         'avoiding the crossed stretch (blind_zone.py)')
     parser.add_argument('--blind-range', type=float, default=70.0,
                         help='LiDAR range for the blind zone [m] (Mid-360: 70)')
+    parser.add_argument('--blind-detector', choices=('loose', 'strict'), default='loose',
+                        help='loose: unknown cells count as no surface (calls the zone early); '
+                        'strict: free cells must reach the range')
     parser.add_argument('--blind-route-cost', type=float, default=0.0,
                         help='--blind-loop-policy: extra cost factor of a loop route through '
                         'blind cells (0: none)')
@@ -418,7 +421,8 @@ def main(argv: list[str] | None = None) -> int:
                       'degeneracy_adjacent_edge_information_scale': args.blind_edge_scale,
                       'non_observable_adjacent_edge_information_scale': args.blind_edge_scale})
     blind_policy = (BlindLoopPolicy(args.inflation_radius, blind_cost=args.blind_route_cost,
-                                    range_m=args.blind_range)
+                                    range_m=args.blind_range,
+                                    strict=args.blind_detector == 'strict')
                     if args.blind_loop_policy else None)
     track_blind = args.blind_weighting or args.blind_loop_policy or args.blind_slow_speed > 0
     blind_now = False
@@ -432,7 +436,7 @@ def main(argv: list[str] | None = None) -> int:
         {'odometry': odometry, 'backend': graph, 'policy': args.policy, 'world': args.world,
          'seed': args.seed, 'blind_weighting': args.blind_weighting,
          'blind_loop_policy': args.blind_loop_policy, 'blind_range': args.blind_range,
-         'blind_route_cost': args.blind_route_cost,
+         'blind_route_cost': args.blind_route_cost, 'blind_detector': args.blind_detector,
          'blind_slow_speed': args.blind_slow_speed},
         indent=2, sort_keys=True, default=str) + '\n', encoding='utf-8')
 
@@ -518,7 +522,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if track_blind and 'odometry' in latest and frame % 5 == 0:
             blind_now, axis = blind_state(session.exploration_grid(), est[0], est[1],
-                                          args.blind_range)
+                                          args.blind_range, args.blind_detector == 'strict')
             if blind_weighting is not None:
                 blind_weighting.blind, blind_weighting.axis = bool(blind_now), axis
             if blind_policy is not None:
