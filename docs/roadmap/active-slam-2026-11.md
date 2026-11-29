@@ -1954,6 +1954,34 @@ next lever is not when to close loops but how the robot moves while its estimate
 
 Run directories: scratchpad `bl/C3_*` (not kept).
 
+### Loop policy, C4: development check (2026-11-29, not a test)
+
+C3 plus two changes (commit 34a93de):
+- 0.4 m extra wall clearance on loop routes (`--blind-route-clearance 0.4`);
+- inside the zone, an arc of radius 0.8 m at 0.4 m/s instead of a turn in place
+  (`--blind-arc-turn`).
+
+Ten ladder runs: C3's broken or colliding runs (s103, s104, s105, s108, s115, s116, s117) and
+three it repaired (s106, s109, s113).
+
+| seed | B | C3 | C4 | collisions C3 / C4 |
+|---|---|---|---|---|
+| s103 | 0.10 | 2.03 | 2.79 | 0 / 10 |
+| s104 | 0.10 | 0.05 | 2.26 | 11 / 3 |
+| s105 | 0.08 | 1.21 | 1.23 | 28 / 25 |
+| s106 | 1.30 | 0.37 | 1.39 | 4 / 12 |
+| s108 | 0.70 | 0.88 | 2.40 | 14 / 8 |
+| s109 | 2.05 | 0.06 | 1.94 | 0 / 10 |
+| s113 | 1.77 | 0.11 | 0.11 | 0 / 0 |
+| s115 | 2.61 | 1.69 | 2.85 | 15 / 21 |
+| s116 | 0.07 | 1.83 | 1.11 | 11 / 2 |
+| s117 | 1.53 | 0.95 | 1.70 | 8 / 0 |
+
+**Much worse:** 9 of 10 broken (B 6, C3 7), and two of C3's three repairs are lost. The arc
+turn is the likely cause: a goal behind the robot now means driving forward into the zone, and
+on a corridor's end into a wall. s103 and s109 go from 0 to 10 collisions. The two changes were
+not separated. Not taken further; C3 remains the best configuration.
+
 ### To build before the runs
 
 `--seed` in the harness (start pose and noise seeds), the two holdout worlds, the final-map ATE
