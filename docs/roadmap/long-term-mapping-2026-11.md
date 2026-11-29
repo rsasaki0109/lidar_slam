@@ -2735,3 +2735,26 @@ does not see the robots running beside it.
 - **Reported alongside:** anchor times, `concurrent_with`, the removed voxels of each robot in
   both stores (a concurrent robot does not see the others, so their changes are not traced
   against each other), wall time of the three at once against one after another, and peak memory.
+
+**Result (2026-11-29): holds.** `lifelong/multi_robot/` (`robots.jsonl`, both consistency files,
+the concurrent store's `store.json`).
+
+- (a) All three robots anchored and were committed: 18 sessions listed. They finished in the
+  order 2012-11-17, 2012-11-04, 2012-11-16, so 2012-11-04 records
+  `concurrent_with: [2012-11-17]` and 2012-11-16 records both.
+- (b) Both stores export.
+- (c) Height consistency in the concurrent store: 0.047, 0.116 and 0.104 m (2012-11-04, -16,
+  -17).
+- (d) Against the sequential store: within 0.002 m for each robot. No session of the 15 below
+  them moved by more than 0.001 m.
+
+| Robot | Anchor (s after start) | Removed voxels, at once / in order | Wall at once / in order | Peak memory |
+| --- | --- | --- | --- | --- |
+| 2012-11-04 | 3.6 | 2,263,515 / 2,263,515 | 479 s / 319 s | 4.2 GiB |
+| 2012-11-16 | 25.4 | 2,831,833 / 3,047,474 | 520 s / 359 s | 4.3 GiB / 4.6 GiB |
+| 2012-11-17 | 3.5 | 1,187,830 / 1,316,451 | 426 s / 306 s | 3.8 GiB / 4.2 GiB |
+
+The three at once took 520 s, one after another 984 s, on 4 cores. In order, 2012-11-16 and
+2012-11-17 also traced their scans through the robots before them and removed 7% and 10% more;
+at once they did not see each other, so what one robot saw gone in another's fresh points is
+left for a later session.

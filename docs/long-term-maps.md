@@ -60,6 +60,16 @@ median over sessions of the 95th percentile of the height difference), and on se
 had not used they cut the median from 0.21 m (tilt only) to 0.11 m. Tracing the change evidence
 after the corrections cut the removed voxels that a later session still sees from 22% to 17%.
 
+## Several robots
+
+Robots can update one store at the same time: every change of `store.json` holds a lock
+(`store.lock`) and reads the list again first, so no commit is lost. Each robot localizes in,
+fits its heights to and traces its changes through the sessions committed when it started, not
+those of the robots running beside it; a session committed meanwhile is recorded in its entry
+as `concurrent_with`. On NCLT, three robots added at once matched, within 0.002 m of height
+consistency, the same three added one after another. The lock is a POSIX `flock` on the store
+directory, so the robots must share one file system (not a network share without locking).
+
 ## Inspect, export, undo
 
 ```bash
