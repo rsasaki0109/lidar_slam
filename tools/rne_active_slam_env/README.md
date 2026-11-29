@@ -71,3 +71,21 @@ scene, a real indoor capture from the Voxel51 Gaussian Splatting dataset (author
 Apache-2.0; RNE keeps every fourth Gaussian), the LiDAR on the Gaussians. Exploration done in
 16 s, 4.8 m driven, 66 % of the free area seen (81 % in 31 s with the box-proxy LiDAR), no collision, final map error 0.024 m. The splat units are taken as metres.
 The robot is RNE's LeKiwi asset, vendored from SIGRobotics-UIUC/LeKiwi (Apache-2.0).
+
+![LiDAR active SLAM in the Dr Johnson room](../../lidarslam/images/lidar_active_slam_drjohnson.gif)
+
+`lidarslam/images/lidar_active_slam_drjohnson.gif` shows the same run from the robot's side.
+The layout follows RNE's visual active SLAM GIF.
+
+- **Left:** the last second of Mid-360 returns from the Gaussians, seen from behind and above
+  the robot, with the ceiling cut away and colour by height.
+- **Right:** the explorer's grid as the robot holds it, with:
+  - frontiers in orange, the chosen goal in pink and the path in yellow;
+  - the scans accumulated at the estimated poses in cyan;
+  - this frame's returns in bright cyan.
+
+To make it, add `--dump DIR` to the `run_closed_loop.py` command above, then run:
+
+```bash
+python3 tools/rne_active_slam_env/lidar_active_slam_gif.py DIR out.gif
+```

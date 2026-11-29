@@ -366,6 +366,9 @@ def main(argv: list[str] | None = None) -> int:
                         help='LiDAR range for the blind zone [m] (Mid-360: 70)')
     parser.add_argument('--blind-edge-scale', type=float, default=0.01,
                         help='--blind-weighting: information scale along the axis')
+    parser.add_argument('--dump', type=Path,
+                        help='for a GIF: write each frame (pose, goal, path, a subsample of the '
+                        'scan) and the explorer grid every 5 frames to this directory')
     args = parser.parse_args(argv)
 
     from lidarslam import _core, backend
@@ -435,6 +438,12 @@ def main(argv: list[str] | None = None) -> int:
     frames.write('frame,t,truth_x,truth_y,truth_yaw,est_x,est_y,est_yaw,v,w,status,kind,'
                  'coverage,collided,blind\n')
     decisions = open(out / 'decisions.jsonl', 'w', encoding='utf-8')
+    dump_steps = None
+    if args.dump:
+        args.dump.mkdir(parents=True, exist_ok=True)
+        dump_steps = open(args.dump / 'steps.jsonl', 'w', encoding='utf-8')
+        dump_rng = np.random.default_rng(0)
+        dump_grid = -1
 
     v = w = 0.0
     backing_off = 0  # frames left of backing away after a collision
@@ -586,6 +595,26 @@ def main(argv: list[str] | None = None) -> int:
                      f'{truth[2]:.5f},{est[0]:.4f},{est[1]:.4f},{est[2]:.5f},{v:.3f},{w:.3f},'
                      f'{status},{decision.get("kind", "")},{coverage.fraction():.4f},'
                      f'{int(header["collided"])},{int(bool(blind_now))}\n')
+        if dump_steps is not None:
+            pick = (dump_rng.choice(len(points), 6000, replace=False) if len(points) > 6000
+                    else np.arange(len(points)))
+            np.save(args.dump / f'scan_{frame:05d}.npy', np.stack(
+                [points['x'][pick], points['y'][pick], points['z'][pick]], 1).astype(np.float32))
+            if frame % 5 == 0 and 'odometry' in latest:
+                g = session.exploration_grid()
+                if g['width']:
+                    dump_grid = frame
+                    (args.dump / f'grid_{frame:05d}.bin').write_bytes(bytes(g['cells']))
+                    (args.dump / f'grid_{frame:05d}.json').write_text(json.dumps(
+                        {k: g[k] for k in ('width', 'height', 'resolution', 'x0', 'y0')}))
+            dump_steps.write(json.dumps({
+                'frame': frame, 't': round(frame * FRAME_S, 2), 'truth': list(truth),
+                'est': list(est), 'map': (latest['map'][:2] if 'map' in latest else None),
+                'status': status, 'kind': decision.get('kind', ''),
+                'goal': decision.get('goal') if path else None,
+                'path': [list(p) for p in path[::2]] if path else [], 'grid': dump_grid,
+                'coverage': round(coverage.fraction(), 4), 'v': v, 'w': w},
+                default=float) + '\n')
         revisit_frames += int(path != [] and decision.get('kind') == 'revisit')
         if coverage_90 is None and coverage.fraction() >= 0.9:
             coverage_90 = ((frame + 1) * FRAME_S, distance)
@@ -606,6 +635,8 @@ def main(argv: list[str] | None = None) -> int:
     env.close()
     frames.close()
     decisions.close()
+    if dump_steps is not None:
+        dump_steps.close()
     session.finish()
     backend_log.close()
     ate = final_map_ate(out / 'slam' / 'trajectory_optimized.tum', truth_stamps, truth_xy)
