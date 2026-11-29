@@ -46,6 +46,7 @@ ACCEL_SCALE = 1.0  # the env sends g, as the Mid-360 driver does
 
 
 from worlds import world_for, WORLDS  # noqa: E402  (this directory)
+from blind_zone import BlindEdgeWeighting, BlindLoopPolicy, blind_state  # noqa: E402
 
 # ------------------------------------------------------------------------------------- env
 
@@ -355,6 +356,16 @@ def main(argv: list[str] | None = None) -> int:
                         help='write the per-scan degeneracy diagnostics to OUT/degeneracy.csv')
     parser.add_argument('--backend-param', action='append', default=[], metavar='KEY=VALUE',
                         help='extra backend parameter (YAML value), repeatable')
+    parser.add_argument('--blind-weighting', action='store_true',
+                        help='backend: down-weight adjacent edges along the corridor axis in '
+                        "the axial blind zone (from the explorer's grid; blind_zone.py)")
+    parser.add_argument('--blind-loop-policy', action='store_true',
+                        help='after a blind-zone crossing, return to its entry side by a route '
+                        'avoiding the crossed stretch (blind_zone.py)')
+    parser.add_argument('--blind-range', type=float, default=70.0,
+                        help='LiDAR range for the blind zone [m] (Mid-360: 70)')
+    parser.add_argument('--blind-edge-scale', type=float, default=0.01,
+                        help='--blind-weighting: information scale along the axis')
     args = parser.parse_args(argv)
 
     from lidarslam import _core, backend
@@ -389,6 +400,18 @@ def main(argv: list[str] | None = None) -> int:
     for item in args.backend_param:
         key, _, value = item.partition('=')
         graph[key] = yaml.safe_load(value)
+    blind_weighting = None
+    if args.blind_weighting:
+        import lidarslam.live as live_module
+        blind_weighting = BlindEdgeWeighting()
+        live_module.odometry_message = blind_weighting.wrap(live_module.odometry_message)
+        graph.update({'use_degeneracy_covariance_weighting': True,
+                      'degeneracy_adjacent_edge_information_scale': args.blind_edge_scale,
+                      'non_observable_adjacent_edge_information_scale': args.blind_edge_scale})
+    blind_policy = (BlindLoopPolicy(args.inflation_radius) if args.blind_loop_policy else None)
+    track_blind = args.blind_weighting or args.blind_loop_policy
+    blind_now = False
+    blind_frames = 0
     if args.degeneracy_csv:
         graph['degeneracy_diagnostics_csv_path'] = str(out / 'degeneracy.csv')
     if args.loop_min_translation_information_ratio > 0.0:
@@ -396,7 +419,8 @@ def main(argv: list[str] | None = None) -> int:
             args.loop_min_translation_information_ratio
     (out / 'params.json').write_text(json.dumps(
         {'odometry': odometry, 'backend': graph, 'policy': args.policy, 'world': args.world,
-         'seed': args.seed},
+         'seed': args.seed, 'blind_weighting': args.blind_weighting,
+         'blind_loop_policy': args.blind_loop_policy, 'blind_range': args.blind_range},
         indent=2, sort_keys=True, default=str) + '\n', encoding='utf-8')
 
     latest: dict[str, Any] = {}
@@ -409,7 +433,7 @@ def main(argv: list[str] | None = None) -> int:
     coverage = Coverage(world['free_region'])
     frames = open(out / 'frames.csv', 'w', encoding='utf-8')
     frames.write('frame,t,truth_x,truth_y,truth_yaw,est_x,est_y,est_yaw,v,w,status,kind,'
-                 'coverage,collided\n')
+                 'coverage,collided,blind\n')
     decisions = open(out / 'decisions.jsonl', 'w', encoding='utf-8')
 
     v = w = 0.0
@@ -473,12 +497,24 @@ def main(argv: list[str] | None = None) -> int:
             if errors[-1] > args.divergence_m:
                 diverged = True
 
+        if track_blind and 'odometry' in latest and frame % 5 == 0:
+            blind_now, axis = blind_state(session.exploration_grid(), est[0], est[1],
+                                          args.blind_range)
+            if blind_weighting is not None:
+                blind_weighting.blind, blind_weighting.axis = bool(blind_now), axis
+            if blind_policy is not None:
+                blind_policy.update((est[0], est[1]), bool(blind_now), frame * FRAME_S)
+        blind_frames += int(bool(blind_now))
         v = w = 0.0
         if header['collided']:
             backing_off = 8  # back away 0.8 s, then plan again
             path = []
             goal_collisions += 1
-            if goal_collisions >= 3 and decision.get('status') == 'goal':
+            if (goal_collisions >= 3 and blind_policy is not None and blind_policy.active
+                    and decision.get('kind') == 'blind_loop'):
+                blind_policy.abandon(frame * FRAME_S, 'collisions')
+                goal_collisions = 0
+            elif goal_collisions >= 3 and decision.get('status') == 'goal':
                 # As a navigation stack aborts a goal it cannot reach: the explorer drops it.
                 session.reject_exploration_goal(*decision['goal'])
                 rejected += 1
@@ -499,7 +535,31 @@ def main(argv: list[str] | None = None) -> int:
             v = -0.3
         elif frame >= settle_frames and 'odometry' in latest:
             reached = bool(path) and math.hypot(path[-1][0] - est[0], path[-1][1] - est[1]) < 0.6
-            if not path or reached or frames_since_decision >= 10 or header['collided']:
+            on_loop = blind_policy is not None and blind_policy.active is not None
+            if on_loop and blind_policy.reached(est, frame * FRAME_S):
+                on_loop = False
+                path = []
+            elif on_loop and not path:
+                # Backed off a collision (or the route ran out): plan the same loop again.
+                blind_policy.requeue(frame * FRAME_S)
+                on_loop = False
+            loop_route = None
+            if (not on_loop and blind_policy is not None and blind_policy.pending
+                    and (not path or reached or frames_since_decision >= 10)):
+                loop_route = blind_policy.plan(session.exploration_grid(), (est[0], est[1]))
+            if loop_route:
+                decision = {'status': 'goal', 'kind': 'blind_loop', 'goal': list(loop_route[-1]),
+                            'path': loop_route, 'route_m': blind_policy.active['route_m']}
+                goal_collisions = 0
+                frames_since_decision = 0
+                path = [tuple(p) for p in loop_route]
+                record = {k: decision[k] for k in decision if k != 'path'}
+                record.update({'frame': frame, 'path_points': len(loop_route)})
+                decisions.write(json.dumps(record) + '\n')
+                done_count = 0
+            elif on_loop:
+                pass  # keep following the loop route
+            elif not path or reached or frames_since_decision >= 10 or header['collided']:
                 previous_goal = decision.get('goal')
                 decision = session.decide_exploration(est[0], est[1])
                 if previous_goal is None or math.hypot(
@@ -525,10 +585,18 @@ def main(argv: list[str] | None = None) -> int:
         frames.write(f'{frame},{frame * FRAME_S:.1f},{truth[0]:.4f},{truth[1]:.4f},'
                      f'{truth[2]:.5f},{est[0]:.4f},{est[1]:.4f},{est[2]:.5f},{v:.3f},{w:.3f},'
                      f'{status},{decision.get("kind", "")},{coverage.fraction():.4f},'
-                     f'{int(header["collided"])}\n')
+                     f'{int(header["collided"])},{int(bool(blind_now))}\n')
         revisit_frames += int(path != [] and decision.get('kind') == 'revisit')
         if coverage_90 is None and coverage.fraction() >= 0.9:
             coverage_90 = ((frame + 1) * FRAME_S, distance)
+        if done_count >= 3 and blind_policy is not None and blind_policy.pending:
+            if blind_policy.plan(session.exploration_grid(), (est[0], est[1])) is not None:
+                # A loop is still reachable: put it back and let the next decision take it.
+                blind_policy.active['attempts'] -= 1
+                blind_policy.pending.insert(0, blind_policy.active)
+                blind_policy.active = None
+                blind_policy.log.pop()
+                done_count = 0
         if done_count >= 3 or diverged:
             break
     try:
@@ -563,7 +631,18 @@ def main(argv: list[str] | None = None) -> int:
         'collisions': collisions, 'rejected_goals': rejected,
         'exploration_done': done_count >= 3, 'diverged': diverged,
         'failed': diverged or cov < 0.5,
+        'blind_seconds': round(blind_frames * FRAME_S, 1),
+        'blind_weighting_messages': blind_weighting.blind_messages if blind_weighting else None,
+        'blind_crossings': (sum(e['event'] == 'crossing' for e in blind_policy.log)
+                            if blind_policy else None),
+        'blind_loop_goals': (sum(e['event'] == 'loop_goal' for e in blind_policy.log)
+                             if blind_policy else None),
+        'blind_loops_reached': (sum(e['event'] == 'loop_reached' for e in blind_policy.log)
+                                if blind_policy else None),
     }
+    if blind_policy is not None:
+        (out / 'blind_loop.jsonl').write_text(''.join(
+            json.dumps(e, default=float) + '\n' for e in blind_policy.log), encoding='utf-8')
     (out / 'metrics.json').write_text(json.dumps(metrics, indent=2) + '\n', encoding='utf-8')
     print(json.dumps(metrics))
     return 0

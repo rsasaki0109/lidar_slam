@@ -57,6 +57,7 @@ def run_one(config: dict[str, Any], world: str, seed: int, policy: str, out: Pat
         *[f'--backend-param={k}={json.dumps(v)}'
           for k, v in config.get('backend_params', {}).items()],
         *(['--degeneracy-csv'] if config.get('degeneracy_csv') else []),
+        *config.get('harness_flags', []),
     ]
     out.mkdir(parents=True, exist_ok=True)
     with open(out / 'run.log', 'w', encoding='utf-8') as log:
@@ -165,6 +166,9 @@ def main(argv: list[str] | None = None) -> int:
                         help='extra backend parameter (YAML value) for every run, repeatable')
     parser.add_argument('--degeneracy-csv', action='store_true',
                         help="write each run's per-scan degeneracy diagnostics (report-only)")
+    parser.add_argument('--harness-flag', action='append', default=[], metavar='FLAG',
+                        help='extra run_closed_loop.py flag for every run, repeatable '
+                        '(e.g. --harness-flag=--blind-weighting)')
     args = parser.parse_args(argv)
 
     config_bytes = args.config.read_bytes()
@@ -176,9 +180,11 @@ def main(argv: list[str] | None = None) -> int:
         key, _, value = item.partition('=')
         config.setdefault('backend_params', {})[key] = yaml.safe_load(value)
     config['degeneracy_csv'] = config.get('degeneracy_csv') or args.degeneracy_csv
+    config['harness_flags'] = args.harness_flag
     provenance['overrides'] = {'policies': args.policies, 'backend_params':
                                config.get('backend_params', {}),
-                               'degeneracy_csv': config['degeneracy_csv']}
+                               'degeneracy_csv': config['degeneracy_csv'],
+                               'harness_flags': args.harness_flag}
     commit = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], capture_output=True,
                             text=True, check=False).stdout.strip()
     dirty = subprocess.run(['git', '-C', str(ROOT), 'status', '--porcelain'],
