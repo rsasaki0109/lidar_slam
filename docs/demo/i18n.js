@@ -6,6 +6,7 @@ export const LANGUAGES = { en: 'English', ja: '日本語' };
 
 const UI = {
   title: { en: 'LiDAR SLAM in your browser', ja: 'ブラウザで LiDAR SLAM' },
+  docs_link: { en: 'Documentation ↗', ja: 'ドキュメント ↗' },
   lead: {
     en: '<a href="https://github.com/rsasaki0109/lidar_slam">lidar_slam</a> compiled to WebAssembly: RKO-LIO odometry, and the graph_based_slam backend that closes loops and optimizes the pose graph. Map a demo drive or your own rosbag2, then save the map as PCD, PLY, LAS or an Autoware map. Everything runs on this device; nothing is uploaded.',
     ja: '<a href="https://github.com/rsasaki0109/lidar_slam">lidar_slam</a> を WebAssembly にしたものです。RKO-LIO のオドメトリと、ループを閉じて全体を補正する graph_based_slam が、この端末の中で動きます。デモの走行データか自分の rosbag2 から地図を作り、PCD・PLY・LAS・Autoware 用地図で保存できます。データはどこにも送信されません。',

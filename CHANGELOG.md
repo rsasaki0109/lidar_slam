@@ -4,6 +4,11 @@
 
 ### Added
 
+- The docs site's root (https://rsasaki0109.github.io/lidar_slam/) is now the browser app, full
+  screen and opened on "Your rosbag2" (`docs/index.html` frames `demo/index.html`, passing
+  `?lang=ja` and other parameters through). The documentation home moved to `home.html`
+  (`docs/home.md`), behind a **Documentation** link at the app's top right (bottom right on narrow
+  screens), and stays the docs' Home tab. `check_docs_metadata.py` checks both pages.
 - Browser app: English and Japanese (日本語, top right; `?lang=ja`; remembered), with the
   doctor's findings in plain words in either language: what was found, what it means and what to
   do, with the technical text folded under *Technical details* (`docs/demo/i18n.js`; the doctor
