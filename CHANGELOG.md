@@ -4,6 +4,20 @@
 
 ### Added
 
+- Browser app: run report. When mapping ends, *What happened while mapping* lists in plain words
+  (EN/JA) what may have gone wrong, marks each place on the map, and flies the view there on a
+  click. It also says how much drift loop closure corrected. `docs/demo/run_diagnostics.js`
+  detects:
+  - data gaps;
+  - position or heading jumps;
+  - stretches where the scans could not tell how far the sensor moved: the odometry's speed says
+    it moved but its position stayed (moved / expected < 0.3 over 0.5 s; a corridor, tunnel or
+    open field), which RKO-LIO's point-to-point ICP Hessian does not reveal;
+  - scans the odometry dropped.
+  `web/slam_web.cpp` exposes each output's speed and turn rate and the driver's warnings.
+  `web/make_test_bag.py` writes `test_trouble` (a featureless world-fixed corridor, then a 1 s
+  gap); `web/run_diagnostics_check.js` checks that both are found and that the healthy bags and
+  the demo clips (60 s, 4-min loop) report nothing.
 - Browser app: ROS 1 bags. A ROS 1 `.bag` (format 2.0) maps directly, without converting it to
   rosbag2. `docs/demo/ros1_bag.js` reads the bag's index and its chunks (uncompressed, LZ4 frame or
   bzip2, both decoded in JavaScript with no library) and hands the ROS 1 serialization of

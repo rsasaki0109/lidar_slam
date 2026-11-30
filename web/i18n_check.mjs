@@ -21,6 +21,7 @@ const keys = new Set([
   ...[...presets.matchAll(/\bid: '(\w+)'/g)].map((m) => `sensor_${m[1]}`),
   'sensor_why_frame', 'sensor_why_fields', 'geo_no_fix', 'geo_few_pairs', 'geo_short',
   'quality_ready', 'quality_ready_with_warnings', 'quality_action_required',
+  ...['gap', 'jump', 'weak_geometry', 'dropped'].flatMap((k) => [`issue_${k}`, `issue_${k}_next`]),
 ]);
 const problems = [];
 for (const key of keys) {

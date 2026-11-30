@@ -150,6 +150,38 @@ const UI = {
     en: 'Map tiles <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>. ',
     ja: '地図タイル <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>。',
   },
+  report_title: { en: 'What happened while mapping', ja: '地図づくりの振り返り' },
+  report_clean: { en: 'no problems', ja: '問題なし' },
+  report_issues: { en: '{n} to check', ja: '確認 {n} 件' },
+  report_none: { en: 'No gaps, jumps or featureless stretches were found.', ja: 'データの欠け・位置の飛び・特徴の少ない区間は見つかりませんでした。' },
+  report_show: { en: 'Show on the map', ja: '地図で見る' },
+  report_loops: {
+    en: 'Loop closure recognised {n} revisited place(s) and corrected up to {m} m of accumulated drift.',
+    ja: 'ループ閉じ込みで {n} か所の再訪を認識し、たまったずれを最大 {m} m 補正しました。',
+  },
+  issue_gap: { en: 'Data is missing for {s} s at {t} s.', ja: '{t} 秒の地点でデータが {s} 秒間抜けています。' },
+  issue_gap_next: {
+    en: 'The map may have a step or a jump there. Check that the recording did not drop messages (a slow disk, a busy network).',
+    ja: 'その場所で地図に段差やずれがあるかもしれません。記録時にメッセージが落ちていないか（ディスクが遅い、ネットワークが混んでいた等）確認してください。',
+  },
+  issue_jump: { en: 'The position jumped by {m} m (turned {deg}°) at {t} s.', ja: '{t} 秒の地点で位置が {m} m 飛びました（向きの変化 {deg}°）。' },
+  issue_jump_next: {
+    en: 'The odometry probably lost track. Check the map there; moving more slowly, or with more structure in view, avoids this.',
+    ja: '位置の推定が一瞬見失った可能性があります。その場所の地図を確認してください。ゆっくり動く、周りに物が見える状態で記録すると防げます。',
+  },
+  issue_weak_geometry: {
+    en: 'For {s} s from {t} s the scans could not tell how far you moved (a long corridor, tunnel or open area).',
+    ja: '{t} 秒から {s} 秒間、スキャンから移動距離を判断できませんでした（長い廊下・トンネル・開けた場所など）。',
+  },
+  issue_weak_geometry_next: {
+    en: 'The map is probably too short there. Record that stretch with something to see along the way (doors, objects), or return to a known place so loop closure can fix it.',
+    ja: 'その区間は地図が実際より短くなっている可能性があります。途中に目印（ドアや物）が見えるように記録するか、知っている場所に戻ってループ閉じ込みで補正できるようにしてください。',
+  },
+  issue_dropped: { en: 'The odometry skipped {n} scan(s), first at {t} s.', ja: '{t} 秒から、スキャンを {n} 回読み飛ばしました。' },
+  issue_dropped_next: {
+    en: 'Usually scans the odometry could not use (too few points, broken data). Check the map there.',
+    ja: '多くは使えないスキャン（点が少ない、データが壊れている）です。その場所の地図を確認してください。',
+  },
   lanelet_note: { en: '+ lanelet2_map.osm ({lanelets} lanelets along the path)', ja: '＋ lanelet2_map.osm（走行経路に沿ったレーン {lanelets} 区間）' },
   geo_placed: {
     en: 'Placed on the globe from GNSS: origin {lat}, {lon} ({n} fixes, fit {rms} m). Files are saved east-north-up about that origin.',

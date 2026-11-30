@@ -404,6 +404,7 @@ async function run(msg) {
   function takeOutputs(scanPoints, stamp) {
     const count = M._slam_output_count();
     const poses = new Float64Array(count * 8);
+    const diagnostics = new Float64Array(count * 2);  // speed, turn rate (the run report)
     const pointCounts = new Uint32Array(count);
     const submapIds = new Int32Array(count).fill(backend ? -2 : -1);
     let pointTotal = 0;
@@ -413,6 +414,8 @@ async function run(msg) {
     for (let i = 0; i < count; i++) {
       const outPose = M._slam_output_pose(i) / 8;
       poses.set(M.HEAPF64.subarray(outPose, outPose + 8), i * 8);
+      const d = M._slam_output_diagnostics(i) / 8;
+      diagnostics.set(M.HEAPF64.subarray(d, d + 2), i * 2);
       const m = M._slam_output_point_count(i);
       const src = M._slam_output_points(i) / 4;
       points.set(M.HEAPF32.subarray(src, src + m * 3), p);
@@ -428,9 +431,14 @@ async function run(msg) {
       }
     }
     M._slam_clear_outputs();
+    const warnings = [];
+    for (let i = 0; i < M._slam_warning_count(); i++) {
+      warnings.push({ time: M._slam_warning_time(i), text: M.UTF8ToString(M._slam_warning_text(i)) });
+    }
+    M._slam_clear_warnings();
     self.postMessage({
       type: 'progress', scan, nScans, scanPoints, dataSeconds: stamp - firstStamp, computeMs,
-      poses, points, pointCounts, submapIds,
-    }, [poses.buffer, points.buffer, pointCounts.buffer, submapIds.buffer]);
+      poses, points, pointCounts, submapIds, diagnostics, warnings,
+    }, [poses.buffer, points.buffer, pointCounts.buffer, submapIds.buffer, diagnostics.buffer]);
   }
 }

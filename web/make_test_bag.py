@@ -10,7 +10,9 @@ doctor must reject), each with a Livox-style sensor_msgs/msg/PointCloud2
 With --gnss-reference TUM (the clip's trajectory, e.g. web/demo_reference.tum) it also writes
 test_gnss: a sqlite3 bag of the first 100 scans with a sensor_msgs/msg/NavSatFix on /gnss/fix at
 10 Hz, the reference positions turned by GNSS_YAW_DEG and placed at GNSS_ORIGIN, so the page's
-GNSS alignment (docs/demo/georef.js) must find that yaw and origin.
+GNSS alignment (docs/demo/georef.js) must find that yaw and origin. It also writes test_trouble
+from those 100 scans, starting in a featureless corridor and with a 1 s gap, for the run report
+(docs/demo/run_diagnostics.js, web/run_diagnostics_check.js).
 
 It also writes ROS 1 bags of the same scans (test_ros1_bz2.bag, test_ros1_lz4.bag, and
 test_ros1_livox.bag with livox_ros_driver/msg/CustomMsg) for docs/demo/ros1_bag.js, and test_livox: the same scans as livox_ros_driver2/msg/CustomMsg (the Livox driver's
@@ -207,6 +209,46 @@ def write_bag(out: Path, storage: StoragePlugin, imus, scans, point_time: bool =
                 bag.write(lidar, stamp, msg)
 
 
+def quat_to_matrix(q):
+    """Rotation matrix of a quaternion (x, y, z, w)."""
+    x, y, z, w = q
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                     [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+
+
+def trouble(imus, scans, reference: Path):
+    """The run report's test case: the first 20 scans see only a featureless corridor fixed in the
+    world along the direction of travel (two walls, floor and ceiling, uniform along it: the
+    position along it cannot be measured), placed with the reference trajectory; and 1 s of data
+    after scan 70 is missing."""
+    ref = np.array([[float(v) for v in line.split()[:8]] for line in reference.read_text().splitlines()
+                    if line.strip() and not line.startswith('#')])
+    heading = ref[20, 1:3] - ref[0, 1:3]
+    axis = np.array([*heading / np.linalg.norm(heading), 0.0])
+    side = np.array([-axis[1], axis[0], 0.0])
+    origin = ref[0, 1:4]
+    rng = np.random.default_rng(3)
+    out = []
+    for k, (s, ns, xyz, t) in enumerate(scans):
+        if k < 20:
+            pose = ref[np.argmin(np.abs(ref[:, 0] - (s + ns * 1e-9)))]
+            n = len(xyz)
+            along = (pose[1:4] - origin) @ axis + rng.uniform(-15, 15, n)
+            lateral = rng.uniform(-1.5, 1.5, n)
+            up = rng.uniform(-0.8, 2.2, n)
+            wall = rng.integers(0, 4, n)
+            lateral[wall == 0], lateral[wall == 1] = -1.5, 1.5
+            up[wall == 2], up[wall == 3] = -0.8, 2.2
+            world = origin + along[:, None] * axis + lateral[:, None] * side + up[:, None] * np.array([0, 0, 1.0])
+            xyz = ((world - pose[1:4]) @ quat_to_matrix(pose[4:8])).astype(np.float32)
+        out.append((s, ns, xyz, t))
+    gap_start = out[70][0] * 1_000_000_000 + out[70][1] + 50_000_000
+    gap_end = gap_start + 1_000_000_000
+    inside = lambda s, ns: gap_start < s * 1_000_000_000 + ns < gap_end  # noqa: E731
+    return ([m for m in imus if not inside(m[0], m[1])], [m for m in out if not inside(m[0], m[1])])
+
+
 def write_livox(bag, connection, header, header_ns, xyz, t, stamp) -> None:
     """Write one scan as the Livox driver's CustomMsg (offset_time from the header stamp)."""
     CustomMsg = bag.store.types[f'{bag.livox}/msg/CustomMsg']
@@ -249,6 +291,9 @@ def main() -> int:
         fixes = gnss_fixes(args.gnss_reference, last)
         write_bag(out / 'test_gnss', StoragePlugin.SQLITE3, imus, scans, gnss=fixes)
         report['gnss'] = {'scans': len(scans), 'fixes': len(fixes)}
+        t_imus, t_scans = trouble(imus, scans, args.gnss_reference)
+        write_bag(out / 'test_trouble', StoragePlugin.SQLITE3, t_imus, t_scans)
+        report['trouble'] = {'scans': len(t_scans)}
     print(json.dumps(report))
     return 0
 

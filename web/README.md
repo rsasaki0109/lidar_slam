@@ -23,6 +23,7 @@ holds what it is built from:
 | `map_quality_web.cpp`, `map_quality_check.js` | the map-quality metrics (`map_quality_metrics.hpp`) in the backend module; the check compares its report with the native build of the same file (`-DMAP_QUALITY_WEB_MAIN`) |
 | `osm_tiles_check.mjs` | the OpenStreetMap tiles under a georeferenced map (`docs/demo/osm_tiles.js`) cover it, within budget, edge to edge |
 | `bag_formats_check.js` | every test bag format (MCAP, Livox CustomMsg, ROS 1 .bag with bzip2 / LZ4 chunks and with livox_ros_driver CustomMsg) decodes to the same points, times, IMU samples and headers as the SQLite one |
+| `run_diagnostics_check.js` | the run report (`docs/demo/run_diagnostics.js`) on the WebAssembly odometry: the corridor and gap of `test_trouble` are found, healthy bags and the demo clip report nothing |
 | `sensor_presets_check.js` | the sensor presets equal their `lidarslam/param/rko_lio_*.yaml` files; the sensor guess |
 | `i18n_check.mjs` | every label and doctor finding of the page has English and Japanese text (`docs/demo/i18n.js`) |
 
