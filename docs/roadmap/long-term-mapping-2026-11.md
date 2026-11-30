@@ -2758,3 +2758,171 @@ The three at once took 520 s, one after another 984 s, on 4 cores. In order, 201
 2012-11-17 also traced their scans through the robots before them and removed 8% and 11% more;
 at once they did not see each other, so what one robot saw gone in another's fresh points is
 left for a later session.
+
+### A map server for several robots (preregistered 2026-11-29, before the run)
+
+A store's lock needs one file system. Robots on their own computers share a store through
+`python -m lidarslam serve STORE` instead (`lidarslam/map_server.py`): each robot keeps a mirror
+of the store, pulls the committed sessions it lacks, maps a live session into the mirror as
+before (relocalizing, fitting heights and tracing changes against what it pulled), and pushes
+the new session (`live --map-server URL --store MIRROR`). The server is the only writer: it
+commits the pushed session under the lock with the sessions committed since the robot pulled as
+`concurrent_with`, and rebuilds the Autoware bundle, whose 20 m cells robots fetch around a
+position (`GET /map/cells?x=&y=&r=`).
+
+- **Run** (`lifelong/map_server/map_server_run.sh`): the server serves store E cut after its
+  first 15 sessions; robots 2012-11-04, 2012-11-16 and 2012-11-17, each with its own mirror,
+  start at the same time on the same machine. Same bags and options as the previous check.
+- **Rule:** the map server **serves several robots** when all of the following hold:
+  - (a) all three robots anchor and their sessions are committed on the server (18 listed), each
+    with `concurrent_with` naming exactly the robots committed before it;
+  - (b) the server rebuilds the bundle with all 18 sessions, and serves cells around a position;
+  - (c) each robot's height consistency on the served store is within 0.01 m of the same robot's
+    in the concurrent store of the previous check (`lifelong/multi_robot/`).
+  Anything else does not hold, and the result is reported whatever it is.
+- **Reported alongside:** whether each robot's `submaps.bin` is byte-identical to the previous
+  check's, the data each robot pulled, anchor times, wall time and peak memory.
+
+**Result (2026-11-29): holds.** `lifelong/map_server/` (`robots.jsonl`, `served_store.json`,
+`server_events.log`, `map.json`, `cells_origin.json`, `consistency_served.jsonl`).
+
+- (a) All three robots anchored (3.5, 3.6 and 25.4 s after their start) and were committed on
+  the server, in the order they finished: 2012-11-17 as 0015, 2012-11-04 as 0016
+  (`concurrent_with: [0015]`) and 2012-11-16 as 0017 (`[0015, 0016]`). Each robot had committed
+  its session as 0015 in its own mirror; the server gave the ids.
+- (b) The server rebuilt the bundle after the pushes and ended with all 18 sessions (171 cells of
+  20 m). The bundle with 17 sessions was dropped: the list had changed while it was built. 30
+  cells lie within 50 m of the origin.
+- (c) Each robot's height consistency on the served store equals the concurrent store's (0.047,
+  0.116 and 0.104 m; difference 0.000 m), and each robot's `submaps.bin` is byte-identical to the
+  previous check's.
+
+Each robot pulled the 15 sessions (3.7-4.2 GB with its own session) over HTTP on the same
+machine, mapped and pushed in 344-448 s, at a peak of 3.7-4.3 GiB. A robot's mirror holds whole
+sessions; pulling only what the robot needs near its path is not done.
+
+### Surface displacement between sessions (preregistered 2026-11-30, before the run)
+
+A store holds the same place mapped again and again; `python -m lidarslam store displacement
+STORE --from A --to B --out DIR` measures how far its surfaces moved between two sessions
+(`lidarslam/displacement.py`, M3C2): core points every 0.5 m on the surfaces of A (curvature at
+most 0.02 within 1 m, which leaves out foliage), the normal there, and the difference of the two
+sessions' mean positions along it in a 0.5 m cylinder. The sessions are re-aligned by one robust
+translation per 30 m tile first. Each displacement has a 95% level of detection (the points'
+spread in the cylinder plus 1.96 times the robust spread of all displacements, taken as the
+registration error); larger ones are significant, and on up-facing surfaces they add up to fill
+and cut volumes per 5 m cell. Written: `displacement.pcd`, `displacement.npz`, `summary.json`,
+`cells.csv`. The method's settings were chosen on 0001 -> 0002, which is not scored.
+
+- **Run** (`lifelong/displacement/displacement_check.py`, on store E's points):
+  1. 0016 (2012-11-16) -> 0017 (2012-11-17), one day apart, as recorded;
+  2. the same pair with 12 patches of 0017 moved: centres drawn (seed 0) among the surface cores
+     of run 1, at least 20 m apart, and every point of 0017 within 3 m of a centre moved along the
+     centre's normal by ±0.10, ±0.20 and ±0.50 m (two patches each). A patch's recovered
+     displacement is the median, over the cores within 1.5 m of its centre, of run 2's
+     displacement minus run 1's.
+  3. 0000 (2012-01-15) -> 0019 (2013-02-23), reported only.
+- **Rule:** displacement is **measured usefully** when all of the following hold:
+  - (a) in run 1, at most 10% of the core points are significant;
+  - (b) at least 10 of the 12 patches are recovered within 0.03 m of their shift;
+  - (c) in every patch moved by 0.20 m or more, at least 80% of the cores are significant.
+  Anything else does not hold, and the result is reported whatever it is.
+- **Reported alongside:** the median level of detection, the registration term, the share of
+  significant up-facing cores, run time, and run 3's volumes.
+
+**Result (2026-11-30): does not hold.** `lifelong/displacement/check.json`.
+
+- (a) holds: in 0016 -> 0017, 8.6% of the 46,519 core points are significant (8.0% of the
+  up-facing ones).
+- (b) fails: 9 of the 12 patches are recovered within 0.03 m. The other three are moved inwards
+  and come out short: -0.20 m as -0.143 m, -0.50 m as -0.388 m (10 cores, level of detection
+  0.67 m) and -0.50 m as -0.452 m. The nine others are within 0.001-0.023 m.
+- (c) fails: of the six patches moved by 0.20 m or more, three are mostly significant (the
+  +0.50 m two and one -0.50 m). The 0.20 m patches are not: the median level of detection on this
+  pair is 0.255 m, of which the registration term is 0.224 m.
+
+So the displacement itself is measured to a few centimetres where it is larger than the noise,
+but the noise of this pair is a quarter of a metre: what this store can tell as moved, between
+these two sessions, is about 0.3 m and more. On the development pair 0001 -> 0002 the
+registration term was 0.098 m. 2012-11-16 was one of the sessions that drifted most in height
+before its correction (a 0.76 m offset and a profile of up to 0.58 m), and the registration term
+takes in all of it.
+
+Run 3 (0000 -> 0019, fourteen months): 19,609 core points, median level of detection 0.193 m,
+13% significant (14% of the up-facing), 91 m³ of fill and 70 m³ of cut in significant up-facing
+surface. Nothing was tuned after the run.
+
+### Surface displacement with tile-wise ICP (preregistered 2026-11-30, before the run)
+
+The first check failed on its registration term. `lidarslam.displacement.realign` now
+re-aligns the later session onto the earlier before M3C2: one rigid transform per 30 m tile
+(point-to-plane ICP on both sessions' surface points within 5 m of the tile, 0.2 m voxels,
+Huber weights at 0.1 m, 20 iterations), then the per-tile translation as before. On the
+development pairs the registration term fell from 0.098 to 0.081 m (0001 -> 0002) and from
+0.224 to 0.080 m (0016 -> 0017, the first check's pair, now development). A movement that covers
+a whole tile is still taken as misalignment.
+
+- **Run:** `lifelong/displacement/displacement_check.py POINTS OUT 0002 0003`: the same three
+  runs as the first check on a pair neither check has used, 0002 (2012-02-02) -> 0003
+  (2012-02-05), three days apart, and 0000 -> 0019 reported.
+- **Rule:** the same as the first check: (a) at most 10% of the core points significant in the
+  unaltered pair; (b) at least 10 of the 12 patches recovered within 0.03 m of their shift;
+  (c) in every patch moved by 0.20 m or more, at least 80% of the cores significant. Anything
+  else does not hold, and the result is reported whatever it is.
+
+**Result (2026-11-30): does not hold, narrowly.** `lifelong/displacement/check2.json`.
+
+- (a) holds: 8.0% of the 67,936 core points of 0002 -> 0003 are significant (2.9% of the
+  up-facing ones).
+- (b) fails: 9 of 12 patches within 0.03 m. The three others are two wall patches moved by
+  +0.10 m, recovered as +0.061 and +0.050 m, and a +0.50 m patch with three cores, recovered as
+  +0.456 m. The other nine are within 0.003-0.026 m.
+- (c) fails: 7 of the 8 patches moved by 0.20 m or more are significant in at least 80% of their
+  cores; the three-core patch is at 67%.
+
+With the ICP the median level of detection is 0.073 m (registration term 0.054 m), a third of the
+first check's. Moves of 0.10 m are significant on the ground (100% and 97% of the cores of the
+two -0.10 m patches) but only partly on walls (31% and 37%), where the re-alignment takes in about
+half of a 0.10 m move: its Huber scale is 0.10 m, so a move that small is not down-weighted.
+Run 3 (0000 -> 0019): median level of detection 0.106 m, 13% significant, 87 m³ of fill and
+60 m³ of cut. Nothing was tuned after the run.
+
+### Surface displacement, third check (preregistered 2026-11-30, before the run)
+
+Two changes after the second check, made on the development pairs (0001 -> 0002, 0002 -> 0003
+and 0016 -> 0017):
+
+- The re-alignment's Huber scale is 0.03 m (`HUBER_M`, was 0.10 m), so that a 0.10 m move is
+  down-weighted rather than taken in.
+- A wall's normals are oriented one way (`_orient`: up for surfaces facing up or down, else
+  towards +x): before, a near-vertical normal took its sign from a tiny z, so neighbouring cores
+  of one wall could disagree and a move came out with the wrong sign.
+
+On 0002 -> 0003 and 0016 -> 0017 the patches were then recovered within 0.03 m in 12 of 12.
+
+- **Run:** `displacement_check.py POINTS OUT 0006 0007`: 0006 (2012-03-25) -> 0007 (2012-03-31),
+  six days apart, sessions no displacement check has used (0007 is the session of the chain whose
+  height consistency is worst, 0.39 m), and 0000 -> 0019 reported.
+- **Rule:** the same as the first two checks: (a) at most 10% of the core points significant in
+  the unaltered pair; (b) at least 10 of the 12 patches recovered within 0.03 m; (c) in every
+  patch moved by 0.20 m or more, at least 80% of the cores significant. Anything else does not
+  hold, and the result is reported whatever it is.
+
+**Result (2026-11-30): does not hold.** `lifelong/displacement/check3.json`.
+
+- (a) holds: 6.5% of the 27,081 core points of 0006 -> 0007 are significant.
+- (b) holds: 10 of 12 patches within 0.03 m. The two others: a +0.20 m patch with 8 cores came
+  out as +0.124 m, and a +0.50 m patch as +0.102 m.
+- (c) fails: only 2 of the 8 patches moved by 0.20 m or more are significant in at least 80% of
+  their cores. The median level of detection of this pair is 0.230 m (registration term
+  0.176 m), so a 0.20 m move is below it.
+
+0007 (2012-03-31) is the chain's worst session for height (0.39 m); the tile-wise ICP brings its
+registration term to 0.176 m, against 0.05-0.08 m for the development pairs. The three checks
+recovered 9, 9 and 10 of their 12 patches within 0.03 m (the method changing between them), but
+what counts as
+significant depends on how well the two sessions were mapped: a level of detection of 0.07-0.11 m
+for most pairs, about 0.23-0.26 m with a session that drifted. Run 3 (0000 -> 0019): median level
+of detection 0.098 m, 13.5% significant, 88 m³ of fill and 61 m³ of cut. Nothing was tuned after
+the run, and the method is left as it is: `summary.json` reports each run's level of detection,
+which is what a user needs to read its result.

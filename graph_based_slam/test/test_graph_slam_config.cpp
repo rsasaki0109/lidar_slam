@@ -118,7 +118,25 @@ TEST_F(GraphSlamConfigTest, LoaderAppliesRosOverridesAndDeclaresCompleteSurface)
   EXPECT_TRUE(node->has_parameter("loop_min_translation_information_ratio"));
   EXPECT_TRUE(node->has_parameter("publish_map_to_odom_tf"));
   EXPECT_TRUE(node->has_parameter("map_to_odom_tf_rate"));
-  EXPECT_EQ(node->list_parameters({}, 0).names.size() - parameters_before_load, 162U);
+  EXPECT_TRUE(node->has_parameter("map_export_formats"));
+  EXPECT_TRUE(node->has_parameter("map_export_las_scale"));
+  EXPECT_EQ(node->list_parameters({}, 0).names.size() - parameters_before_load, 164U);
+}
+
+TEST_F(GraphSlamConfigTest, ValidationChecksMapExportFormats)
+{
+  graphslam::GraphSlamConfig config;
+  config.map_export_formats_ = "las, PLY";
+  EXPECT_TRUE(graphslam::validateGraphSlamConfig(config).empty());
+
+  config.map_export_formats_ = "las,e57";
+  const auto errors = graphslam::validateGraphSlamConfig(config);
+  ASSERT_EQ(errors.size(), 1U);
+  EXPECT_NE(errors.front().find("e57"), std::string::npos);
+
+  config.map_export_formats_ = "las";
+  config.map_export_las_scale_ = 0.0;
+  EXPECT_EQ(graphslam::validateGraphSlamConfig(config).size(), 1U);
 }
 
 TEST_F(GraphSlamConfigTest, ValidationReportsIndependentConfigurationErrors)

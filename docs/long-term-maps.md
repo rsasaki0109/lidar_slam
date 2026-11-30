@@ -70,6 +70,44 @@ as `concurrent_with`. On NCLT, three robots added at once matched, within 0.002 
 consistency, the same three added one after another. The lock is a POSIX `flock` on the store
 directory, so the robots must share one file system (not a network share without locking).
 
+Robots on their own computers share a store through a map server:
+
+![Three robots sharing a store through the map server](assets/images/long_term_map_server_robots.gif)
+
+```bash
+python -m lidarslam serve STORE --host 0.0.0.0 --port 8770      # on the server
+
+python -m lidarslam live robot.bag --out run --store MIRROR \
+  --map-server http://SERVER:8770 \
+  --odometry-params ODOMETRY.yaml --backend-params BACKEND.yaml \
+  --relocalize-anywhere --detect-changes                          # on each robot
+```
+
+Each robot pulls the committed sessions it lacks into its mirror, maps the session against
+them, and pushes it back; the server commits it (with `concurrent_with`) and rebuilds the
+bundle. `GET /map/cells?x=&y=&r=` lists the bundle's 20 m cells around a position and
+`GET /map/pointcloud_map/<cell>.pcd` fetches one. The server has no authentication: serve it on
+a trusted network. On NCLT, three robots through the server committed sessions byte-identical to
+the same three sharing a store directory.
+
+## Measure how far surfaces moved (experimental)
+
+```bash
+python -m lidarslam store displacement STORE --from 0003 --to 0017 --out displacement
+```
+
+Measures how far the surfaces of one session moved by another, along the surface normal (M3C2),
+after re-aligning the later session tile by tile (ICP). It writes `displacement.pcd` (each core
+point with its displacement, level of detection and whether it is significant),
+`summary.json`, and `cells.csv` (fill and cut volumes per 5 m cell, from upward-facing
+surfaces). Foliage is left out.
+
+Read `median_lod_m` in `summary.json` first: a displacement is significant only above its level
+of detection, which depends on how well the two sessions were mapped. On NCLT it was 0.07-0.11 m
+for most pairs of sessions and about 0.23 m with a session that had drifted; moved patches were
+recovered to within 0.03 m in most cases. A movement that covers a whole 30 m tile is taken as
+misalignment and removed.
+
 ## Inspect, export, undo
 
 ```bash

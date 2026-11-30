@@ -253,6 +253,11 @@ struct GraphSlamConfig
   // downsample it with one VoxelGrid, as before Phase 4. Not used when the map is also published
   // or the dynamic object filter is on (both need the whole map).
   int map_save_points_per_pass_ {2000000};
+  // Extra formats of the saved map besides map.pcd: comma-separated las, laz, ply
+  // (map.las / map.laz / map.ply next to map.pcd). Empty: PCD only.
+  std::string map_export_formats_;
+  // LAS/LAZ coordinate quantum (m).
+  double map_export_las_scale_ {0.001};
 
   // Optional absolute and inertial constraints.
   bool use_gnss_ {false};

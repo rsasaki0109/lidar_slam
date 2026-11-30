@@ -31,6 +31,17 @@
   or `.mcap`) anywhere on it and it is checked and, when the doctor passes, mapped right away
   (`demo/index.html?source=bag`; drag and drop and auto-start in the app).
 - README and the Japanese quickstart open with a link to try it in the browser first.
+- graph_based_slam: the saved map can also be written as LAS, LAZ and PLY. `map_export_formats`
+  (default empty: PCD only) takes a comma-separated list of `las`, `laz`, `ply` and writes
+  `map.las` / `map.laz` / `map.ply` next to `map.pcd` (same downsampled points; live
+  `/map_save` and `graph_slam_offline_runner` bundles alike). LAS is 1.2 point format 0 with
+  intensity, mm quantum (`map_export_las_scale`), and the GNSS origin as the `LIDARSLAM` VLR
+  that `tools/colored_map/las_export.py read_origin()` reads; PLY is binary little-endian
+  x/y/z/intensity. The files are byte-reproducible (no creation date). LAS and PLY need no
+  new dependency; LAZ uses LASzip (`liblaszip-dev`, LGPL-2.1, found at build time; without it
+  `laz` is rejected at startup). `ros2 run graph_based_slam map_format_convert map.pcd
+  map.las map.laz map.ply [--projector-info map_projector_info.yaml]` converts maps saved
+  earlier.
 - graph_based_slam: `publish_map_to_odom_tf` (default off) broadcasts TF map -> the odometry's
   frame at `map_to_odom_tf_rate` (20 Hz): the newest submap's optimized pose times the inverse of
   its odometry pose, identity until the first optimization. The live node also reads
@@ -189,6 +200,17 @@
   place, the heights there are split into levels (more than 2 m apart) and the nearest is
   compared: on Oxford Spires Christ Church all six sessions then went into one store at
   0.11-0.16 m, and NCLT is unchanged (preregistered check).
+- Map server: `python -m lidarslam serve STORE` shares a store over HTTP; `live --map-server URL
+  --store MIRROR` pulls the committed sessions into a local mirror, maps against them and pushes
+  the session back, which the server commits and exports. The bundle's cells around a position
+  are served for map loading. On NCLT, three robots through the server committed sessions
+  byte-identical to the same three sharing a store directory (preregistered check). No
+  authentication.
+- Surface displacement (experimental): `python -m lidarslam store displacement STORE --from A
+  --to B --out DIR` measures how far the surfaces moved between two sessions (M3C2 after
+  tile-wise ICP), with a level of detection per point and fill and cut volumes. On NCLT the
+  level of detection was 0.07-0.11 m for most pairs and 0.23 m with a drifted session; the
+  preregistered checks did not hold (roadmap).
 - Long-term map store: several robots can update one store at the same time. Every change of
   `store.json` holds a lock and reads the list again (a commit used to replace the list its
   writer had read, dropping sessions committed since); a session committed meanwhile is recorded
