@@ -18,16 +18,17 @@ const Rosbag2 = require('../docs/demo/rosbag2_reader.js');
 const BagDoctor = require('../docs/demo/bag_doctor.js');
 const SensorPresets = require('../docs/demo/sensor_presets.js');
 
+// Read through the page's block cache (Rosbag2.blockCache), as the browser reads a File.
 function fileSource(file) {
   const fd = fs.openSync(file, 'r');
-  return {
+  return Rosbag2.blockCache({
     size: fs.fstatSync(fd).size,
     readAt(offset, length) {
       const out = Buffer.alloc(length);
       fs.readSync(fd, out, 0, length, offset);
       return new Uint8Array(out.buffer, out.byteOffset, length);
     },
-  };
+  });
 }
 
 async function storageSource(bag) {

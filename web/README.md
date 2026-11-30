@@ -23,7 +23,8 @@ holds what it is built from:
 | `sensor_presets_check.js` | the sensor presets equal their `lidarslam/param/rko_lio_*.yaml` files; the sensor guess |
 | `i18n_check.mjs` | every label and doctor finding of the page has English and Japanese text (`docs/demo/i18n.js`) |
 
-The page's own scripts under `docs/demo/`: `slam_worker.js` (runs both modules), `rosbag2_reader.js`
+The page's own scripts under `docs/demo/`: `slam_worker.js` (the odometry module, feeding the
+backend), `backend_worker.js` (the backend module, in parallel), `rosbag2_reader.js`
 (zip, SQLite and MCAP readers and the CDR decoding of Imu and PointCloud2, no library; zstd MCAP
 chunks load [fzstd](https://github.com/101arrowz/fzstd) from jsDelivr), `bag_doctor.js` (the checks
 of `lidarslam-map doctor`), `map_export.js` (PCD, PLY, LAS 1.2 and TUM writers, the Autoware map),

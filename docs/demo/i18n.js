@@ -69,7 +69,7 @@ const UI = {
   follow: { en: 'Follow', ja: '追従' },
   stat_scans: { en: 'Scans', ja: 'スキャン' },
   stat_time: { en: 'Data time', ja: 'データ時間' },
-  stat_speed: { en: 'Odometry speed', ja: '処理速度' },
+  stat_speed: { en: 'Processing speed', ja: '処理速度' },
   stat_dist: { en: 'Distance', ja: '移動距離' },
   stat_points: { en: 'Map points', ja: '地図の点数' },
   stat_submaps: { en: 'Submaps', ja: 'サブマップ' },
@@ -92,6 +92,7 @@ const UI = {
   // Dynamic text.
   running: { en: 'Running…', ja: '実行中…' },
   done: { en: 'Done', ja: '完了' },
+  finishing_loops: { en: 'Finishing the loop closure…', ja: 'ループ閉じ込みを仕上げ中…' },
   reading_bag: { en: 'Reading the bag…', ja: 'bag を読み込み中…' },
   unzipping: { en: 'Unzipping {done} / {total} MB…', ja: '展開中 {done} / {total} MB…' },
   choose_bag_first: { en: 'Choose a bag first', ja: 'まず bag を選んでください' },
