@@ -60,5 +60,22 @@ for (const [summary, expected] of cases) {
   const got = SensorPresets.guess(summary).id;
   if (got !== expected) fail(`guess(${JSON.stringify(summary)}) = ${got}, expected ${expected}`);
 }
+// Ouster metadata -> extrinsics about os_sensor (both metadata layouts; the cloud's frame decides).
+{
+  const lidar = [-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 36.18, 0, 0, 0, 1];
+  const imu = [1, 0, 0, 6.253, 0, 1, 0, -11.775, 0, 0, 1, 7.645, 0, 0, 0, 1];
+  const nested = JSON.stringify({ lidar_intrinsics: { lidar_to_sensor_transform: lidar }, imu_intrinsics: { imu_to_sensor_transform: imu } });
+  const flat = JSON.stringify({ lidar_to_sensor_transform: lidar, imu_to_sensor_transform: imu });
+  const want = [
+    [nested, 'os_lidar', 'os_imu', { lidar: [0, 0, 1, 0, 0, 0, 0.03618], imu: [0, 0, 0, 1, 0.006253, -0.011775, 0.007645], base: 'os_sensor' }],
+    [flat, 'os_sensor', 'os_imu', { lidar: [0, 0, 0, 1, 0, 0, 0], imu: [0, 0, 0, 1, 0.006253, -0.011775, 0.007645], base: 'os_sensor' }],
+    [flat, 'velodyne', 'imu', null],
+    ['{}', 'os_lidar', 'os_imu', null],
+  ];
+  for (const [text, lf, imf, expected] of want) {
+    const got = SensorPresets.ousterExtrinsics(text, lf, imf);
+    if (JSON.stringify(got) !== JSON.stringify(expected)) fail(`ousterExtrinsics(${lf}, ${imf}) = ${JSON.stringify(got)}`);
+  }
+}
 console.log(failures ? `${failures} failure(s)` : `sensor presets OK (${SensorPresets.PRESETS.length} presets, ${cases.length} guesses)`);
 process.exit(failures ? 1 : 0);

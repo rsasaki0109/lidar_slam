@@ -457,6 +457,11 @@ const Rosbag2 = (() => {
     return { ...h, values: [a[0], a[1], a[2], w[0], w[1], w[2]] };
   }
 
+  // std_msgs/msg/String -> its text (e.g. the Ouster driver's metadata JSON).
+  function decodeString(data, encoding) {
+    return reader(data, encoding).string();
+  }
+
   // sensor_msgs/msg/NavSatFix -> { sec, nsec, frameId, status (-1 no fix, 0 fix, 1 SBAS,
   // 2 GBAS/RTK), service, latitude, longitude, altitude, covariance (9), covarianceType }
   function decodeNavSatFix(data, encoding) {
@@ -609,7 +614,7 @@ const Rosbag2 = (() => {
     return LIVOX_TYPES.includes(type) ? decodeLivoxCustomMsg(data, encoding) : decodePointCloud2(data, encoding);
   }
 
-  return { CLOUD_TYPES, LIVOX_TYPES, VELODYNE_TYPE, decodeVelodyneScan, decodeCloud, decodeLivoxCustomMsg, blockCache, zipEntries, storedEntrySource, openStorage, openSqlite, openMcap, decodeImu, decodeNavSatFix, decodePointCloud2 };
+  return { CLOUD_TYPES, LIVOX_TYPES, VELODYNE_TYPE, decodeVelodyneScan, decodeCloud, decodeString, decodeLivoxCustomMsg, blockCache, zipEntries, storedEntrySource, openStorage, openSqlite, openMcap, decodeImu, decodeNavSatFix, decodePointCloud2 };
 })();
 
 if (typeof module !== 'undefined') module.exports = Rosbag2;

@@ -875,8 +875,15 @@ function applySensor(id) {
   if (!baseParams) return;
   $('bag-sensor').value = id;
   const params = SensorPresets.paramsFor(id, baseParams);
-  const lidarFrame = doctorReport && doctorReport.summary && doctorReport.summary.lidarFrame;
+  const summary = doctorReport && doctorReport.summary;
+  const lidarFrame = summary && summary.lidarFrame;
   if (lidarFrame) params.base_frame = lidarFrame;
+  // The sensor's own calibration from the bag (an Ouster driver's metadata) beats any preset.
+  if (summary && summary.extrinsics) {
+    params.extrinsic_lidar2base_quat_xyzw_xyz = summary.extrinsics.lidar;
+    params.extrinsic_imu2base_quat_xyzw_xyz = summary.extrinsics.imu;
+    params.base_frame = summary.extrinsics.base;
+  }
   $('bag-params').value = JSON.stringify(params, null, 2);
   renderSensorWhy();
 }

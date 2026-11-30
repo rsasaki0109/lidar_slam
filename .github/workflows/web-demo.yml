@@ -109,6 +109,14 @@ jobs:
           node web/velodyne_check.js "${RUNNER_TEMP}/wasm-node/slam_web_node.js" docs/demo/params.json \
             "${RUNNER_TEMP}/bags" web/demo_reference.tum --compare "${V}/native.txt"
 
+      - name: Ouster calibration from the bag's metadata makes it map
+        shell: bash
+        run: |
+          node web/rosbag2_reader_check.js "${RUNNER_TEMP}/bags/test_ouster" --iterate \
+            --expect-status ready --expect-sensor ouster >/dev/null
+          node web/ouster_check.js "${RUNNER_TEMP}/wasm-node/slam_web_node.js" docs/demo/params.json \
+            "${RUNNER_TEMP}/bags" web/demo_reference.tum
+
       - name: Map quality in WebAssembly equals the native build
         shell: bash
         run: |

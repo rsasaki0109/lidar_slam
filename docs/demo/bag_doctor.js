@@ -180,7 +180,29 @@ const BagDoctor = (() => {
         `IMU accelerations are in g (|a| ≈ ${medianAccel.toFixed(2)}); the odometry converts them (imu_acceleration_unit: auto).`, '',
         { magnitude: medianAccel }));
     }
-    if (firstCloud.frameId !== firstImu.frameId) {
+    // An Ouster driver's metadata (/ouster/metadata): the sensor's factory LiDAR and IMU extrinsics.
+    const presets = typeof SensorPresets !== 'undefined' ? SensorPresets :
+      (typeof require === 'function' ? require('./sensor_presets.js') : null);
+    const metadataTopic = topics.find((t) => t.type === 'std_msgs/msg/String' && /metadata$/.test(t.name));
+    let extrinsics = null;
+    if (metadataTopic && presets && Rosbag2.decodeString) {
+      try {
+        for (const m of reader.messages([metadataTopic.id])) {
+          extrinsics = presets.ousterExtrinsics(Rosbag2.decodeString(m.data, m.encoding), firstCloud.frameId, firstImu.frameId);
+          break;
+        }
+      } catch (e) {
+        extrinsics = null;
+      }
+      if (extrinsics) {
+        findings.push(finding('pass', 'ouster_metadata',
+          `Ouster calibration in ${metadataTopic.name}: LiDAR and IMU extrinsics about ${extrinsics.base} filled in ` +
+          `(LiDAR ${JSON.stringify(extrinsics.lidar)}, IMU ${JSON.stringify(extrinsics.imu)}).`, '',
+          { topic: metadataTopic.name }));
+        summary.extrinsics = extrinsics;
+      }
+    }
+    if (firstCloud.frameId !== firstImu.frameId && !extrinsics) {
       findings.push(finding('warn', 'lidar_imu_frames',
         `The LiDAR ("${firstCloud.frameId}") and IMU ("${firstImu.frameId}") frames differ; the odometry assumes they coincide unless you give their extrinsics.`,
         'Set extrinsic_lidar2base_quat_xyzw_xyz and extrinsic_imu2base_quat_xyzw_xyz under Advanced (as in lidarslam/param/rko_lio_*.yaml).',

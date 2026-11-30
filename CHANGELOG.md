@@ -4,6 +4,14 @@
 
 ### Added
 
+- Browser app: Ouster bags map without typing extrinsics. When a bag has the ouster-ros metadata
+  topic (`/ouster/metadata`, the sensor's factory calibration), the doctor reads
+  `lidar_to_sensor_transform` / `imu_to_sensor_transform` (both metadata layouts) and the page
+  fills in RKO-LIO's LiDAR and IMU extrinsics about `os_sensor` (`sensor_presets.js`
+  `ousterExtrinsics`; a cloud in `os_lidar` is turned 180°). `web/make_test_bag.py` writes
+  `test_ouster`; `web/ouster_check.js` checks the WASM odometry follows the reference:
+  - within 0.084 m with the extrinsics (0.38 m with the Ouster preset);
+  - 35.9 m off without them.
 - Browser app: lane editor for the Autoware export. With the Autoware format chosen, a *Lanes*
   panel sets the `lanelet2_map.osm`: lane width, speed limit, lanelet length, and the stretch of
   the driven path to cover (start/end sliders). The lane boundaries are previewed on the map as

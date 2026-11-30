@@ -4,7 +4,7 @@
 // with loop closure on, every output frame to the graph_based_slam backend, which runs in parallel
 // in backend_worker.js (over the MessagePort the page passes in). Nothing leaves the device.
 /* global importScripts, createSlamModule, Rosbag2, BagDoctor, fzstd */
-importScripts('slam_web.js', 'ros1_bag.js', 'rosbag2_reader.js', 'bag_doctor.js');
+importScripts('slam_web.js', 'ros1_bag.js', 'rosbag2_reader.js', 'sensor_presets.js', 'bag_doctor.js');
 
 // How many frames the odometry may run ahead of the backend (bounds the frames queued in memory),
 // and how they travel: in batches, since every message costs the receiving worker a few ms.

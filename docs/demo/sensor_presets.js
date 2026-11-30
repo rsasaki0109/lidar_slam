@@ -125,7 +125,51 @@ const SensorPresets = (() => {
     return { id: 'generic', reason: 'default' };
   }
 
-  return { PRESETS, paramsFor, guess };
+  // The LiDAR and IMU extrinsics from an Ouster driver's metadata (the JSON ouster-ros publishes
+  // on /ouster/metadata: the sensor's own factory calibration), about the os_sensor frame, as
+  // RKO-LIO's extrinsic_*2base_quat_xyzw_xyz. lidar_to_sensor_transform and imu_to_sensor_transform
+  // are row-major 4x4 with millimetres, at the top level (older firmware) or under
+  // lidar_intrinsics / imu_intrinsics. A cloud in os_sensor needs no LiDAR extrinsic; one in
+  // os_lidar gets lidar_to_sensor. Returns null when the frames are not Ouster's or the
+  // transforms are missing.
+  function ousterExtrinsics(metadataText, lidarFrame, imuFrame) {
+    let m;
+    try { m = JSON.parse(metadataText); } catch (e) { return null; }
+    const lidarT = m.lidar_to_sensor_transform || (m.lidar_intrinsics && m.lidar_intrinsics.lidar_to_sensor_transform);
+    const imuT = m.imu_to_sensor_transform || (m.imu_intrinsics && m.imu_intrinsics.imu_to_sensor_transform);
+    if (!Array.isArray(lidarT) || lidarT.length !== 16 || !Array.isArray(imuT) || imuT.length !== 16) return null;
+    const lidarIn = /os_sensor$/.test(lidarFrame || '') ? 'sensor' : /os_lidar$/.test(lidarFrame || '') ? 'lidar' : null;
+    if (!lidarIn || !/os_imu$/.test(imuFrame || '')) return null;
+    const identity = [0, 0, 0, 1, 0, 0, 0];
+    return {
+      lidar: lidarIn === 'sensor' ? identity : quatXyzwXyz(lidarT),
+      imu: quatXyzwXyz(imuT),
+      base: (lidarFrame || '').replace(/os_lidar$/, 'os_sensor'),
+    };
+  }
+  // Row-major 4x4 (translation in mm) -> [qx, qy, qz, qw, x, y, z] (m).
+  function quatXyzwXyz(t) {
+    const r = (i, j) => t[i * 4 + j];
+    const trace = r(0, 0) + r(1, 1) + r(2, 2);
+    let qx, qy, qz, qw;
+    if (trace > 0) {
+      const s = Math.sqrt(trace + 1) * 2;
+      qw = s / 4; qx = (r(2, 1) - r(1, 2)) / s; qy = (r(0, 2) - r(2, 0)) / s; qz = (r(1, 0) - r(0, 1)) / s;
+    } else if (r(0, 0) > r(1, 1) && r(0, 0) > r(2, 2)) {
+      const s = Math.sqrt(1 + r(0, 0) - r(1, 1) - r(2, 2)) * 2;
+      qw = (r(2, 1) - r(1, 2)) / s; qx = s / 4; qy = (r(0, 1) + r(1, 0)) / s; qz = (r(0, 2) + r(2, 0)) / s;
+    } else if (r(1, 1) > r(2, 2)) {
+      const s = Math.sqrt(1 + r(1, 1) - r(0, 0) - r(2, 2)) * 2;
+      qw = (r(0, 2) - r(2, 0)) / s; qx = (r(0, 1) + r(1, 0)) / s; qy = s / 4; qz = (r(1, 2) + r(2, 1)) / s;
+    } else {
+      const s = Math.sqrt(1 + r(2, 2) - r(0, 0) - r(1, 1)) * 2;
+      qw = (r(1, 0) - r(0, 1)) / s; qx = (r(0, 2) + r(2, 0)) / s; qy = (r(1, 2) + r(2, 1)) / s; qz = s / 4;
+    }
+    const round = (v) => Math.round(v * 1e9) / 1e9 + 0;  // no -0
+    return [qx, qy, qz, qw, r(0, 3) / 1000, r(1, 3) / 1000, r(2, 3) / 1000].map(round);
+  }
+
+  return { PRESETS, paramsFor, guess, ousterExtrinsics };
 })();
 
 if (typeof module !== 'undefined') module.exports = SensorPresets;
