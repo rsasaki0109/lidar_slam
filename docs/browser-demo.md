@@ -23,6 +23,9 @@ Under **Your rosbag2**, choose a ROS 2 bag: its `.zip`, its folder, or its
 `.db3` (SQLite) or `.mcap` file. It is read in the page (a deflated zip is
 unpacked into the browser's private storage first) and never uploaded.
 
+The page reads a rosbag2 (its `.zip`, its folder, its `.db3` or `.mcap`) or a
+ROS 1 `.bag` (uncompressed, LZ4 or bzip2 chunks), with no conversion.
+
 1. **Doctor.** As `lidarslam-map doctor <bag>` does, the page checks the bag
    before mapping and lists what passes, what needs attention and what to do:
    a `sensor_msgs/msg/PointCloud2` with float32 x/y/z and a per-point time

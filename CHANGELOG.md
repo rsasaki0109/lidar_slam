@@ -4,6 +4,13 @@
 
 ### Added
 
+- Browser app: ROS 1 bags. A ROS 1 `.bag` (format 2.0) maps directly, without converting it to
+  rosbag2. `docs/demo/ros1_bag.js` reads the bag's index and its chunks (uncompressed, LZ4 frame or
+  bzip2, both decoded in JavaScript with no library) and hands the ROS 1 serialization of
+  Imu, PointCloud2, NavSatFix and livox_ros_driver CustomMsg to the same decoders. It also works in a
+  `.zip`. `web/make_test_bag.py` writes ROS 1 test bags; `web/bag_formats_check.js` (replacing
+  `livox_custommsg_check.js`) checks that every format decodes to the same points, times, IMU
+  samples and headers.
 - Browser app: Livox CustomMsg bags. A `livox_ros_driver2/msg/CustomMsg` (or `livox_ros_driver`)
   LiDAR topic, what the Livox driver records with xfer_format 1, is read directly as a
   PointCloud2 view (no copy: the CDR points are a 20-byte array with `offset_time` in ns, which

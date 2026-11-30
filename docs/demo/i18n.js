@@ -20,8 +20,8 @@ const UI = {
   hero_pick: { en: 'Choose a bag…', ja: 'bag を選ぶ…' },
   hero_demo: { en: 'Try a demo drive', ja: 'デモで試す' },
   hero_hint: {
-    en: '.zip, a bag folder, .db3 or .mcap · or drop it anywhere · <a href="#" id="hero-folder">choose a folder</a>',
-    ja: '.zip・bag フォルダ・.db3・.mcap に対応 · 画面のどこにでもドロップできます · <a href="#" id="hero-folder">フォルダを選ぶ</a>',
+    en: '.zip, a bag folder, .db3, .mcap or a ROS 1 .bag · or drop it anywhere · <a href="#" id="hero-folder">choose a folder</a>',
+    ja: '.zip・bag フォルダ・.db3・.mcap・ROS 1 の .bag に対応 · 画面のどこにでもドロップできます · <a href="#" id="hero-folder">フォルダを選ぶ</a>',
   },
   step_data: { en: 'Data', ja: 'データ' },
   step_map: { en: 'Make the map', ja: '地図を作る' },
@@ -30,8 +30,8 @@ const UI = {
   dataset_clip60: { en: '60 s drive (7.4 MB)', ja: '60 秒の走行（7.4 MB）' },
   dataset_loop: { en: '4 min drive with a loop (20 MB)', ja: '一周して戻る 4 分の走行（20 MB）' },
   dropzone: {
-    en: '<b>Drop your rosbag2 here</b><br>its .zip, its folder, or its .db3 / .mcap file',
-    ja: '<b>ここに rosbag2 をドロップ</b><br>.zip、フォルダ、または .db3 / .mcap ファイル',
+    en: '<b>Drop your rosbag2 here</b><br>its .zip, its folder, its .db3 / .mcap file, or a ROS 1 .bag',
+    ja: '<b>ここに rosbag2 をドロップ</b><br>.zip、フォルダ、.db3 / .mcap ファイル、または ROS 1 の .bag',
   },
   bag_intro: {
     en: 'First a check (like <code>lidarslam-map doctor</code>) looks at whether the bag can be mapped, then SLAM makes the map. The bag is read on this device and never uploaded.',
@@ -172,8 +172,8 @@ const UI = {
     ja: 'ブラウザの空き容量が足りず、bag（{size} GB）を展開できません。パソコンで解凍してから、中の .db3 か .mcap ファイルを選んでください。',
   },
   err_no_storage: {
-    en: 'Choose a rosbag2: its .zip, its folder, or its .db3/.mcap file.',
-    ja: 'rosbag2 を選んでください（.zip、フォルダ、または .db3 / .mcap ファイル）。',
+    en: 'Choose a rosbag2 (its .zip, its folder, or its .db3/.mcap file) or a ROS 1 .bag.',
+    ja: 'rosbag2（.zip、フォルダ、または .db3 / .mcap ファイル）か ROS 1 の .bag を選んでください。',
   },
   err_bad_cloud: {
     en: 'The map could not use one of the point clouds (details in the browser console).',
@@ -202,8 +202,8 @@ const num = (n) => (n === undefined || n === null ? '?' : Number(n).toLocaleStri
 // The doctor's findings in plain words: { text, next } for a finding (code, status, params).
 const DOCTOR = {
   storage_readable: (p) => ({
-    en: [`The bag opened fine (${p.format === 'mcap' ? 'MCAP' : 'SQLite'} format, ${p.topics} topics).`],
-    ja: [`bag を開けました（${p.format === 'mcap' ? 'MCAP' : 'SQLite'} 形式、トピック ${p.topics} 個）。`],
+    en: [`The bag opened fine (${({ mcap: 'MCAP', ros1: 'ROS 1 .bag' })[p.format] || 'SQLite'} format, ${p.topics} topics).`],
+    ja: [`bag を開けました（${({ mcap: 'MCAP', ros1: 'ROS 1 .bag' })[p.format] || 'SQLite'} 形式、トピック ${p.topics} 個）。`],
   }),
   pointcloud_topic: (p) => ({
     en: [`Found the LiDAR point clouds (${num(p.count)} scans${p.livox ? ', in the Livox driver\'s own format, read as is' : ''}${p.choices > 1 ? '; another LiDAR can be chosen below' : ''}).`],

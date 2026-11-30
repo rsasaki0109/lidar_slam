@@ -12,7 +12,8 @@ test_gnss: a sqlite3 bag of the first 100 scans with a sensor_msgs/msg/NavSatFix
 10 Hz, the reference positions turned by GNSS_YAW_DEG and placed at GNSS_ORIGIN, so the page's
 GNSS alignment (docs/demo/georef.js) must find that yaw and origin.
 
-It also writes test_livox: the same scans as livox_ros_driver2/msg/CustomMsg (the Livox driver's
+It also writes ROS 1 bags of the same scans (test_ros1_bz2.bag, test_ros1_lz4.bag, and
+test_ros1_livox.bag with livox_ros_driver/msg/CustomMsg) for docs/demo/ros1_bag.js, and test_livox: the same scans as livox_ros_driver2/msg/CustomMsg (the Livox driver's
 xfer_format 1), each point's offset_time in ns from the header stamp, which the page reads as
 PointCloud2 (docs/demo/rosbag2_reader.js decodeLivoxCustomMsg).
 
@@ -28,16 +29,57 @@ import zipfile
 from pathlib import Path
 
 import numpy as np
+from rosbags.rosbag1 import Writer as Writer1
 from rosbags.rosbag2 import StoragePlugin, Writer
 from rosbags.typesys import Stores, get_types_from_msg, get_typestore
 
-LIVOX_MSGS = {
-    'livox_ros_driver2/msg/CustomPoint': (
-        'uint32 offset_time\nfloat32 x\nfloat32 y\nfloat32 z\nuint8 reflectivity\nuint8 tag\nuint8 line\n'),
-    'livox_ros_driver2/msg/CustomMsg': (
-        'std_msgs/Header header\nuint64 timebase\nuint32 point_num\nuint8 lidar_id\nuint8[3] rsvd\n'
-        'livox_ros_driver2/CustomPoint[] points\n'),
-}
+def livox_msgs(package: str) -> dict:
+    """The Livox driver's CustomMsg/CustomPoint definitions (livox_ros_driver2, or livox_ros_driver in ROS 1)."""
+    return {
+        f'{package}/msg/CustomPoint': (
+            'uint32 offset_time\nfloat32 x\nfloat32 y\nfloat32 z\nuint8 reflectivity\nuint8 tag\nuint8 line\n'),
+        f'{package}/msg/CustomMsg': (
+            'std_msgs/Header header\nuint64 timebase\nuint32 point_num\nuint8 lidar_id\nuint8[3] rsvd\n'
+            f'{package}/CustomPoint[] points\n'),
+    }
+
+
+class BagOut:
+    """A rosbag2 writer, or a ROS 1 .bag writer (ros1_compression: 'none', 'bz2' or 'lz4')."""
+
+    def __init__(self, out: Path, storage, ros1_compression=None):
+        self.ros1 = ros1_compression is not None
+        self.store = get_typestore(Stores.ROS1_NOETIC if self.ros1 else Stores.ROS2_HUMBLE)
+        self.livox = 'livox_ros_driver' if self.ros1 else 'livox_ros_driver2'
+        for name, text in livox_msgs(self.livox).items():
+            self.store.register(get_types_from_msg(text, name))
+        if self.ros1:
+            self.writer = Writer1(out.with_suffix('.bag'))
+            if ros1_compression != 'none':
+                fmt = {'bz2': Writer1.CompressionFormat.BZ2, 'lz4': Writer1.CompressionFormat.LZ4}[ros1_compression]
+                self.writer.set_compression(fmt)
+        else:
+            self.writer = Writer(out, version=8, storage_plugin=storage)
+
+    def __enter__(self):
+        self.writer.open()
+        return self
+
+    def __exit__(self, *exc):
+        self.writer.close()
+
+    def header(self, s, ns, frame_id):
+        Header = self.store.types['std_msgs/msg/Header']
+        Time = self.store.types['builtin_interfaces/msg/Time']
+        extra = {'seq': 0} if self.ros1 else {}
+        return Header(stamp=Time(sec=s, nanosec=ns), frame_id=frame_id, **extra)
+
+    def add(self, topic, msgtype):
+        return self.writer.add_connection(topic, msgtype, typestore=self.store)
+
+    def write(self, connection, stamp, msg):
+        serialize = self.store.serialize_ros1 if self.ros1 else self.store.serialize_cdr
+        self.writer.write(connection, stamp, serialize(msg, msg.__msgtype__))
 
 
 # Where the synthetic GNSS bag is (Tokyo Station) and how its ENU frame is turned from the
@@ -109,15 +151,12 @@ def read_clip(path: Path, max_scans: int):
 
 
 def write_bag(out: Path, storage: StoragePlugin, imus, scans, point_time: bool = True, gnss=(),
-              livox: bool = False) -> None:
-    store = get_typestore(Stores.ROS2_HUMBLE)
-    for name, text in LIVOX_MSGS.items():
-        store.register(get_types_from_msg(text, name))
+              livox: bool = False, ros1_compression=None) -> None:
+    bag = BagOut(out, storage, ros1_compression)
+    store = bag.store
     Imu = store.types['sensor_msgs/msg/Imu']
     PointCloud2 = store.types['sensor_msgs/msg/PointCloud2']
     PointField = store.types['sensor_msgs/msg/PointField']
-    Header = store.types['std_msgs/msg/Header']
-    Time = store.types['builtin_interfaces/msg/Time']
     Vector3 = store.types['geometry_msgs/msg/Vector3']
     Quaternion = store.types['geometry_msgs/msg/Quaternion']
     NavSatFix = store.types['sensor_msgs/msg/NavSatFix']
@@ -128,32 +167,31 @@ def write_bag(out: Path, storage: StoragePlugin, imus, scans, point_time: bool =
     events += [(s * 1_000_000_000 + ns, 'lidar', (s, ns, xyz, t)) for s, ns, xyz, t in scans]
     events += [(s * 1_000_000_000 + ns, 'gnss', (s, ns, lat, lon, alt)) for s, ns, lat, lon, alt in gnss]
     events.sort(key=lambda e: e[0])
-    with Writer(out, version=8, storage_plugin=storage) as writer:
-        lidar_type = 'livox_ros_driver2/msg/CustomMsg' if livox else PointCloud2.__msgtype__
-        lidar = writer.add_connection('/livox/lidar', lidar_type, typestore=store)
-        imu = writer.add_connection('/livox/imu', Imu.__msgtype__, typestore=store)
-        fix = writer.add_connection('/gnss/fix', NavSatFix.__msgtype__, typestore=store) if gnss else None
+    with bag:
+        lidar_type = f'{bag.livox}/msg/CustomMsg' if livox else PointCloud2.__msgtype__
+        lidar = bag.add('/livox/lidar', lidar_type)
+        imu = bag.add('/livox/imu', Imu.__msgtype__)
+        fix = bag.add('/gnss/fix', NavSatFix.__msgtype__) if gnss else None
         covariance = np.array([0.0004, 0.0, 0.0, 0.0, 0.0004, 0.0, 0.0, 0.0, 0.0009])
         zero9 = np.zeros(9)
         for stamp, kind, data in events:
             if kind == 'gnss':
                 s, ns, lat, lon, alt = data
-                msg = NavSatFix(header=Header(stamp=Time(sec=s, nanosec=ns), frame_id='gnss'),
+                msg = NavSatFix(header=bag.header(s, ns, 'gnss'),
                                 status=NavSatStatus(status=2, service=1), latitude=lat, longitude=lon,
                                 altitude=alt, position_covariance=covariance, position_covariance_type=2)
-                writer.write(fix, stamp, store.serialize_cdr(msg, NavSatFix.__msgtype__))
+                bag.write(fix, stamp, msg)
             elif kind == 'imu':
                 s, ns, v = data
-                msg = Imu(header=Header(stamp=Time(sec=s, nanosec=ns), frame_id='livox_frame'),
+                msg = Imu(header=bag.header(s, ns, 'livox_frame'),
                           orientation=Quaternion(x=0.0, y=0.0, z=0.0, w=1.0), orientation_covariance=zero9,
                           angular_velocity=Vector3(x=v[3], y=v[4], z=v[5]), angular_velocity_covariance=zero9,
                           linear_acceleration=Vector3(x=v[0], y=v[1], z=v[2]),
                           linear_acceleration_covariance=zero9)
-                writer.write(imu, stamp, store.serialize_cdr(msg, Imu.__msgtype__))
+                bag.write(imu, stamp, msg)
             elif livox:
                 s, ns, xyz, t = data
-                write_livox(writer, lidar, store, Header(stamp=Time(sec=s, nanosec=ns), frame_id='livox_frame'),
-                            s * 1_000_000_000 + ns, xyz, t, stamp)
+                write_livox(bag, lidar, bag.header(s, ns, 'livox_frame'), s * 1_000_000_000 + ns, xyz, t, stamp)
             else:
                 s, ns, xyz, t = data
                 dtype = [('x', '<f4'), ('y', '<f4'), ('z', '<f4')] + ([('timestamp', '<f8')] if point_time else [])
@@ -162,17 +200,17 @@ def write_bag(out: Path, storage: StoragePlugin, imus, scans, point_time: bool =
                 if point_time:
                     rec['timestamp'] = t
                 step = rec.dtype.itemsize
-                msg = PointCloud2(header=Header(stamp=Time(sec=s, nanosec=ns), frame_id='livox_frame'),
+                msg = PointCloud2(header=bag.header(s, ns, 'livox_frame'),
                                   height=1, width=len(rec), fields=fields, is_bigendian=False,
                                   point_step=step, row_step=step * len(rec),
                                   data=np.frombuffer(rec.tobytes(), np.uint8), is_dense=True)
-                writer.write(lidar, stamp, store.serialize_cdr(msg, PointCloud2.__msgtype__))
+                bag.write(lidar, stamp, msg)
 
 
-def write_livox(writer, connection, store, header, header_ns, xyz, t, stamp) -> None:
-    """Write one scan as livox_ros_driver2/msg/CustomMsg (offset_time from the header stamp)."""
-    CustomMsg = store.types['livox_ros_driver2/msg/CustomMsg']
-    CustomPoint = store.types['livox_ros_driver2/msg/CustomPoint']
+def write_livox(bag, connection, header, header_ns, xyz, t, stamp) -> None:
+    """Write one scan as the Livox driver's CustomMsg (offset_time from the header stamp)."""
+    CustomMsg = bag.store.types[f'{bag.livox}/msg/CustomMsg']
+    CustomPoint = bag.store.types[f'{bag.livox}/msg/CustomPoint']
     offsets = np.round(t - header_ns).astype(np.int64)
     assert offsets.min() >= 0, 'points before the scan stamp'
     points = [CustomPoint(offset_time=int(o), x=float(p[0]), y=float(p[1]), z=float(p[2]),
@@ -180,7 +218,7 @@ def write_livox(writer, connection, store, header, header_ns, xyz, t, stamp) -> 
               for k, (o, p) in enumerate(zip(offsets, xyz))]
     msg = CustomMsg(header=header, timebase=header_ns, point_num=len(points), lidar_id=0,
                     rsvd=np.zeros(3, np.uint8), points=points)
-    writer.write(connection, stamp, store.serialize_cdr(msg, CustomMsg.__msgtype__))
+    bag.write(connection, stamp, msg)
 
 
 def main() -> int:
@@ -197,6 +235,10 @@ def main() -> int:
     write_bag(out / 'test_mcap', StoragePlugin.MCAP, imus, scans)
     write_bag(out / 'test_no_point_time', StoragePlugin.SQLITE3, imus, scans, point_time=False)
     write_bag(out / 'test_livox', StoragePlugin.SQLITE3, imus, scans, livox=True)
+    # ROS 1 bags: bzip2 and LZ4 chunks, and Livox CustomMsg (livox_ros_driver) uncompressed.
+    write_bag(out / 'test_ros1_bz2', None, imus, scans, ros1_compression='bz2')
+    write_bag(out / 'test_ros1_lz4', None, imus, scans, ros1_compression='lz4')
+    write_bag(out / 'test_ros1_livox', None, imus, scans, livox=True, ros1_compression='none')
     with zipfile.ZipFile(out / 'test_sqlite3.zip', 'w', zipfile.ZIP_DEFLATED) as z:
         for f in sorted((out / 'test_sqlite3').iterdir()):
             z.write(f, f'test_sqlite3/{f.name}')

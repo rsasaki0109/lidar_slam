@@ -29,7 +29,7 @@ const doctor = BagDoctor.diagnose(reader, Rosbag2);
 if (!doctor.gnss) throw new Error('the doctor found no GNSS topic');
 const fixes = [];
 for (const m of reader.messages([doctor.gnss.id])) {
-  const f = Rosbag2.decodeNavSatFix(m.data);
+  const f = Rosbag2.decodeNavSatFix(m.data, m.encoding);
   fixes.push({ t: f.sec + f.nsec * 1e-9, status: f.status, latitude: f.latitude, longitude: f.longitude, altitude: f.altitude });
 }
 

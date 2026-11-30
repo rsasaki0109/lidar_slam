@@ -4,7 +4,7 @@
 // with loop closure on, every output frame to the graph_based_slam backend, which runs in parallel
 // in backend_worker.js (over the MessagePort the page passes in). Nothing leaves the device.
 /* global importScripts, createSlamModule, Rosbag2, BagDoctor, fzstd */
-importScripts('slam_web.js', 'rosbag2_reader.js', 'bag_doctor.js');
+importScripts('slam_web.js', 'ros1_bag.js', 'rosbag2_reader.js', 'bag_doctor.js');
 
 // How many frames the odometry may run ahead of the backend (bounds the frames queued in memory),
 // and how they travel: in batches, since every message costs the receiving worker a few ms.
@@ -104,7 +104,7 @@ const mcapOptions = {
 // single .db3/.mcap; split bags (_0, _1, ...) are read in name order as one bag.
 async function openBag(files) {
   const storages = [];
-  const isStorage = (n) => /\.(db3|mcap)$/i.test(n);
+  const isStorage = (n) => /\.(db3|mcap|bag)$/i.test(n);
   for (const file of files) {
     if (/\.zip$/i.test(file.name)) {
       const zip = fileSource(file);
@@ -177,16 +177,16 @@ function* bagEvents(lidarId, imuId, keepEvery, gnssId) {
   const ids = gnssId !== undefined && gnssId !== null ? [lidarId, imuId, gnssId] : [lidarId, imuId];
   for (const m of bag.reader.messages(ids)) {
     if (m.topicId === gnssId) {
-      const f = Rosbag2.decodeNavSatFix(m.data);
+      const f = Rosbag2.decodeNavSatFix(m.data, m.encoding);
       yield { kind: 'gnss', fix: { t: f.sec + f.nsec * 1e-9, status: f.status, latitude: f.latitude, longitude: f.longitude, altitude: f.altitude } };
       continue;
     }
     if (m.topicId === imuId) {
-      const s = Rosbag2.decodeImu(m.data);
+      const s = Rosbag2.decodeImu(m.data, m.encoding);
       yield { kind: 'imu', sec: s.sec, nsec: s.nsec, values: new Float64Array(s.values) };
       continue;
     }
-    const c = Rosbag2.decodeCloud(lidar.type, m.data);
+    const c = Rosbag2.decodeCloud(lidar.type, m.data, m.encoding);
     if (c.isBigEndian) throw new Error('big-endian point clouds are not supported');
     const step = c.pointStep;
     const n = c.width * c.height;

@@ -7,8 +7,10 @@
 //
 //   const bag = Rosbag2.openStorage(source, name);         // .db3 or .mcap
 //   bag.topics            -> [{ id, name, type, count? }]
-//   bag.messages(topicIds) -> iterator of { topicId, timestamp (ns, Number), data (Uint8Array CDR) }
-//   Rosbag2.decodeImu(data), Rosbag2.decodePointCloud2(data), Rosbag2.decodeCloud(type, data)
+//   bag.messages(topicIds) -> iterator of { topicId, timestamp (ns, Number), data (Uint8Array CDR),
+//                             encoding ('ros1' for a ROS 1 .bag, read by ros1_bag.js) }
+//   Rosbag2.decodeImu(data, encoding), Rosbag2.decodePointCloud2(data, encoding),
+//   Rosbag2.decodeCloud(type, data, encoding)
 /* exported Rosbag2 */
 'use strict';
 
@@ -407,7 +409,9 @@ const Rosbag2 = (() => {
     const head = source.readAt(0, 16);
     if (utf8.decode(head.subarray(0, 15)) === 'SQLite format 3') return openSqlite(source);
     if (head[0] === 0x89 && utf8.decode(head.subarray(1, 5)) === 'MCAP') return openMcap(source, options);
-    throw new Error(`${name}: not a rosbag2 storage file (.db3 or .mcap)`);
+    const ros1 = typeof Ros1Bag !== 'undefined' ? Ros1Bag : (typeof require === 'function' ? require('./ros1_bag.js') : null);
+    if (ros1 && ros1.isBag(source)) return ros1.open(source);
+    throw new Error(`${name}: not a rosbag2 storage file (.db3 or .mcap) or a ROS 1 .bag`);
   }
 
   // ---------------------------------------------------------------------------------- CDR ---
@@ -428,10 +432,23 @@ const Rosbag2 = (() => {
     string() { const n = this.u32(); const s = utf8.decode(this.b.subarray(this.p, this.p + Math.max(0, n - 1))); this.p += n; return s; }
     header() { return { sec: this.i32(), nsec: this.u32(), frameId: this.string() }; }
   }
+  // The ROS 1 serialization (ros1_bag.js marks its messages encoding 'ros1'): little-endian, packed
+  // (no alignment), a header with a seq field first, strings without a terminator.
+  class Ros1 extends Cdr {
+    constructor(data) {
+      super(data);
+      this.little = true;
+      this.p = 0;
+    }
+    align() {}
+    string() { const n = this.u32(); const s = utf8.decode(this.b.subarray(this.p, this.p + n)); this.p += n; return s; }
+    header() { this.u32(); return { sec: this.u32(), nsec: this.u32(), frameId: this.string() }; }
+  }
+  const reader = (data, encoding) => (encoding === 'ros1' ? new Ros1(data) : new Cdr(data));
 
   // sensor_msgs/msg/Imu -> { sec, nsec, frameId, values: [ax, ay, az, wx, wy, wz] }
-  function decodeImu(data) {
-    const c = new Cdr(data);
+  function decodeImu(data, encoding) {
+    const c = reader(data, encoding);
     const h = c.header();
     for (let i = 0; i < 4 + 9; i++) c.f64();  // orientation, its covariance
     const w = [c.f64(), c.f64(), c.f64()];
@@ -442,8 +459,8 @@ const Rosbag2 = (() => {
 
   // sensor_msgs/msg/NavSatFix -> { sec, nsec, frameId, status (-1 no fix, 0 fix, 1 SBAS,
   // 2 GBAS/RTK), service, latitude, longitude, altitude, covariance (9), covarianceType }
-  function decodeNavSatFix(data) {
-    const c = new Cdr(data);
+  function decodeNavSatFix(data, encoding) {
+    const c = reader(data, encoding);
     const h = c.header();
     const status = c.i8();
     const service = c.u16();
@@ -458,8 +475,8 @@ const Rosbag2 = (() => {
 
   // sensor_msgs/msg/PointCloud2 -> { sec, nsec, frameId, height, width, fields, isBigEndian,
   // pointStep, rowStep, data (Uint8Array view) }
-  function decodePointCloud2(data) {
-    const c = new Cdr(data);
+  function decodePointCloud2(data, encoding) {
+    const c = reader(data, encoding);
     const h = c.header();
     const height = c.u32();
     const width = c.u32();
@@ -531,8 +548,8 @@ const Rosbag2 = (() => {
     { name: 'line', offset: 18, datatype: 2, count: 1 },
   ];
   const LIVOX_TYPES = ['livox_ros_driver2/msg/CustomMsg', 'livox_ros_driver/msg/CustomMsg'];
-  function decodeLivoxCustomMsg(data) {
-    const c = new Cdr(data);
+  function decodeLivoxCustomMsg(data, encoding) {
+    const c = reader(data, encoding);
     const h = c.header();
     c.align(8);
     const timebaseLo = c.u32();  // uint64 timebase (the scan start in ns), not needed: header.stamp
@@ -541,22 +558,24 @@ const Rosbag2 = (() => {
     c.p += 1 + 3;  // lidar_id, rsvd[3]
     const n = c.u32();
     c.align(4);
-    let bytes = c.b.subarray(c.p, c.p + n * 20);
-    if (bytes.length < n * 20) {  // the last point has no padding byte
-      const full = new Uint8Array(n * 20);
+    // CDR pads each point to 20 bytes; ROS 1 packs them in 19.
+    const step = encoding === 'ros1' ? 19 : 20;
+    let bytes = c.b.subarray(c.p, c.p + n * step);
+    if (bytes.length < n * step) {  // the last point has no padding byte
+      const full = new Uint8Array(n * step);
       full.set(bytes);
       bytes = full;
     }
     return {
-      ...h, height: 1, width: n, fields: LIVOX_FIELDS, isBigEndian: !c.little, pointStep: 20, rowStep: n * 20,
+      ...h, height: 1, width: n, fields: LIVOX_FIELDS, isBigEndian: !c.little, pointStep: step, rowStep: n * step,
       data: bytes, livox: { timebase: timebaseHi * 4294967296 + timebaseLo, pointNum },
     };
   }
 
   const CLOUD_TYPES = ['sensor_msgs/msg/PointCloud2', ...LIVOX_TYPES];
   // A LiDAR message of any CLOUD_TYPES as a PointCloud2.
-  function decodeCloud(type, data) {
-    return LIVOX_TYPES.includes(type) ? decodeLivoxCustomMsg(data) : decodePointCloud2(data);
+  function decodeCloud(type, data, encoding) {
+    return LIVOX_TYPES.includes(type) ? decodeLivoxCustomMsg(data, encoding) : decodePointCloud2(data, encoding);
   }
 
   return { CLOUD_TYPES, LIVOX_TYPES, decodeCloud, decodeLivoxCustomMsg, blockCache, zipEntries, storedEntrySource, openStorage, openSqlite, openMcap, decodeImu, decodeNavSatFix, decodePointCloud2 };
