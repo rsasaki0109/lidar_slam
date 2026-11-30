@@ -5,64 +5,162 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LiDAR SLAM in your browser</title>
 <meta name="description" content="lidar_slam (RKO-LIO odometry and graph_based_slam loop closure), compiled to WebAssembly, mapping a public Livox MID-360 recording in your browser.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
 <style>
-  :root { --bg: #0e1116; --panel: rgba(18, 22, 30, 0.86); --text: #e6e9ef; --muted: #9aa3b2; --accent: #4fc3f7; --border: rgba(255,255,255,0.12); }
-  @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --bg: #f4f6fa; --panel: rgba(255,255,255,0.9); --text: #1b1f27; --muted: #5b6474; --accent: #0277bd; --border: rgba(0,0,0,0.12); } }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  #view { position: fixed; inset: 0; }
-  .panel { position: fixed; left: 16px; top: 16px; width: min(440px, calc(100vw - 32px)); max-height: calc(100vh - 56px); overflow-y: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; backdrop-filter: blur(6px); box-sizing: border-box; }
-  .tabs { display: flex; gap: 0; margin: 4px 0 8px; }
-  .tabs button { border-radius: 0; flex: 1; }
-  .tabs button:first-child { border-radius: 6px 0 0 6px; }
-  .tabs button:last-child { border-radius: 0 6px 6px 0; }
-  .tabs button[aria-selected="true"] { background: var(--accent); color: #fff; border-color: transparent; }
-  h2 { font-size: 13px; margin: 12px 0 4px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
-  .doctor { list-style: none; padding: 0; margin: 6px 0; font-size: 13px; }
-  .doctor li { margin: 3px 0; padding-left: 20px; position: relative; }
-  .doctor li::before { position: absolute; left: 0; font-weight: 700; }
-  .doctor li.pass::before { content: "✓"; color: #43a047; }
-  .doctor li.warn::before { content: "!"; color: #fb8c00; left: 4px; }
-  .doctor li.fail::before { content: "✗"; color: #e53935; }
-  .doctor .next { display: block; color: var(--muted); font-size: 12px; }
-  .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; color: #fff; }
-  .badge.ready { background: #43a047; } .badge.ready_with_warnings { background: #fb8c00; } .badge.action_required { background: #e53935; }
-  label.field { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); flex: 1; min-width: 140px; }
-  label.field select { color: var(--text); }
-  textarea { width: 100%; box-sizing: border-box; min-height: 110px; font: 12px/1.4 ui-monospace, monospace; background: transparent; color: var(--text); border: 1px solid var(--border); border-radius: 6px; }
-  details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
-  [hidden] { display: none !important; }
-  .lang { position: absolute; right: 12px; top: 12px; display: flex; gap: 0; }
-  .lang button { padding: 2px 8px; font-size: 12px; border-radius: 0; }
-  .lang button:first-child { border-radius: 6px 0 0 6px; }
-  .lang button:last-child { border-radius: 0 6px 6px 0; }
-  .lang button[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: transparent; }
-  h1 { padding-right: 96px; }
-  .doctor details { font-size: 11px; color: var(--muted); }
-  #docs-link { position: fixed; right: 16px; top: 16px; z-index: 5; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; font-weight: 600; text-decoration: none; backdrop-filter: blur(6px); }
-  #docs-link:hover { border-color: var(--accent); }
-  @media (max-width: 760px) {
-    .panel { max-height: calc(100vh - 112px); }
-    #docs-link { top: auto; bottom: 46px; right: 12px; padding: 5px 10px; }
+  /* Dark, point-cloud-first look: the 3D view fills the window; a top bar, a step-by-step sidebar,
+     floating stat chips and, before anything is loaded, a centred start card sit on top of it. */
+  :root {
+    --bg: #07090e; --surface: rgba(15, 19, 28, 0.78); --surface-2: rgba(255, 255, 255, 0.04);
+    --line: rgba(255, 255, 255, 0.09); --line-2: rgba(255, 255, 255, 0.16);
+    --text: #eef1f7; --muted: #8b94a7; --faint: #5d6678;
+    --accent: #38d1ff; --accent-2: #8b5cf6; --grad: linear-gradient(135deg, #38d1ff 0%, #6d7bff 55%, #a855f7 100%);
+    --ok: #34d399; --warn: #fbbf24; --bad: #f87171;
+    --radius: 14px; --shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
+    color-scheme: dark;
   }
-  .doctor details summary { font-size: 11px; }
-  .dropzone { border: 2px dashed var(--border); border-radius: 8px; padding: 12px; text-align: center; color: var(--muted); font-size: 13px; margin: 6px 0; }
-  .dropzone b { color: var(--text); }
-  body.dragging .dropzone, .dropzone.over { border-color: var(--accent); color: var(--text); background: rgba(79, 195, 247, 0.08); }
-  #drop-overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(2, 119, 189, 0.18); border: 4px dashed var(--accent); font-size: 22px; font-weight: 700; color: var(--text); z-index: 10; pointer-events: none; }
-  body.dragging #drop-overlay { display: flex; }
-  h1 { font-size: 17px; margin: 0 0 6px; }
-  p { margin: 0 0 10px; color: var(--muted); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.5 Inter, "Hiragino Sans", "Noto Sans JP", system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased; overflow: hidden; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { font: 500 12px "JetBrains Mono", ui-monospace, monospace; background: var(--surface-2); border: 1px solid var(--line); border-radius: 5px; padding: 0 4px; }
+  #view { position: fixed; inset: 0; }
+  #view::after { content: ""; position: fixed; inset: 0; pointer-events: none;
+    background: radial-gradient(120% 80% at 70% 10%, rgba(56, 209, 255, 0.07), transparent 60%),
+                radial-gradient(90% 70% at 10% 100%, rgba(168, 85, 247, 0.08), transparent 60%); }
+  .glass { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    backdrop-filter: blur(14px) saturate(140%); -webkit-backdrop-filter: blur(14px) saturate(140%); box-shadow: var(--shadow); }
+  [hidden] { display: none !important; }
+
+  /* Top bar */
+  .topbar { position: fixed; left: 16px; right: 16px; top: 14px; height: 52px; display: flex; align-items: center; gap: 14px; padding: 0 10px 0 14px; z-index: 6; }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .brand svg { flex: none; }
+  .brand h1 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip { font: 600 10.5px Inter, sans-serif; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--line-2); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+  .spacer { flex: 1; }
+  .seg { display: inline-flex; padding: 3px; gap: 2px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; }
+  .seg button { border: 0; background: transparent; color: var(--muted); padding: 6px 12px; border-radius: 7px; font: 500 13px Inter, "Noto Sans JP", sans-serif; cursor: pointer; white-space: nowrap; }
+  .seg button:hover:not(:disabled) { color: var(--text); }
+  .seg button[aria-selected="true"], .seg button[aria-pressed="true"] { background: rgba(255, 255, 255, 0.1); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-2); }
+  .seg.small button { padding: 4px 9px; font-size: 12px; }
+  #docs-link { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-weight: 600; font-size: 13px; padding: 8px 12px; border-radius: 9px; border: 1px solid var(--line-2); white-space: nowrap; }
+  #docs-link:hover { text-decoration: none; border-color: var(--accent); }
+  #progress { position: fixed; left: 0; right: 0; top: 0; height: 3px; width: 100%; appearance: none; -webkit-appearance: none; border: 0; background: transparent; z-index: 7; }
+  #progress::-webkit-progress-bar { background: transparent; }
+  #progress::-webkit-progress-value { background: var(--grad); }
+  #progress::-moz-progress-bar { background: var(--grad); }
+
+  /* Sidebar with the four steps */
+  .sidebar { position: fixed; left: 16px; top: 80px; bottom: 16px; width: 380px; display: flex; flex-direction: column; z-index: 5; overflow: hidden; }
+  .sidebar .scroll { overflow-y: auto; padding: 6px 16px 16px; flex: 1; }
+  .step { padding: 14px 0 12px; border-bottom: 1px solid var(--line); }
+  .step:last-child { border-bottom: 0; }
+  .step-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .step-num { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 700 11px Inter, sans-serif; color: var(--muted); border: 1px solid var(--line-2); flex: none; }
+  .step.active .step-num { background: var(--grad); color: #fff; border-color: transparent; }
+  .step.done .step-num { background: rgba(52, 211, 153, 0.15); color: var(--ok); border-color: rgba(52, 211, 153, 0.4); }
+  .step-title { font-weight: 650; font-size: 13.5px; letter-spacing: -0.01em; }
+  .step-head .badge { margin-left: auto; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
-  button, select { background: transparent; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font: inherit; cursor: pointer; }
-  button.primary { background: var(--accent); color: #fff; border-color: transparent; font-weight: 600; }
-  button:disabled { opacity: 0.5; cursor: default; }
-  .stats { display: grid; grid-template-columns: auto auto; gap: 2px 14px; font-variant-numeric: tabular-nums; }
-  .stats span:nth-child(odd) { color: var(--muted); }
-  progress { width: 100%; height: 6px; }
-  .credit { position: fixed; right: 12px; bottom: 10px; color: var(--muted); font-size: 12px; text-align: right; max-width: calc(100vw - 24px); }
-  .credit a, .panel a { color: var(--accent); }
-  #error { color: #ef5350; display: none; }
-  @media (max-height: 760px) { .panel .lead { display: none; } .panel { padding: 10px 12px; } }
+  p, .muted { color: var(--muted); margin: 6px 0; font-size: 13px; }
+  button, select, textarea { font: 500 13px Inter, "Noto Sans JP", sans-serif; color: var(--text); }
+  button { background: var(--surface-2); border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 13px; cursor: pointer; transition: border-color .15s, background .15s, transform .05s; }
+  button:hover:not(:disabled) { border-color: rgba(255, 255, 255, 0.3); background: rgba(255, 255, 255, 0.07); }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  button:disabled { opacity: 0.45; cursor: default; }
+  button.primary { background: var(--grad); border-color: transparent; color: #fff; font-weight: 650; box-shadow: 0 6px 20px rgba(109, 123, 255, 0.35); }
+  button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--grad); }
+  button.wide { flex: 1; padding: 11px 14px; font-size: 14px; }
+  select { appearance: none; -webkit-appearance: none; background: var(--surface-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%238b94a7' stroke-width='1.5' fill='none'/%3E%3C/svg%3E") no-repeat right 11px center;
+    border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 30px 8px 11px; cursor: pointer; max-width: 100%; }
+  select option { background: #111520; }
+  label.field { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--muted); flex: 1; min-width: 150px; font-weight: 500; }
+  textarea { width: 100%; min-height: 120px; font: 500 12px/1.45 "JetBrains Mono", ui-monospace, monospace; background: rgba(0, 0, 0, 0.3); border: 1px solid var(--line-2); border-radius: 10px; padding: 10px; }
+  details > summary { cursor: pointer; color: var(--muted); font-size: 12.5px; list-style: none; }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::before { content: "▸"; display: inline-block; width: 14px; transition: transform .15s; }
+  details[open] > summary::before { transform: rotate(90deg); }
+  /* Switch-style checkboxes */
+  label.switch { display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 13px; color: var(--text); user-select: none; }
+  label.switch input { appearance: none; -webkit-appearance: none; width: 34px; height: 20px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); position: relative; margin: 0; cursor: pointer; transition: background .2s; flex: none; }
+  label.switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .2s; }
+  label.switch input:checked { background: linear-gradient(135deg, #38d1ff, #6d7bff); }
+  label.switch input:checked::after { transform: translateX(14px); }
+  label.switch input:disabled { opacity: 0.5; }
+  .dropzone { border: 1.5px dashed var(--line-2); border-radius: 12px; padding: 16px; text-align: center; color: var(--muted); font-size: 12.5px; cursor: pointer; transition: border-color .15s, background .15s; }
+  .dropzone b { color: var(--text); font-size: 13.5px; }
+  .dropzone:hover, body.dragging .dropzone { border-color: var(--accent); background: rgba(56, 209, 255, 0.06); }
+  /* Doctor */
+  .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font: 650 11px Inter, "Noto Sans JP", sans-serif; letter-spacing: 0.02em; }
+  .badge.ready { background: rgba(52, 211, 153, 0.15); color: var(--ok); }
+  .badge.ready_with_warnings { background: rgba(251, 191, 36, 0.15); color: var(--warn); }
+  .badge.action_required { background: rgba(248, 113, 113, 0.15); color: var(--bad); }
+  .file-name { font: 500 11.5px "JetBrains Mono", ui-monospace, monospace; color: var(--faint); word-break: break-all; }
+  .doctor { list-style: none; padding: 0; margin: 8px 0 4px; font-size: 13px; }
+  .doctor li { margin: 0 0 7px; padding-left: 24px; position: relative; line-height: 1.45; }
+  .doctor li::before { position: absolute; left: 0; top: 1px; width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; font: 700 10px Inter, sans-serif; }
+  .doctor li.pass::before { content: "✓"; background: rgba(52, 211, 153, 0.15); color: var(--ok); }
+  .doctor li.warn::before { content: "!"; background: rgba(251, 191, 36, 0.15); color: var(--warn); }
+  .doctor li.fail::before { content: "✕"; background: rgba(248, 113, 113, 0.15); color: var(--bad); }
+  .doctor .next { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .doctor details { font-size: 11px; color: var(--faint); margin-top: 2px; }
+  .doctor details summary { font-size: 11px; color: var(--faint); }
+  #error { color: var(--bad); display: none; font-size: 13px; background: rgba(248, 113, 113, 0.08); border: 1px solid rgba(248, 113, 113, 0.25); border-radius: 10px; padding: 9px 11px; }
+  .about { padding: 12px 16px 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--faint); }
+  .about p { font-size: 12px; color: var(--faint); margin: 0; }
+
+  /* Floating stats */
+  .hud { position: fixed; left: 412px; right: 16px; bottom: 16px; display: flex; flex-wrap: wrap; gap: 8px; z-index: 4; pointer-events: none; }
+  .stat { padding: 8px 13px; min-width: 104px; }
+  .stat .label { display: block; font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
+  .stat .value { display: block; font: 600 15px Inter, sans-serif; font-variant-numeric: tabular-nums; margin-top: 1px; white-space: nowrap; }
+  .legend { position: fixed; right: 16px; bottom: 82px; z-index: 4; font-size: 11.5px; color: var(--faint); text-align: right; max-width: min(520px, calc(100vw - 440px)); }
+  .legend a { color: var(--muted); }
+
+  /* Start card, shown before anything is loaded */
+  .hero { position: fixed; left: 50%; top: 52%; transform: translate(-50%, -50%); width: min(560px, calc(100vw - 32px)); padding: 34px 32px 26px; text-align: center; z-index: 8; }
+  .hero h2 { margin: 14px 0 8px; font-size: 26px; line-height: 1.2; letter-spacing: -0.02em; font-weight: 700; }
+  .hero h2 span { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero p { font-size: 14px; color: var(--muted); margin: 0 auto 20px; max-width: 440px; }
+  .hero .actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .hero .actions button { padding: 12px 20px; font-size: 14.5px; }
+  .hero .hint { margin-top: 18px; font-size: 12px; color: var(--faint); }
+  .hero .hint a { color: var(--muted); }
+  .hero-drop { margin: 0 auto 22px; width: 84px; height: 84px; border-radius: 22px; display: grid; place-items: center; background: rgba(56, 209, 255, 0.08); border: 1.5px dashed rgba(56, 209, 255, 0.45); }
+  body.dragging .hero-drop { background: rgba(56, 209, 255, 0.16); }
+  body.hero-open .sidebar, body.hero-open .hud, body.hero-open .legend { display: none; }
+  #drop-overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(7, 9, 14, 0.6); font-size: 22px; font-weight: 700; color: var(--text); z-index: 20; pointer-events: none; }
+  #drop-overlay::before { content: ""; position: absolute; inset: 14px; border: 2px dashed var(--accent); border-radius: 20px; }
+  body.dragging #drop-overlay { display: flex; }
+
+  /* Narrow screens: the sidebar becomes a bottom sheet over the map. */
+  @media (max-width: 820px) {
+    .topbar { left: 10px; right: 10px; top: 10px; height: 48px; gap: 8px; padding: 0 6px 0 10px; }
+    .brand h1, .brand .chip { display: none; }
+    #docs-link { padding: 7px 9px; }
+    #docs-link .docs-text { display: none; }
+    .sidebar { left: 10px; right: 10px; top: auto; bottom: 10px; width: auto; max-height: 56vh; }
+    .hud { left: 10px; right: 10px; top: 68px; bottom: auto; }
+    .stat { min-width: 0; padding: 6px 10px; }
+    .stat .value { font-size: 13px; }
+    .legend { display: none; }
+    .seg button { padding: 6px 9px; }
+    .about { display: none; }
+  }
+  @media (max-width: 520px) {
+    .topbar { gap: 6px; }
+    .brand { display: none; }
+    .spacer { display: none; }
+    .topbar .seg:first-of-type { flex: 1; }
+    .topbar .seg:first-of-type button { flex: 1; padding: 6px 4px; font-size: 12px; }
+    .seg.small button { padding: 4px 6px; }
+    .hud .stat:nth-child(n+5) { display: none; }
+    .stat { flex: 1; }
+  }
 </style>
 <script type="importmap">
 { "imports": {
@@ -71,85 +169,120 @@
 } }
 </script>
 </head>
-<body>
+<body class="hero-open">
 <div id="view"></div>
-<div class="panel">
-  <div class="lang" role="group" aria-label="Language"><button id="lang-en" aria-pressed="true">EN</button><button id="lang-ja" aria-pressed="false">日本語</button></div>
-  <h1 data-i18n="title">LiDAR SLAM in your browser</h1>
-  <p class="lead" data-i18n-html="lead"><a href="https://github.com/rsasaki0109/lidar_slam">lidar_slam</a> compiled to WebAssembly: RKO-LIO odometry, and the graph_based_slam backend that closes loops and optimizes the pose graph. Map a demo drive or your own rosbag2, then save the map as PCD, PLY or LAS. Everything runs on this device; nothing is uploaded.</p>
-  <div class="tabs" role="tablist">
+<progress id="progress" value="0" max="1"></progress>
+
+<header class="topbar glass">
+  <div class="brand">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#38d1ff"/><stop offset=".55" stop-color="#6d7bff"/><stop offset="1" stop-color="#a855f7"/></linearGradient></defs><circle cx="13" cy="13" r="12" fill="none" stroke="url(#lg)" stroke-width="1.6"/><circle cx="13" cy="13" r="7" fill="none" stroke="url(#lg)" stroke-width="1.3" opacity=".7"/><circle cx="13" cy="13" r="2.4" fill="url(#lg)"/><path d="M13 13 L23 6" stroke="url(#lg)" stroke-width="1.6" stroke-linecap="round"/></svg>
+    <h1 data-i18n="title">LiDAR SLAM in your browser</h1>
+    <span class="chip">WebAssembly</span>
+  </div>
+  <div class="spacer"></div>
+  <nav class="seg" role="tablist" aria-label="Data">
     <button id="tab-demo" role="tab" aria-selected="true" data-i18n="tab_demo">Demo recording</button>
     <button id="tab-bag" role="tab" aria-selected="false" data-i18n="tab_bag">Your rosbag2</button>
+  </nav>
+  <div class="seg small" role="group" aria-label="Language"><button id="lang-en" aria-pressed="true">EN</button><button id="lang-ja" aria-pressed="false">日本語</button></div>
+  <a id="docs-link" href="../home.html" target="_top"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2h7l3 3v9H3z M10 2v3h3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><span class="docs-text" data-i18n="docs_link">Documentation</span></a>
+</header>
+
+<section id="hero" class="hero glass" aria-labelledby="hero-title">
+  <div class="hero-drop"><svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0l-4 4m4-4l4 4M5 15v3a2 2 0 002 2h10a2 2 0 002-2v-3" fill="none" stroke="#38d1ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+  <h2 id="hero-title" data-i18n-html="hero_title">Drop a rosbag2, get a <span>map</span></h2>
+  <p data-i18n="hero_sub">Odometry, loop closure and pose-graph optimization run on this device. Save PCD, PLY, LAS or an Autoware map. Nothing is uploaded.</p>
+  <div class="actions">
+    <button id="hero-pick" class="primary" data-i18n="hero_pick">Choose a bag…</button>
+    <button id="hero-demo" data-i18n="hero_demo">Try a demo drive</button>
   </div>
-  <div id="pane-demo">
-    <div class="row"><select id="dataset" aria-label="Recording"></select></div>
-  </div>
-  <div id="pane-bag" hidden>
-    <div class="dropzone" id="dropzone" data-i18n-html="dropzone"><b>Drop your rosbag2 here</b><br>its .zip, its folder, or its .db3 / .mcap file</div>
-    <p data-i18n-html="bag_intro">The doctor checks it first (as <code>lidarslam-map doctor</code> does), then SLAM maps it. It is read on this device and never uploaded.</p>
-    <div class="row">
-      <input type="file" id="bag-file" accept=".zip,.db3,.mcap" hidden><button id="bag-pick" data-i18n="pick_file">Choose file…</button>
-      <input type="file" id="bag-dir" webkitdirectory hidden><button id="bag-pick-dir" data-i18n="pick_dir">Choose folder…</button>
-    </div>
-    <label><input type="checkbox" id="bag-auto" checked> <span data-i18n="auto_start">Make the map right after the check passes</span></label>
-    <div id="doctor" hidden>
-      <details id="doctor-details" open>
-      <summary><h2 style="display:inline"><span data-i18n="doctor">Check</span> <span id="doctor-badge" class="badge"></span></h2></summary>
-      <div id="doctor-name" style="font-size:12px;color:var(--muted)"></div>
-      <ul id="doctor-findings" class="doctor"></ul>
-      </details>
-      <div class="row">
-        <label class="field"><span data-i18n="lidar_topic">LiDAR (PointCloud2)</span><select id="bag-lidar"></select></label>
-        <label class="field"><span data-i18n="imu_topic">IMU</span><select id="bag-imu"></select></label>
+  <div class="hint" data-i18n-html="hero_hint">.zip, a bag folder, .db3 or .mcap · <a href="#" id="hero-folder">choose a folder</a></div>
+</section>
+
+<aside class="sidebar glass" aria-label="Steps">
+  <div class="scroll">
+    <section class="step active" id="step-data">
+      <div class="step-head"><span class="step-num">1</span><span class="step-title" data-i18n="step_data">Data</span></div>
+      <div id="pane-demo">
+        <div class="row"><select id="dataset" aria-label="Recording" style="width:100%"></select></div>
+        <p data-i18n="demo_note">A public Livox MID-360 drive, mapped right here.</p>
+      </div>
+      <div id="pane-bag" hidden>
+        <div class="dropzone" id="dropzone" data-i18n-html="dropzone"><b>Drop your rosbag2 here</b><br>its .zip, its folder, or its .db3 / .mcap file</div>
+        <div class="row">
+          <input type="file" id="bag-file" accept=".zip,.db3,.mcap" hidden><button id="bag-pick" data-i18n="pick_file">Choose file…</button>
+          <input type="file" id="bag-dir" webkitdirectory hidden><button id="bag-pick-dir" data-i18n="pick_dir">Choose folder…</button>
+        </div>
+        <label class="switch"><input type="checkbox" id="bag-auto" checked> <span data-i18n="auto_start">Make the map right after the check passes</span></label>
+      </div>
+    </section>
+
+    <section class="step" id="step-check" hidden>
+      <div id="doctor" hidden>
+        <details id="doctor-details" open>
+          <summary class="step-head" style="margin:0"><span class="step-num">2</span><span class="step-title" data-i18n="doctor">Check</span><span id="doctor-badge" class="badge"></span></summary>
+          <div id="doctor-name" class="file-name" style="margin-top:8px"></div>
+          <ul id="doctor-findings" class="doctor"></ul>
+        </details>
+        <div class="row">
+          <label class="field"><span data-i18n="lidar_topic">LiDAR (PointCloud2)</span><select id="bag-lidar"></select></label>
+          <label class="field"><span data-i18n="imu_topic">IMU</span><select id="bag-imu"></select></label>
+        </div>
+        <div class="row">
+          <label class="field"><span data-i18n="keep">Points used per scan</span><select id="bag-keep">
+            <option value="1" data-i18n="keep_1">All</option><option value="2" data-i18n="keep_2">Every 2nd</option>
+            <option value="4" selected data-i18n="keep_4">Every 4th (faster)</option><option value="8" data-i18n="keep_8">Every 8th</option></select></label>
+        </div>
+        <details><summary data-i18n="advanced">Advanced: odometry parameters (RKO-LIO, JSON)</summary>
+          <textarea id="bag-params" spellcheck="false"></textarea>
+        </details>
+      </div>
+    </section>
+
+    <section class="step" id="step-map">
+      <div class="step-head"><span class="step-num" id="step-map-num">2</span><span class="step-title" data-i18n="step_map">Make the map</span></div>
+      <label class="switch"><input type="checkbox" id="loops" checked> <span data-i18n="loops">Loop closure (graph SLAM)</span></label>
+      <div class="row" style="margin-top:12px">
+        <button id="start" class="primary wide" data-i18n="start">Start</button>
+        <button id="pause" disabled data-i18n="pause">Pause</button>
       </div>
       <div class="row">
-        <label class="field"><span data-i18n="keep">Points used per scan</span><select id="bag-keep">
-          <option value="1" data-i18n="keep_1">All</option><option value="2" data-i18n="keep_2">Every 2nd</option>
-          <option value="4" selected data-i18n="keep_4">Every 4th (faster)</option><option value="8" data-i18n="keep_8">Every 8th</option></select></label>
+        <select id="speed" aria-label="Playback speed">
+          <option value="1" data-i18n="speed_1">Real time</option>
+          <option value="4" data-i18n="speed_4">4× real time</option>
+          <option value="0" selected data-i18n="speed_0">As fast as possible</option>
+        </select>
+        <label class="switch"><input type="checkbox" id="follow" checked> <span data-i18n="follow">Follow</span></label>
       </div>
-      <details><summary data-i18n="advanced">Advanced: odometry parameters (RKO-LIO, JSON)</summary>
-        <textarea id="bag-params" spellcheck="false"></textarea>
-      </details>
-    </div>
+      <p id="error"></p>
+    </section>
+
+    <section class="step" id="export" hidden>
+      <div class="step-head"><span class="step-num" id="step-save-num">3</span><span class="step-title" data-i18n="save_map">Save the map</span></div>
+      <div class="row">
+        <label class="field"><span data-i18n="format">Format</span><select id="export-format"></select></label>
+        <label class="field" style="flex:0 1 120px;min-width:110px"><span data-i18n="voxel">Voxel filter</span><select id="export-voxel">
+          <option value="0" data-i18n="voxel_none">None</option><option value="0.1">0.1 m</option>
+          <option value="0.2" selected>0.2 m</option><option value="0.5">0.5 m</option></select></label>
+      </div>
+      <div class="row"><button id="export-save" class="primary wide" data-i18n="download">Download</button></div>
+      <div id="export-note" class="muted" style="font-size:12px"></div>
+    </section>
   </div>
-  <div class="row">
-    <label><input type="checkbox" id="loops" checked> <span data-i18n="loops">Loop closure (graph SLAM)</span></label>
-  </div>
-  <div class="row">
-    <button id="start" class="primary" data-i18n="start">Start</button>
-    <button id="pause" disabled data-i18n="pause">Pause</button>
-    <select id="speed" aria-label="Playback speed">
-      <option value="1" data-i18n="speed_1">Real time</option>
-      <option value="4" data-i18n="speed_4">4× real time</option>
-      <option value="0" selected data-i18n="speed_0">As fast as possible</option>
-    </select>
-    <label><input type="checkbox" id="follow" checked> <span data-i18n="follow">Follow</span></label>
-  </div>
-  <progress id="progress" value="0" max="1"></progress>
-  <div class="stats" aria-live="polite">
-    <span data-i18n="stat_scans">Scans</span><span id="s-scans">–</span>
-    <span data-i18n="stat_time">Data time</span><span id="s-time">–</span>
-    <span data-i18n="stat_speed">Odometry speed</span><span id="s-speed">–</span>
-    <span data-i18n="stat_dist">Distance</span><span id="s-dist">–</span>
-    <span data-i18n="stat_points">Map points</span><span id="s-points">–</span>
-    <span data-i18n="stat_submaps">Submaps</span><span id="s-submaps">–</span>
-    <span data-i18n="stat_loops">Loop closures</span><span id="s-loops">–</span>
-  </div>
-  <p id="error"></p>
-  <div id="export" hidden>
-    <h2 data-i18n="save_map">Save the map</h2>
-    <div class="row">
-      <label class="field"><span data-i18n="format">Format</span><select id="export-format"></select></label>
-      <label class="field"><span data-i18n="voxel">Voxel filter</span><select id="export-voxel">
-        <option value="0" data-i18n="voxel_none">None</option><option value="0.1">0.1 m</option>
-        <option value="0.2" selected>0.2 m</option><option value="0.5">0.5 m</option></select></label>
-    </div>
-    <div class="row"><button id="export-save" class="primary" data-i18n="download">Download</button><span id="export-note" style="font-size:12px;color:var(--muted)"></span></div>
-  </div>
+  <div class="about"><p class="lead" data-i18n-html="lead"><a href="https://github.com/rsasaki0109/lidar_slam">lidar_slam</a> compiled to WebAssembly.</p></div>
+</aside>
+
+<div class="hud" aria-live="polite">
+  <div class="stat glass"><span class="label" data-i18n="stat_scans">Scans</span><span class="value" id="s-scans">–</span></div>
+  <div class="stat glass"><span class="label" data-i18n="stat_dist">Distance</span><span class="value" id="s-dist">–</span></div>
+  <div class="stat glass"><span class="label" data-i18n="stat_points">Map points</span><span class="value" id="s-points">–</span></div>
+  <div class="stat glass"><span class="label" data-i18n="stat_submaps">Submaps</span><span class="value" id="s-submaps">–</span></div>
+  <div class="stat glass"><span class="label" data-i18n="stat_loops">Loop closures</span><span class="value" id="s-loops">–</span></div>
+  <div class="stat glass"><span class="label" data-i18n="stat_time">Data time</span><span class="value" id="s-time">–</span></div>
+  <div class="stat glass"><span class="label" data-i18n="stat_speed">Odometry speed</span><span class="value" id="s-speed">–</span></div>
 </div>
-<a id="docs-link" href="../home.html" target="_top" data-i18n="docs_link">Documentation</a>
+<div class="legend"><span id="credit-data" data-i18n-html="credit_data">Data: Livox MID-360 public driving recording (<a href="https://zenodo.org/records/14841855">Zenodo 14841855</a>, CC BY 4.0), thinned. </span><span data-i18n="credit">Yellow: trajectory, green: loop closures. Drag to orbit, scroll to zoom.</span></div>
 <div id="drop-overlay" data-i18n="drop_overlay">Drop the rosbag2 to map it</div>
-<div class="credit"><span id="credit-data" data-i18n-html="credit_data">Data: Livox MID-360 public driving recording (<a href="https://zenodo.org/records/14841855">Zenodo 14841855</a>, CC BY 4.0), thinned. </span><span data-i18n="credit">Red: trajectory, green: loop closures. Drag to orbit, scroll to zoom.</span></div>
 
 <script type="module">
 import * as THREE from 'three';
@@ -169,8 +302,14 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 container.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
-const dark = !window.matchMedia('(prefers-color-scheme: light)').matches;
-scene.background = new THREE.Color(dark ? 0x0e1116 : 0xf4f6fa);
+const dark = true;
+scene.background = new THREE.Color(0x07090e);
+scene.fog = new THREE.FogExp2(0x07090e, 0.0016);
+// A faint ground grid (Z up), so the empty view reads as a 3D space.
+const grid = new THREE.GridHelper(600, 60, 0x1d2535, 0x121826);
+grid.rotateX(Math.PI / 2);
+grid.position.z = -2;
+scene.add(grid);
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 5000);
 camera.up.set(0, 0, 1);
 camera.position.set(-30, -30, 40);
@@ -196,13 +335,13 @@ const trackPositions = new Float32Array(MAX_POSES * 3);
 const trackGeometry = new THREE.BufferGeometry();
 trackGeometry.setAttribute('position', new THREE.BufferAttribute(trackPositions, 3).setUsage(THREE.DynamicDrawUsage));
 trackGeometry.setDrawRange(0, 0);
-scene.add(new THREE.Line(trackGeometry, new THREE.LineBasicMaterial({ color: 0xff5252 })));
+scene.add(new THREE.Line(trackGeometry, new THREE.LineBasicMaterial({ color: 0xffd166 })));
 const loopGeometry = new THREE.BufferGeometry();
-scene.add(new THREE.LineSegments(loopGeometry, new THREE.LineBasicMaterial({ color: 0x66bb6a })));
+scene.add(new THREE.LineSegments(loopGeometry, new THREE.LineBasicMaterial({ color: 0x34d399 })));
 // The two submaps of each loop closure, drawn at a fixed screen size (a loop edge can be shorter
 // than a metre).
-scene.add(new THREE.Points(loopGeometry, new THREE.PointsMaterial({ color: 0x43a047, size: 14, sizeAttenuation: false, depthTest: false })));
-const marker = new THREE.Mesh(new THREE.ConeGeometry(0.8, 2.4, 16), new THREE.MeshBasicMaterial({ color: 0xffd54f }));
+scene.add(new THREE.Points(loopGeometry, new THREE.PointsMaterial({ color: 0x34d399, size: 14, sizeAttenuation: false, depthTest: false })));
+const marker = new THREE.Mesh(new THREE.ConeGeometry(0.8, 2.4, 16), new THREE.MeshBasicMaterial({ color: 0xffffff }));
 marker.geometry.rotateZ(-Math.PI / 2);
 marker.visible = false;
 scene.add(marker);
@@ -235,10 +374,18 @@ function correct(src, si, s, dst, di) {
   dst[di + 2] = corrections[c + 8] * x + corrections[c + 9] * y + corrections[c + 10] * z + corrections[c + 11];
 }
 
+// Height colours on the dark view: blue low, through cyan and violet, to pale amber high.
+const RAMP = [[0, 0x3b5bdb], [0.33, 0x38d1ff], [0.68, 0xc084fc], [1, 0xfde68a]].map(
+  ([at, hex]) => [at, new THREE.Color(hex)]);
+const rampColor = new THREE.Color();
 function heightColor(z, out, i) {
   const t = Math.min(1, Math.max(0, (z + 3) / 12));
-  const c = new THREE.Color().setHSL(0.66 - 0.66 * t, 0.85, dark ? 0.6 : 0.45);
-  out[i] = c.r; out[i + 1] = c.g; out[i + 2] = c.b;
+  let k = 1;
+  while (k < RAMP.length - 1 && t > RAMP[k][0]) k++;
+  const [a0, c0] = RAMP[k - 1];
+  const [a1, c1] = RAMP[k];
+  rampColor.copy(c0).lerp(c1, (t - a0) / (a1 - a0));
+  out[i] = rampColor.r; out[i + 1] = rampColor.g; out[i + 2] = rampColor.b;
 }
 
 let sampleCounter = 0;
@@ -433,6 +580,7 @@ worker.onmessage = (event) => {
 // ------------------------------------------------------------------ source: demo or rosbag2 ---
 let source = 'demo';
 let doctorReport = null;
+let lastDoctor = null;
 function selectTab(which) {
   source = which;
   $('tab-demo').setAttribute('aria-selected', String(which === 'demo'));
@@ -442,7 +590,36 @@ function selectTab(which) {
   $('credit-data').hidden = which !== 'demo';
   updateStart();
 }
+// The four steps (the check only for a bag): numbers, and which is done / current.
+function updateSteps() {
+  const bag = source === 'bag';
+  $('step-check').hidden = !bag || !lastDoctor;
+  $('step-map-num').textContent = bag ? '3' : '2';
+  $('step-save-num').textContent = bag ? '4' : '3';
+  const state = (id, active, done) => {
+    $(id).classList.toggle('active', !!active);
+    $(id).classList.toggle('done', !!done);
+  };
+  const checked = bag && !!lastDoctor;
+  state('step-data', phase === 'idle' && !checked, checked || phase === 'running' || phase === 'done' || (!bag && phase !== 'idle'));
+  state('step-check', phase === 'idle' && checked, phase === 'running' || phase === 'done');
+  state('step-map', phase === 'running' || (phase === 'idle' && (!bag || (checked && doctorReport && doctorReport.status !== 'action_required'))), phase === 'done');
+  state('export', phase === 'done', false);
+}
+// The start card covers the view until the viewer picks data.
+let heroOpen = true;
+function closeHero() {
+  heroOpen = false;
+  document.body.classList.remove('hero-open');
+  $('hero').hidden = true;
+}
+$('hero-pick').onclick = () => { selectTab('bag'); $('bag-file').click(); };
+$('hero-demo').onclick = () => { selectTab('demo'); closeHero(); };
+document.addEventListener('click', (e) => {
+  if (e.target && e.target.id === 'hero-folder') { e.preventDefault(); selectTab('bag'); $('bag-dir').click(); }
+});
 function updateStart() {
+  updateSteps();
   if (phase === 'running' || phase === 'done') {
     $('start').textContent = t(phase === 'running' ? 'running' : 'done');
     return;
@@ -455,14 +632,15 @@ function updateStart() {
 }
 // ?source=bag opens on "Your rosbag2" (the docs home page embeds the page that way).
 if (new URLSearchParams(location.search).get('source') === 'bag') selectTab('bag');
-$('tab-demo').onclick = () => selectTab('demo');
-$('tab-bag').onclick = () => selectTab('bag');
+$('tab-demo').onclick = () => { selectTab('demo'); closeHero(); };
+$('tab-bag').onclick = () => { selectTab('bag'); closeHero(); };
 $('bag-pick').onclick = () => $('bag-file').click();
 $('bag-pick-dir').onclick = () => $('bag-dir').click();
 const inspectFiles = (files) => {
   if (!files.length || running()) return;
   doctorReport = null;
   autoStarted = false;
+  closeHero();
   worker.postMessage({ type: 'inspect', files: [...files] });
 };
 $('bag-file').onchange = (e) => inspectFiles(e.target.files);
@@ -549,7 +727,6 @@ function showDoctor(m) {
   }
 }
 let autoStarted = false;
-let lastDoctor = null;
 
 // The doctor's findings in plain words in the current language; the technical text is folded.
 function renderDoctor() {
@@ -591,6 +768,7 @@ $('bag-lidar').onchange = rediagnose;
 $('bag-imu').onchange = rediagnose;
 
 $('start').onclick = () => {
+  closeHero();
   let start;
   if (source === 'demo') {
     const dataset = DATASETS.find((d) => d.id === $('dataset').value);

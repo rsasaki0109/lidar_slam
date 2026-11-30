@@ -12,6 +12,20 @@ const UI = {
     ja: '<a href="https://github.com/rsasaki0109/lidar_slam">lidar_slam</a> を WebAssembly にしたものです。RKO-LIO のオドメトリと、ループを閉じて全体を補正する graph_based_slam が、この端末の中で動きます。デモの走行データか自分の rosbag2 から地図を作り、PCD・PLY・LAS・Autoware 用地図で保存できます。データはどこにも送信されません。',
   },
   tab_demo: { en: 'Demo recording', ja: 'デモデータ' },
+  hero_title: { en: 'Drop a rosbag2, get a <span>map</span>', ja: 'rosbag2 を置くだけで<span>地図</span>に' },
+  hero_sub: {
+    en: 'Odometry, loop closure and pose-graph optimization run on this device. Save PCD, PLY, LAS or an Autoware map. Nothing is uploaded.',
+    ja: 'オドメトリ・ループ閉じ込み・全体の補正まで、この端末の中で実行します。PCD・PLY・LAS・Autoware 用地図で保存できます。データは送信されません。',
+  },
+  hero_pick: { en: 'Choose a bag…', ja: 'bag を選ぶ…' },
+  hero_demo: { en: 'Try a demo drive', ja: 'デモで試す' },
+  hero_hint: {
+    en: '.zip, a bag folder, .db3 or .mcap · or drop it anywhere · <a href="#" id="hero-folder">choose a folder</a>',
+    ja: '.zip・bag フォルダ・.db3・.mcap に対応 · 画面のどこにでもドロップできます · <a href="#" id="hero-folder">フォルダを選ぶ</a>',
+  },
+  step_data: { en: 'Data', ja: 'データ' },
+  step_map: { en: 'Make the map', ja: '地図を作る' },
+  demo_note: { en: 'A public Livox MID-360 drive, mapped right here.', ja: 'Livox MID-360 の公開走行データを、ここで地図にします。' },
   tab_bag: { en: 'Your rosbag2', ja: '自分の rosbag2' },
   dataset_clip60: { en: '60 s drive (7.4 MB)', ja: '60 秒の走行（7.4 MB）' },
   dataset_loop: { en: '4 min drive with a loop (20 MB)', ja: '一周して戻る 4 分の走行（20 MB）' },
@@ -56,8 +70,8 @@ const UI = {
   voxel_none: { en: 'None', ja: 'なし' },
   download: { en: 'Download', ja: 'ダウンロード' },
   credit: {
-    en: 'Red: trajectory, green: loop closures. Drag to orbit, scroll to zoom.',
-    ja: '赤：軌跡、緑：ループ閉じ込み。ドラッグで回転、スクロールで拡大縮小。',
+    en: 'Yellow: trajectory, green: loop closures. Drag to orbit, scroll to zoom.',
+    ja: '黄：軌跡、緑：ループ閉じ込み。ドラッグで回転、スクロールで拡大縮小。',
   },
   credit_data: {
     en: 'Data: Livox MID-360 public driving recording (<a href="https://zenodo.org/records/14841855">Zenodo 14841855</a>, CC BY 4.0), thinned. ',

@@ -4,6 +4,13 @@
 
 ### Added
 
+- Browser app redesign: a dark, map-first layout. Before anything is loaded a start card asks
+  for one thing (choose or drop a rosbag2, or try a demo); then a top bar (data source,
+  language, Documentation), a numbered sidebar (1 Data, 2 Check, 3 Make the map, 4 Save) that
+  marks the current and finished steps, floating stat chips over the 3D view, a thin progress
+  line, switches instead of checkboxes, a faint ground grid and a blue-cyan-violet-amber height
+  ramp with a yellow trajectory. On phones the sidebar is a bottom sheet and the stats shrink to
+  four. Element ids, translations and behaviour are unchanged.
 - The docs site's root (https://rsasaki0109.github.io/lidar_slam/) is now the browser app, full
   screen and opened on "Your rosbag2" (`docs/index.html` frames `demo/index.html`, passing
   `?lang=ja` and other parameters through). The documentation home moved to `home.html`
