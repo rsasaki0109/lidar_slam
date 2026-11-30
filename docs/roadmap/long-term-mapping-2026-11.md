@@ -3131,3 +3131,12 @@ sessions outside its chain whose ground truth has not been read: 2012-02-04, 201
   the 6 are committed; (b) their median horizontal RMSE with the factor 0.5 is at least 10% below
   that with 0; (c) no session's horizontal RMSE rises by more than 0.10 m from 0 to 0.5. Anything
   else does not hold, and the result is reported whatever it is, with the factor 1.
+
+**Result (2026-11-30): void.** `lifelong/accuracy/holdout_profile_void.json`. None of the six
+hold-out sessions anchored: all six were committed in their own frames, without a store
+transform, so their errors came out at about 400 m and say nothing about the profile. The
+`_gatein` logs record the gate area of the earlier Scan Context check, which store E does not
+cover; this was not checked before the run. The rule meant anchored sessions (the scoring did not
+check it). The ground truth of those six dates was read for this run, over those logs' stretches.
+A hold-out check needs sessions that overlap store E, such as the stretches the removal audit
+converted from NCLT's archives (`fresh_windows.json`), which have to be downloaded again.
