@@ -2926,3 +2926,22 @@ for most pairs, about 0.23-0.26 m with a session that drifted. Run 3 (0000 -> 00
 of detection 0.098 m, 13.5% significant, 88 m³ of fill and 61 m³ of cut. Nothing was tuned after
 the run, and the method is left as it is: `summary.json` reports each run's level of detection,
 which is what a user needs to read its result.
+
+### Volumes from surface displacement (preregistered 2026-11-30, before the run)
+
+`store displacement` reports fill and cut volumes: on up-facing surfaces, per 0.5 m plan square,
+the mean significant displacement times the square's area. They were checked only on a synthetic
+plane (within 30%). This checks them on real data.
+
+- **Run** (`lifelong/displacement/volume_check.py POINTS OUT 0014 0015`): 0014 (2012-10-28) ->
+  0015 (2012-11-04), a pair no displacement check has used, as recorded and with 8 ground
+  patches of 0015 raised or lowered by ±0.15, ±0.30, ±0.50 and ±1.00 m: 6 m x 6 m squares centred
+  on up-facing cores (seed 0, at least 30 m apart, each with up-facing cores in at least 80% of
+  its 0.5 m plan squares); the points of 0015 in the square within 0.5 m of the centre's height
+  move vertically. A patch's estimated volume is the method's volume inside the square with the
+  patch moved minus without; its true volume is 36 m² times the height.
+- **Rule:** the volumes **hold** when at least 5 of the 6 patches moved by 0.30 m or more are
+  estimated within 15% of their true volume. Anything else does not hold, and the result is
+  reported whatever it is.
+- **Reported alongside:** the ±0.15 m patches, each patch's coverage, and the volumes with every
+  displacement counted (significant or not), as an alternative.
