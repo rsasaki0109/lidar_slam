@@ -44,6 +44,12 @@ ROS 1 `.bag` (uncompressed, LZ4 or bzip2 chunks), with no conversion.
    odometry and the loop-closure backend run in two workers at once, and the
    bag is read in 4 MB blocks: the whole 517 MB demo recording (a 1.4 GB
    `.db3`) maps in about 70 s on a 4-core machine.
+   When the run ends, **What happened while mapping** lists what may have
+   gone wrong, in plain words, each marked on the map (click to fly there):
+   data gaps, position jumps, stretches where the scans could not tell how far
+   the sensor moved (a long corridor, tunnel or open area: the map is shortened
+   there), and scans the odometry skipped. It also says how much drift the loop
+   closures corrected.
 3. **Save the map.** When the run ends, download the map as **PCD**, **PLY**,
    **LAS 1.2** or an **Autoware map** (optionally voxel-filtered, 0.2 m by
    default), or the trajectory as **TUM** text. The map is the points the page

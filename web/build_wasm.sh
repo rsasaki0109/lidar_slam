@@ -47,10 +47,11 @@ SOURCES=(
 CXXFLAGS=(-std=c++20 -O3 -msimd128 -msse -fexceptions -DNDEBUG -DSOPHUS_USE_BASIC_LOGGING -DSLAM_WEB_NO_MAIN
           -I"${REPO_ROOT}/web/tbb_shim" -I"${RKO}" -I"${INCLUDE_DIR}")
 EXPORTS="['_slam_create','_slam_add_imu','_slam_add_scan','_slam_add_cloud','_slam_output_count','_slam_output_pose',\
-'_slam_output_point_count','_slam_output_points','_slam_clear_outputs','_malloc','_free']"
+'_slam_output_point_count','_slam_output_points','_slam_clear_outputs','_slam_output_diagnostics',\
+'_slam_warning_count','_slam_warning_time','_slam_warning_text','_slam_clear_warnings','_malloc','_free']"
 LDFLAGS=(-O3 -msimd128 -fexceptions -s ALLOW_MEMORY_GROWTH=1 -s MODULARIZE=1 -s EXPORT_NAME=createSlamModule
          -s "EXPORTED_FUNCTIONS=${EXPORTS}"
-         -s "EXPORTED_RUNTIME_METHODS=['ccall','stringToUTF8','lengthBytesUTF8','HEAPU8','HEAPF64','HEAPF32']")
+         -s "EXPORTED_RUNTIME_METHODS=['ccall','UTF8ToString','stringToUTF8','lengthBytesUTF8','HEAPU8','HEAPF64','HEAPF32']")
 
 OBJ_DIR="$(mktemp -d)"
 trap 'rm -rf "${OBJ_DIR}"' EXIT

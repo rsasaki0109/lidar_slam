@@ -59,6 +59,13 @@ struct Output {
   double time_s;
   double pose[7];  // x y z qx qy qz qw
   std::vector<float> world_points;  // deskewed scan in the odometry frame
+  // For the page's run report (docs/demo/run_diagnostics.js): the odometry's speed (m/s) and turn
+  // rate (rad/s) estimates.
+  double diagnostics[2] = {0.0, 0.0};
+};
+struct Warning {
+  double time_s;  // the latest output's time when the driver warned
+  std::string text;
 };
 
 class Session {
@@ -69,7 +76,10 @@ public:
     driver_ = std::make_unique<rko_lio::driver::OfflineDriver>(
         std::move(config), [this](const rko_lio::driver::OdometryOutput& o) { on_output(o); },
         [](const std::string& m) { std::cerr << "[rko_lio] [INFO] " << m << "\n"; },
-        [](const std::string& m) { std::cerr << "[rko_lio] [WARN] " << m << "\n"; }, 10);
+        [this](const std::string& m) {
+          std::cerr << "[rko_lio] [WARN] " << m << "\n";
+          warnings.push_back({last_time_s_, m});
+        }, 10);
   }
   void add_imu(int32_t sec, uint32_t nsec, const double* v) {
     driver_->add_imu(rko_lio::core::Nsec(int64_t(sec) * 1000000000LL + nsec), Eigen::Vector3d(v[0], v[1], v[2]),
@@ -114,12 +124,16 @@ public:
     driver_->add_lidar(view, rko_lio::core::Nsec(int64_t(sec) * 1000000000LL + nsec));
   }
   std::vector<Output> outputs;
+  std::vector<Warning> warnings;
 
 private:
   void on_output(const rko_lio::driver::OdometryOutput& o) {
     const auto& t = o.pose.translation();
     const auto& q = o.pose.unit_quaternion();
     Output out{o.time.count() * 1e-9, {t.x(), t.y(), t.z(), q.x(), q.y(), q.z(), q.w()}, {}};
+    last_time_s_ = out.time_s;
+    out.diagnostics[0] = o.velocity.norm();
+    out.diagnostics[1] = o.angular_velocity.norm();
     out.world_points.reserve(o.deskewed_scan.size() * 3);
     for (const auto& p : o.deskewed_scan) {
       const Eigen::Vector3d w = o.pose * p;
@@ -129,6 +143,7 @@ private:
   }
   std::unique_ptr<rko_lio::driver::OfflineDriver> driver_;
   std::vector<uint8_t> buffer_;
+  double last_time_s_ = 0.0;
 };
 
 std::unique_ptr<Session> g_session;
@@ -164,6 +179,11 @@ API const double* slam_output_pose(int i) { return &g_session->outputs[i].time_s
 API int slam_output_point_count(int i) { return int(g_session->outputs[i].world_points.size() / 3); }
 API const float* slam_output_points(int i) { return g_session->outputs[i].world_points.data(); }
 API void slam_clear_outputs() { g_session->outputs.clear(); }
+API const double* slam_output_diagnostics(int i) { return g_session->outputs[i].diagnostics; }
+API int slam_warning_count() { return int(g_session->warnings.size()); }
+API double slam_warning_time(int i) { return g_session->warnings[i].time_s; }
+API const char* slam_warning_text(int i) { return g_session->warnings[i].text.c_str(); }
+API void slam_clear_warnings() { g_session->warnings.clear(); }
 
 #ifndef SLAM_WEB_NO_MAIN
 namespace {

@@ -83,6 +83,8 @@ jobs:
             --backend-params docs/demo/backend_params.json \
             --backend-out "${RUNNER_TEMP}/wasm_submaps.tum" \
             --backend-reference web/demo_backend_reference.tum
+          node web/run_diagnostics_check.js "${RUNNER_TEMP}/wasm-node/slam_web_node.js" docs/demo/params.json \
+            "${RUNNER_TEMP}/bags" --clip docs/demo/clip_mid360_60s.lswc2.gz
 
       - name: Map quality in WebAssembly equals the native build
         shell: bash
