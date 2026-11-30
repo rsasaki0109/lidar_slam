@@ -3059,3 +3059,23 @@ horizontal, vertical), and, as context, after fitting the session on its own.
   RMSE of 0015-0019 is more than 1.5 times that of 0001-0005 and more than 0.10 m above it.
   Otherwise it holds. The per-session numbers are reported whatever the result, and set the
   baseline for any correction.
+
+**Result (2026-11-30): holds, narrowly.** `lifelong/accuracy/store_ape.json`. All 7,646 committed
+submaps of the twenty sessions were stamped and had ground truth.
+
+- The median horizontal RMSE is 0.491 m for 0001-0005 and 0.706 m for 0015-0019: 1.44 times and
+  0.21 m more. The rule needed more than 1.5 times, so it holds, but the later sessions are worse.
+- Over all twenty sessions, after the one store-to-truth transform: RMSE 3D median 0.61 m,
+  horizontal median 0.54 m (0.37-1.49 m), vertical median 0.30 m (0.22-0.46 m). The worst are
+  2012-03-31 (1.49 m horizontal, the session whose height drifted most), 2012-12-01 (1.03 m) and
+  2012-11-16 (0.95 m).
+- Fitting each session on its own leaves a median of 0.50 m (0.33-0.95 m): most of the error is
+  inside each session, the shape of its own trajectory, not where the store placed it. Where the
+  two differ most, the placement adds to it: 2012-03-31 0.85 -> 1.49 m, 2012-05-26 0.33 -> 0.57 m,
+  2012-11-16 0.71 -> 0.95 m.
+
+How much of the shape error is the ground truth's own (NCLT's is built from RTK GPS and LiDAR
+scan matching) was not examined. So the store does not lose accuracy quickly, but the map is good
+to about half a metre horizontally and a third of a metre vertically against the ground truth, and
+the error is mostly each session's own trajectory; aligning a session better to the store at
+commit could only remove the part between the per-session and the store fit.
