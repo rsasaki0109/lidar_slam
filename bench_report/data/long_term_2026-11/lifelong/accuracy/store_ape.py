@@ -35,22 +35,24 @@ def umeyama(source, target):
     return rotation, mu_t - rotation @ mu_s
 
 
-def main() -> int:
+def collect(store, bench, days=None, runs=None, shifts=None):
+    """Per session: its committed submap positions in the store frame (plus ``shifts``), and the
+    ground truth at their stamps (see the module docstring)."""
     import tempfile
     from scipy.spatial import cKDTree
     from lidarslam.height_check import submap_poses
-    from lidarslam.store import Store
 
-    store, bench, out = Store.open(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+    days = days or DAYS
+    runs = runs if runs is not None else RUNS
+    shifts = SHIFTS if shifts is None else shifts
     sessions = store.sessions
     placed = submap_poses([store.session_dir(e['id']) for e in sessions],
                           [np.asarray(e.get('store_from_session', np.eye(4))) for e in sessions])
     data = {}
     for k, (entry, poses) in enumerate(zip(sessions, placed)):
         sid = entry['id']
-        day = DAYS[k]
-        run = bench / RUNS.get(sid, f'lifelong_trace/run_{day}')
-        # the session's submaps in its own frame (without the store's corrected poses)
+        day = days[k]
+        run = bench / runs.get(sid, f'lifelong_trace/run_{day}')
         with tempfile.TemporaryDirectory() as tmp:
             for f in store.session_dir(sid).iterdir():
                 if f.name != 'store_submap_poses.npy':
@@ -65,11 +67,28 @@ def main() -> int:
         inside = (stamps >= t[0]) & (stamps <= t[-1])
         truth = np.stack([np.interp(stamps[inside], t, gt[:, c]) for c in (1, 2, 3)], 1)
         positions = poses[:, :3, 3].copy()
-        if SHIFTS.get(sid) is not None:
-            positions = positions + SHIFTS[sid]
+        if shifts.get(sid) is not None:
+            positions = positions + shifts[sid]
         data[sid] = {'day': day, 'store': positions[matched][inside], 'truth': truth,
+                     'index': np.arange(len(own))[matched][inside],
                      'submaps': int(len(own)), 'matched': int(matched.sum()),
                      'with_truth': int(inside.sum())}
+    return data
+
+
+def errors(store_xyz, truth, rotation, translation):
+    """RMSE 3D, horizontal and vertical after the store-to-truth transform."""
+    error = store_xyz @ rotation.T + translation - truth
+    rms = lambda e: round(float(np.sqrt(np.mean(np.sum(e ** 2, axis=1)))), 4)
+    return {'rmse_m': rms(error), 'horizontal_rmse_m': rms(error[:, :2]),
+            'vertical_rmse_m': rms(error[:, 2:])}
+
+
+def main() -> int:
+    from lidarslam.store import Store
+
+    store, bench, out = Store.open(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+    data = collect(store, bench)
     rotation, translation = umeyama(np.concatenate([v['store'] for v in data.values()]),
                                     np.concatenate([v['truth'] for v in data.values()]))
     report = {'sessions': []}

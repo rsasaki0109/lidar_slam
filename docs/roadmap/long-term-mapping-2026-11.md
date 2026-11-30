@@ -3112,3 +3112,22 @@ The store's first session is not moved, so the store can only become as accurate
 So bending a session onto the store pays off where the store placed it badly, and costs a few
 centimetres to a decimetre where it was already placed well, since the store's own error is then
 copied into it. Nothing was tuned after the run.
+
+### Shrunk 3D profile on hold-out sessions (preregistered 2026-11-30, before the run)
+
+The full 3D profile copies the store's own error into sessions it had placed well. Moving a
+session only halfway onto the store (a factor of 0.5) is the choice that minimizes the error if
+the store's and the session's errors are independent and alike, and was fixed on that ground, not
+on the results above. Since store E's ground truth has now been used, the check runs on NCLT
+sessions outside its chain whose ground truth has not been read: 2012-02-04, 2012-02-12,
+2012-02-19, 2012-04-29, 2013-01-10 and 2013-04-05 (their `_gatein` logs).
+
+- **Run:** `lifelong/accuracy/holdout_run.sh` appends each, live with the shipped defaults and
+  `--relocalize-anywhere --detect-changes`, to its own copy of store E;
+  `lifelong/accuracy/holdout_profile_eval.py` fits its 3D profile against E's twenty sessions and
+  scores its committed submaps moved by 0, 0.5 and 1 times the profile, after the store-to-truth
+  transform fitted on E as committed (the same for every factor).
+- **Rule:** the halfway profile **improves** the hold-out sessions when all hold: (a) at least 4 of
+  the 6 are committed; (b) their median horizontal RMSE with the factor 0.5 is at least 10% below
+  that with 0; (c) no session's horizontal RMSE rises by more than 0.10 m from 0 to 0.5. Anything
+  else does not hold, and the result is reported whatever it is, with the factor 1.
