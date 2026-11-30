@@ -166,11 +166,13 @@ function resample(path, resolution) {
 // A lanelet2 map (OSM XML) of a lane along the path [[x, y, z], ...] in map coordinates: as
 // simple_lanelet2_generator.py with its defaults (3.5 m lane, 1 m spacing, 10 km/h, 25 points per
 // lanelet). Without a GNSS origin the nodes sit about 0, 0 and Autoware reads their local_x/local_y
-// (projector_type: Local). Returns { xml, nodes, lanelets } (xml null when the path is too short).
+// (projector_type: Local). options.from / options.to (0-1) keep only that share of the path's
+// length (the page's lane editor). Returns { xml, nodes, lanelets, left, right } (the boundaries
+// as [[x, y, z]]; xml null when the kept path is too short).
 export function lanelet2Osm(path, origin = null, options = {}) {
-  const { laneWidth = 3.5, resolution = 1.0, speedLimit = 10, segmentLength = 25 } = options;
-  const center = resample(path, resolution);
-  if (center.length < 2) return { xml: null, nodes: 0, lanelets: 0 };
+  const { laneWidth = 3.5, resolution = 1.0, speedLimit = 10, segmentLength = 25, from = 0, to = 1 } = options;
+  const center = resample(trimPath(path, from, to), resolution);
+  if (center.length < 2) return { xml: null, nodes: 0, lanelets: 0, left: [], right: [] };
   const half = laneWidth / 2;
   const left = [];
   const right = [];
@@ -225,5 +227,54 @@ export function lanelet2Osm(path, origin = null, options = {}) {
       '    <tag k="one_way" v="yes" />', '    <tag k="participant:vehicle" v="yes" />', '  </relation>');
   }
   lines.push(...relations, '</osm>', '');
-  return { xml: lines.join('\n'), nodes: nid, lanelets: segments };
+  return { xml: lines.join('\n'), nodes: nid, lanelets: segments, left, right };
+}
+
+// The part of a path between fractions `from` and `to` of its length (interpolated ends).
+export function trimPath(path, from = 0, to = 1) {
+  if (path.length < 2 || (from <= 0 && to >= 1)) return path;
+  const cum = [0];
+  for (let i = 1; i < path.length; i++) {
+    cum.push(cum[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1], path[i][2] - path[i - 1][2]));
+  }
+  const total = cum[cum.length - 1];
+  const a = Math.max(0, Math.min(from, to)) * total;
+  const b = Math.min(1, Math.max(from, to)) * total;
+  const at = (d) => {
+    let i = 1;
+    while (i < path.length - 1 && cum[i] < d) i++;
+    const seg = cum[i] - cum[i - 1];
+    const w = seg > 0 ? (d - cum[i - 1]) / seg : 0;
+    return [0, 1, 2].map((k) => path[i - 1][k] + w * (path[i][k] - path[i - 1][k]));
+  };
+  const out = [at(a)];
+  for (let i = 0; i < path.length; i++) if (cum[i] > a && cum[i] < b) out.push(path[i]);
+  out.push(at(b));
+  return out;
+}
+
+// The ways of a lanelet2 map (OSM XML) as polylines [[x, y, z], ...] in map coordinates, for the
+// page's preview: nodes by their local_x / local_y / ele tags, else their lat / lon about origin.
+export function lanelet2Lines(xml, origin = null) {
+  const nodes = new Map();
+  for (const m of xml.matchAll(/<node\b([^>]*?)(\/>|>([\s\S]*?)<\/node>)/g)) {
+    const attr = (name) => (new RegExp(`\\b${name}="([^"]*)"`)).exec(m[1]);
+    const tag = (k) => m[3] && (new RegExp(`<tag k="${k}" v="([^"]*)"`)).exec(m[3]);
+    const id = attr('id');
+    if (!id) continue;
+    const lx = tag('local_x'), ly = tag('local_y'), ele = tag('ele');
+    let p = null;
+    if (lx && ly) p = [Number(lx[1]), Number(ly[1]), ele ? Number(ele[1]) : 0];
+    else if (origin && attr('lat') && attr('lon')) {
+      const e = geodeticToEnu(Number(attr('lat')[1]), Number(attr('lon')[1]), 0, { ...origin, altitude: 0 });
+      p = [e[0], e[1], ele ? Number(ele[1]) : 0];
+    }
+    if (p && p.every(Number.isFinite)) nodes.set(id[1], p);
+  }
+  const lines = [];
+  for (const m of xml.matchAll(/<way\b[^>]*>([\s\S]*?)<\/way>/g)) {
+    const line = [...m[1].matchAll(/<nd ref="([^"]+)"/g)].map((r) => nodes.get(r[1])).filter(Boolean);
+    if (line.length > 1) lines.push(line);
+  }
+  return lines;
 }

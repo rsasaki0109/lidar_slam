@@ -142,6 +142,11 @@
   .report-head .badge { margin-left: auto; }
   .report li.issue { cursor: pointer; }
   .report li.issue:hover { color: #fff; }
+  .lanes { border: 1px solid var(--line, rgba(255,255,255,0.08)); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
+  .lanes-head { font-weight: 600; font-size: 13px; margin-bottom: 8px; }
+  .lanes input[type=number] { width: 100%; box-sizing: border-box; background: var(--surface-2); color: inherit; font: inherit;
+    border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 11px; }
+  .lanes input[type=range] { width: 100%; accent-color: #f472b6; }
   .geo-note { font-size: 12px; margin: 2px 0 10px; }
   .sensor-why { font-size: 11px; color: var(--faint); font-weight: 400; min-height: 1em; }
   .hero .hint a { color: var(--muted); }
@@ -289,6 +294,26 @@
           <option value="0" data-i18n="voxel_none">None</option><option value="0.1">0.1 m</option>
           <option value="0.2" selected>0.2 m</option><option value="0.5">0.5 m</option></select></label>
       </div>
+      <div id="lane-panel" class="lanes" hidden>
+        <div class="lanes-head" data-i18n="lanes_title">Lanes for Autoware (lanelet2_map.osm)</div>
+        <div id="lane-kept" class="muted geo-note" hidden>
+          <span data-i18n="lanes_kept">The opened map's own lanelet2 map is kept.</span>
+          <label class="switch"><input type="checkbox" id="lane-replace"> <span data-i18n="lanes_replace">Replace it with a lane along the trajectory</span></label>
+        </div>
+        <div id="lane-controls">
+          <div class="row">
+            <label class="field"><span data-i18n="lane_width">Lane width (m)</span><input type="number" id="lane-width" min="2" max="6" step="0.1" value="3.5"></label>
+            <label class="field"><span data-i18n="lane_speed">Speed limit (km/h)</span><input type="number" id="lane-speed" min="1" max="120" step="1" value="10"></label>
+            <label class="field"><span data-i18n="lane_segment">Lanelet length (m)</span><input type="number" id="lane-segment" min="5" max="200" step="5" value="25"></label>
+          </div>
+          <div class="row">
+            <label class="field"><span data-i18n="lane_from">Start along the path</span><input type="range" id="lane-from" min="0" max="100" value="0"></label>
+            <label class="field"><span data-i18n="lane_to">End along the path</span><input type="range" id="lane-to" min="0" max="100" value="100"></label>
+          </div>
+          <div id="lane-summary" class="muted geo-note"></div>
+        </div>
+        <label class="switch"><input type="checkbox" id="lane-show" checked> <span data-i18n="lanes_show">Show the lanes on the map</span></label>
+      </div>
       <div id="export-geo" class="muted geo-note" hidden></div>
       <div id="osm-row" hidden>
         <label class="switch"><input type="checkbox" id="osm-show"> <span data-i18n="osm_show">Show on OpenStreetMap</span></label>
@@ -336,7 +361,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FORMATS, autowareMapFiles, encodeTum, voxelDownsample, zipFiles } from './map_export.js';
 import { LANGUAGES, doctorText, language, setLanguage, t } from './i18n.js';
-import { alignToGnss, lanelet2Osm, projectorInfoYaml, transformPoints } from './georef.js';
+import { alignToGnss, lanelet2Lines, lanelet2Osm, projectorInfoYaml, transformPoints } from './georef.js';
 import { tilesForBounds } from './osm_tiles.js';
 import { isMapUpload, openMapFiles } from './map_import.js';
 
@@ -611,6 +636,7 @@ function applyLanguage(lang) {
   renderQuality();
   renderReport();
   renderMapInfo();
+  if (phase === 'done') updateLanes();
   try { localStorage.setItem('lidarslam-demo-lang', language()); } catch (e) { /* private mode */ }
 }
 for (const code of Object.keys(LANGUAGES)) $(`lang-${code}`).onclick = () => applyLanguage(code);
@@ -695,6 +721,7 @@ function onBackendMessage(event) {
 }
 function finishRun() {
   buildReport();
+  setTimeout(updateLanes, 0);
   fitView();
   $('pause').disabled = true;
   phase = 'done';
@@ -1003,7 +1030,52 @@ for (const key of Object.keys(FORMATS)) {
   option.dataset.i18n = `fmt_${key}`;
   $('export-format').add(option);
 }
-$('export-format').onchange = () => { $('export-voxel').disabled = !!FORMATS[$('export-format').value].trajectory; };
+$('export-format').onchange = () => {
+  $('export-voxel').disabled = !!FORMATS[$('export-format').value].trajectory;
+  updateLanes();
+};
+
+// ----------------------------------------------------------------------------- lane editor ---
+// The Autoware export's lanelet2 map: a lane along the trajectory (georef.js lanelet2Osm) with the
+// width, speed limit, lanelet length and the stretch of the path the user picks, previewed on the
+// map; an opened map's own lanelet2 map is kept (and shown) unless the user replaces it.
+const laneGroup = new THREE.Group();
+world.add(laneGroup);
+const laneMaterial = new THREE.LineBasicMaterial({ color: 0xf472b6 });
+function laneOptions() {
+  const num = (id, fallback) => (Number.isFinite(Number($(id).value)) && Number($(id).value) > 0 ? Number($(id).value) : fallback);
+  return {
+    laneWidth: num('lane-width', 3.5), speedLimit: num('lane-speed', 10), segmentLength: Math.round(num('lane-segment', 25)),
+    from: Number($('lane-from').value) / 100, to: Number($('lane-to').value) / 100,
+  };
+}
+const keptLanelet = () => !!(loadedMap && loadedMap.lanelet2 && !$('lane-replace').checked);
+function updateLanes() {
+  const autoware = $('export-format').value === 'autoware' && phase === 'done';
+  $('lane-panel').hidden = !autoware;
+  $('lane-kept').hidden = !(loadedMap && loadedMap.lanelet2);
+  $('lane-controls').hidden = keptLanelet();
+  laneGroup.clear();
+  if (!autoware) return;
+  let lines = [];
+  if (keptLanelet()) {
+    const georef = loadedMap.origin ? { ...loadedMap.origin } : null;
+    lines = lanelet2Lines(loadedMap.lanelet2, georef);
+  } else {
+    const lane = lanelet2Osm(trackPath(null), null, laneOptions());
+    lines = lane.xml ? [lane.left, lane.right] : [];
+    const length = lane.left.length > 1 ? lane.left.length - 1 : 0;
+    $('lane-summary').textContent = lane.xml ? t('lanes_summary', { m: length, n: lane.lanelets }) : t('lanes_none');
+  }
+  if (!$('lane-show').checked) return;
+  for (const line of lines) {
+    const g = new THREE.BufferGeometry().setFromPoints(line.map((p) => new THREE.Vector3(p[0], p[1], p[2] + 0.3)));
+    laneGroup.add(new THREE.Line(g, laneMaterial));
+  }
+}
+for (const id of ['lane-width', 'lane-speed', 'lane-segment', 'lane-from', 'lane-to', 'lane-show', 'lane-replace']) {
+  $(id).addEventListener('input', updateLanes);
+}
 // ------------------------------------------------------------------------------- run report ---
 // What may have gone wrong while mapping (run_diagnostics.js: data gaps, position jumps, stretches
 // where the scans could not tell how far the sensor moved, dropped scans), and how much drift the
@@ -1269,6 +1341,7 @@ async function openMap(files) {
   updateStart();
   $('export').hidden = false;
   renderGeo();
+  updateLanes();
   fitView();
 }
 function renderMapInfo() {
@@ -1391,9 +1464,9 @@ $('export-save').onclick = () => {
     const n = (points.length / 3).toLocaleString(language() === 'ja' ? 'ja-JP' : 'en-US');
     try {
       if (key === 'autoware') {
-        // An opened map's own lanelet2 map is kept; otherwise one along the trajectory.
-        const lanelet = loadedMap && loadedMap.lanelet2 ? { xml: loadedMap.lanelet2, kept: true } :
-          lanelet2Osm(trackPath(placed), placed ? placed.origin : null);
+        // An opened map's own lanelet2 map is kept; otherwise one along the trajectory, as edited.
+        const lanelet = keptLanelet() ? { xml: loadedMap.lanelet2, kept: true } :
+          lanelet2Osm(trackPath(placed), placed ? placed.origin : null, laneOptions());
         const files = autowareMapFiles(points, 20.0, {
           projectorInfo: projectorInfoYaml(placed ? placed.origin : null), lanelet2: lanelet.xml,
         });
