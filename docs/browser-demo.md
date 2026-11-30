@@ -1,5 +1,10 @@
 # Try It in Your Browser
 
+The site itself, [rsasaki0109.github.io/lidar_slam](index.html), opens on this app (on
+*Your rosbag2*; `?lang=ja` for Japanese, `?source=demo` for the demo recordings); the
+documentation is behind **Documentation** at the app's top right, and starts at
+[home.html](home.md).
+
 The mapping pipeline behind `lidarslam-map start` runs here as WebAssembly: RKO-LIO
 odometry and the `graph_based_slam` backend, which finds loop closures and
 optimizes the pose graph. Pick a recording and press **Start**: the page

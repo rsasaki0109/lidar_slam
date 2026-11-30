@@ -38,6 +38,12 @@
   .lang button[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: transparent; }
   h1 { padding-right: 96px; }
   .doctor details { font-size: 11px; color: var(--muted); }
+  #docs-link { position: fixed; right: 16px; top: 16px; z-index: 5; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; font-weight: 600; text-decoration: none; backdrop-filter: blur(6px); }
+  #docs-link:hover { border-color: var(--accent); }
+  @media (max-width: 760px) {
+    .panel { max-height: calc(100vh - 112px); }
+    #docs-link { top: auto; bottom: 46px; right: 12px; padding: 5px 10px; }
+  }
   .doctor details summary { font-size: 11px; }
   .dropzone { border: 2px dashed var(--border); border-radius: 8px; padding: 12px; text-align: center; color: var(--muted); font-size: 13px; margin: 6px 0; }
   .dropzone b { color: var(--text); }
@@ -141,6 +147,7 @@
     <div class="row"><button id="export-save" class="primary" data-i18n="download">Download</button><span id="export-note" style="font-size:12px;color:var(--muted)"></span></div>
   </div>
 </div>
+<a id="docs-link" href="../home.html" target="_top" data-i18n="docs_link">Documentation</a>
 <div id="drop-overlay" data-i18n="drop_overlay">Drop the rosbag2 to map it</div>
 <div class="credit"><span id="credit-data" data-i18n-html="credit_data">Data: Livox MID-360 public driving recording (<a href="https://zenodo.org/records/14841855">Zenodo 14841855</a>, CC BY 4.0), thinned. </span><span data-i18n="credit">Red: trajectory, green: loop closures. Drag to orbit, scroll to zoom.</span></div>
 

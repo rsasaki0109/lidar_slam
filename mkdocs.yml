@@ -77,7 +77,7 @@ extra:
       link: https://github.com/rsasaki0109/lidar_slam
 
 nav:
-  - Home: index.md
+  - Home: home.md
 
   - Get Started:
       - Getting Started: getting-started.md
