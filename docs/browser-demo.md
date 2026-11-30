@@ -24,7 +24,10 @@ Under **Your rosbag2**, choose a ROS 2 bag: its `.zip`, its folder, or its
 unpacked into the browser's private storage first) and never uploaded.
 
 The page reads a rosbag2 (its `.zip`, its folder, its `.db3` or `.mcap`) or a
-ROS 1 `.bag` (uncompressed, LZ4 or bzip2 chunks), with no conversion.
+ROS 1 `.bag` (uncompressed, LZ4 or bzip2 chunks), with no conversion. The LiDAR
+can be a `sensor_msgs/msg/PointCloud2`, the Livox driver's `CustomMsg`, or raw
+Velodyne packets (`velodyne_msgs/msg/VelodyneScan`: VLP-16, VLP-32C, HDL-32E or
+VLS-128, told apart by the packets, decoded as `velodyne_pointcloud` does).
 
 1. **Doctor.** As `lidarslam-map doctor <bag>` does, the page checks the bag
    before mapping and lists what passes, what needs attention and what to do:

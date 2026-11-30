@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Builds the browser demo's WebAssembly module: RKO-LIO odometry (Thirdparty/rko_lio core and
-# driver) and web/slam_web.cpp, single-threaded, with web/tbb_shim standing in for oneTBB.
+# driver), web/slam_web.cpp and the Velodyne packet decoder (web/velodyne_web.cpp with
+# lidarslam_core's vendored velodyne_pointcloud), single-threaded, with web/tbb_shim standing in
+# for oneTBB.
 #
 #   web/build_wasm.sh --include-dir DIR --out-dir DIR [--target web|node]
 #
@@ -27,6 +29,8 @@ command -v em++ >/dev/null || { echo "em++ (Emscripten) not found" >&2; exit 2; 
 mkdir -p "${OUT_DIR}"
 
 RKO="${REPO_ROOT}/Thirdparty/rko_lio"
+# Velodyne packets: lidarslam_core's vendored velodyne_pointcloud decoder (web/velodyne_web.cpp).
+VELODYNE="${REPO_ROOT}/lidarslam_core/third_party/velodyne_pointcloud"
 SOURCES=(
   "${RKO}/rko_lio/core/lio.cpp"
   "${RKO}/rko_lio/core/bump_image_map.cpp"
@@ -41,14 +45,18 @@ SOURCES=(
   "${RKO}/rko_lio/driver/offline_driver.cpp"
   "${RKO}/rko_lio/driver/point_cloud.cpp"
   "${REPO_ROOT}/web/slam_web.cpp"
+  "${VELODYNE}/src/rawdata.cpp"
+  "${VELODYNE}/src/calibration.cpp"
+  "${REPO_ROOT}/web/velodyne_web.cpp"
 )
 # -fexceptions: Emscripten drops C++ exceptions by default; the page needs slam_create and
 # slam_add_cloud to report a bad parameter or cloud instead of aborting.
 CXXFLAGS=(-std=c++20 -O3 -msimd128 -msse -fexceptions -DNDEBUG -DSOPHUS_USE_BASIC_LOGGING -DSLAM_WEB_NO_MAIN
-          -I"${REPO_ROOT}/web/tbb_shim" -I"${RKO}" -I"${INCLUDE_DIR}")
+          -I"${REPO_ROOT}/web/tbb_shim" -I"${RKO}" -I"${VELODYNE}/include" -I"${INCLUDE_DIR}")
 EXPORTS="['_slam_create','_slam_add_imu','_slam_add_scan','_slam_add_cloud','_slam_output_count','_slam_output_pose',\
 '_slam_output_point_count','_slam_output_points','_slam_clear_outputs','_slam_output_diagnostics',\
-'_slam_warning_count','_slam_warning_time','_slam_warning_text','_slam_clear_warnings','_malloc','_free']"
+'_slam_warning_count','_slam_warning_time','_slam_warning_text','_slam_clear_warnings','_velodyne_create',\
+'_velodyne_decode','_velodyne_cloud','_velodyne_fields_json','_malloc','_free']"
 LDFLAGS=(-O3 -msimd128 -fexceptions -s ALLOW_MEMORY_GROWTH=1 -s MODULARIZE=1 -s EXPORT_NAME=createSlamModule
          -s "EXPORTED_FUNCTIONS=${EXPORTS}"
          -s "EXPORTED_RUNTIME_METHODS=['ccall','UTF8ToString','stringToUTF8','lengthBytesUTF8','HEAPU8','HEAPF64','HEAPF32']")

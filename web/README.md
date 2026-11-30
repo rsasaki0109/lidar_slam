@@ -24,6 +24,7 @@ holds what it is built from:
 | `osm_tiles_check.mjs` | the OpenStreetMap tiles under a georeferenced map (`docs/demo/osm_tiles.js`) cover it, within budget, edge to edge |
 | `bag_formats_check.js` | every test bag format (MCAP, Livox CustomMsg, ROS 1 .bag with bzip2 / LZ4 chunks and with livox_ros_driver CustomMsg) decodes to the same points, times, IMU samples and headers as the SQLite one |
 | `run_diagnostics_check.js` | the run report (`docs/demo/run_diagnostics.js`) on the WebAssembly odometry: the corridor and gap of `test_trouble` are found, healthy bags and the demo clip report nothing |
+| `velodyne_web.cpp`, `velodyne_check.js`, `make_velodyne_calibrations.py` | Velodyne packets (VelodyneScan) decoded in the odometry module by lidarslam_core's vendored velodyne_pointcloud; the check compares the WebAssembly clouds with the native build and maps `test_velodyne` against the reference trajectory; the calibrations JSON is generated from the YAML files |
 | `sensor_presets_check.js` | the sensor presets equal their `lidarslam/param/rko_lio_*.yaml` files; the sensor guess |
 | `i18n_check.mjs` | every label and doctor finding of the page has English and Japanese text (`docs/demo/i18n.js`) |
 

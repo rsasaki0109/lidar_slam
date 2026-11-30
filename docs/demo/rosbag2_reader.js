@@ -572,13 +572,44 @@ const Rosbag2 = (() => {
     };
   }
 
-  const CLOUD_TYPES = ['sensor_msgs/msg/PointCloud2', ...LIVOX_TYPES];
-  // A LiDAR message of any CLOUD_TYPES as a PointCloud2.
+  // velodyne_msgs/msg/VelodyneScan: raw packets, which the odometry module decodes
+  // (web/velodyne_web.cpp, velodyne_pointcloud's decoder) into x y z intensity ring time. Here: the
+  // header, the packets packed as n x (int32 sec, uint32 nsec, uint8[1206]) for that decoder, and
+  // the product id byte of the first packet (0x22 VLP-16, 0x28 VLP-32C, 0x21 HDL-32E, 0xA1 VLS-128).
+  const VELODYNE_TYPE = 'velodyne_msgs/msg/VelodyneScan';
+  const VELODYNE_FIELDS = [
+    { name: 'x', offset: 0, datatype: 7, count: 1 }, { name: 'y', offset: 4, datatype: 7, count: 1 },
+    { name: 'z', offset: 8, datatype: 7, count: 1 }, { name: 'intensity', offset: 12, datatype: 7, count: 1 },
+    { name: 'ring', offset: 16, datatype: 4, count: 1 }, { name: 'time', offset: 18, datatype: 7, count: 1 },
+  ];
+  const VELODYNE_PRODUCTS = { 0x22: 'VLP16', 0x28: '32C', 0x21: '32E', 0xa1: 'VLS128' };
+  function decodeVelodyneScan(data, encoding) {
+    const c = reader(data, encoding);
+    const h = c.header();
+    const n = c.u32();
+    const packets = new Uint8Array(n * 1214);
+    const out = new DataView(packets.buffer);
+    for (let i = 0; i < n; i++) {
+      out.setUint32(i * 1214, c.u32(), true);  // stamp sec (int32 bits), CDR-aligned
+      out.setUint32(i * 1214 + 4, c.u32(), true);
+      packets.set(c.b.subarray(c.p, c.p + 1206), i * 1214 + 8);
+      c.p += 1206;
+    }
+    const product = n ? packets[8 + 1205] : 0;
+    return {
+      ...h, height: 1, width: n * 384, fields: VELODYNE_FIELDS, isBigEndian: false, pointStep: 22, rowStep: 0,
+      data: new Uint8Array(0), velodyne: { count: n, packets, product, model: VELODYNE_PRODUCTS[product] || null },
+    };
+  }
+
+  const CLOUD_TYPES = ['sensor_msgs/msg/PointCloud2', ...LIVOX_TYPES, VELODYNE_TYPE];
+  // A LiDAR message of any CLOUD_TYPES as a PointCloud2 (a VelodyneScan: its packets, to decode).
   function decodeCloud(type, data, encoding) {
+    if (type === VELODYNE_TYPE) return decodeVelodyneScan(data, encoding);
     return LIVOX_TYPES.includes(type) ? decodeLivoxCustomMsg(data, encoding) : decodePointCloud2(data, encoding);
   }
 
-  return { CLOUD_TYPES, LIVOX_TYPES, decodeCloud, decodeLivoxCustomMsg, blockCache, zipEntries, storedEntrySource, openStorage, openSqlite, openMcap, decodeImu, decodeNavSatFix, decodePointCloud2 };
+  return { CLOUD_TYPES, LIVOX_TYPES, VELODYNE_TYPE, decodeVelodyneScan, decodeCloud, decodeLivoxCustomMsg, blockCache, zipEntries, storedEntrySource, openStorage, openSqlite, openMcap, decodeImu, decodeNavSatFix, decodePointCloud2 };
 })();
 
 if (typeof module !== 'undefined') module.exports = Rosbag2;

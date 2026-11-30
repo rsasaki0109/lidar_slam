@@ -870,8 +870,9 @@ function showDoctor(m) {
     }
     select.disabled = select.options.length < 2;
   };
-  // LiDAR: PointCloud2 or the Livox driver's CustomMsg (as rosbag2_reader.js CLOUD_TYPES).
-  fill($('bag-lidar'), ['sensor_msgs/msg/PointCloud2', 'livox_ros_driver2/msg/CustomMsg', 'livox_ros_driver/msg/CustomMsg'], m.report.lidar);
+  // LiDAR: PointCloud2, the Livox driver's CustomMsg or Velodyne packets (rosbag2_reader.js CLOUD_TYPES).
+  fill($('bag-lidar'), ['sensor_msgs/msg/PointCloud2', 'livox_ros_driver2/msg/CustomMsg', 'livox_ros_driver/msg/CustomMsg',
+    'velodyne_msgs/msg/VelodyneScan'], m.report.lidar);
   fill($('bag-imu'), ['sensor_msgs/msg/Imu'], m.report.imu);
   // Use about 5,000 points of each scan by default (the demo clips keep a similar number).
   const perScan = m.report.summary && m.report.summary.pointsPerScan;

@@ -238,8 +238,8 @@ const DOCTOR = {
     ja: [`bag を開けました（${({ mcap: 'MCAP', ros1: 'ROS 1 .bag' })[p.format] || 'SQLite'} 形式、トピック ${p.topics} 個）。`],
   }),
   pointcloud_topic: (p) => ({
-    en: [`Found the LiDAR point clouds (${num(p.count)} scans${p.livox ? ', in the Livox driver\'s own format, read as is' : ''}${p.choices > 1 ? '; another LiDAR can be chosen below' : ''}).`],
-    ja: [`LiDAR の点群が見つかりました（${num(p.count)} スキャン${p.livox ? '。Livox ドライバ独自の形式のまま読み込みます' : ''}${p.choices > 1 ? '。下で別の LiDAR も選べます' : ''}）。`],
+    en: [`Found the LiDAR point clouds (${num(p.count)} scans${p.livox ? ', in the Livox driver\'s own format, read as is' : ''}${p.velodyne ? ', as raw Velodyne packets, decoded here' : ''}${p.choices > 1 ? '; another LiDAR can be chosen below' : ''}).`],
+    ja: [`LiDAR の点群が見つかりました（${num(p.count)} スキャン${p.livox ? '。Livox ドライバ独自の形式のまま読み込みます' : ''}${p.velodyne ? '。Velodyne の生パケットをここで点群に変換します' : ''}${p.choices > 1 ? '。下で別の LiDAR も選べます' : ''}）。`],
   }),
   pointcloud_topic_missing: () => ({
     en: ['There are no LiDAR point clouds in this bag.',

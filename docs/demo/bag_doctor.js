@@ -53,12 +53,14 @@ const BagDoctor = (() => {
         'Record the LiDAR as sensor_msgs/msg/PointCloud2 or livox_ros_driver2/msg/CustomMsg, or use the ROS 2 packages for packet bags.',
         { other: other.join(', ') }));
     } else {
-      const livox = lidar.type !== POINTCLOUD2;
+      const velodyne = /VelodyneScan$/.test(lidar.type);
+      const livox = lidar.type !== POINTCLOUD2 && !velodyne;
       findings.push(finding('pass', 'pointcloud_topic',
         `LiDAR: ${lidar.name}` + (livox ? ` (${lidar.type}, read as PointCloud2)` : '') +
+        (velodyne ? ` (${lidar.type}: packets decoded as velodyne_pointcloud does)` : '') +
         (lidar.count !== undefined ? `, ${lidar.count} messages` : '') +
         (clouds.length > 1 ? ` (${clouds.length} LiDAR topics; choose another below)` : '') + '.', '',
-        { topic: lidar.name, count: lidar.count, choices: clouds.length, livox }));
+        { topic: lidar.name, count: lidar.count, choices: clouds.length, livox, velodyne }));
     }
     if (!imu) {
       findings.push(finding('fail', 'imu_topic_missing',
