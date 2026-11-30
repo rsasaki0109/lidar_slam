@@ -217,9 +217,11 @@
   authentication.
 - Surface displacement (experimental): `python -m lidarslam store displacement STORE --from A
   --to B --out DIR` measures how far the surfaces moved between two sessions (M3C2 after
-  tile-wise ICP), with a level of detection per point and fill and cut volumes. On NCLT the
-  level of detection was 0.07-0.11 m for most pairs and 0.23 m with a drifted session; the
-  preregistered checks did not hold (roadmap).
+  tile-wise ICP), with a level of detection per point and fill and cut volumes (holes in a
+  surface filled from their neighbours). On NCLT the level of detection was 0.05-0.12 m for most
+  pairs and 0.23 m with a drifted session; volumes of changes four to nine times it were 5-16%
+  short, of changes one to three times it 18-49% short. The preregistered checks did not hold
+  (roadmap).
 - Long-term map store: several robots can update one store at the same time. Every change of
   `store.json` holds a lock and reads the list again (a commit used to replace the list its
   writer had read, dropping sessions committed since); a session committed meanwhile is recorded

@@ -22,9 +22,11 @@ is usual before M3C2, the ``to`` session is re-aligned locally: one translation 
 fitted robustly to the displacements of the tile's cores (:func:`_tile_shifts`). A movement that
 covers a whole tile would be taken as misalignment.
 
-Upward-facing core points (normal z above UP_Z) also give a volume: per CORE_SPACING_M square in
-plan, the mean significant displacement of its up-facing cores times the square's area is a fill
-(positive) or a cut (negative), summed per CELL_M cell.
+Upward-facing core points (normal z above UP_Z) also give a volume (:func:`volume_squares`): per
+CORE_SPACING_M square in plan, the mean displacement of its up-facing cores that are
+significant (0 where none is) times the square's area is a fill (positive) or a cut (negative);
+a square without an up-facing core within FILL_SQUARES squares of ones with takes their mean,
+so that the small holes of a surface count; the squares are summed per CELL_M cell.
 """
 
 from __future__ import annotations
@@ -42,6 +44,7 @@ CYLINDER_HALF_M = 2.0
 MIN_POINTS = 5
 UP_Z = 0.8
 CELL_M = 5.0
+FILL_SQUARES = 2  # holes up to this many squares from a covered one take their neighbours' mean
 MAX_CURVATURE = 0.02  # smallest over summed eigenvalues: a core must lie on a surface, not foliage
 HUBER_M = 0.03  # re-alignment residuals beyond this are down-weighted (what moved)
 ICP_TILE_M = 30.0  # the to session is re-aligned by one rigid transform per tile (0: off)
@@ -239,22 +242,49 @@ def displacement(from_points: np.ndarray, to_points: np.ndarray,
             'registration': float(registration)}
 
 
+def volume_squares(result: dict[str, Any], significant_only: bool = True
+                   ) -> dict[tuple[int, int], float]:
+    """Plan square (CORE_SPACING_M) -> displacement for the volume: the mean significant
+    displacement of its up-facing cores (0 where none is significant), and for a square without
+    an up-facing core but with covered squares within FILL_SQUARES, the mean of those."""
+    up = result['normals'][:, 2] > UP_Z
+    keys = np.floor(result['cores'][up][:, :2] / CORE_SPACING_M).astype(np.int64)
+    values = np.where(result['significant'][up] | (not significant_only),
+                      result['distance'][up], 0.0)
+    sums: dict[tuple[int, int], list[float]] = {}
+    for key, value in zip(map(tuple, keys.tolist()), values.tolist()):
+        entry = sums.setdefault(key, [0.0, 0])
+        entry[0] += value
+        entry[1] += 1
+    covered = {key: total / count for key, (total, count) in sums.items()}
+    filled = dict(covered)
+    if FILL_SQUARES > 0:
+        reach = range(-FILL_SQUARES, FILL_SQUARES + 1)
+        candidates = {(x + dx, y + dy) for x, y in covered for dx in reach for dy in reach}
+        for key in candidates - covered.keys():
+            near = [covered[(key[0] + dx, key[1] + dy)] for dx in reach for dy in reach
+                    if (key[0] + dx, key[1] + dy) in covered]
+            # Only holes: covered squares on opposite sides, not the margin of a surface.
+            sides = {(np.sign(dx), np.sign(dy)) for dx in reach for dy in reach
+                     if (key[0] + dx, key[1] + dy) in covered}
+            if any((-a, -b) in sides for a, b in sides if (a, b) != (0, 0)):
+                filled[key] = float(np.mean(near))
+    return filled
+
+
 def summarize(result: dict[str, Any]) -> dict[str, Any]:
     """Counts, the distribution of displacements and the cut and fill volumes per cell."""
     distance, significant = result['distance'], result['significant']
     up = result['normals'][:, 2] > UP_Z
     area = CORE_SPACING_M ** 2
     cells: dict[tuple[int, int], list[float]] = {}
-    squares: dict[tuple[int, int], list[float]] = {}  # plan squares: one volume each
-    for core, d in zip(result['cores'][up & significant], distance[up & significant]):
-        squares.setdefault((int(np.floor(core[0] / CORE_SPACING_M)),
-                            int(np.floor(core[1] / CORE_SPACING_M))), []).append(float(d))
-    for (sx, sy), values in squares.items():
-        d = float(np.mean(values))
+    for (sx, sy), d in volume_squares(result).items():
+        if d == 0:
+            continue
         key = (int(np.floor(sx * CORE_SPACING_M / CELL_M)), int(np.floor(sy * CORE_SPACING_M / CELL_M)))
         entry = cells.setdefault(key, [0.0, 0.0, 0])
         entry[0 if d > 0 else 1] += d * area
-        entry[2] += len(values)
+        entry[2] += 1
     return {
         'core_points': int(len(distance)),
         'registration_m': round(result['registration'], 4),
@@ -267,7 +297,7 @@ def summarize(result: dict[str, Any]) -> dict[str, Any]:
         'fill_m3': round(sum(c[0] for c in cells.values()), 2),
         'cut_m3': round(sum(c[1] for c in cells.values()), 2),
         'cells': [{'x': k[0] * CELL_M, 'y': k[1] * CELL_M, 'fill_m3': round(v[0], 3),
-                   'cut_m3': round(v[1], 3), 'core_points': v[2]}
+                   'cut_m3': round(v[1], 3), 'squares': v[2]}
                   for k, v in sorted(cells.items())],
     }
 
@@ -289,9 +319,9 @@ def write(result: dict[str, Any], summary: dict[str, Any], out: str | Path) -> N
         k: v for k, v in result.items() if isinstance(v, np.ndarray)})
     (out / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
     with (out / 'cells.csv').open('w') as handle:
-        handle.write('x,y,fill_m3,cut_m3,core_points\n')
+        handle.write('x,y,fill_m3,cut_m3,squares\n')
         for c in summary['cells']:
-            handle.write(f"{c['x']},{c['y']},{c['fill_m3']},{c['cut_m3']},{c['core_points']}\n")
+            handle.write(f"{c['x']},{c['y']},{c['fill_m3']},{c['cut_m3']},{c['squares']}\n")
     n = len(result['distance'])
     with (out / 'displacement.pcd').open('w') as handle:
         handle.write('# .PCD v0.7\nVERSION 0.7\nFIELDS x y z distance lod significant\n'

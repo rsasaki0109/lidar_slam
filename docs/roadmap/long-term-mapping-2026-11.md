@@ -2926,3 +2926,88 @@ for most pairs, about 0.23-0.26 m with a session that drifted. Run 3 (0000 -> 00
 of detection 0.098 m, 13.5% significant, 88 m³ of fill and 61 m³ of cut. Nothing was tuned after
 the run, and the method is left as it is: `summary.json` reports each run's level of detection,
 which is what a user needs to read its result.
+
+### Volumes from surface displacement (preregistered 2026-11-30, before the run)
+
+`store displacement` reports fill and cut volumes: on up-facing surfaces, per 0.5 m plan square,
+the mean significant displacement times the square's area. They were checked only on a synthetic
+plane (within 30%). This checks them on real data.
+
+- **Run** (`lifelong/displacement/volume_check.py POINTS OUT 0014 0015`): 0014 (2012-10-28) ->
+  0015 (2012-11-04), a pair no displacement check has used, as recorded and with 8 ground
+  patches of 0015 raised or lowered by ±0.15, ±0.30, ±0.50 and ±1.00 m: 6 m x 6 m squares centred
+  on up-facing cores (seed 0, at least 30 m apart, each with up-facing cores in at least 80% of
+  its 0.5 m plan squares); the points of 0015 in the square within 0.5 m of the centre's height
+  move vertically. A patch's estimated volume is the method's volume inside the square with the
+  patch moved minus without; its true volume is 36 m² times the height.
+- **Rule:** the volumes **hold** when at least 5 of the 6 patches moved by 0.30 m or more are
+  estimated within 15% of their true volume. Anything else does not hold, and the result is
+  reported whatever it is.
+- **Reported alongside:** the ±0.15 m patches, each patch's coverage, and the volumes with every
+  displacement counted (significant or not), as an alternative.
+
+**Result (2026-11-30): does not hold.** `lifelong/displacement/volume.json`. 3 of the 6 patches
+moved by 0.30 m or more are within 15%; every patch is estimated short.
+
+| Height | True | Estimated | Error | Coverage |
+| --- | --- | --- | --- | --- |
+| +0.15 m | 5.4 m³ | 4.37 m³ | -19% | 92% |
+| -0.15 m | -5.4 m³ | -4.35 m³ | -19% | 83% |
+| +0.30 m | 10.8 m³ | 9.50 m³ | -12% | 97% |
+| -0.30 m | -10.8 m³ | -9.62 m³ | -11% | 98% |
+| +0.50 m | 18.0 m³ | 13.72 m³ | -24% | 86% |
+| -0.50 m | -18.0 m³ | -15.67 m³ | -13% | 98% |
+| +1.00 m | 36.0 m³ | 26.55 m³ | -26% | 88% |
+| -1.00 m | -36.0 m³ | -18.76 m³ | -48% | 82% |
+
+The shortfall follows the coverage, the share of the square's 0.5 m plan squares that have an
+up-facing core: 11-13% short at 97-98%, 24-48% short at 82-88%. The method counts only squares
+with a core, so a square it does not see adds nothing. Even fully covered, about a tenth is
+missing, probably at the edges of the square and where its ground lies more than 0.5 m from the
+centre's height (the injection did not move it); this was not examined. Counting every
+displacement, significant or not, changes the estimates by 0.02-1.03 m³. This pair's median level of detection is 0.054 m.
+Nothing was tuned after the run.
+
+### Volumes from surface displacement, second check (preregistered 2026-11-30, before the run)
+
+Changes after the first volume check, made on its pair (0014 -> 0015, now development):
+
+- **Method** (`displacement.volume_squares`): a plan square without an up-facing core takes the
+  mean of the covered squares within 2 squares, when they lie on opposite sides of it (a hole,
+  not the margin of a surface); a covered square with no significant core counts 0.
+- **Check** (`volume_check.py`): the first check's truth was wrong in two ways. A patch must be
+  bare ground in both sessions (at least 90% of each session's points in the square within 0.5 m
+  of the centre's height): the -1.00 m patch had something standing on it in 0015 that the
+  injection left in place, so the square did not lose 36 m³. And the volume is summed within 1 m
+  of the square, since the cylinders blur its edges outwards. Patches are at least 20 m apart
+  (30 m found too few bare ones).
+
+On 0014 -> 0015 all 8 patches were then within 8% (-7.8% to +5.5%).
+
+- **Run:** `volume_check.py POINTS OUT 0008 0009`: 0008 (2012-05-11) -> 0009 (2012-05-27), a
+  pair no displacement check has used.
+- **Rule:** as in the first check, the volumes **hold** when at least 5 of the 6 patches moved by
+  0.30 m or more are estimated within 15% of their true volume. Anything else does not hold, and
+  the result is reported whatever it is.
+
+**Result (2026-11-30): does not hold.** `lifelong/displacement/volume2.json`. 3 of the 6 patches
+moved by 0.30 m or more are within 15%.
+
+| Height | True | Estimated | Error | Every displacement counted | Coverage |
+| --- | --- | --- | --- | --- | --- |
+| +0.15 m | 5.4 m³ | 3.71 m³ | -31% | 4.37 m³ | 86% |
+| -0.15 m | -5.4 m³ | -2.74 m³ | -49% | -3.34 m³ | 81% |
+| +0.30 m | 10.8 m³ | 6.65 m³ | -38% | 8.68 m³ | 84% |
+| -0.30 m | -10.8 m³ | -8.84 m³ | -18% | -9.26 m³ | 87% |
+| +0.50 m | 18.0 m³ | 17.14 m³ | -5% | 16.11 m³ | 83% |
+| -0.50 m | -18.0 m³ | -15.07 m³ | -16% | -14.38 m³ | 81% |
+| +1.00 m | 36.0 m³ | 30.67 m³ | -15% | 29.87 m³ | 83% |
+| -1.00 m | -36.0 m³ | -31.85 m³ | -12% | -32.75 m³ | 81% |
+
+This pair's median level of detection is 0.115 m, twice the development pair's (0.054 m), and
+its patches are less covered (81-87%, against 97% or more). Moves of 0.15 and 0.30 m, one to three
+times the level of detection, come out 18-49% short, since part of their cores are not
+significant and count 0 (counting every displacement recovers some of it). Moves of 0.50 m and
+1.00 m, four to nine times it, are 5-16% short. So the volumes can be read, to about 15%, for
+changes several times the run's level of detection, and they are low for changes near it. The
+method is left as it is.

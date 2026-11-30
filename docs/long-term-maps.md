@@ -92,6 +92,8 @@ the same three sharing a store directory.
 
 ## Measure how far surfaces moved (experimental)
 
+![What moved in fourteen months on NCLT](assets/images/long_term_displacement_nclt.gif)
+
 ```bash
 python -m lidarslam store displacement STORE --from 0003 --to 0017 --out displacement
 ```
@@ -103,10 +105,15 @@ point with its displacement, level of detection and whether it is significant),
 surfaces). Foliage is left out.
 
 Read `median_lod_m` in `summary.json` first: a displacement is significant only above its level
-of detection, which depends on how well the two sessions were mapped. On NCLT it was 0.07-0.11 m
+of detection, which depends on how well the two sessions were mapped. On NCLT it was 0.05-0.12 m
 for most pairs of sessions and about 0.23 m with a session that had drifted; moved patches were
 recovered to within 0.03 m in most cases. A movement that covers a whole 30 m tile is taken as
 misalignment and removed.
+
+The volumes count significant displacements only (small holes in a surface are filled from
+their neighbours). On NCLT, ground raised or lowered by four to nine times the run's level of
+detection came out 5-16% short of its true volume; by one to three times it, 18-49% short. Read
+them for changes several times the level of detection, as a lower bound for smaller ones.
 
 ## Inspect, export, undo
 
