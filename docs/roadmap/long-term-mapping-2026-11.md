@@ -2989,3 +2989,25 @@ On 0014 -> 0015 all 8 patches were then within 8% (-7.8% to +5.5%).
 - **Rule:** as in the first check, the volumes **hold** when at least 5 of the 6 patches moved by
   0.30 m or more are estimated within 15% of their true volume. Anything else does not hold, and
   the result is reported whatever it is.
+
+**Result (2026-11-30): does not hold.** `lifelong/displacement/volume2.json`. 3 of the 6 patches
+moved by 0.30 m or more are within 15%.
+
+| Height | True | Estimated | Error | Every displacement counted | Coverage |
+| --- | --- | --- | --- | --- | --- |
+| +0.15 m | 5.4 m³ | 3.71 m³ | -31% | 4.37 m³ | 86% |
+| -0.15 m | -5.4 m³ | -2.74 m³ | -49% | -3.34 m³ | 81% |
+| +0.30 m | 10.8 m³ | 6.65 m³ | -38% | 8.68 m³ | 84% |
+| -0.30 m | -10.8 m³ | -8.84 m³ | -18% | -9.26 m³ | 87% |
+| +0.50 m | 18.0 m³ | 17.14 m³ | -5% | 16.11 m³ | 83% |
+| -0.50 m | -18.0 m³ | -15.07 m³ | -16% | -14.38 m³ | 81% |
+| +1.00 m | 36.0 m³ | 30.67 m³ | -15% | 29.87 m³ | 83% |
+| -1.00 m | -36.0 m³ | -31.85 m³ | -12% | -32.75 m³ | 81% |
+
+This pair's median level of detection is 0.115 m, twice the development pair's (0.054 m), and
+its patches are less covered (81-87%, against 97-99%). Moves of 0.15 and 0.30 m, one to three
+times the level of detection, come out 18-49% short, since part of their cores are not
+significant and count 0 (counting every displacement recovers some of it). Moves of 0.50 m and
+1.00 m, four to nine times it, are 5-16% short. So the volumes can be read, to about 15%, for
+changes several times the run's level of detection, and they are low for changes near it. The
+method is left as it is.
