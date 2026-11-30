@@ -81,3 +81,22 @@ Record
     1.09, G25c 0.91 - Tunnel2 swings by a factor of two with small tau changes). Without Tunnel2 the other six give
     1.013. The three Beltways are 7-9 % worse for every tau, as with G24: the observability gate does not recover the
     open-road loss. The gain is consistent on MapsHD (7/8), FoMo (4/4), the car parks and Marketplace3.
+
+Diagnostic after the selection and after the FoMo holdout (2026-11-30; not part of any rule, nothing rerun):
+where the Beltway loss comes from. p10_odyssey_drift_split.py on the screen outputs (G22, G24 from screen_g24; G25a):
+  - The gate does not separate the Beltways: G25a refines 99.7-100 % of their scans (lambda ratio median 0.31-0.38,
+    above the forest's 0.21), so there it is G24 byte for byte or nearly; only Tunnel2 is gated (77 % refined).
+  - Path length is unchanged on the Beltways (1.0009-1.0012 for all three configurations): not a scale effect.
+  - The Beltway error is vertical. After SE(3) alignment, horizontal / vertical RMS m:
+      Beltway1 G22 0.574 / 1.563, G25a 0.517 / 1.698; Beltway2 0.506 / 1.400 -> 0.449 / 1.556;
+      Beltway3 0.556 / 1.458 -> 0.509 / 1.609.
+    G25a is 8-11 % better horizontally on all three and 9-11 % worse vertically; the vertical part dominates the ATE.
+    Horizontally G25a is at or below G22 on all seven Odyssey drives.
+  - G22 itself drifts 5-8 m in height over the 1.7 km Beltways (start-anchored dz at the quarter points, e.g.
+    Beltway1 +6.0 +8.1 +8.0 +5.2 m; reference height range 27 m, ramps and overpasses), with no single grade bias or
+    climb scale explaining it (fit dz = a dz_ref + b km + c leaves 1.5-2 m RMS). The finer voxel moves this drift a
+    little, in both directions per drive.
+  Reading: the open-road loss is not the keypoint voxel's horizontal effect failing; it is G22's large vertical drift
+  on long roads with height changes, which the finer voxel perturbs. A fix belongs to the vertical channel (pitch),
+  is independent of G25, and would be worth more on these drives than any keypoint setting. The reference's own
+  vertical accuracy on these drives has not been checked.
