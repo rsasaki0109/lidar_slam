@@ -135,6 +135,8 @@
   .quality-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--muted); margin: 8px 0 4px; }
   .quality-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
   .quality-yaml { font-size: 11.5px; color: var(--muted); }
+  body.osm-on .legend { background: rgba(7, 9, 14, 0.78); padding: 6px 10px; border-radius: 8px; color: #c9d1dc; }
+  body.osm-on .legend a { color: #fff; }
   .geo-note { font-size: 12px; margin: 2px 0 10px; }
   .sensor-why { font-size: 11px; color: var(--faint); font-weight: 400; min-height: 1em; }
   .hero .hint a { color: var(--muted); }
@@ -278,6 +280,10 @@
           <option value="0.2" selected>0.2 m</option><option value="0.5">0.5 m</option></select></label>
       </div>
       <div id="export-geo" class="muted geo-note" hidden></div>
+      <div id="osm-row" hidden>
+        <label class="switch"><input type="checkbox" id="osm-show"> <span data-i18n="osm_show">Show on OpenStreetMap</span></label>
+        <div class="muted geo-note" data-i18n="osm_note">Loads map tiles of this area from openstreetmap.org.</div>
+      </div>
       <div class="row"><button id="export-save" class="primary wide" data-i18n="download">Download</button></div>
       <div id="export-note" class="muted" style="font-size:12px"></div>
       <div class="quality">
@@ -309,7 +315,7 @@
   <div class="stat glass"><span class="label" data-i18n="stat_time">Data time</span><span class="value" id="s-time">–</span></div>
   <div class="stat glass"><span class="label" data-i18n="stat_speed">Odometry speed</span><span class="value" id="s-speed">–</span></div>
 </div>
-<div class="legend"><span id="credit-data" data-i18n-html="credit_data">Data: Livox MID-360 public driving recording (<a href="https://zenodo.org/records/14841855">Zenodo 14841855</a>, CC BY 4.0), thinned. </span><span data-i18n="credit">Yellow: trajectory, green: loop closures. Drag to orbit, scroll to zoom.</span></div>
+<div class="legend"><span id="osm-credit" hidden data-i18n-html="osm_credit">Map tiles <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>. </span><span id="credit-data" data-i18n-html="credit_data">Data: Livox MID-360 public driving recording (<a href="https://zenodo.org/records/14841855">Zenodo 14841855</a>, CC BY 4.0), thinned. </span><span data-i18n="credit">Yellow: trajectory, green: loop closures. Drag to orbit, scroll to zoom.</span></div>
 <div id="drop-overlay" data-i18n="drop_overlay">Drop the rosbag2 to map it</div>
 
 <script src="sensor_presets.js"></script>
@@ -320,6 +326,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FORMATS, autowareMapFiles, encodeTum, voxelDownsample, zipFiles } from './map_export.js';
 import { LANGUAGES, doctorText, language, setLanguage, t } from './i18n.js';
 import { alignToGnss, lanelet2Osm, projectorInfoYaml, transformPoints } from './georef.js';
+import { tilesForBounds } from './osm_tiles.js';
 
 const MAX_POINTS = 3_000_000;
 const MAX_POSES = 40000;
@@ -341,6 +348,10 @@ const grid = new THREE.GridHelper(600, 60, 0x1d2535, 0x121826);
 grid.rotateX(Math.PI / 2);
 grid.position.z = -2;
 scene.add(grid);
+// The map, trajectory, loops and marker, in the map frame; moved into the GNSS east-north frame
+// when shown on OpenStreetMap.
+const world = new THREE.Group();
+scene.add(world);
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 5000);
 camera.up.set(0, 0, 1);
 camera.position.set(-30, -30, 40);
@@ -358,7 +369,7 @@ cloudGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).s
 cloudGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3).setUsage(THREE.DynamicDrawUsage));
 cloudGeometry.setDrawRange(0, 0);
 const cloudPoints = new THREE.Points(cloudGeometry, new THREE.PointsMaterial({ size: 0.12, vertexColors: true }));
-scene.add(cloudPoints);
+world.add(cloudPoints);
 
 const rawTrack = new Float64Array(MAX_POSES * 7);
 const trackTimes = new Float64Array(MAX_POSES);
@@ -367,16 +378,16 @@ const trackPositions = new Float32Array(MAX_POSES * 3);
 const trackGeometry = new THREE.BufferGeometry();
 trackGeometry.setAttribute('position', new THREE.BufferAttribute(trackPositions, 3).setUsage(THREE.DynamicDrawUsage));
 trackGeometry.setDrawRange(0, 0);
-scene.add(new THREE.Line(trackGeometry, new THREE.LineBasicMaterial({ color: 0xffd166 })));
+world.add(new THREE.Line(trackGeometry, new THREE.LineBasicMaterial({ color: 0xffd166 })));
 const loopGeometry = new THREE.BufferGeometry();
-scene.add(new THREE.LineSegments(loopGeometry, new THREE.LineBasicMaterial({ color: 0x34d399 })));
+world.add(new THREE.LineSegments(loopGeometry, new THREE.LineBasicMaterial({ color: 0x34d399 })));
 // The two submaps of each loop closure, drawn at a fixed screen size (a loop edge can be shorter
 // than a metre).
-scene.add(new THREE.Points(loopGeometry, new THREE.PointsMaterial({ color: 0x34d399, size: 14, sizeAttenuation: false, depthTest: false })));
+world.add(new THREE.Points(loopGeometry, new THREE.PointsMaterial({ color: 0x34d399, size: 14, sizeAttenuation: false, depthTest: false })));
 const marker = new THREE.Mesh(new THREE.ConeGeometry(0.8, 2.4, 16), new THREE.MeshBasicMaterial({ color: 0xffffff }));
 marker.geometry.rotateZ(-Math.PI / 2);
 marker.visible = false;
-scene.add(marker);
+world.add(marker);
 
 // Row-major 3x4 correction per submap; submap -1 (no backend) is the identity, and PENDING (a
 // frame the backend worker has not reached yet) takes the latest submap's.
@@ -1027,9 +1038,9 @@ function showQuality(m) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(m.points, 3));
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  if (qualityCloud) scene.remove(qualityCloud);
+  if (qualityCloud) world.remove(qualityCloud);
   qualityCloud = new THREE.Points(geometry, new THREE.PointsMaterial({ size: 0.14, vertexColors: true }));
-  scene.add(qualityCloud);
+  world.add(qualityCloud);
   $('quality-run').disabled = false;
   $('quality-summary').hidden = false;
   $('quality-color').checked = true;
@@ -1093,11 +1104,63 @@ function georef() {
 function renderGeo() {
   const g = georef();
   $('export-geo').hidden = !g;
+  $('osm-row').hidden = !(g && g.valid);
   if (!g) return;
   $('export-geo').textContent = g.valid ?
     t('geo_placed', { lat: g.origin.latitude.toFixed(6), lon: g.origin.longitude.toFixed(6), rms: g.rms.toFixed(2), n: g.pairs }) :
     t(`geo_${g.reason}`);
 }
+// OpenStreetMap under the map (opt-in: the tiles come from openstreetmap.org): the map is moved
+// into the GNSS east-north frame and the tiles covering it are laid at its ground height.
+let osmGroup = null;
+function showOnOsm(on) {
+  const g = georef();
+  if (!g || !g.valid) return;
+  world.rotation.z = on ? g.yaw : 0;
+  world.position.set(on ? g.tx : 0, on ? g.ty : 0, 0);
+  grid.visible = !on;
+  $('osm-credit').hidden = !on;
+  document.body.classList.toggle('osm-on', on);
+  if (on && !osmGroup) osmGroup = buildOsmGround(g);
+  if (osmGroup) osmGroup.visible = on;
+  fitView();
+}
+function buildOsmGround(g) {
+  // The map's east-north extent and its ground height (the 3rd percentile of the point heights).
+  const placed = transformPoints(trackPositions.subarray(0, poseCount * 3), g);
+  let minE = Infinity, maxE = -Infinity, minN = Infinity, maxN = -Infinity;
+  const step = Math.max(1, Math.floor(pointCount / 200000));
+  const heights = [];
+  const c = Math.cos(g.yaw), sn = Math.sin(g.yaw);
+  for (let i = 0; i < pointCount; i += step) {
+    const x = positions[i * 3], y = positions[i * 3 + 1];
+    const e = c * x - sn * y + g.tx, n = sn * x + c * y + g.ty;
+    minE = Math.min(minE, e); maxE = Math.max(maxE, e); minN = Math.min(minN, n); maxN = Math.max(maxN, n);
+    heights.push(positions[i * 3 + 2]);
+  }
+  for (let i = 0; i < placed.length; i += 3) {
+    minE = Math.min(minE, placed[i]); maxE = Math.max(maxE, placed[i]);
+    minN = Math.min(minN, placed[i + 1]); maxN = Math.max(maxN, placed[i + 1]);
+  }
+  heights.sort((a, b) => a - b);
+  const ground = heights.length ? heights[Math.floor(heights.length * 0.03)] - 0.05 : 0;
+  const group = new THREE.Group();
+  const loader = new THREE.TextureLoader();
+  loader.setCrossOrigin('anonymous');
+  for (const tile of tilesForBounds(g.origin, { minE, maxE, minN, maxN })) {
+    const texture = loader.load(tile.url);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(tile.east - tile.west, tile.north - tile.south),
+      new THREE.MeshBasicMaterial({ map: texture, color: 0xaab2c0, depthWrite: false, fog: false }));
+    plane.position.set((tile.west + tile.east) / 2, (tile.south + tile.north) / 2, ground);
+    plane.renderOrder = -1;
+    group.add(plane);
+  }
+  scene.add(group);
+  return group;
+}
+$('osm-show').onchange = () => showOnOsm($('osm-show').checked);
+
 // The trajectory as a path [[x, y, z], ...], in the saved frame.
 function trackPath(g) {
   const p = g && g.valid ? transformPoints(trackPositions.subarray(0, poseCount * 3), g) : trackPositions.subarray(0, poseCount * 3);
@@ -1173,8 +1236,9 @@ $('speed').onchange = () => worker.postMessage({ type: 'speed', speed: Number($(
 // Frames the whole map from above at an angle once the run ends.
 function fitView() {
   cloudGeometry.computeBoundingBox();
-  const box = cloudGeometry.boundingBox;
-  if (!box || box.isEmpty()) return;
+  if (!cloudGeometry.boundingBox || cloudGeometry.boundingBox.isEmpty()) return;
+  world.updateMatrixWorld();
+  const box = cloudGeometry.boundingBox.clone().applyMatrix4(world.matrixWorld);
   const center = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3());
   const radius = Math.max(size.x, size.y) * 0.75;
@@ -1192,10 +1256,11 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 const offset = new THREE.Vector3();
+const markerWorld = new THREE.Vector3();
 renderer.setAnimationLoop(() => {
   if ($('follow').checked && marker.visible) {
     offset.copy(camera.position).sub(controls.target);
-    controls.target.lerp(marker.position, 0.1);
+    controls.target.lerp(marker.getWorldPosition(markerWorld), 0.1);
     camera.position.copy(controls.target).add(offset);
   }
   controls.update();

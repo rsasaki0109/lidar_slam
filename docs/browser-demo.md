@@ -45,7 +45,11 @@ unpacked into the browser's private storage first) and never uploaded.
    default), or the trajectory as **TUM** text. The map is the points the page
    draws (at most 3 million), in the optimized frame. With a GNSS topic
    (`sensor_msgs/msg/NavSatFix`) the page fits the trajectory to the fixes and
-   saves every file in the east-north-up frame of the first fix.
+   saves every file in the east-north-up frame of the first fix. **Show on
+   OpenStreetMap** then lays the map on OpenStreetMap tiles of the area in the
+   3D view. This is opt-in: the tiles are the only thing the page loads from
+   another site (openstreetmap.org), and the bag itself never leaves the
+   device.
 
 The **Autoware map** is a zip with the layout `graph_based_slam` writes on
 `/map_save`: `pointcloud_map/` split into 20 m tiles named by their lower-left

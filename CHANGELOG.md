@@ -4,6 +4,11 @@
 
 ### Added
 
+- Browser app: OpenStreetMap under the map. With a GNSS-placed map, *Show on OpenStreetMap*
+  (opt-in, since it loads tiles from openstreetmap.org) moves the 3D view into the GNSS
+  east-north frame. It lays the OSM tiles covering the map (at most 64, finest zoom that fits,
+  `docs/demo/osm_tiles.js`) at the map's ground height, and shows the attribution.
+  `web/osm_tiles_check.mjs` checks coverage, budget and edge-to-edge placement.
 - Browser app: map quality. After a run, *Check map quality* runs graph_based_slam's
   `map_quality_metrics.hpp` (as `map_quality_report`, 0.1 m downsample) in the backend worker
   (`web/map_quality_web.cpp`, compiled into the backend module). It shows plane thickness, planar
