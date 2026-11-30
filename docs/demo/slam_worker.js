@@ -187,6 +187,10 @@ function* bagEvents(lidarId, imuId, keepEvery, gnssId) {
       continue;
     }
     const c = Rosbag2.decodeCloud(lidar.type, m.data, m.encoding);
+    if (c.velodyne) {  // raw packets: decoded by the odometry module (web/velodyne_web.cpp)
+      yield { kind: 'velodyne', sec: c.sec, nsec: c.nsec, n: c.width, ...c.velodyne };
+      continue;
+    }
     if (c.isBigEndian) throw new Error('big-endian point clouds are not supported');
     const step = c.pointStep;
     const n = c.width * c.height;
@@ -279,10 +283,34 @@ function* clipEvents(buffer) {
 async function run(msg) {
   const fromBag = msg.source === 'bag';
   if (fromBag && !bag) throw new Error('no rosbag2 is open');
-  const [M, buffer, params] = await Promise.all([
+  const [M, buffer, paramsText] = await Promise.all([
     createSlamModule(), fromBag ? null : fetchClip(msg.clipUrl),
     msg.params || fetch(msg.paramsUrl).then((r) => r.text())]);
-  if (!M.ccall('slam_create', 'number', ['string'], [params])) throw new Error('slam_create failed');
+  // Velodyne packets: as lidarslam's odometry does, per-point times count from the scan stamp
+  // (lidar_timestamps.force_relative) unless the parameters say otherwise, and the velodyne.*
+  // parameters set the decoder (lidarslam_core/python/lidarslam/velodyne.py).
+  const lidarTopic = fromBag && bag.reader.topics.find((t) => t.id === msg.lidarId);
+  const velodyneInput = !!lidarTopic && lidarTopic.type === Rosbag2.VELODYNE_TYPE;
+  const values = JSON.parse(paramsText);
+  if (velodyneInput && !('lidar_timestamps.force_relative' in values) && !('lidar_timestamps.force_absolute' in values)) {
+    values['lidar_timestamps.force_relative'] = true;
+  }
+  if (!M.ccall('slam_create', 'number', ['string'], [JSON.stringify(values)])) throw new Error('slam_create failed');
+  let velodyneReady = false;
+  let packetsCap = 0;
+  let packetsPtr = 0;
+  const velodyneFields = velodyneInput ? M.UTF8ToString(M._velodyne_fields_json()) : '';
+  const ensureVelodyne = async (detected) => {
+    if (velodyneReady) return;
+    const model = values['velodyne.model'] || detected || 'VLP16';
+    const calibrations = await fetch('velodyne_calibrations.json').then((r) => r.json());
+    if (!calibrations[model]) throw new Error(`no Velodyne calibration for model ${model} (VLP16, 32C, 32E, VLS128)`);
+    const lasers = M.ccall('velodyne_create', 'number', ['string', 'string', 'number', 'number', 'number', 'number'],
+      [JSON.stringify(calibrations[model]), model, values['velodyne.min_range'] ?? 0.9, values['velodyne.max_range'] ?? 200.0,
+        values['velodyne.view_direction'] ?? 0.0, values['velodyne.view_width'] ?? 2 * Math.PI]);
+    if (!lasers) throw new Error('the Velodyne calibration could not be loaded');
+    velodyneReady = true;
+  };
   // The backend worker's port (loop closure on): frames go out in order, acknowledged one by one.
   const backend = msg.backendPort || null;
   let sent = 0;
@@ -358,6 +386,28 @@ async function run(msg) {
       if (due > 0) await sleep(due);
     }
     const n = ev.n;
+    if (ev.kind === 'velodyne') {
+      await ensureVelodyne(ev.model);
+      if (ev.packets.length > packetsCap) {
+        if (packetsCap) M._free(packetsPtr);
+        packetsCap = ev.packets.length;
+        packetsPtr = M._malloc(packetsCap);
+      }
+      const t0 = performance.now();
+      M.HEAPU8.set(ev.packets, packetsPtr);
+      const points = M._velodyne_decode(ev.sec, ev.nsec, ev.count, packetsPtr);
+      const ok = points >= 0 && M.ccall('slam_add_cloud', 'number',
+        ['number', 'number', 'number', 'number', 'number', 'number', 'number', 'string'],
+        [ev.sec, ev.nsec, points, 1, 22, M._velodyne_cloud(), points * 22, velodyneFields]);
+      if (!ok) {
+        throw Object.assign(new Error('the odometry could not use a Velodyne scan (see the browser console)'), { code: 'bad_cloud' });
+      }
+      computeMs += performance.now() - t0;
+      scan += 1;
+      lastStamp = stamp;
+      takeOutputs(points, stamp);
+      continue;
+    }
     if (ev.kind === 'cloud') {
       if (ev.data.length > dataCap) {
         if (dataCap) M._free(dataPtr);

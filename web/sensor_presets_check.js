@@ -50,6 +50,11 @@ const cases = [
   [{ lidarFrame: 'lidar', fields: ['x', 'y', 'z', 'intensity', 'timestamp', 'ring'] }, 'hesai'],
   [{ lidarFrame: 'base_link', fields: ['x', 'y', 'z', 't'] }, 'generic'],
   [null, 'generic'],
+  // The LiDAR decides over the IMU's frame, and its message type over names.
+  [{ lidarFrame: 'velodyne', imuFrame: 'livox_frame' }, 'velodyne'],
+  [{ lidarFrame: 'lidar', imuFrame: 'livox_frame', lidarType: 'velodyne_msgs/msg/VelodyneScan' }, 'velodyne'],
+  [{ lidarFrame: 'lidar', lidarType: 'livox_ros_driver2/msg/CustomMsg' }, 'livox_mid360'],
+  [{ lidarFrame: 'lidar', imuFrame: 'os_imu' }, 'ouster'],
 ];
 for (const [summary, expected] of cases) {
   const got = SensorPresets.guess(summary).id;

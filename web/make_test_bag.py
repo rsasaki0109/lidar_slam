@@ -12,7 +12,9 @@ test_gnss: a sqlite3 bag of the first 100 scans with a sensor_msgs/msg/NavSatFix
 10 Hz, the reference positions turned by GNSS_YAW_DEG and placed at GNSS_ORIGIN, so the page's
 GNSS alignment (docs/demo/georef.js) must find that yaw and origin. It also writes test_trouble
 from those 100 scans, starting in a featureless corridor and with a 1 s gap, for the run report
-(docs/demo/run_diagnostics.js, web/run_diagnostics_check.js).
+(docs/demo/run_diagnostics.js, web/run_diagnostics_check.js), and test_velodyne: those 100 scans
+as VLP-16 packets (velodyne_msgs/msg/VelodyneScan on /velodyne_packets; see vlp16_packets) for
+web/velodyne_web.cpp.
 
 It also writes ROS 1 bags of the same scans (test_ros1_bz2.bag, test_ros1_lz4.bag, and
 test_ros1_livox.bag with livox_ros_driver/msg/CustomMsg) for docs/demo/ros1_bag.js, and test_livox: the same scans as livox_ros_driver2/msg/CustomMsg (the Livox driver's
@@ -46,6 +48,48 @@ def livox_msgs(package: str) -> dict:
     }
 
 
+VELODYNE_MSGS = {  # lidarslam_core/python/lidarslam/velodyne.py
+    'velodyne_msgs/msg/VelodynePacket': 'builtin_interfaces/Time stamp\nuint8[1206] data\n',
+    'velodyne_msgs/msg/VelodyneScan': 'std_msgs/Header header\nvelodyne_msgs/VelodynePacket[] packets\n',
+}
+VLP16_CALIBRATION = (Path(__file__).resolve().parents[1] / 'lidarslam_core' / 'third_party' /
+                     'velodyne_pointcloud' / 'params' / 'VLP16db.yaml')
+
+
+def vlp16_packets(scan_ns: int, xyz) -> list:
+    """One 10 Hz VLP-16 revolution (75 packets) seeing the scan's points: each point goes to the
+    0.2 deg firing slot of its azimuth and the laser nearest its elevation (kept within 1 deg), at
+    2 mm range units; packet stamps advance 1.327 ms (12 blocks of 110.592 us) from the scan
+    stamp. Returns [(stamp_ns, 1206 bytes)]."""
+    import struct
+    import yaml
+    vert = np.array([laser['vert_correction'] for laser in
+                     sorted(yaml.safe_load(VLP16_CALIBRATION.read_text())['lasers'], key=lambda x: x['laser_id'])])
+    x, y, z = (xyz[:, k].astype(np.float64) for k in range(3))
+    dist = np.sqrt(x * x + y * y + z * z)
+    azimuth = np.degrees(np.arctan2(-y, x)) % 360.0
+    elevation = np.arctan2(z, np.hypot(x, y))
+    laser = np.argmin(np.abs(elevation[:, None] - vert[None, :]), axis=1)
+    keep = (np.abs(elevation - vert[laser]) < np.radians(1.0)) & (dist > 1.0) & (dist < 130.0)
+    slot = np.round(azimuth / 0.2).astype(np.int64) % 1800
+    grid = np.zeros((1800, 16), np.uint16)
+    for i in np.flatnonzero(keep)[np.argsort(-dist[keep])]:  # nearest wins a shared slot
+        grid[slot[i], laser[i]] = min(65535, int(round(dist[i] / 0.002)))
+    packets = []
+    for p in range(75):
+        data = bytearray()
+        for b in range(12):
+            block = p * 12 + b
+            data += struct.pack('<HH', 0xEEFF, (block * 40) % 36000)
+            for firing in range(2):
+                for dsr in range(16):
+                    units = int(grid[block * 2 + firing, dsr])
+                    data += struct.pack('<HB', units, 100 if units else 0)
+        data += struct.pack('<IBB', 0, 0x37, 0x22)  # timestamp, strongest return, VLP-16
+        packets.append((scan_ns + round(p * 12 * 110.592e3), bytes(data)))
+    return packets
+
+
 class BagOut:
     """A rosbag2 writer, or a ROS 1 .bag writer (ros1_compression: 'none', 'bz2' or 'lz4')."""
 
@@ -53,7 +97,7 @@ class BagOut:
         self.ros1 = ros1_compression is not None
         self.store = get_typestore(Stores.ROS1_NOETIC if self.ros1 else Stores.ROS2_HUMBLE)
         self.livox = 'livox_ros_driver' if self.ros1 else 'livox_ros_driver2'
-        for name, text in livox_msgs(self.livox).items():
+        for name, text in {**livox_msgs(self.livox), **VELODYNE_MSGS}.items():
             self.store.register(get_types_from_msg(text, name))
         if self.ros1:
             self.writer = Writer1(out.with_suffix('.bag'))
@@ -153,7 +197,7 @@ def read_clip(path: Path, max_scans: int):
 
 
 def write_bag(out: Path, storage: StoragePlugin, imus, scans, point_time: bool = True, gnss=(),
-              livox: bool = False, ros1_compression=None) -> None:
+              livox: bool = False, ros1_compression=None, velodyne: bool = False) -> None:
     bag = BagOut(out, storage, ros1_compression)
     store = bag.store
     Imu = store.types['sensor_msgs/msg/Imu']
@@ -170,8 +214,9 @@ def write_bag(out: Path, storage: StoragePlugin, imus, scans, point_time: bool =
     events += [(s * 1_000_000_000 + ns, 'gnss', (s, ns, lat, lon, alt)) for s, ns, lat, lon, alt in gnss]
     events.sort(key=lambda e: e[0])
     with bag:
-        lidar_type = f'{bag.livox}/msg/CustomMsg' if livox else PointCloud2.__msgtype__
-        lidar = bag.add('/livox/lidar', lidar_type)
+        lidar_type = (f'{bag.livox}/msg/CustomMsg' if livox else
+                      'velodyne_msgs/msg/VelodyneScan' if velodyne else PointCloud2.__msgtype__)
+        lidar = bag.add('/velodyne_packets' if velodyne else '/livox/lidar', lidar_type)
         imu = bag.add('/livox/imu', Imu.__msgtype__)
         fix = bag.add('/gnss/fix', NavSatFix.__msgtype__) if gnss else None
         covariance = np.array([0.0004, 0.0, 0.0, 0.0, 0.0004, 0.0, 0.0, 0.0, 0.0009])
@@ -191,6 +236,15 @@ def write_bag(out: Path, storage: StoragePlugin, imus, scans, point_time: bool =
                           linear_acceleration=Vector3(x=v[0], y=v[1], z=v[2]),
                           linear_acceleration_covariance=zero9)
                 bag.write(imu, stamp, msg)
+            elif velodyne:
+                s, ns, xyz, t = data
+                Packet = store.types['velodyne_msgs/msg/VelodynePacket']
+                Scan = store.types['velodyne_msgs/msg/VelodyneScan']
+                Time = store.types['builtin_interfaces/msg/Time']
+                packets = [Packet(stamp=Time(sec=ps // 1_000_000_000, nanosec=ps % 1_000_000_000),
+                                  data=np.frombuffer(pd, np.uint8))
+                           for ps, pd in vlp16_packets(s * 1_000_000_000 + ns, xyz)]
+                bag.write(lidar, stamp, Scan(header=bag.header(s, ns, 'velodyne'), packets=packets))
             elif livox:
                 s, ns, xyz, t = data
                 write_livox(bag, lidar, bag.header(s, ns, 'livox_frame'), s * 1_000_000_000 + ns, xyz, t, stamp)
@@ -293,6 +347,7 @@ def main() -> int:
         report['gnss'] = {'scans': len(scans), 'fixes': len(fixes)}
         t_imus, t_scans = trouble(imus, scans, args.gnss_reference)
         write_bag(out / 'test_trouble', StoragePlugin.SQLITE3, t_imus, t_scans)
+        write_bag(out / 'test_velodyne', StoragePlugin.SQLITE3, imus, scans, velodyne=True)
         report['trouble'] = {'scans': len(t_scans)}
     print(json.dumps(report))
     return 0

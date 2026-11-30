@@ -101,12 +101,21 @@ const SensorPresets = (() => {
   // PointCloud2 fields each driver writes, then the default.
   function guess(summary) {
     if (!summary) return { id: 'generic', reason: 'default' };
-    const frames = `${summary.lidarFrame || ''} ${summary.imuFrame || ''} ${summary.lidarTopic || ''}`.toLowerCase();
+    // The LiDAR's own message type, then its frame and topic, and only then the IMU's frame (a
+    // Velodyne bag can carry a Livox IMU).
+    if (/VelodyneScan$/.test(summary.lidarType || '')) return { id: 'velodyne', reason: 'frame' };
+    if (/CustomMsg$/.test(summary.lidarType || '')) return { id: 'livox_mid360', reason: 'frame' };
+    const byName = (text) => {
+      if (/livox|mid.?360|avia/.test(text)) return 'livox_mid360';
+      if (/ouster|os_sensor|os_lidar|os_imu|os1|os0|os2/.test(text)) return 'ouster';
+      if (/velodyne|vlp|hdl/.test(text)) return 'velodyne';
+      if (/hesai|pandar|xt32/.test(text)) return 'hesai';
+      return null;
+    };
+    const named = byName(`${summary.lidarFrame || ''} ${summary.lidarTopic || ''}`.toLowerCase()) ||
+      byName((summary.imuFrame || '').toLowerCase());
+    if (named) return { id: named, reason: 'frame' };
     const fields = new Set(summary.fields || []);
-    if (/livox|mid.?360|avia/.test(frames)) return { id: 'livox_mid360', reason: 'frame' };
-    if (/ouster|os_sensor|os_lidar|os1|os0|os2/.test(frames)) return { id: 'ouster', reason: 'frame' };
-    if (/velodyne|vlp|hdl/.test(frames)) return { id: 'velodyne', reason: 'frame' };
-    if (/hesai|pandar|xt32/.test(frames)) return { id: 'hesai', reason: 'frame' };
     if (fields.has('offset_time') || fields.has('line') || fields.has('tag')) return { id: 'livox_mid360', reason: 'fields' };
     if (fields.has('t') && (fields.has('reflectivity') || fields.has('ambient') || fields.has('range'))) {
       return { id: 'ouster', reason: 'fields' };

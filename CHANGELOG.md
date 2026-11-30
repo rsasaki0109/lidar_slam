@@ -4,6 +4,17 @@
 
 ### Added
 
+- Browser app: Velodyne packet bags. A `velodyne_msgs/msg/VelodyneScan` LiDAR topic is decoded
+  in the odometry module by the same vendored `velodyne_pointcloud` decoder as the pip package
+  (`web/velodyne_web.cpp`, lidarslam_core's `PointcloudXYZIRT`: x y z intensity ring time). The
+  model (VLP-16, VLP-32C, HDL-32E, VLS-128) comes from the packets' product id (or
+  `velodyne.model`), with `lidar_timestamps.force_relative` as lidarslam sets it. The doctor and
+  sensor guess handle it; calibrations ship as `docs/demo/velodyne_calibrations.json`
+  (`web/make_velodyne_calibrations.py`, checked in CI). `web/make_test_bag.py` writes
+  `test_velodyne`, the clip's scans as VLP-16 packets. `web/velodyne_check.js` checks:
+  - the WebAssembly clouds against the native build of the decoder: same points, rings,
+    intensities and times, x/y/z within 1e-5 m;
+  - the mapped trajectory against the reference (max 0.68 m over 19 m).
 - Browser app: run report. When mapping ends, *What happened while mapping* lists in plain words
   (EN/JA) what may have gone wrong, marks each place on the map, and flies the view there on a
   click. It also says how much drift loop closure corrected. `docs/demo/run_diagnostics.js`

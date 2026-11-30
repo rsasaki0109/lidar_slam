@@ -12,6 +12,7 @@ on:
       - 'graph_based_slam/include/**'
       - 'graph_based_slam/third_party/small_gicp/**'
       - 'lidarslam_plugin_interfaces/include/**'
+      - 'lidarslam_core/third_party/velodyne_pointcloud/**'
       - '.github/workflows/web-demo.yml'
   workflow_dispatch:
 
@@ -37,7 +38,7 @@ jobs:
       - name: Read test rosbag2s and save map files with the page's code
         shell: bash
         run: |
-          python3 -m pip install --break-system-packages numpy rosbags laspy scipy lz4
+          python3 -m pip install --break-system-packages numpy rosbags laspy scipy lz4 pyyaml
           python3 web/make_test_bag.py docs/demo/clip_mid360_60s.lswc2.gz "${RUNNER_TEMP}/bags" \
             --gnss-reference web/demo_reference.tum
           for bag in test_sqlite3 test_mcap test_sqlite3.zip test_livox test_ros1_bz2.bag test_ros1_lz4.bag test_ros1_livox.bag; do
@@ -58,6 +59,9 @@ jobs:
           node web/sensor_presets_check.js
           node web/osm_tiles_check.mjs
           node web/bag_formats_check.js "${RUNNER_TEMP}/bags"
+          node web/rosbag2_reader_check.js "${RUNNER_TEMP}/bags/test_velodyne" --iterate \
+            --expect-status ready_with_warnings --expect-sensor velodyne >/dev/null
+          python3 web/make_velodyne_calibrations.py --check
 
       - name: Install the WebAssembly toolchain
         shell: bash
@@ -85,6 +89,23 @@ jobs:
             --backend-reference web/demo_backend_reference.tum
           node web/run_diagnostics_check.js "${RUNNER_TEMP}/wasm-node/slam_web_node.js" docs/demo/params.json \
             "${RUNNER_TEMP}/bags" --clip docs/demo/clip_mid360_60s.lswc2.gz
+
+      - name: Velodyne packets in WebAssembly match the native decoder and map
+        shell: bash
+        run: |
+          V="${RUNNER_TEMP}/velodyne"
+          mkdir -p "${V}"
+          node web/velodyne_check.js "${RUNNER_TEMP}/wasm-node/slam_web_node.js" docs/demo/params.json \
+            "${RUNNER_TEMP}/bags" web/demo_reference.tum --native-out "${V}"
+          g++ -std=c++17 -O2 -DVELODYNE_WEB_MAIN -Ilidarslam_core/third_party/velodyne_pointcloud/include \
+            -I"${RUNNER_TEMP}/wasm-include" web/velodyne_web.cpp \
+            lidarslam_core/third_party/velodyne_pointcloud/src/rawdata.cpp \
+            lidarslam_core/third_party/velodyne_pointcloud/src/calibration.cpp -o "${V}/native"
+          python3 -c "import json, sys; print(json.dumps(json.load(open('docs/demo/velodyne_calibrations.json'))['VLP16']))" \
+            > "${V}/VLP16.json"
+          "${V}/native" "${V}/VLP16.json" VLP16 "${V}/scans.bin" > "${V}/native.txt"
+          node web/velodyne_check.js "${RUNNER_TEMP}/wasm-node/slam_web_node.js" docs/demo/params.json \
+            "${RUNNER_TEMP}/bags" web/demo_reference.tum --compare "${V}/native.txt"
 
       - name: Map quality in WebAssembly equals the native build
         shell: bash
