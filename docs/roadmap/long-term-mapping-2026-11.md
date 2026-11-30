@@ -3096,3 +3096,19 @@ The store's first session is not moved, so the store can only become as accurate
   the baseline is recomputed over 0001-0019); (b) no session's horizontal RMSE rises by more than
   0.10 m. Anything else does not hold, and the result is reported whatever it is, with the
   vertical and 3D RMSE and each session's shifts.
+
+**Result (2026-11-30): does not hold, on (b).** `lifelong/accuracy/profile3d.json`,
+`profile3d_ape.json`.
+
+- (a) holds: the median horizontal RMSE of 0001-0019 falls from 0.573 m to 0.449 m (-21.5%). The
+  3D median falls from 0.616 to 0.540 m; the vertical is unchanged (0.299 -> 0.300 m).
+- (b) fails: 2012-11-04 rises by 0.131 m (0.493 -> 0.625 m). Five more rise by less than 0.10 m
+  (2012-02-18, 2012-08-20, 2012-09-28, 2012-10-28; 0.02-0.04 m), and 2012-03-31 is still the
+  worst (1.49 -> 1.30 m).
+- The largest gains are the sessions the store had placed worst: 2012-02-02 0.65 -> 0.39 m,
+  2012-05-26 0.57 -> 0.37 m, 2012-11-16 0.95 -> 0.75 m, 2012-12-01 1.03 -> 0.78 m. The shifts'
+  median per session is 0.19-0.74 m.
+
+So bending a session onto the store pays off where the store placed it badly, and costs a few
+centimetres to a decimetre where it was already placed well, since the store's own error is then
+copied into it. Nothing was tuned after the run.
