@@ -3026,3 +3026,21 @@ its centre, is k's misalignment there, horizontal and vertical.
   that of the first five (0001-0005) and more than 0.05 m above it. Otherwise it holds. Either
   way, the per-session numbers against both references are reported, and they set the baseline
   for any correction.
+
+**Result (2026-11-30): holds by the rule, but the measure is in doubt.**
+`lifelong/accuracy/misalignment.jsonl`.
+
+- By the rule it does not degrade: against the first map, the median horizontal misalignment is
+  0.303 m for 0001-0005 and 0.379 m for 0015-0019 (1.25 times, 0.08 m more).
+- The numbers are large and do not behave like misalignment. Against the first map, the
+  sessions' median horizontal misalignment is 0.17-1.00 m (median 0.37 m), vertical 0.06-0.52 m
+  (median 0.11 m), rotation 0.2-2.4°. Against the store each session was committed to, they are
+  not smaller but larger (horizontal median 0.43 m, rotation 0.68°), although that is what the
+  session was aligned to. The 30 m tiles' surfaces may not fix the transform in every direction
+  (a street of parallel walls leaves the translation along it free), and the ICP's translation
+  then wanders; this was not examined. The vertical numbers (median 0.08-0.11 m) agree with the
+  height consistency (0.11 m).
+
+So the check cannot tell how accurate the store is horizontally. A measure that only counts
+directions the surfaces fix (displacements along the normals, as in M3C2), or the ground truth,
+is needed before any correction is judged.
