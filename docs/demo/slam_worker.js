@@ -1,10 +1,16 @@
-// Runs lidar_slam in the browser: RKO-LIO odometry (slam_web.js, web/build_wasm.sh) and the
-// graph_based_slam backend (slam_backend.js, web/build_wasm_backend.sh: loop closure and pose-graph
-// optimization), both WebAssembly, on an LSWC2 clip (web/make_clip.py) or on the user's rosbag2
-// (rosbag2_reader.js), which is first checked by the browser doctor (bag_doctor.js). Streams poses,
-// map points and pose-graph updates to the page. Nothing leaves the device.
-/* global importScripts, createSlamModule, createBackendModule, Rosbag2, BagDoctor, fzstd */
-importScripts('slam_web.js', 'slam_backend.js', 'rosbag2_reader.js', 'bag_doctor.js');
+// Runs lidar_slam's odometry in the browser: RKO-LIO (slam_web.js, web/build_wasm.sh, WebAssembly)
+// on an LSWC2 clip (web/make_clip.py) or on the user's rosbag2 (rosbag2_reader.js), which is first
+// checked by the browser doctor (bag_doctor.js). Streams poses and map points to the page, and,
+// with loop closure on, every output frame to the graph_based_slam backend, which runs in parallel
+// in backend_worker.js (over the MessagePort the page passes in). Nothing leaves the device.
+/* global importScripts, createSlamModule, Rosbag2, BagDoctor, fzstd */
+importScripts('slam_web.js', 'rosbag2_reader.js', 'bag_doctor.js');
+
+// How many frames the odometry may run ahead of the backend (bounds the frames queued in memory),
+// and how they travel: in batches, since every message costs the receiving worker a few ms.
+const MAX_FRAMES_AHEAD = 64;
+const FRAME_BATCH = 16;
+const FRAME_BATCH_MS = 50;
 
 let paused = false;
 let speed = 1; // multiple of real time; 0 = as fast as possible
@@ -23,14 +29,15 @@ self.onmessage = async (event) => {
 };
 
 // ------------------------------------------------------------------------------ rosbag2 input ---
-// A File read synchronously (worker-only FileReaderSync).
+// A File read synchronously (worker-only FileReaderSync), through a block cache.
 function fileSource(file) {
   const reader = new FileReaderSync();
-  return {
+  return Rosbag2.blockCache({
     size: file.size,
     readAt: (offset, length) => new Uint8Array(reader.readAsArrayBuffer(file.slice(offset, offset + length))),
-  };
+  });
 }
+
 
 // A deflated zip entry, inflated into the origin-private file system (OPFS), or into memory where
 // OPFS is not available.
@@ -77,7 +84,7 @@ async function inflateEntry(file, entry) {
   progress(offset);
   if (handle) {
     handle.flush();
-    return { size: offset, readAt: (o, l) => { const b = new Uint8Array(l); handle.read(b, { at: o }); return b; } };
+    return Rosbag2.blockCache({ size: offset, readAt: (o, l) => { const b = new Uint8Array(l); handle.read(b, { at: o }); return b; } });
   }
   if (offset > 1.8e9) throw storageFull();
   const all = new Uint8Array(offset);
@@ -269,34 +276,58 @@ function* clipEvents(buffer) {
   while (nextImu < imus.length) yield imuEvent(imus[nextImu++]);
 }
 
-// The pose of a backend call (7 doubles: x y z qx qy qz qw) as a copy.
-const pose7 = (B, ptr) => Array.from(B.HEAPF64.subarray(ptr / 8, ptr / 8 + 7));
-
 async function run(msg) {
   const fromBag = msg.source === 'bag';
   if (fromBag && !bag) throw new Error('no rosbag2 is open');
-  const [M, B, buffer, params, backendParams] = await Promise.all([
-    createSlamModule(), createBackendModule(), fromBag ? null : fetchClip(msg.clipUrl),
-    msg.params || fetch(msg.paramsUrl).then((r) => r.text()),
-    msg.backendParams || fetch(msg.backendParamsUrl).then((r) => r.text())]);
+  const [M, buffer, params] = await Promise.all([
+    createSlamModule(), fromBag ? null : fetchClip(msg.clipUrl),
+    msg.params || fetch(msg.paramsUrl).then((r) => r.text())]);
   if (!M.ccall('slam_create', 'number', ['string'], [params])) throw new Error('slam_create failed');
-  if (!B.ccall('backend_create', 'number', ['string'], [backendParams])) throw new Error('backend_create failed');
-  const useBackend = msg.loopClosure !== false;
+  // The backend worker's port (loop closure on): frames go out in order, acknowledged one by one.
+  const backend = msg.backendPort || null;
+  let sent = 0;
+  let acked = 0;
+  let wake = null;
+  if (backend) {
+    backend.onmessage = (e) => {
+      acked = e.data.processed;
+      if (wake) { wake(); wake = null; }
+    };
+  }
+  // The loop below runs without returning to the event loop, so acknowledgements queue up unread;
+  // a zero-delay yield (a message to itself) lets them all in before deciding to wait for more.
+  const self2 = new MessageChannel();
+  let yielded = null;
+  self2.port1.onmessage = () => yielded();
+  const yieldNow = () => new Promise((resolve) => { yielded = resolve; self2.port2.postMessage(0); });
+  // Frames waiting to go to the backend in one message.
+  let batch = [];
+  let transfer = [];
+  let batchStart = 0;
+  const flush = () => {
+    if (!batch.length) return;
+    backend.postMessage({ type: 'frames', frames: batch }, transfer);
+    sent += batch.length;
+    batch = [];
+    transfer = [];
+  };
+  const backendCatchUp = async () => {
+    if (backend && batch.length && performance.now() - batchStart > FRAME_BATCH_MS) flush();
+    if (!backend || sent - acked <= MAX_FRAMES_AHEAD) return;
+    await yieldNow();
+    while (sent - acked > MAX_FRAMES_AHEAD) await new Promise((resolve) => { wake = resolve; });
+  };
 
   const imuPtr = M._malloc(48);
   let scanCap = 0;
   let xyzPtr = 0;
   let dtPtr = 0;
-  const posePtr = B._malloc(7 * 8);
-  let pointsCap = 0;
-  let pointsPtr = 0;
   let nScans = 0;
   let scan = 0;
   let firstStamp = null;
   let lastStamp = 0;
   const wallStart = performance.now();
   let computeMs = 0;
-  let backendMs = 0;
 
   let dataPtr = 0;
   let dataCap = 0;
@@ -319,6 +350,7 @@ async function run(msg) {
       continue;
     }
     while (paused) await sleep(100);
+    await backendCatchUp();
     const stamp = ev.sec + ev.nsec * 1e-9;
     if (firstStamp === null) firstStamp = stamp;
     if (speed > 0) {
@@ -361,19 +393,22 @@ async function run(msg) {
     lastStamp = stamp;
     takeOutputs(n, stamp);
   }
-  self.postMessage({ type: 'done', computeMs, backendMs });
+  if (backend) {
+    flush();
+    backend.postMessage({ type: 'end' });
+  }
+  self.postMessage({ type: 'done', computeMs, backend: !!backend });
 
-  // The odometry outputs so far: to the page, and (pose + deskewed scan) to the backend.
+  // The odometry outputs so far: to the page, and (time, pose, deskewed scan) to the backend
+  // worker. Their submaps come from the backend (submap -2 here: not known yet; -1: no backend).
   function takeOutputs(scanPoints, stamp) {
     const count = M._slam_output_count();
     const poses = new Float64Array(count * 8);
     const pointCounts = new Uint32Array(count);
-    const submapIds = new Int32Array(count);
+    const submapIds = new Int32Array(count).fill(backend ? -2 : -1);
     let pointTotal = 0;
     for (let i = 0; i < count; i++) pointTotal += M._slam_output_point_count(i);
     const points = new Float32Array(pointTotal * 3);
-    const newSubmaps = [];
-    let graphChanged = false;
     let p = 0;
     for (let i = 0; i < count; i++) {
       const outPose = M._slam_output_pose(i) / 8;
@@ -383,54 +418,19 @@ async function run(msg) {
       points.set(M.HEAPF32.subarray(src, src + m * 3), p);
       p += m * 3;
       pointCounts[i] = m;
-      if (!useBackend) { submapIds[i] = -1; continue; }
-      const b0 = performance.now();
-      if (m * 3 > pointsCap) {
-        if (pointsCap) B._free(pointsPtr);
-        pointsCap = m * 3;
-        pointsPtr = B._malloc(pointsCap * 4);
+      if (backend) {
+        const frame = M.HEAPF32.slice(src, src + m * 3);
+        const pose = poses.slice(i * 8 + 1, i * 8 + 8);
+        if (!batch.length) batchStart = performance.now();
+        batch.push({ time: poses[i * 8], pose, points: frame });
+        transfer.push(frame.buffer, pose.buffer);
+        if (batch.length >= FRAME_BATCH) flush();
       }
-      B.HEAPF32.set(M.HEAPF32.subarray(src, src + m * 3), pointsPtr / 4);
-      B.HEAPF64.set(poses.subarray(i * 8 + 1, i * 8 + 8), posePtr / 8);
-      const status = B._backend_add_frame(poses[i * 8], posePtr, m, pointsPtr);
-      if (status < 0) throw new Error('backend_add_frame failed');
-      const submap = B._backend_submap_count() - 1;
-      submapIds[i] = submap;
-      if (status >= 1) {
-        newSubmaps.push({
-          id: submap, odometry: pose7(B, B._backend_submap_odometry_pose(submap)),
-          optimized: pose7(B, B._backend_submap_optimized_pose(submap)),
-        });
-      }
-      if (status === 2) graphChanged = true;
-      backendMs += performance.now() - b0;
     }
     M._slam_clear_outputs();
     self.postMessage({
       type: 'progress', scan, nScans, scanPoints, dataSeconds: stamp - firstStamp, computeMs,
-      backendMs, poses, points, pointCounts, submapIds, newSubmaps,
-      submaps: useBackend ? B._backend_submap_count() : 0,
+      poses, points, pointCounts, submapIds,
     }, [poses.buffer, points.buffer, pointCounts.buffer, submapIds.buffer]);
-    if (graphChanged) postGraph(B);
   }
-}
-
-// Every submap's odometry and optimized pose and the loop edges, after an optimization.
-function postGraph(B) {
-  const count = B._backend_submap_count();
-  const odometry = new Float64Array(count * 7);
-  const optimized = new Float64Array(count * 7);
-  for (let i = 0; i < count; i++) {
-    odometry.set(pose7(B, B._backend_submap_odometry_pose(i)), i * 7);
-    optimized.set(pose7(B, B._backend_submap_optimized_pose(i)), i * 7);
-  }
-  const loops = new Int32Array(B._backend_loop_count() * 2);
-  for (let i = 0; i < loops.length / 2; i++) {
-    const pair = B._backend_loop_pair(i) / 4;
-    loops[i * 2] = B.HEAP32[pair];
-    loops[i * 2 + 1] = B.HEAP32[pair + 1];
-  }
-  self.postMessage({
-    type: 'graph', odometry, optimized, loops, optimizations: B._backend_optimization_count(),
-  }, [odometry.buffer, optimized.buffer, loops.buffer]);
 }

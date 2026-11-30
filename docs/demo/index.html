@@ -356,7 +356,10 @@ marker.geometry.rotateZ(-Math.PI / 2);
 marker.visible = false;
 scene.add(marker);
 
-// Row-major 3x4 correction per submap; submap -1 (no backend) is the identity.
+// Row-major 3x4 correction per submap; submap -1 (no backend) is the identity, and PENDING (a
+// frame the backend worker has not reached yet) takes the latest submap's.
+const PENDING = -2;
+let latestSubmap = -1;
 const corrections = new Float64Array(MAX_SUBMAPS * 12);
 const optimizedSubmaps = new Float64Array(MAX_SUBMAPS * 3);
 let pointCount = 0;
@@ -377,6 +380,7 @@ function setCorrection(id, odometry, optimized) {
   optimizedSubmaps.set([optimized[0], optimized[1], optimized[2]], id * 3);
 }
 function correct(src, si, s, dst, di) {
+  if (s === PENDING) s = latestSubmap;
   if (s < 0) { dst[di] = src[si]; dst[di + 1] = src[si + 1]; dst[di + 2] = src[si + 2]; return; }
   const c = s * 12, x = src[si], y = src[si + 1], z = src[si + 2];
   dst[di] = corrections[c] * x + corrections[c + 1] * y + corrections[c + 2] * z + corrections[c + 3];
@@ -398,12 +402,20 @@ function heightColor(z, out, i) {
   out[i] = rampColor.r; out[i + 1] = rampColor.g; out[i + 2] = rampColor.b;
 }
 
+// Each odometry output frame's points (framePoints[f] .. framePoints[f + 1]), so the backend's
+// later answer (which submap the frame belongs to) can be applied to them.
+// frameSubmap holds the backend's answers, which can arrive before the frame itself.
+const framePoints = new Int32Array(MAX_POSES + 1);
+const frameSubmap = new Int32Array(MAX_POSES).fill(PENDING);
+let frameCount = 0;
+const submapOfFrame = (f, s) => (s === PENDING && f < MAX_POSES ? frameSubmap[f] : s);
 let sampleCounter = 0;
 function addPoints(points, pointCounts, submapIds) {
   const start = pointCount;
   let p = 0;
   for (let o = 0; o < pointCounts.length; o++) {
-    const s = submapIds[o];
+    const s = submapOfFrame(frameCount, submapIds[o]);
+    if (frameCount < MAX_POSES) framePoints[frameCount] = pointCount;
     for (let i = 0; i < pointCounts[o]; i++, p += 3) {
       if (sampleCounter++ % keepEvery !== 0 || pointCount >= MAX_POINTS) continue;
       rawPositions[pointCount * 3] = points[p];
@@ -414,6 +426,8 @@ function addPoints(points, pointCounts, submapIds) {
       heightColor(points[p + 2], colors, pointCount * 3);
       pointCount += 1;
     }
+    frameCount += 1;
+    if (frameCount <= MAX_POSES) framePoints[frameCount] = pointCount;
   }
   if (pointCount <= start) return;
   markDirty(start, pointCount);
@@ -446,7 +460,7 @@ function addPoses(poses, submapIds) {
   for (let i = 0; i < poses.length / 8 && poseCount < MAX_POSES; i++) {
     rawTrack.set(poses.subarray(i * 8 + 1, i * 8 + 8), poseCount * 7);
     trackTimes[poseCount] = poses[i * 8];
-    trackSubmap[poseCount] = submapIds[i];
+    trackSubmap[poseCount] = submapOfFrame(poseCount, submapIds[i]);
     const x = poses[i * 8 + 1], y = poses[i * 8 + 2], z = poses[i * 8 + 3];
     if (lastPose) distance += Math.hypot(x - lastPose[0], y - lastPose[1], z - lastPose[2]);
     lastPose = [x, y, z];
@@ -462,7 +476,7 @@ function updateMarker() {
   const i = poseCount - 1;
   marker.position.set(trackPositions[i * 3], trackPositions[i * 3 + 1], trackPositions[i * 3 + 2]);
   const q = new THREE.Quaternion(rawTrack[i * 7 + 3], rawTrack[i * 7 + 4], rawTrack[i * 7 + 5], rawTrack[i * 7 + 6]);
-  const s = trackSubmap[i];
+  const s = trackSubmap[i] === PENDING ? latestSubmap : trackSubmap[i];
   if (s >= 0) {
     const c = corrections.subarray(s * 12, s * 12 + 12);
     const r = new THREE.Matrix4().set(c[0], c[1], c[2], 0, c[4], c[5], c[6], 0, c[8], c[9], c[10], 0, 0, 0, 0, 1);
@@ -470,6 +484,21 @@ function updateMarker() {
   }
   marker.quaternion.copy(q);
   marker.visible = true;
+}
+
+// The backend worker reached frame f: it belongs to submap s (and may have started it).
+function assignFrame(f, s) {
+  if (f >= MAX_POSES) return;
+  frameSubmap[f] = s;
+  if (f >= frameCount) return;  // the odometry's message is still on its way
+  trackSubmap[f] = s;
+  placeTrackPoint(f);
+  const end = f + 1 < frameCount ? framePoints[f + 1] : pointCount;
+  for (let i = framePoints[f]; i < end; i++) {
+    pointSubmap[i] = s;
+    correct(rawPositions, i * 3, s, positions, i * 3);
+  }
+  if (end > framePoints[f]) markDirty(framePoints[f], end);
 }
 
 // A pose-graph optimization moved every submap: redraw the map, the trajectory and the loops.
@@ -552,28 +581,71 @@ worker.onmessage = (event) => {
     // Thin what is drawn so the whole recording fits the point budget.
     if (!keepEvery && m.scanPoints) keepEvery = Math.max(1, Math.ceil(m.scanPoints * m.nScans / MAX_POINTS));
     if (!keepEvery) keepEvery = 1;
-    for (const s of m.newSubmaps) setCorrection(s.id, s.odometry, s.optimized);
     addPoints(m.points, m.pointCounts, m.submapIds);
     addPoses(m.poses, m.submapIds);
     $('progress').value = m.scan;
-    Object.assign(stats, {
-      scans: `${m.scan} / ${m.nScans}`, time: m.dataSeconds,
-      speed: m.dataSeconds * 1000 / Math.max(m.computeMs + m.backendMs, 1), submaps: m.submaps,
-    });
+    odometryRate = m.dataSeconds * 1000 / Math.max(m.computeMs, 1);
+    Object.assign(stats, { scans: `${m.scan} / ${m.nScans}`, time: m.dataSeconds });
+    updateSpeed();
     renderStats();
   } else if (m.type === 'gnss') {
     gnssFixes.push(m.fix);
   } else if (m.type === 'graph') {
     applyGraph(m);
   } else if (m.type === 'done') {
-    fitView();
-    $('pause').disabled = true;
-    phase = 'done';
-    updateStart();
-    $('export').hidden = false;
-    renderGeo();
-    $('export').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  } else if (m.type === 'inspecting') {
+    odometryDone = true;
+    if (m.backend && !backendDone) {
+      $('start').textContent = t('finishing_loops');
+      return;
+    }
+    finishRun();
+  } else {
+    onWorkerMessage(m);
+  }
+};
+// The backend worker (loop closure on): each frame's submap, new submaps, optimized graphs.
+let backendWorker = null;
+let odometryDone = false;
+let backendDone = false;
+let odometryRate = Infinity;
+let backendRate = Infinity;
+// The run's speed: data seconds per second of work of the slower of the two workers.
+function updateSpeed() {
+  const rate = Math.min(odometryRate, backendRate);
+  if (Number.isFinite(rate)) stats.speed = rate;
+}
+function onBackendMessage(event) {
+  const m = event.data;
+  if (m.type === 'frames') {
+    for (const s of m.newSubmaps) setCorrection(s.id, s.odometry, s.optimized);
+    if (m.newSubmaps.length) latestSubmap = m.newSubmaps[m.newSubmaps.length - 1].id;
+    for (let k = 0; k < m.submapIds.length; k++) assignFrame(m.first + k, m.submapIds[k]);
+    updateMarker();
+    trackGeometry.attributes.position.needsUpdate = true;
+    backendRate = (m.time - trackTimes[0]) * 1000 / Math.max(m.backendMs, 1);
+    stats.submaps = m.submaps;
+    updateSpeed();
+    renderStats();
+  } else if (m.type === 'graph') {
+    applyGraph(m);
+  } else if (m.type === 'backend-done') {
+    backendDone = true;
+    if (odometryDone) finishRun();
+  } else if (m.type === 'error') {
+    onWorkerMessage(m);
+  }
+}
+function finishRun() {
+  fitView();
+  $('pause').disabled = true;
+  phase = 'done';
+  updateStart();
+  $('export').hidden = false;
+  renderGeo();
+  $('export').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+function onWorkerMessage(m) {
+  if (m.type === 'inspecting') {
     $('doctor').hidden = true;
     $('error').style.display = 'none';
     phase = 'inspecting';
@@ -591,7 +663,7 @@ worker.onmessage = (event) => {
     if (phase === 'inspecting') phase = 'idle';
     if (phase !== 'running') updateStart();
   }
-};
+}
 // ------------------------------------------------------------------ source: demo or rosbag2 ---
 let source = 'demo';
 let doctorReport = null;
@@ -848,7 +920,16 @@ $('start').onclick = () => {
   stats.loops = $('loops').checked ? { loops: 0, n: 0 } : null;
   renderStats();
   worker.postMessage({ type: 'speed', speed: Number($('speed').value) });
-  worker.postMessage({ ...start, backendParamsUrl: 'backend_params.json', loopClosure: $('loops').checked });
+  // Loop closure: the backend runs in a worker of its own, fed by the odometry worker.
+  if ($('loops').checked) {
+    const channel = new MessageChannel();
+    backendWorker = new Worker('backend_worker.js');
+    backendWorker.onmessage = onBackendMessage;
+    backendWorker.postMessage({ type: 'start', port: channel.port2, backendParamsUrl: 'backend_params.json' }, [channel.port2]);
+    worker.postMessage({ ...start, backendPort: channel.port1 }, [channel.port1]);
+  } else {
+    worker.postMessage(start);
+  }
 };
 
 // ----------------------------------------------------------------------------- map export ---

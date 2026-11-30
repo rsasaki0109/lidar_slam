@@ -36,8 +36,10 @@ unpacked into the browser's private storage first) and never uploaded.
    RKO-LIO settings of a `lidarslam/param/rko_lio_*.yaml` file, and the page
    preselects it from the bag's frame ids and point fields. Use fewer points
    per scan for speed; the parameters stay editable as JSON under *Advanced*
-   (set the LiDAR/IMU extrinsics there when the two frames differ). The whole 517 MB demo recording, as
-   its zip, maps in about a minute.
+   (set the LiDAR/IMU extrinsics there when the two frames differ). The
+   odometry and the loop-closure backend run in two workers at once, and the
+   bag is read in 4 MB blocks: the whole 517 MB demo recording (a 1.4 GB
+   `.db3`) maps in about 70 s on a 4-core machine.
 3. **Save the map.** When the run ends, download the map as **PCD**, **PLY**,
    **LAS 1.2** or an **Autoware map** (optionally voxel-filtered, 0.2 m by
    default), or the trajectory as **TUM** text. The map is the points the page

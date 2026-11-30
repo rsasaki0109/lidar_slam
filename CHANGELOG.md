@@ -4,6 +4,13 @@
 
 ### Added
 
+- Browser app: faster on big bags. The bag is read through a 4 MB block cache
+  (`Rosbag2.blockCache`, also used by `web/rosbag2_reader_check.js`) instead of one synchronous
+  File/OPFS read per 4 KB SQLite page: the 517 MB demo recording (1.4 GB `.db3`) maps in 71 s
+  instead of 321 s, with a byte-identical trajectory. The graph_based_slam backend now runs in
+  its own worker (`docs/demo/backend_worker.js`), fed in order by the odometry worker over a
+  MessagePort in batches with bounded look-ahead, so odometry and loop closure overlap; the
+  results are unchanged (the loop clip's trajectory export is byte-identical).
 - Browser app: GNSS and lanelet2 in the Autoware map. A bag's `sensor_msgs/msg/NavSatFix` (the
   doctor reports it) places the map on the globe: the trajectory is fitted to the fixes as
   graph_based_slam aligns to GNSS (planar yaw + position about the first fix,

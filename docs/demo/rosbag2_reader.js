@@ -480,7 +480,42 @@ const Rosbag2 = (() => {
     return { ...h, height, width, fields, isBigEndian, pointStep, rowStep, data: bytes };
   }
 
-  return { zipEntries, storedEntrySource, openStorage, openSqlite, openMcap, decodeImu, decodeNavSatFix, decodePointCloud2 };
+  // Reads in 4 MB blocks, keeping the last few: the SQLite reader asks for one 4 KB page at a time,
+  // and every synchronous File or OPFS read costs far more than copying from memory (a 1.4 GB bag
+  // was read in minutes page by page, in seconds by blocks). Blocks are never reused, so the views
+  // handed out stay valid.
+  function blockCache(source, blockSize = 4 << 20, keep = 8) {
+    const blocks = new Map();
+    const block = (i) => {
+      let b = blocks.get(i);
+      if (b) {
+        blocks.delete(i);
+      } else {
+        const start = i * blockSize;
+        b = source.readAt(start, Math.min(blockSize, source.size - start));
+        if (blocks.size >= keep) blocks.delete(blocks.keys().next().value);
+      }
+      blocks.set(i, b);  // most recently used last
+      return b;
+    };
+    return {
+      size: source.size,
+      readAt(offset, length) {
+        if (length > blockSize) return source.readAt(offset, length);
+        const first = Math.floor(offset / blockSize);
+        const last = Math.floor((offset + length - 1) / blockSize);
+        const at = offset - first * blockSize;
+        if (first === last || length === 0) return block(first).subarray(at, at + length);
+        const out = new Uint8Array(length);
+        const head = block(first).subarray(at);
+        out.set(head, 0);
+        out.set(block(last).subarray(0, length - head.length), head.length);
+        return out;
+      },
+    };
+  }
+
+  return { blockCache, zipEntries, storedEntrySource, openStorage, openSqlite, openMcap, decodeImu, decodeNavSatFix, decodePointCloud2 };
 })();
 
 if (typeof module !== 'undefined') module.exports = Rosbag2;
