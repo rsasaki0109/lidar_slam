@@ -2967,3 +2967,25 @@ missing, probably at the edges of the square and where its ground lies more than
 centre's height (the injection did not move it); this was not examined. Counting every
 displacement, significant or not, changes the estimates by 0.02-1.03 m³. This pair's median level of detection is 0.054 m.
 Nothing was tuned after the run.
+
+### Volumes from surface displacement, second check (preregistered 2026-11-30, before the run)
+
+Changes after the first volume check, made on its pair (0014 -> 0015, now development):
+
+- **Method** (`displacement.volume_squares`): a plan square without an up-facing core takes the
+  mean of the covered squares within 2 squares, when they lie on opposite sides of it (a hole,
+  not the margin of a surface); a covered square with no significant core counts 0.
+- **Check** (`volume_check.py`): the first check's truth was wrong in two ways. A patch must be
+  bare ground in both sessions (at least 90% of each session's points in the square within 0.5 m
+  of the centre's height): the -1.00 m patch had something standing on it in 0015 that the
+  injection left in place, so the square did not lose 36 m³. And the volume is summed within 1 m
+  of the square, since the cylinders blur its edges outwards. Patches are at least 20 m apart
+  (30 m found too few bare ones).
+
+On 0014 -> 0015 all 8 patches were then within 8% (-7.8% to +5.5%).
+
+- **Run:** `volume_check.py POINTS OUT 0008 0009`: 0008 (2012-05-11) -> 0009 (2012-05-27), a
+  pair no displacement check has used.
+- **Rule:** as in the first check, the volumes **hold** when at least 5 of the 6 patches moved by
+  0.30 m or more are estimated within 15% of their true volume. Anything else does not hold, and
+  the result is reported whatever it is.

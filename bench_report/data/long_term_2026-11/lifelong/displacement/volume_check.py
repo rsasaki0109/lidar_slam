@@ -5,10 +5,11 @@
 POINTS_DIR holds each session's store-frame points of store E as <id>.npy. Run 1: FROM -> TO as
 recorded. Run 2: the same with 8 ground patches of TO raised or lowered by +-0.15, +-0.30,
 +-0.50 and +-1.00 m: 6 m x 6 m squares centred on up-facing cores of run 1 (drawn with seed 0,
-at least 30 m apart, each with up-facing cores of run 1 in at least 80% of its 0.5 m plan
-squares); every TO point in the square within 0.5 m (vertically) of the centre core's height is
-moved vertically. A patch's estimated volume is the volume the method reports inside the square
-in run 2 minus that in run 1; its true volume is 36 m^2 times the height. Also reported: the
+at least 20 m apart, each with up-facing cores of run 1 in at least 80% of its 0.5 m plan
+squares and bare: at least 90% of each session's points in it within 0.5 m of the centre core's
+height); every TO point in the square within 0.5 m (vertically) of the centre core's height is
+moved vertically. A patch's estimated volume is the volume the method reports within 1 m of the
+square (the cylinders blur its edges outwards) in run 2 minus that in run 1; its true volume is 36 m^2 times the height. Also reported: the
 same with every displacement counted, significant or not. No ground truth is read.
 """
 
@@ -19,21 +20,28 @@ import numpy as np
 
 HEIGHTS = [0.15, -0.15, 0.30, -0.30, 0.50, -0.50, 1.00, -1.00]
 HALF = 3.0
+BARE = 0.9
+MARGIN = 1.0  # the volume is summed this far around the square: the cylinders blur its edges
+SPACING = 20.0
 
 
 def volume_in(result, d_module, centre, significant_only=True):
-    """The method's volume (as in summarize) inside the square around ``centre``."""
-    cores, distance = result['cores'], result['distance']
-    up = result['normals'][:, 2] > d_module.UP_Z
-    use = up & (result['significant'] if significant_only else True)
-    inside = (np.abs(cores[:, 0] - centre[0]) <= HALF) & (np.abs(cores[:, 1] - centre[1]) <= HALF)
-    sel = use & inside
-    squares = {}
-    for core, d in zip(cores[sel], distance[sel]):
-        key = (int(np.floor(core[0] / d_module.CORE_SPACING_M)),
-               int(np.floor(core[1] / d_module.CORE_SPACING_M)))
-        squares.setdefault(key, []).append(float(d))
-    return sum(np.mean(v) for v in squares.values()) * d_module.CORE_SPACING_M ** 2
+    """The method's volume (lidarslam.displacement.volume_squares) inside the square around
+    ``centre``."""
+    total = 0.0
+    for (sx, sy), d in d_module.volume_squares(result, significant_only).items():
+        x, y = (sx + 0.5) * d_module.CORE_SPACING_M, (sy + 0.5) * d_module.CORE_SPACING_M
+        if abs(x - centre[0]) <= HALF + MARGIN and abs(y - centre[1]) <= HALF + MARGIN:
+            total += d * d_module.CORE_SPACING_M ** 2
+    return total
+
+
+def bare(points, centre):
+    """The share of a session's points in the square within 0.5 m of the centre's height: a
+    patch must be bare ground in both sessions, or the points left unmoved (a parked car, a
+    bench) make its true volume wrong."""
+    sel = (np.abs(points[:, 0] - centre[0]) <= HALF) & (np.abs(points[:, 1] - centre[1]) <= HALF)
+    return float(np.mean(np.abs(points[sel, 2] - centre[2]) <= 0.5)) if sel.any() else 0.0
 
 
 def coverage(result, d_module, centre):
@@ -57,9 +65,9 @@ def main() -> int:
     centres = []
     for i in rng.permutation(up):
         c = base['cores'][i]
-        if any(np.linalg.norm(c[:2] - o[:2]) < 30 for o in centres):
+        if any(np.linalg.norm(c[:2] - o[:2]) < SPACING for o in centres):
             continue
-        if coverage(base, d, c) >= 0.8:
+        if coverage(base, d, c) >= 0.8 and bare(a, c) >= BARE and bare(b, c) >= BARE:
             centres.append(c)
         if len(centres) == len(HEIGHTS):
             break
