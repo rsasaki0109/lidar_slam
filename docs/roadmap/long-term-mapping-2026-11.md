@@ -2834,7 +2834,7 @@ a whole tile is still taken as misalignment.
   up-facing ones).
 - (b) fails: 9 of 12 patches within 0.03 m. The three others are two wall patches moved by
   +0.10 m, recovered as +0.061 and +0.050 m, and a +0.50 m patch with three cores, recovered as
-  +0.456 m. The other nine are within 0.004-0.022 m.
+  +0.456 m. The other nine are within 0.003-0.026 m.
 - (c) fails: 7 of the 8 patches moved by 0.20 m or more are significant in at least 80% of their
   cores; the three-core patch is at 67%.
 
