@@ -162,6 +162,11 @@
   place, the heights there are split into levels (more than 2 m apart) and the nearest is
   compared: on Oxford Spires Christ Church all six sessions then went into one store at
   0.11-0.16 m, and NCLT is unchanged (preregistered check).
+- Long-term map store: several robots can update one store at the same time. Every change of
+  `store.json` holds a lock and reads the list again (a commit used to replace the list its
+  writer had read, dropping sessions committed since); a session committed meanwhile is recorded
+  as `concurrent_with`; an export built from an outdated list is dropped. On NCLT, three robots
+  at once matched the same three in order within 0.002 m (preregistered check).
 - With a height correction on, the change evidence is traced where the session is committed,
   after the corrections. On NCLT the removed voxels that a later session still sees fell from
   22% to 17% (preregistered audit). Without a correction the evidence is unchanged.
