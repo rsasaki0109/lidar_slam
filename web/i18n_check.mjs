@@ -20,6 +20,7 @@ const keys = new Set([
   'err_storage_full', 'err_no_storage', 'err_bad_cloud',
   ...[...presets.matchAll(/\bid: '(\w+)'/g)].map((m) => `sensor_${m[1]}`),
   'sensor_why_frame', 'sensor_why_fields', 'geo_no_fix', 'geo_few_pairs', 'geo_short',
+  'quality_ready', 'quality_ready_with_warnings', 'quality_action_required',
 ]);
 const problems = [];
 for (const key of keys) {

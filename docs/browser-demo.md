@@ -59,6 +59,26 @@ without it, a `Local` projector and the lanelets' `local_x`/`local_y`. Point
 Autoware's map loader at the unzipped folder. The tiling is
 the C++ one (`map_saver.hpp`), checked against it in `web-demo.yml`.
 
+## Map quality
+
+After a run, **Check map quality** runs `graph_based_slam`'s map-quality
+metrics (`map_quality_report`, the code behind
+`scripts/run_map_quality_check.sh`) on the map, downsampled to 0.1 m, in the
+page. It reports, in plain words:
+
+- how thick walls and floors are (the RMS thickness of the flat patches it
+  finds; 8.5 cm or less counts as sharp);
+- how much of the map is flat;
+- the mean map entropy;
+
+and judges them by the `indoor_construction` profile
+(`configs/map_quality_profiles/`). Maps with too few flat surfaces, such as
+vegetation, are flagged as not judgeable instead. **Colour the map by
+sharpness** paints each point by the thickness of its flat patch (green sharp,
+red blurred, grey not flat), which shows where the map is doubled or smeared.
+`map_quality_report.yaml` downloads the report. It is byte-identical to the
+native build on the same points (checked in `web-demo.yml`).
+
 ## English and Japanese
 
 The app is in English; **日本語** (top right) switches it to Japanese, and the

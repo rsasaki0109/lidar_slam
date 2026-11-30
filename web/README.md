@@ -20,6 +20,7 @@ holds what it is built from:
 | `map_export_check.mjs`, `map_export_verify.py` | write map files with the page's encoders and read them back with numpy and laspy |
 | `autoware_tiles_check.cpp` | graph_based_slam's tiling (`map_saver.hpp`) of a cloud, to compare with the page's Autoware map |
 | `georef_check.mjs`, `georef_verify.py` | GNSS placement of the map (`docs/demo/georef.js`) on the GNSS test bag; map_projector_info.yaml against `map_saver.hpp`, lanelet2 against `simple_lanelet2_generator.py`'s validation |
+| `map_quality_web.cpp`, `map_quality_check.js` | the map-quality metrics (`map_quality_metrics.hpp`) in the backend module; the check compares its report with the native build of the same file (`-DMAP_QUALITY_WEB_MAIN`) |
 | `sensor_presets_check.js` | the sensor presets equal their `lidarslam/param/rko_lio_*.yaml` files; the sensor guess |
 | `i18n_check.mjs` | every label and doctor finding of the page has English and Japanese text (`docs/demo/i18n.js`) |
 

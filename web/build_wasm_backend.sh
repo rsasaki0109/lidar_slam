@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the browser demo's backend module: graph_based_slam's GraphSlamApplication (loop search,
-# NDT/GICP loop registration, g2o pose-graph optimization) and web/slam_backend_web.cpp,
+# NDT/GICP loop registration, g2o pose-graph optimization), web/slam_backend_web.cpp and the map
+# quality metrics (web/map_quality_web.cpp),
 # single-threaded, with web/omp_shim standing in for OpenMP.
 #
 #   web/build_wasm_backend.sh --include-dir DIR --out-dir DIR [--target web|node]
@@ -61,6 +62,7 @@ BACKEND_SOURCES=(
   "${NDT}/src/pclomp/gicp_omp.cpp"
   "${NDT}/src/pclomp/voxel_grid_covariance_omp.cpp"
   "${REPO_ROOT}/web/slam_backend_web.cpp"
+  "${REPO_ROOT}/web/map_quality_web.cpp"
 )
 G2O_SOURCES=()
 for src in "${G2O}"/g2o/core/*.cpp "${G2O}"/g2o/stuff/*.cpp "${G2O}"/g2o/types/slam3d/*.cpp \
@@ -95,7 +97,8 @@ while [[ "$(jobs -rp | wc -l)" -gt 0 ]]; do wait -n; done
 EXPORTS="['_backend_create','_backend_add_frame','_backend_submap_count',\
 '_backend_submap_odometry_pose','_backend_submap_optimized_pose','_backend_correction',\
 '_backend_loop_count','_backend_loop_pair','_backend_optimization_count',\
-'_backend_trajectory_tum','_malloc','_free']"
+'_backend_trajectory_tum','_quality_compute','_quality_report_yaml','_quality_points',\
+'_quality_values','_malloc','_free']"
 LDFLAGS=(-O3 -fexceptions -s ALLOW_MEMORY_GROWTH=1 -s MAXIMUM_MEMORY=4GB -s MODULARIZE=1
          -s EXPORT_NAME=createBackendModule -s ERROR_ON_UNDEFINED_SYMBOLS=1
          -s "EXPORTED_FUNCTIONS=${EXPORTS}"
