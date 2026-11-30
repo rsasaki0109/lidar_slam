@@ -159,12 +159,14 @@ def main(argv: list[str] | None = None) -> int:
     store = sub.add_parser(
         'store', help='a long-term map store: info, export, rollback, and reviewed edits')
     store.add_argument('action', choices=['info', 'export', 'rollback', 'candidates', 'edit',
-                                          'apply-edit', 'rollback-edit', 'review-pack'],
+                                          'apply-edit', 'rollback-edit', 'review-pack',
+                                          'displacement'],
                        help='candidates: what the change evidence and the latest session '
                             'changed, as clusters to review; edit: keep or remove candidates or '
                             'boxes; apply-edit: an edit file (e.g. from the map editor); '
                             'rollback-edit: take the latest edit off the map; review-pack: the '
-                            'file the map editor opens (--out)')
+                            'file the map editor opens (--out); displacement: how far the surfaces '
+                            'moved from one session to another (--from, --to, --out)')
     store.add_argument('store', help='map store directory')
     serve = sub.add_parser('serve', help='map server: share a long-term map store over HTTP '
                                          'with several robots (no authentication)')
@@ -196,6 +198,10 @@ def main(argv: list[str] | None = None) -> int:
                        metavar=('X0', 'Y0', 'Z0', 'X1', 'Y1', 'Z1'),
                        help='edit: keep the points inside a store-frame box')
     store.add_argument('--file', help='apply-edit: the edit file (JSON)')
+    store.add_argument('--from', dest='from_session', metavar='ID',
+                       help='displacement: the earlier session')
+    store.add_argument('--to', dest='to_session', metavar='ID',
+                       help='displacement: the later session')
     store.add_argument('--force', action='store_true',
                        help='apply-edit: apply an edit made on an older state of the store')
     colmap = sub.add_parser(
@@ -333,7 +339,17 @@ def main(argv: list[str] | None = None) -> int:
         map_store = Store.open(args.store)
         if args.action in ('candidates', 'edit', 'apply-edit', 'rollback-edit', 'review-pack'):
             return _store_review(map_store, args)
-        if args.action == 'export':
+        if args.action == 'displacement':
+            from lidarslam import displacement
+            if not (args.from_session and args.to_session and args.out):
+                parser.error('displacement needs --from, --to and --out')
+            points = displacement.session_points(map_store, [args.from_session, args.to_session])
+            result = displacement.displacement(points[args.from_session], points[args.to_session])
+            summary = {'from': args.from_session, 'to': args.to_session,
+                       **displacement.summarize(result)}
+            displacement.write(result, summary, args.out)
+            print(json.dumps({k: v for k, v in summary.items() if k != 'cells'}, indent=2))
+        elif args.action == 'export':
             print(map_store.export(args.out))
         elif args.action == 'rollback':
             print(json.dumps(map_store.rollback(), indent=2))
