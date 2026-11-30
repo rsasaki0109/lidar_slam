@@ -92,6 +92,8 @@ the same three sharing a store directory.
 
 ## Measure how far surfaces moved (experimental)
 
+![What moved in fourteen months on NCLT](assets/images/long_term_displacement_nclt.gif)
+
 ```bash
 python -m lidarslam store displacement STORE --from 0003 --to 0017 --out displacement
 ```
