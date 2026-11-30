@@ -2787,3 +2787,25 @@ and cut volumes per 5 m cell. Written: `displacement.pcd`, `displacement.npz`, `
   Anything else does not hold, and the result is reported whatever it is.
 - **Reported alongside:** the median level of detection, the registration term, the share of
   significant up-facing cores, run time, and run 3's volumes.
+
+**Result (2026-11-30): does not hold.** `lifelong/displacement/check.json`.
+
+- (a) holds: in 0016 -> 0017, 8.6% of the 46,519 core points are significant (8.0% of the
+  up-facing ones).
+- (b) fails: 9 of the 12 patches are recovered within 0.03 m. The other three are moved inwards
+  and come out short: -0.20 m as -0.143 m, -0.50 m as -0.388 m (10 cores, level of detection
+  0.67 m) and -0.50 m as -0.452 m. The nine others are within 0.010-0.023 m.
+- (c) fails: of the six patches moved by 0.20 m or more, three are mostly significant (the
+  +0.50 m two and one -0.50 m). The 0.20 m patches are not: the median level of detection on this
+  pair is 0.255 m, of which the registration term is 0.224 m.
+
+So the displacement itself is measured to a few centimetres where it is larger than the noise,
+but the noise of this pair is a quarter of a metre: what this store can tell as moved, between
+these two sessions, is about 0.3 m and more. On the development pair 0001 -> 0002 the
+registration term was 0.098 m. 2012-11-16 was one of the sessions that drifted most in height
+before its correction (a 0.76 m offset and a profile of up to 0.58 m), and the registration term
+takes in all of it.
+
+Run 3 (0000 -> 0019, fourteen months): 19,609 core points, median level of detection 0.193 m,
+13% significant (14% of the up-facing), 91 m³ of fill and 70 m³ of cut in significant up-facing
+surface. Nothing was tuned after the run.
