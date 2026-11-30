@@ -20,8 +20,8 @@ const UI = {
   hero_pick: { en: 'Choose a bag…', ja: 'bag を選ぶ…' },
   hero_demo: { en: 'Try a demo drive', ja: 'デモで試す' },
   hero_hint: {
-    en: '.zip, a bag folder, .db3, .mcap or a ROS 1 .bag · or drop it anywhere · <a href="#" id="hero-folder">choose a folder</a>',
-    ja: '.zip・bag フォルダ・.db3・.mcap・ROS 1 の .bag に対応 · 画面のどこにでもドロップできます · <a href="#" id="hero-folder">フォルダを選ぶ</a>',
+    en: '.zip, a bag folder, .db3, .mcap or a ROS 1 .bag (or a saved map) · or drop it anywhere · <a href="#" id="hero-folder">choose a folder</a>',
+    ja: '.zip・bag フォルダ・.db3・.mcap・ROS 1 の .bag（保存済みの地図も可）に対応 · 画面のどこにでもドロップできます · <a href="#" id="hero-folder">フォルダを選ぶ</a>',
   },
   step_data: { en: 'Data', ja: 'データ' },
   step_map: { en: 'Make the map', ja: '地図を作る' },
@@ -30,8 +30,8 @@ const UI = {
   dataset_clip60: { en: '60 s drive (7.4 MB)', ja: '60 秒の走行（7.4 MB）' },
   dataset_loop: { en: '4 min drive with a loop (20 MB)', ja: '一周して戻る 4 分の走行（20 MB）' },
   dropzone: {
-    en: '<b>Drop your rosbag2 here</b><br>its .zip, its folder, its .db3 / .mcap file, or a ROS 1 .bag',
-    ja: '<b>ここに rosbag2 をドロップ</b><br>.zip、フォルダ、.db3 / .mcap ファイル、または ROS 1 の .bag',
+    en: '<b>Drop your rosbag2 here</b><br>its .zip, its folder, its .db3 / .mcap file, or a ROS 1 .bag — or a saved map (PCD, PLY, LAS, an Autoware map) to view',
+    ja: '<b>ここに rosbag2 をドロップ</b><br>.zip、フォルダ、.db3 / .mcap ファイル、または ROS 1 の .bag。保存済みの地図（PCD・PLY・LAS・Autoware 用地図）を開いて見ることもできます',
   },
   bag_intro: {
     en: 'First a check (like <code>lidarslam-map doctor</code>) looks at whether the bag can be mapped, then SLAM makes the map. The bag is read on this device and never uploaded.',
@@ -181,6 +181,20 @@ const UI = {
   issue_dropped_next: {
     en: 'Usually scans the odometry could not use (too few points, broken data). Check the map there.',
     ja: '多くは使えないスキャン（点が少ない、データが壊れている）です。その場所の地図を確認してください。',
+  },
+  lanelet_kept_note: { en: '+ lanelet2_map.osm (kept from the opened map)', ja: '＋ lanelet2_map.osm（開いた地図のものをそのまま）' },
+  opening_map: { en: 'Opening the map…', ja: '地図を開いています…' },
+  map_opened: { en: 'Opened a map: {n} points from {files} file(s).', ja: '地図を開きました：{files} ファイル、{n} 点。' },
+  map_thinned: { en: 'Every {k}th point is shown and used.', ja: '{k} 点に 1 点を表示・使用しています。' },
+  map_has_lanelet: { en: 'Its lanelet2 map is kept for the Autoware export.', ja: '含まれていた lanelet2 地図を Autoware 用の書き出しに使います。' },
+  geo_from_file: {
+    en: 'Placed on the globe by its map_projector_info.yaml: origin {lat}, {lon}.',
+    ja: 'map_projector_info.yaml で地球上に配置しました：原点 {lat}, {lon}。',
+  },
+  err_map_empty: { en: 'No points could be read from these files ({error}).', ja: 'これらのファイルから点群を読めませんでした（{error}）。' },
+  err_map_laz: {
+    en: 'LAZ (compressed LAS) cannot be opened in the browser. Save the map as LAS, PCD or PLY.',
+    ja: 'LAZ（圧縮 LAS）はブラウザでは開けません。LAS・PCD・PLY で保存した地図を選んでください。',
   },
   lanelet_note: { en: '+ lanelet2_map.osm ({lanelets} lanelets along the path)', ja: '＋ lanelet2_map.osm（走行経路に沿ったレーン {lanelets} 区間）' },
   geo_placed: {

@@ -4,6 +4,18 @@
 
 ### Added
 
+- Browser app: open saved maps. Dropping or choosing a map instead of a bag shows it, with the
+  quality check, the OpenStreetMap view and the exports (format conversion, Autoware tiling).
+  Supported files (`docs/demo/map_import.js`, no library):
+  - PCD ascii / binary / binary_compressed (LZF);
+  - PLY ascii / binary little- and big-endian;
+  - LAS 1.0-1.4 point formats 0-10 (LAZ gets a clear message);
+  - a TUM trajectory;
+  - an Autoware map folder or zip: tiles without double-counting `map.pcd`, its
+    `map_projector_info.yaml` origin and `lanelet2_map.osm`, which the export keeps.
+  A zip is classified from its central directory alone, so big rosbag zips are not read into
+  memory. `web/make_map_files.py` writes every variant (with its own LZF compressor) and
+  `web/map_import_check.mjs` checks that they, and the page's own exports, read back exactly.
 - Browser app: Velodyne packet bags. A `velodyne_msgs/msg/VelodyneScan` LiDAR topic is decoded
   in the odometry module by the same vendored `velodyne_pointcloud` decoder as the pip package
   (`web/velodyne_web.cpp`, lidarslam_core's `PointcloudXYZIRT`: x y z intensity ring time). The

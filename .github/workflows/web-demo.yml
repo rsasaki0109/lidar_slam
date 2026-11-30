@@ -62,6 +62,8 @@ jobs:
           node web/rosbag2_reader_check.js "${RUNNER_TEMP}/bags/test_velodyne" --iterate \
             --expect-status ready_with_warnings --expect-sensor velodyne >/dev/null
           python3 web/make_velodyne_calibrations.py --check
+          python3 web/make_map_files.py "${RUNNER_TEMP}/mapfiles"
+          node web/map_import_check.mjs "${RUNNER_TEMP}/mapfiles"
 
       - name: Install the WebAssembly toolchain
         shell: bash
