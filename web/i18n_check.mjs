@@ -17,7 +17,7 @@ const keys = new Set([
   ...[...html.matchAll(/label: '([\w]+)'/g)].map((m) => m[1]),
   'status_ready', 'status_ready_with_warnings', 'status_action_required',
   'fmt_pcd', 'fmt_ply', 'fmt_las', 'fmt_autoware', 'fmt_tum',
-  'err_storage_full', 'err_no_storage', 'err_bad_cloud',
+  'err_storage_full', 'err_no_storage', 'err_bad_cloud', 'err_map_empty', 'err_map_laz',
   ...[...presets.matchAll(/\bid: '(\w+)'/g)].map((m) => `sensor_${m[1]}`),
   'sensor_why_frame', 'sensor_why_fields', 'geo_no_fix', 'geo_few_pairs', 'geo_short',
   'quality_ready', 'quality_ready_with_warnings', 'quality_action_required',

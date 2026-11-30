@@ -76,6 +76,21 @@ without it, a `Local` projector and the lanelets' `local_x`/`local_y`. Point
 Autoware's map loader at the unzipped folder. The tiling is
 the C++ one (`map_saver.hpp`), checked against it in `web-demo.yml`.
 
+## Opening a saved map
+
+Drop or choose a map instead of a bag to look at it and use the steps below on
+it:
+- PCD (ascii, binary or binary_compressed);
+- PLY (ascii or binary);
+- LAS 1.0–1.4 (LAZ is not supported);
+- optionally its TUM trajectory;
+- an Autoware map folder or zip (its `pointcloud_map/` tiles, and its
+  `map_projector_info.yaml` and `lanelet2_map.osm`).
+
+With a `LocalCartesian` projector, the map can be shown on OpenStreetMap and
+its Autoware export keeps that origin; an opened `lanelet2_map.osm` is kept in
+the export.
+
 ## Map quality
 
 After a run, **Check map quality** runs `graph_based_slam`'s map-quality

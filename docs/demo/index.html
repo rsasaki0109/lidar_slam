@@ -211,7 +211,7 @@
     <button id="hero-pick" class="primary" data-i18n="hero_pick">Choose a bag…</button>
     <button id="hero-demo" data-i18n="hero_demo">Try a demo drive</button>
   </div>
-  <div class="hint" data-i18n-html="hero_hint">.zip, a bag folder, .db3, .mcap or a ROS 1 .bag · <a href="#" id="hero-folder">choose a folder</a></div>
+  <div class="hint" data-i18n-html="hero_hint">.zip, a bag folder, .db3, .mcap or a ROS 1 .bag (or a saved map) · <a href="#" id="hero-folder">choose a folder</a></div>
 </section>
 
 <aside class="sidebar glass" aria-label="Steps">
@@ -223,11 +223,12 @@
         <p data-i18n="demo_note">A public Livox MID-360 drive, mapped right here.</p>
       </div>
       <div id="pane-bag" hidden>
-        <div class="dropzone" id="dropzone" data-i18n-html="dropzone"><b>Drop your rosbag2 here</b><br>its .zip, its folder, its .db3 / .mcap file, or a ROS 1 .bag</div>
+        <div class="dropzone" id="dropzone" data-i18n-html="dropzone"><b>Drop your rosbag2 here</b><br>its .zip, its folder, its .db3 / .mcap file, or a ROS 1 .bag — or a saved map to view</div>
         <div class="row">
-          <input type="file" id="bag-file" accept=".zip,.db3,.mcap,.bag" hidden><button id="bag-pick" data-i18n="pick_file">Choose file…</button>
+          <input type="file" id="bag-file" accept=".zip,.db3,.mcap,.bag,.pcd,.ply,.las,.tum,.txt,.yaml,.osm" multiple hidden><button id="bag-pick" data-i18n="pick_file">Choose file…</button>
           <input type="file" id="bag-dir" webkitdirectory hidden><button id="bag-pick-dir" data-i18n="pick_dir">Choose folder…</button>
         </div>
+        <div id="map-info" class="file-name" hidden></div>
         <label class="switch"><input type="checkbox" id="bag-auto" checked> <span data-i18n="auto_start">Make the map right after the check passes</span></label>
       </div>
     </section>
@@ -337,6 +338,7 @@ import { FORMATS, autowareMapFiles, encodeTum, voxelDownsample, zipFiles } from 
 import { LANGUAGES, doctorText, language, setLanguage, t } from './i18n.js';
 import { alignToGnss, lanelet2Osm, projectorInfoYaml, transformPoints } from './georef.js';
 import { tilesForBounds } from './osm_tiles.js';
+import { isMapUpload, openMapFiles } from './map_import.js';
 
 const MAX_POINTS = 3_000_000;
 const MAX_POSES = 40000;
@@ -608,6 +610,7 @@ function applyLanguage(lang) {
   if (phase === 'done') renderGeo();
   renderQuality();
   renderReport();
+  renderMapInfo();
   try { localStorage.setItem('lidarslam-demo-lang', language()); } catch (e) { /* private mode */ }
 }
 for (const code of Object.keys(LANGUAGES)) $(`lang-${code}`).onclick = () => applyLanguage(code);
@@ -779,8 +782,12 @@ $('tab-demo').onclick = () => { selectTab('demo'); closeHero(); };
 $('tab-bag').onclick = () => { selectTab('bag'); closeHero(); };
 $('bag-pick').onclick = () => $('bag-file').click();
 $('bag-pick-dir').onclick = () => $('bag-dir').click();
-const inspectFiles = (files) => {
+const inspectFiles = async (files) => {
   if (!files.length || running()) return;
+  if (await isMapUpload(files)) {
+    openMap([...files]);
+    return;
+  }
   doctorReport = null;
   autoStarted = false;
   sensorChosen = false;
@@ -1201,12 +1208,86 @@ $('quality-yaml').onclick = (e) => {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 };
 
+// ------------------------------------------------------------------------ opening a saved map ---
+// A map made earlier or elsewhere (map_import.js: PCD / PLY / LAS, a TUM trajectory, an Autoware
+// map folder or zip): drawn like a finished run, so the quality check, the OpenStreetMap view (with
+// a LocalCartesian map_projector_info.yaml) and the exports work on it.
+let loadedMap = null;
+async function openMap(files) {
+  closeHero();
+  selectTab('bag');
+  phase = 'inspecting';
+  $('start').disabled = true;
+  $('start').textContent = t('opening_map');
+  $('error').style.display = 'none';
+  let r;
+  try {
+    r = await openMapFiles(files);
+  } catch (e) {
+    r = { points: new Float32Array(0), skipped: [{ reason: e.message }] };
+  }
+  if (!r.points.length) {
+    phase = 'idle';
+    updateStart();
+    $('error').style.display = 'block';
+    const laz = r.skipped.some((s) => s.reason === 'laz');
+    lastError = { code: laz ? 'map_laz' : 'map_empty', params: { error: r.skipped.map((s) => `${s.name || ''} ${s.reason}`).join('; ') } };
+    renderError();
+    return;
+  }
+  const n = r.points.length / 3;
+  const stride = Math.ceil(n / MAX_POINTS);
+  for (let i = 0; i < n && pointCount < MAX_POINTS; i += stride) {
+    rawPositions.set(r.points.subarray(i * 3, i * 3 + 3), pointCount * 3);
+    positions.set(r.points.subarray(i * 3, i * 3 + 3), pointCount * 3);
+    pointSubmap[pointCount] = -1;
+    heightColor(r.points[i * 3 + 2], colors, pointCount * 3);
+    pointCount += 1;
+  }
+  markDirty(0, pointCount);
+  cloudGeometry.setDrawRange(0, pointCount);
+  if (r.trajectory) {
+    const m = Math.min(r.trajectory.times.length, MAX_POSES);
+    for (let i = 0; i < m; i++) {
+      const p = r.trajectory.positions.subarray(i * 3, i * 3 + 3);
+      rawTrack.set([p[0], p[1], p[2], 0, 0, 0, 1], i * 7);
+      trackTimes[i] = r.trajectory.times[i];
+      trackSubmap[i] = -1;
+      if (i) distance += Math.hypot(p[0] - rawTrack[i * 7 - 7], p[1] - rawTrack[i * 7 - 6], p[2] - rawTrack[i * 7 - 5]);
+      placeTrackPoint(i);
+    }
+    poseCount = m;
+    trackGeometry.attributes.position.needsUpdate = true;
+    trackGeometry.setDrawRange(0, poseCount);
+  }
+  loadedMap = { origin: r.origin, lanelet2: r.lanelet2, files: r.sources.length, total: n, stride };
+  Object.assign(stats, { scans: '–' });
+  renderStats();
+  $('map-info').hidden = false;
+  renderMapInfo();
+  phase = 'done';
+  updateStart();
+  $('export').hidden = false;
+  renderGeo();
+  fitView();
+}
+function renderMapInfo() {
+  if (!loadedMap) return;
+  const locale = language() === 'ja' ? 'ja-JP' : 'en-US';
+  $('map-info').textContent = t('map_opened', { n: loadedMap.total.toLocaleString(locale), files: loadedMap.files }) +
+    (loadedMap.stride > 1 ? ' ' + t('map_thinned', { k: loadedMap.stride }) : '') +
+    (loadedMap.lanelet2 ? ' ' + t('map_has_lanelet') : '');
+}
+
 // GNSS: the bag's NavSatFix messages. When the trajectory fits them (georef.js, as graph_based_slam
 // aligns to GNSS), every saved file is in the east-north frame of the first fix, and the Autoware
 // map gets that origin; otherwise the map keeps the odometry's frame and a local projector.
 const gnssFixes = [];
 let geoCache = null;
 function georef() {
+  if (loadedMap && loadedMap.origin) {  // an opened map already in its LocalCartesian frame
+    return { valid: true, fromFile: true, yaw: 0, tx: 0, ty: 0, origin: loadedMap.origin, rms: 0, pairs: 0 };
+  }
   if (!gnssFixes.length || phase !== 'done') return null;
   if (!geoCache) geoCache = alignToGnss(gnssFixes, trackTimes, trackPositions, poseCount);
   return geoCache;
@@ -1216,7 +1297,7 @@ function renderGeo() {
   $('export-geo').hidden = !g;
   $('osm-row').hidden = !(g && g.valid);
   if (!g) return;
-  $('export-geo').textContent = g.valid ?
+  $('export-geo').textContent = g.fromFile ? t('geo_from_file', { lat: g.origin.latitude.toFixed(6), lon: g.origin.longitude.toFixed(6) }) : g.valid ?
     t('geo_placed', { lat: g.origin.latitude.toFixed(6), lon: g.origin.longitude.toFixed(6), rms: g.rms.toFixed(2), n: g.pairs }) :
     t(`geo_${g.reason}`);
 }
@@ -1310,14 +1391,16 @@ $('export-save').onclick = () => {
     const n = (points.length / 3).toLocaleString(language() === 'ja' ? 'ja-JP' : 'en-US');
     try {
       if (key === 'autoware') {
-        const lanelet = lanelet2Osm(trackPath(placed), placed ? placed.origin : null);
+        // An opened map's own lanelet2 map is kept; otherwise one along the trajectory.
+        const lanelet = loadedMap && loadedMap.lanelet2 ? { xml: loadedMap.lanelet2, kept: true } :
+          lanelet2Osm(trackPath(placed), placed ? placed.origin : null);
         const files = autowareMapFiles(points, 20.0, {
           projectorInfo: projectorInfoYaml(placed ? placed.origin : null), lanelet2: lanelet.xml,
         });
         bytes = zipFiles(files, 'lidarslam_autoware_map');
         const tiles = files.filter((f) => /^pointcloud_map\/.*\.pcd$/.test(f.name)).length;
         $('export-note').textContent = t('autoware_note', { n, tiles }) +
-          (lanelet.xml ? ' ' + t('lanelet_note', { lanelets: lanelet.lanelets }) : '');
+          (lanelet.kept ? ' ' + t('lanelet_kept_note') : lanelet.xml ? ' ' + t('lanelet_note', { lanelets: lanelet.lanelets }) : '');
       } else {
         bytes = format.encode(points);
         $('export-note').textContent = t('points_saved', { n });
