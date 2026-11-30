@@ -31,6 +31,11 @@
   textarea { width: 100%; box-sizing: border-box; min-height: 110px; font: 12px/1.4 ui-monospace, monospace; background: transparent; color: var(--text); border: 1px solid var(--border); border-radius: 6px; }
   details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
   [hidden] { display: none !important; }
+  .dropzone { border: 2px dashed var(--border); border-radius: 8px; padding: 12px; text-align: center; color: var(--muted); font-size: 13px; margin: 6px 0; }
+  .dropzone b { color: var(--text); }
+  body.dragging .dropzone, .dropzone.over { border-color: var(--accent); color: var(--text); background: rgba(79, 195, 247, 0.08); }
+  #drop-overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(2, 119, 189, 0.18); border: 4px dashed var(--accent); font-size: 22px; font-weight: 700; color: var(--text); z-index: 10; pointer-events: none; }
+  body.dragging #drop-overlay { display: flex; }
   h1 { font-size: 17px; margin: 0 0 6px; }
   p { margin: 0 0 10px; color: var(--muted); }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
@@ -65,11 +70,13 @@
     <div class="row"><select id="dataset" aria-label="Recording"></select></div>
   </div>
   <div id="pane-bag" hidden>
-    <p>Choose a ROS 2 bag: its <b>.zip</b>, its folder, or its .db3/.mcap file. The doctor checks it first (as <code>lidarslam-map doctor</code> does); it is read on this device and never uploaded.</p>
+    <div class="dropzone" id="dropzone"><b>Drop your rosbag2 here</b><br>its .zip, its folder, or its .db3 / .mcap file</div>
+    <p>The doctor checks it first (as <code>lidarslam-map doctor</code> does), then SLAM maps it. It is read on this device and never uploaded.</p>
     <div class="row">
       <input type="file" id="bag-file" accept=".zip,.db3,.mcap" hidden><button id="bag-pick">Choose file…</button>
       <input type="file" id="bag-dir" webkitdirectory hidden><button id="bag-pick-dir">Choose folder…</button>
     </div>
+    <label><input type="checkbox" id="bag-auto" checked> Map right after the check when it passes</label>
     <div id="doctor" hidden>
       <details id="doctor-details" open>
       <summary><h2 style="display:inline">Doctor <span id="doctor-badge" class="badge"></span></h2></summary>
@@ -125,6 +132,7 @@
     <div class="row"><button id="export-save" class="primary">Download</button><span id="export-note" style="font-size:12px;color:var(--muted)"></span></div>
   </div>
 </div>
+<div id="drop-overlay">Drop the rosbag2 to map it</div>
 <div class="credit"><span id="credit-data">Data: Livox MID-360 public driving recording (<a href="https://zenodo.org/records/14841855">Zenodo 14841855</a>, CC BY 4.0), thinned. </span>Red: trajectory, green: loop closures. Drag to orbit, scroll to zoom.</div>
 
 <script type="module">
@@ -382,13 +390,55 @@ function updateStart() {
   $('start').textContent = source === 'demo' || ready ? 'Start' :
     doctorReport ? 'Fix the bag first' : 'Choose a bag first';
 }
+// ?source=bag opens on "Your rosbag2" (the docs home page embeds the page that way).
+if (new URLSearchParams(location.search).get('source') === 'bag') selectTab('bag');
 $('tab-demo').onclick = () => selectTab('demo');
 $('tab-bag').onclick = () => selectTab('bag');
 $('bag-pick').onclick = () => $('bag-file').click();
 $('bag-pick-dir').onclick = () => $('bag-dir').click();
-const inspectFiles = (files) => { if (files.length) { doctorReport = null; worker.postMessage({ type: 'inspect', files: [...files] }); } };
+const inspectFiles = (files) => {
+  if (!files.length || running()) return;
+  doctorReport = null;
+  autoStarted = false;
+  worker.postMessage({ type: 'inspect', files: [...files] });
+};
 $('bag-file').onchange = (e) => inspectFiles(e.target.files);
 $('bag-dir').onchange = (e) => inspectFiles(e.target.files);
+
+// Drag and drop anywhere: files, or a bag folder (its entries are read recursively).
+async function droppedFiles(dataTransfer) {
+  const entries = [...dataTransfer.items].map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (!entries.length) return [...dataTransfer.files];
+  const files = [];
+  const walk = async (entry) => {
+    if (entry.isFile) {
+      files.push(await new Promise((resolve, reject) => entry.file(resolve, reject)));
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      for (;;) {
+        const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+        if (!batch.length) break;
+        for (const e of batch) await walk(e);
+      }
+    }
+  };
+  for (const e of entries) await walk(e);
+  return files;
+}
+let dragDepth = 0;
+const running = () => ['Running…', 'Done'].includes($('start').textContent);
+window.addEventListener('dragenter', (e) => { e.preventDefault(); if (!running()) { dragDepth++; document.body.classList.add('dragging'); } });
+window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', async (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  document.body.classList.remove('dragging');
+  if (running()) return;
+  selectTab('bag');
+  inspectFiles(await droppedFiles(e.dataTransfer));
+});
+$('dropzone').onclick = () => $('bag-file').click();
 
 // RKO-LIO parameters for an uploaded bag: the demo's, with the IMU acceleration unit detected
 // (m/s^2 or g); the topics are the chosen ones and the frame is the LiDAR's (set on Start and by
@@ -445,7 +495,12 @@ function showDoctor(m) {
   } catch (e) { /* left for the user to fix; Start reports it */ }
   $('progress').value = 0;
   updateStart();
+  if (m.report.status === 'ready' && $('bag-auto').checked && !running() && !autoStarted) {
+    autoStarted = true;
+    $('start').click();
+  }
 }
+let autoStarted = false;
 const rediagnose = () => worker.postMessage({
   type: 'diagnose', lidarId: Number($('bag-lidar').value), imuId: Number($('bag-imu').value) });
 $('bag-lidar').onchange = rediagnose;

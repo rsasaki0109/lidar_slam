@@ -27,7 +27,10 @@
   and closes its loop. When the run ends, the map can be saved as PCD, PLY or LAS 1.2 (voxel
   filter selectable) and the trajectory as TUM (`docs/demo/map_export.js`). `web-demo.yml` checks
   the reader and doctor on generated sqlite3/MCAP/zip bags and the map files with numpy/laspy.
-- README and the Japanese quickstart open with a link to try the browser demo first.
+- The docs home page embeds the browser app on "Your rosbag2": drop a bag (`.zip`, folder, `.db3`
+  or `.mcap`) anywhere on it and it is checked and, when the doctor passes, mapped right away
+  (`demo/index.html?source=bag`; drag and drop and auto-start in the app).
+- README and the Japanese quickstart open with a link to try it in the browser first.
 - graph_based_slam: `publish_map_to_odom_tf` (default off) broadcasts TF map -> the odometry's
   frame at `map_to_odom_tf_rate` (20 Hz): the newest submap's optimized pose times the inverse of
   its odometry pose, identity until the first optimization. The live node also reads
