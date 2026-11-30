@@ -141,6 +141,15 @@ const UI = {
     en: 'graph_based_slam\'s map_quality_report on {n} points (0.1 m), judged by the indoor_construction profile.',
     ja: 'graph_based_slam の map_quality_report を {n} 点（0.1 m 間引き）で実行し、indoor_construction プロファイルで判定しました。',
   },
+  osm_show: { en: 'Show on OpenStreetMap', ja: 'OpenStreetMap の上に表示' },
+  osm_note: {
+    en: 'Loads map tiles of this area from openstreetmap.org (your bag stays on this device).',
+    ja: 'この付近の地図タイルを openstreetmap.org から読み込みます（bag はこの端末から出ません）。',
+  },
+  osm_credit: {
+    en: 'Map tiles <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>. ',
+    ja: '地図タイル <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>。',
+  },
   lanelet_note: { en: '+ lanelet2_map.osm ({lanelets} lanelets along the path)', ja: '＋ lanelet2_map.osm（走行経路に沿ったレーン {lanelets} 区間）' },
   geo_placed: {
     en: 'Placed on the globe from GNSS: origin {lat}, {lon} ({n} fixes, fit {rms} m). Files are saved east-north-up about that origin.',
