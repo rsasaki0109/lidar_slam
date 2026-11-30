@@ -162,6 +162,12 @@
   place, the heights there are split into levels (more than 2 m apart) and the nearest is
   compared: on Oxford Spires Christ Church all six sessions then went into one store at
   0.11-0.16 m, and NCLT is unchanged (preregistered check).
+- Map server: `python -m lidarslam serve STORE` shares a store over HTTP; `live --map-server URL
+  --store MIRROR` pulls the committed sessions into a local mirror, maps against them and pushes
+  the session back, which the server commits and exports. The bundle's cells around a position
+  are served for map loading. On NCLT, three robots through the server committed sessions
+  byte-identical to the same three sharing a store directory (preregistered check). No
+  authentication.
 - Long-term map store: several robots can update one store at the same time. Every change of
   `store.json` holds a lock and reads the list again (a commit used to replace the list its
   writer had read, dropping sessions committed since); a session committed meanwhile is recorded
