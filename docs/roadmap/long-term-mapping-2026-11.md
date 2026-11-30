@@ -2876,8 +2876,9 @@ On 0002 -> 0003 and 0016 -> 0017 the patches were then recovered within 0.03 m i
   0.176 m), so a 0.20 m move is below it.
 
 0007 (2012-03-31) is the chain's worst session for height (0.39 m); the tile-wise ICP brings its
-registration term to 0.176 m, against 0.05-0.08 m for the development pairs. Across the three
-checks the displacement is recovered to within 0.03 m in 31 of 36 patches, but what counts as
+registration term to 0.176 m, against 0.05-0.08 m for the development pairs. The three checks
+recovered 9, 9 and 10 of their 12 patches within 0.03 m (the method changing between them), but
+what counts as
 significant depends on how well the two sessions were mapped: a level of detection of 0.07-0.11 m
 for most pairs, about 0.23-0.26 m with a session that drifted. Run 3 (0000 -> 0019): median level
 of detection 0.098 m, 13.5% significant, 88 m³ of fill and 61 m³ of cut. Nothing was tuned after
