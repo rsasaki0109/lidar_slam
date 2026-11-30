@@ -1,5 +1,6 @@
 // Checks the browser app's text (docs/demo/i18n.js) is complete: every label the page uses
-// (data-i18n / data-i18n-html in docs/demo/index.html, t('...') calls) has English and Japanese,
+// (data-i18n / data-i18n-html in docs/demo/index.html, t('...') calls, the sensor presets of
+// docs/demo/sensor_presets.js) has English and Japanese,
 // and every finding code docs/demo/bag_doctor.js can report has plain-language text in both.
 //
 //   node web/i18n_check.mjs
@@ -9,6 +10,7 @@ import { doctorText, hasText, setLanguage } from '../docs/demo/i18n.js';
 const root = new URL('../docs/demo/', import.meta.url);
 const html = readFileSync(new URL('index.html', root), 'utf8');
 const doctor = readFileSync(new URL('bag_doctor.js', root), 'utf8');
+const presets = readFileSync(new URL('sensor_presets.js', root), 'utf8');
 const keys = new Set([
   ...[...html.matchAll(/data-i18n(?:-html)?="([\w-]+)"/g)].map((m) => m[1]),
   ...[...html.matchAll(/\bt\('([\w]+)'/g)].map((m) => m[1]),
@@ -16,6 +18,8 @@ const keys = new Set([
   'status_ready', 'status_ready_with_warnings', 'status_action_required',
   'fmt_pcd', 'fmt_ply', 'fmt_las', 'fmt_autoware', 'fmt_tum',
   'err_storage_full', 'err_no_storage', 'err_bad_cloud',
+  ...[...presets.matchAll(/\bid: '(\w+)'/g)].map((m) => `sensor_${m[1]}`),
+  'sensor_why_frame', 'sensor_why_fields',
 ]);
 const problems = [];
 for (const key of keys) {

@@ -31,8 +31,12 @@ unpacked into the browser's private storage first) and never uploaded.
    IMU frames, and whether the IMU reports accelerations in g. A bag that fails
    a check cannot be started; choose other topics if the bag has several.
 2. **SLAM.** The same odometry and backend as the demo, on the chosen topics.
-   Use fewer points per scan for speed; set the LiDAR/IMU extrinsics under
-   *Advanced* when the two frames differ. The whole 517 MB demo recording, as
+   Pick the **LiDAR model** (Livox MID-360, Ouster, Velodyne, Hesai, the NTU
+   VIRAL rig, or *Other*) instead of writing parameters: each preset is the
+   RKO-LIO settings of a `lidarslam/param/rko_lio_*.yaml` file, and the page
+   preselects it from the bag's frame ids and point fields. Use fewer points
+   per scan for speed; the parameters stay editable as JSON under *Advanced*
+   (set the LiDAR/IMU extrinsics there when the two frames differ). The whole 517 MB demo recording, as
    its zip, maps in about a minute.
 3. **Save the map.** When the run ends, download the map as **PCD**, **PLY**,
    **LAS 1.2** or an **Autoware map** (optionally voxel-filtered, 0.2 m by

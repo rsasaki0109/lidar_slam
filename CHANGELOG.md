@@ -4,6 +4,12 @@
 
 ### Added
 
+- Browser app: sensor presets. Step 2 has a **LiDAR model** menu (Livox MID-360, MID-360
+  handheld outdoors, Ouster, the NTU VIRAL rig, Velodyne, Hesai, Other) that fills the odometry
+  parameters from `lidarslam/param/rko_lio_*.yaml` (`docs/demo/sensor_presets.js`); the page
+  preselects it from the bag's frame ids and PointCloud2 fields and says why. The JSON stays
+  under *Advanced*. `web/sensor_presets_check.js` keeps the presets equal to the YAML files and
+  checks the guess; `rosbag2_reader_check.js --expect-sensor` checks it on the test bags.
 - Browser app redesign: a dark, map-first layout. Before anything is loaded a start card asks
   for one thing (choose or drop a rosbag2, or try a demo); then a top bar (data source,
   language, Documentation), a numbered sidebar (1 Data, 2 Check, 3 Make the map, 4 Save) that
