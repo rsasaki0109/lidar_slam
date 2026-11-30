@@ -2758,3 +2758,32 @@ The three at once took 520 s, one after another 984 s, on 4 cores. In order, 201
 2012-11-17 also traced their scans through the robots before them and removed 8% and 11% more;
 at once they did not see each other, so what one robot saw gone in another's fresh points is
 left for a later session.
+
+### Surface displacement between sessions (preregistered 2026-11-30, before the run)
+
+A store holds the same place mapped again and again; `python -m lidarslam store displacement
+STORE --from A --to B --out DIR` measures how far its surfaces moved between two sessions
+(`lidarslam/displacement.py`, M3C2): core points every 0.5 m on the surfaces of A (curvature at
+most 0.02 within 1 m, which leaves out foliage), the normal there, and the difference of the two
+sessions' mean positions along it in a 0.5 m cylinder. The sessions are re-aligned by one robust
+translation per 30 m tile first. Each displacement has a 95% level of detection (the points'
+spread in the cylinder plus 1.96 times the robust spread of all displacements, taken as the
+registration error); larger ones are significant, and on up-facing surfaces they add up to fill
+and cut volumes per 5 m cell. Written: `displacement.pcd`, `displacement.npz`, `summary.json`,
+`cells.csv`. The method's settings were chosen on 0001 -> 0002, which is not scored.
+
+- **Run** (`lifelong/displacement/displacement_check.py`, on store E's points):
+  1. 0016 (2012-11-16) -> 0017 (2012-11-17), one day apart, as recorded;
+  2. the same pair with 12 patches of 0017 moved: centres drawn (seed 0) among the surface cores
+     of run 1, at least 20 m apart, and every point of 0017 within 3 m of a centre moved along the
+     centre's normal by ±0.10, ±0.20 and ±0.50 m (two patches each). A patch's recovered
+     displacement is the median, over the cores within 1.5 m of its centre, of run 2's
+     displacement minus run 1's.
+  3. 0000 (2012-01-15) -> 0019 (2013-02-23), reported only.
+- **Rule:** displacement is **measured usefully** when all of the following hold:
+  - (a) in run 1, at most 10% of the core points are significant;
+  - (b) at least 10 of the 12 patches are recovered within 0.03 m of their shift;
+  - (c) in every patch moved by 0.20 m or more, at least 80% of the cores are significant.
+  Anything else does not hold, and the result is reported whatever it is.
+- **Reported alongside:** the median level of detection, the registration term, the share of
+  significant up-facing cores, run time, and run 3's volumes.
