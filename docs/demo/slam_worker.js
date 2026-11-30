@@ -186,7 +186,7 @@ function* bagEvents(lidarId, imuId, keepEvery, gnssId) {
       yield { kind: 'imu', sec: s.sec, nsec: s.nsec, values: new Float64Array(s.values) };
       continue;
     }
-    const c = Rosbag2.decodePointCloud2(m.data);
+    const c = Rosbag2.decodeCloud(lidar.type, m.data);
     if (c.isBigEndian) throw new Error('big-endian point clouds are not supported');
     const step = c.pointStep;
     const n = c.width * c.height;

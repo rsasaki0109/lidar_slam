@@ -64,14 +64,14 @@ async function storageSource(bag) {
   }
   const { source, name } = await storageSource(bag);
   const reader = Rosbag2.openStorage(source, name);
-  const lidar = reader.topics.find((t) => t.type === 'sensor_msgs/msg/PointCloud2');
+  const lidar = reader.topics.find((t) => Rosbag2.CLOUD_TYPES.includes(t.type));
   const imu = reader.topics.find((t) => t.type === 'sensor_msgs/msg/Imu');
   const report = { format: reader.format, topics: reader.topics };
   const doctor = BagDoctor.diagnose(reader, Rosbag2);
   report.doctor = { status: doctor.status, findings: doctor.findings, summary: doctor.summary };
   report.sensor = SensorPresets.guess(doctor.summary);
   for (const m of lidar ? reader.messages([lidar.id]) : []) {
-    const c = Rosbag2.decodePointCloud2(m.data);
+    const c = Rosbag2.decodeCloud(lidar.type, m.data);
     report.first_cloud = { sec: c.sec, nsec: c.nsec, frameId: c.frameId, width: c.width,
       height: c.height, pointStep: c.pointStep, fields: c.fields, bytes: c.data.length };
     break;
@@ -86,7 +86,7 @@ async function storageSource(bag) {
     let backwards = 0;
     for (const m of reader.messages([lidar.id, imu.id])) {
       if (m.topicId === lidar.id) {
-        const c = Rosbag2.decodePointCloud2(m.data);
+        const c = Rosbag2.decodeCloud(lidar.type, m.data);
         seen.lidar += 1;
         seen.points += c.width * c.height;
       } else {

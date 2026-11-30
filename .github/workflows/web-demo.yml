@@ -40,7 +40,7 @@ jobs:
           python3 -m pip install --break-system-packages numpy rosbags laspy scipy
           python3 web/make_test_bag.py docs/demo/clip_mid360_60s.lswc2.gz "${RUNNER_TEMP}/bags" \
             --gnss-reference web/demo_reference.tum
-          for bag in test_sqlite3 test_mcap test_sqlite3.zip; do
+          for bag in test_sqlite3 test_mcap test_sqlite3.zip test_livox; do
             node web/rosbag2_reader_check.js "${RUNNER_TEMP}/bags/${bag}" --iterate --expect-status ready \
               --expect-sensor livox_mid360 >/dev/null
           done
@@ -57,6 +57,7 @@ jobs:
           node web/i18n_check.mjs
           node web/sensor_presets_check.js
           node web/osm_tiles_check.mjs
+          node web/livox_custommsg_check.js "${RUNNER_TEMP}/bags"
 
       - name: Install the WebAssembly toolchain
         shell: bash
