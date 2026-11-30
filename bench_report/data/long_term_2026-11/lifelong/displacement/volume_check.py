@@ -81,13 +81,13 @@ def main() -> int:
                         'error_share_all': round((est_all - truth) / truth, 3),
                         'coverage': round(coverage(base, d, c), 3)})
     big = [p for p in patches if abs(p['height_m']) >= 0.30]
-    within = sum(abs(p['error_share']) <= 0.15 for p in big)
+    within = int(sum(abs(p['error_share']) <= 0.15 for p in big))
     report = {'pair': [a_id, b_id], 'patches': patches,
               'unaltered': {k: v for k, v in d.summarize(base).items() if k != 'cells'},
               'rule': {'patches_at_least_0_30m': len(big), 'within_15pct': within,
-                       'holds': within >= 5}}
+                       'holds': bool(within >= 5)}}
     with open(out, 'w') as f:
-        json.dump(report, f, indent=1)
+        json.dump(report, f, indent=1, default=float)
     print(json.dumps(report['rule']))
     return 0
 
