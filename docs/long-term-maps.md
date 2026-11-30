@@ -70,6 +70,26 @@ as `concurrent_with`. On NCLT, three robots added at once matched, within 0.002 
 consistency, the same three added one after another. The lock is a POSIX `flock` on the store
 directory, so the robots must share one file system (not a network share without locking).
 
+Robots on their own computers share a store through a map server:
+
+![Three robots sharing a store through the map server](assets/images/long_term_map_server_robots.gif)
+
+```bash
+python -m lidarslam serve STORE --host 0.0.0.0 --port 8770      # on the server
+
+python -m lidarslam live robot.bag --out run --store MIRROR \
+  --map-server http://SERVER:8770 \
+  --odometry-params ODOMETRY.yaml --backend-params BACKEND.yaml \
+  --relocalize-anywhere --detect-changes                          # on each robot
+```
+
+Each robot pulls the committed sessions it lacks into its mirror, maps the session against
+them, and pushes it back; the server commits it (with `concurrent_with`) and rebuilds the
+bundle. `GET /map/cells?x=&y=&r=` lists the bundle's 20 m cells around a position and
+`GET /map/pointcloud_map/<cell>.pcd` fetches one. The server has no authentication: serve it on
+a trusted network. On NCLT, three robots through the server committed sessions byte-identical to
+the same three sharing a store directory.
+
 ## Measure how far surfaces moved (experimental)
 
 ```bash

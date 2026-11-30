@@ -166,12 +166,15 @@ class Store:
             except FileExistsError:
                 number += 1
 
-    def commit(self, session_id: str, info: dict[str, Any] | None = None) -> dict[str, Any]:
-        """Lists a written session in store.json: from now on it is part of the map."""
+    def commit(self, session_id: str, info: dict[str, Any] | None = None,
+               seen: list[str] | None = None) -> dict[str, Any]:
+        """Lists a written session in store.json: from now on it is part of the map. ``seen``
+        are the sessions it was mapped against (by default those this handle has read); the
+        others committed by then are recorded as ``concurrent_with``."""
         directory = self.session_dir(session_id)
         if not (directory / 'submaps.bin').is_file():
             raise FileNotFoundError(f'{directory}: no submaps.bin')
-        seen = {entry['id'] for entry in self._index['sessions']}
+        seen = set(seen) if seen is not None else {entry['id'] for entry in self._index['sessions']}
         with self._locked():
             if any(entry['id'] == session_id for entry in self._index['sessions']):
                 raise ValueError(f'session {session_id} is already committed')

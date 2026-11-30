@@ -162,6 +162,12 @@
   place, the heights there are split into levels (more than 2 m apart) and the nearest is
   compared: on Oxford Spires Christ Church all six sessions then went into one store at
   0.11-0.16 m, and NCLT is unchanged (preregistered check).
+- Map server: `python -m lidarslam serve STORE` shares a store over HTTP; `live --map-server URL
+  --store MIRROR` pulls the committed sessions into a local mirror, maps against them and pushes
+  the session back, which the server commits and exports. The bundle's cells around a position
+  are served for map loading. On NCLT, three robots through the server committed sessions
+  byte-identical to the same three sharing a store directory (preregistered check). No
+  authentication.
 - Surface displacement (experimental): `python -m lidarslam store displacement STORE --from A
   --to B --out DIR` measures how far the surfaces moved between two sessions (M3C2 after
   tile-wise ICP), with a level of detection per point and fill and cut volumes. On NCLT the

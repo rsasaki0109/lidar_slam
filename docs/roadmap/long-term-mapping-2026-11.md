@@ -2759,6 +2759,48 @@ The three at once took 520 s, one after another 984 s, on 4 cores. In order, 201
 at once they did not see each other, so what one robot saw gone in another's fresh points is
 left for a later session.
 
+### A map server for several robots (preregistered 2026-11-29, before the run)
+
+A store's lock needs one file system. Robots on their own computers share a store through
+`python -m lidarslam serve STORE` instead (`lidarslam/map_server.py`): each robot keeps a mirror
+of the store, pulls the committed sessions it lacks, maps a live session into the mirror as
+before (relocalizing, fitting heights and tracing changes against what it pulled), and pushes
+the new session (`live --map-server URL --store MIRROR`). The server is the only writer: it
+commits the pushed session under the lock with the sessions committed since the robot pulled as
+`concurrent_with`, and rebuilds the Autoware bundle, whose 20 m cells robots fetch around a
+position (`GET /map/cells?x=&y=&r=`).
+
+- **Run** (`lifelong/map_server/map_server_run.sh`): the server serves store E cut after its
+  first 15 sessions; robots 2012-11-04, 2012-11-16 and 2012-11-17, each with its own mirror,
+  start at the same time on the same machine. Same bags and options as the previous check.
+- **Rule:** the map server **serves several robots** when all of the following hold:
+  - (a) all three robots anchor and their sessions are committed on the server (18 listed), each
+    with `concurrent_with` naming exactly the robots committed before it;
+  - (b) the server rebuilds the bundle with all 18 sessions, and serves cells around a position;
+  - (c) each robot's height consistency on the served store is within 0.01 m of the same robot's
+    in the concurrent store of the previous check (`lifelong/multi_robot/`).
+  Anything else does not hold, and the result is reported whatever it is.
+- **Reported alongside:** whether each robot's `submaps.bin` is byte-identical to the previous
+  check's, the data each robot pulled, anchor times, wall time and peak memory.
+
+**Result (2026-11-29): holds.** `lifelong/map_server/` (`robots.jsonl`, `served_store.json`,
+`server_events.log`, `map.json`, `cells_origin.json`, `consistency_served.jsonl`).
+
+- (a) All three robots anchored (3.5, 3.6 and 25.4 s after their start) and were committed on
+  the server, in the order they finished: 2012-11-17 as 0015, 2012-11-04 as 0016
+  (`concurrent_with: [0015]`) and 2012-11-16 as 0017 (`[0015, 0016]`). Each robot had committed
+  its session as 0015 in its own mirror; the server gave the ids.
+- (b) The server rebuilt the bundle after the pushes and ended with all 18 sessions (171 cells of
+  20 m). The bundle with 17 sessions was dropped: the list had changed while it was built. 30
+  cells lie within 50 m of the origin.
+- (c) Each robot's height consistency on the served store equals the concurrent store's (0.047,
+  0.116 and 0.104 m; difference 0.000 m), and each robot's `submaps.bin` is byte-identical to the
+  previous check's.
+
+Each robot pulled the 15 sessions (3.7-4.2 GB with its own session) over HTTP on the same
+machine, mapped and pushed in 344-448 s, at a peak of 3.7-4.3 GiB. A robot's mirror holds whole
+sessions; pulling only what the robot needs near its path is not done.
+
 ### Surface displacement between sessions (preregistered 2026-11-30, before the run)
 
 A store holds the same place mapped again and again; `python -m lidarslam store displacement

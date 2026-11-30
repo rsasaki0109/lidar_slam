@@ -123,6 +123,9 @@ def main(argv: list[str] | None = None) -> int:
                       help='with --realtime: playback speed (2 = twice the sensor rate)')
     live.add_argument('--store', metavar='STORE',
                       help='add the session to this long-term map store (created when missing)')
+    live.add_argument('--map-server', metavar='URL',
+                      help='with --store: a map server (lidarslam serve); the store is a local '
+                           'mirror, pulled before the session and the session pushed after')
     startup = live.add_mutually_exclusive_group()
     startup.add_argument('--initial-pose', nargs=7, type=float,
                          metavar=('X', 'Y', 'Z', 'QX', 'QY', 'QZ', 'QW'),
@@ -165,6 +168,13 @@ def main(argv: list[str] | None = None) -> int:
                             'file the map editor opens (--out); displacement: how far the surfaces '
                             'moved from one session to another (--from, --to, --out)')
     store.add_argument('store', help='map store directory')
+    serve = sub.add_parser('serve', help='map server: share a long-term map store over HTTP '
+                                         'with several robots (no authentication)')
+    serve.add_argument('store', help='map store directory')
+    serve.add_argument('--host', default='127.0.0.1', help='address to bind (default 127.0.0.1)')
+    serve.add_argument('--port', type=int, default=8770)
+    serve.add_argument('--no-export', dest='export', action='store_false',
+                       help='do not rebuild the Autoware bundle after each pushed session')
     mcp = sub.add_parser('mcp', help='MCP server (stdio) for an agent to review a map store')
     mcp.add_argument('store', help='map store directory')
     mcp.add_argument('--author', default='agent:claude', help="'agent:<name>' (default)")
@@ -278,19 +288,24 @@ def main(argv: list[str] | None = None) -> int:
         from lidarslam.params import apply_overrides
         backend_params = apply_overrides(
             backend_module.load_parameters(*args.backend_params), args.param)
-        summary = live_module.replay(args.log, load_odometry_parameters(args.odometry_params),
-                                     backend_params, args.out, realtime=args.realtime,
-                                     speed=args.speed, store=args.store, initial_pose=args.initial_pose,
-                                     relocalize_anywhere=args.relocalize_anywhere,
-                                     track_store=args.track_store,
-                                     track_shared_surfaces=args.track_shared_surfaces,
-                                     detect_changes=args.detect_changes,
-                                     filter_new_points=args.filter_new_points,
-                                     start_near_first_submap=args.start_near_first_submap,
-                                     refine_visibility=args.refine_visibility,
-                                     max_height_drift=args.max_height_drift,
-                                     correct_tilt=args.correct_tilt,
-                                     height_profile=args.height_profile)
+        def run(store):
+            return live_module.replay(
+                args.log, load_odometry_parameters(args.odometry_params), backend_params, args.out,
+                realtime=args.realtime, speed=args.speed, store=store,
+                initial_pose=args.initial_pose, relocalize_anywhere=args.relocalize_anywhere,
+                track_store=args.track_store, track_shared_surfaces=args.track_shared_surfaces,
+                detect_changes=args.detect_changes, filter_new_points=args.filter_new_points,
+                start_near_first_submap=args.start_near_first_submap,
+                refine_visibility=args.refine_visibility, max_height_drift=args.max_height_drift,
+                correct_tilt=args.correct_tilt, height_profile=args.height_profile)
+
+        if args.map_server:
+            if not args.store:
+                parser.error('--map-server needs --store (the local mirror)')
+            from lidarslam.map_server import live_session
+            summary = live_session(args.map_server, args.store, run)
+        else:
+            summary = run(args.store)
         print(json.dumps(summary, indent=2))
     elif args.command == 'colmap':
         from lidarslam.gsplat_export import export
@@ -307,6 +322,15 @@ def main(argv: list[str] | None = None) -> int:
             report['depth_priors'] = summary.depth_priors
             report['depth_coverage'] = round(summary.depth_coverage, 4)
         print(json.dumps(report, indent=2))
+    elif args.command == 'serve':
+        from lidarslam.map_server import MapServer
+        server = MapServer(args.store, args.host, args.port, export=args.export,
+                           log=lambda message: print(message, flush=True))
+        print(f'serving {args.store} on http://{args.host}:{server.port}', flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            server.shutdown()
     elif args.command == 'mcp':
         from lidarslam.mcp_server import build_server
         build_server(args.store, args.author, args.propose_only, args.min_voxels).run('stdio')
