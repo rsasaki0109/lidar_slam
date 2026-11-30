@@ -2865,3 +2865,21 @@ On 0002 -> 0003 and 0016 -> 0017 the patches were then recovered within 0.03 m i
   the unaltered pair; (b) at least 10 of the 12 patches recovered within 0.03 m; (c) in every
   patch moved by 0.20 m or more, at least 80% of the cores significant. Anything else does not
   hold, and the result is reported whatever it is.
+
+**Result (2026-11-30): does not hold.** `lifelong/displacement/check3.json`.
+
+- (a) holds: 6.5% of the 27,081 core points of 0006 -> 0007 are significant.
+- (b) holds: 10 of 12 patches within 0.03 m. The two others: a +0.20 m patch with 8 cores came
+  out as +0.124 m, and a +0.50 m patch as +0.102 m.
+- (c) fails: only 2 of the 8 patches moved by 0.20 m or more are significant in at least 80% of
+  their cores. The median level of detection of this pair is 0.230 m (registration term
+  0.176 m), so a 0.20 m move is below it.
+
+0007 (2012-03-31) is the chain's worst session for height (0.39 m); the tile-wise ICP brings its
+registration term to 0.176 m, against 0.05-0.08 m for the development pairs. Across the three
+checks the displacement is recovered to within 0.03 m in 31 of 36 patches, but what counts as
+significant depends on how well the two sessions were mapped: a level of detection of 0.07-0.11 m
+for most pairs, about 0.23-0.26 m with a session that drifted. Run 3 (0000 -> 0019): median level
+of detection 0.098 m, 13.5% significant, 88 m³ of fill and 61 m³ of cut. Nothing was tuned after
+the run, and the method is left as it is: `summary.json` reports each run's level of detection,
+which is what a user needs to read its result.
