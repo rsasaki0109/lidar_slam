@@ -3154,3 +3154,23 @@ session committed without a store transform (never anchored) is now not scored.
   factor 0.5 is at least 10% below that with 0; (c) no session's horizontal RMSE rises by more
   than 0.10 m from 0 to 0.5. Anything else does not hold, and the result is reported whatever it
   is, with the factor 1.
+
+**Result (2026-11-30): does not hold, on (b).** `lifelong/accuracy/holdout_profile2.json`. All
+five were anchored and committed ((a) holds) and no session got worse by more than 0.10 m ((c)
+holds: the largest rise is 0.021 m, 2012-02-12). The median horizontal RMSE fell from 0.838 m
+with no profile to 0.764 m with the halfway one, an 8.8% drop, short of the 10% asked for.
+
+| session | none (m) | halfway (m) | full (m) |
+|---|---|---|---|
+| 2012-01-08 | 0.838 | 0.764 | 0.807 |
+| 2012-02-04 | 0.586 | 0.544 | 0.701 |
+| 2012-02-12 | 3.307 | 3.328 | 3.369 |
+| 2012-02-19 | 2.339 | 2.205 | 2.101 |
+| 2013-04-05 | 0.610 | 0.576 | 0.610 |
+
+The halfway profile lowered the error of four sessions of five and was never worse than the full
+one by more than 0.10 m; the full profile raised 2012-02-04 by 0.115 m, as it raised 2012-11-04
+in the store. Two sessions (2012-02-12, 2012-02-19) stay at 2-3 m whatever the factor: they
+anchored, but at least part of them was placed metres off, which a profile fitted by small
+point-to-plane steps cannot pull back. The halfway profile is a consistent small gain, not the
+10% the rule asked for; it is not adopted on this result.
