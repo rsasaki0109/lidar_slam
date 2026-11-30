@@ -2945,3 +2945,25 @@ plane (within 30%). This checks them on real data.
   reported whatever it is.
 - **Reported alongside:** the ±0.15 m patches, each patch's coverage, and the volumes with every
   displacement counted (significant or not), as an alternative.
+
+**Result (2026-11-30): does not hold.** `lifelong/displacement/volume.json`. 3 of the 6 patches
+moved by 0.30 m or more are within 15%; every patch is estimated short.
+
+| Height | True | Estimated | Error | Coverage |
+| --- | --- | --- | --- | --- |
+| +0.15 m | 5.4 m³ | 4.37 m³ | -19% | 92% |
+| -0.15 m | -5.4 m³ | -4.35 m³ | -19% | 83% |
+| +0.30 m | 10.8 m³ | 9.50 m³ | -12% | 97% |
+| -0.30 m | -10.8 m³ | -9.62 m³ | -11% | 98% |
+| +0.50 m | 18.0 m³ | 13.72 m³ | -24% | 86% |
+| -0.50 m | -18.0 m³ | -15.67 m³ | -13% | 98% |
+| +1.00 m | 36.0 m³ | 26.55 m³ | -26% | 88% |
+| -1.00 m | -36.0 m³ | -18.76 m³ | -48% | 82% |
+
+The shortfall follows the coverage, the share of the square's 0.5 m plan squares that have an
+up-facing core: 11-13% short at 97-98%, 24-48% short at 82-88%. The method counts only squares
+with a core, so a square it does not see adds nothing. Even fully covered, about a tenth is
+missing (the edges of the square, and ground within the square more than 0.5 m from the centre's
+height, which the injection did not move). Counting every displacement, significant or not,
+changes the estimates by at most 1 m³. This pair's median level of detection is 0.054 m.
+Nothing was tuned after the run.
