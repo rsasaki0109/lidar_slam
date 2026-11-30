@@ -129,6 +129,7 @@
   .hero .actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
   .hero .actions button { padding: 12px 20px; font-size: 14.5px; }
   .hero .hint { margin-top: 18px; font-size: 12px; color: var(--faint); }
+  .geo-note { font-size: 12px; margin: 2px 0 10px; }
   .sensor-why { font-size: 11px; color: var(--faint); font-weight: 400; min-height: 1em; }
   .hero .hint a { color: var(--muted); }
   .hero-drop { margin: 0 auto 22px; width: 84px; height: 84px; border-radius: 22px; display: grid; place-items: center; background: rgba(56, 209, 255, 0.08); border: 1.5px dashed rgba(56, 209, 255, 0.45); }
@@ -270,6 +271,7 @@
           <option value="0" data-i18n="voxel_none">None</option><option value="0.1">0.1 m</option>
           <option value="0.2" selected>0.2 m</option><option value="0.5">0.5 m</option></select></label>
       </div>
+      <div id="export-geo" class="muted geo-note" hidden></div>
       <div class="row"><button id="export-save" class="primary wide" data-i18n="download">Download</button></div>
       <div id="export-note" class="muted" style="font-size:12px"></div>
     </section>
@@ -296,6 +298,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FORMATS, autowareMapFiles, encodeTum, voxelDownsample, zipFiles } from './map_export.js';
 import { LANGUAGES, doctorText, language, setLanguage, t } from './i18n.js';
+import { alignToGnss, lanelet2Osm, projectorInfoYaml, transformPoints } from './georef.js';
 
 const MAX_POINTS = 3_000_000;
 const MAX_POSES = 40000;
@@ -525,6 +528,7 @@ function applyLanguage(lang) {
   renderDoctor();
   renderError();
   renderSensorWhy();
+  if (phase === 'done') renderGeo();
   try { localStorage.setItem('lidarslam-demo-lang', language()); } catch (e) { /* private mode */ }
 }
 for (const code of Object.keys(LANGUAGES)) $(`lang-${code}`).onclick = () => applyLanguage(code);
@@ -557,6 +561,8 @@ worker.onmessage = (event) => {
       speed: m.dataSeconds * 1000 / Math.max(m.computeMs + m.backendMs, 1), submaps: m.submaps,
     });
     renderStats();
+  } else if (m.type === 'gnss') {
+    gnssFixes.push(m.fix);
   } else if (m.type === 'graph') {
     applyGraph(m);
   } else if (m.type === 'done') {
@@ -565,6 +571,7 @@ worker.onmessage = (event) => {
     phase = 'done';
     updateStart();
     $('export').hidden = false;
+    renderGeo();
     $('export').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   } else if (m.type === 'inspecting') {
     $('doctor').hidden = true;
@@ -829,6 +836,7 @@ $('start').onclick = () => {
     start = {
       type: 'start', source: 'bag', params, lidarId: doctorReport.lidar.id,
       imuId: doctorReport.imu.id, keepEvery: Number($('bag-keep').value),
+      gnssId: doctorReport.gnss ? doctorReport.gnss.id : undefined,
     };
   }
   for (const id of ['start', 'dataset', 'loops', 'tab-demo', 'tab-bag', 'bag-pick', 'bag-pick-dir', 'bag-lidar', 'bag-imu', 'bag-keep', 'bag-sensor']) $(id).disabled = true;
@@ -850,9 +858,36 @@ for (const key of Object.keys(FORMATS)) {
   $('export-format').add(option);
 }
 $('export-format').onchange = () => { $('export-voxel').disabled = !!FORMATS[$('export-format').value].trajectory; };
+// GNSS: the bag's NavSatFix messages. When the trajectory fits them (georef.js, as graph_based_slam
+// aligns to GNSS), every saved file is in the east-north frame of the first fix, and the Autoware
+// map gets that origin; otherwise the map keeps the odometry's frame and a local projector.
+const gnssFixes = [];
+let geoCache = null;
+function georef() {
+  if (!gnssFixes.length || phase !== 'done') return null;
+  if (!geoCache) geoCache = alignToGnss(gnssFixes, trackTimes, trackPositions, poseCount);
+  return geoCache;
+}
+function renderGeo() {
+  const g = georef();
+  $('export-geo').hidden = !g;
+  if (!g) return;
+  $('export-geo').textContent = g.valid ?
+    t('geo_placed', { lat: g.origin.latitude.toFixed(6), lon: g.origin.longitude.toFixed(6), rms: g.rms.toFixed(2), n: g.pairs }) :
+    t(`geo_${g.reason}`);
+}
+// The trajectory as a path [[x, y, z], ...], in the saved frame.
+function trackPath(g) {
+  const p = g && g.valid ? transformPoints(trackPositions.subarray(0, poseCount * 3), g) : trackPositions.subarray(0, poseCount * 3);
+  const out = [];
+  for (let i = 0; i < poseCount; i++) out.push([p[i * 3], p[i * 3 + 1], p[i * 3 + 2]]);
+  return out;
+}
 $('export-save').onclick = () => {
   const key = $('export-format').value;
   const format = FORMATS[key];
+  const geo = georef();
+  const placed = geo && geo.valid ? geo : null;
   let bytes;
   if (format.trajectory) {
     // The trajectory as drawn: every odometry pose moved by its submap's correction.
@@ -866,18 +901,28 @@ $('export-save').onclick = () => {
         q.premultiply(new THREE.Quaternion().setFromRotationMatrix(
           new THREE.Matrix4().set(c[0], c[1], c[2], 0, c[4], c[5], c[6], 0, c[8], c[9], c[10], 0, 0, 0, 0, 1)));
       }
+      if (placed) q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), placed.yaw));
       poses.set([q.x, q.y, q.z, q.w], i * 7 + 3);
+    }
+    if (placed) {
+      const moved = transformPoints(trackPositions.subarray(0, poseCount * 3), placed);
+      for (let i = 0; i < poseCount; i++) poses.set(moved.subarray(i * 3, i * 3 + 3), i * 7);
     }
     bytes = encodeTum(trackTimes.subarray(0, poseCount), poses);
   } else {
-    const points = voxelDownsample(positions.subarray(0, pointCount * 3), Number($('export-voxel').value));
+    const drawn = positions.subarray(0, pointCount * 3);
+    const points = voxelDownsample(placed ? transformPoints(drawn, placed) : drawn, Number($('export-voxel').value));
     const n = (points.length / 3).toLocaleString(language() === 'ja' ? 'ja-JP' : 'en-US');
     try {
       if (key === 'autoware') {
-        const files = autowareMapFiles(points);
+        const lanelet = lanelet2Osm(trackPath(placed), placed ? placed.origin : null);
+        const files = autowareMapFiles(points, 20.0, {
+          projectorInfo: projectorInfoYaml(placed ? placed.origin : null), lanelet2: lanelet.xml,
+        });
         bytes = zipFiles(files, 'lidarslam_autoware_map');
         const tiles = files.filter((f) => /^pointcloud_map\/.*\.pcd$/.test(f.name)).length;
-        $('export-note').textContent = t('autoware_note', { n, tiles });
+        $('export-note').textContent = t('autoware_note', { n, tiles }) +
+          (lanelet.xml ? ' ' + t('lanelet_note', { lanelets: lanelet.lanelets }) : '');
       } else {
         bytes = format.encode(points);
         $('export-note').textContent = t('points_saved', { n });

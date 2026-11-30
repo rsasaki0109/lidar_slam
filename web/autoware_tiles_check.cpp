@@ -5,11 +5,13 @@
 //
 //   g++ -std=c++17 -Igraph_based_slam/include web/autoware_tiles_check.cpp -o tiles
 //   ./tiles points.f32 > metadata.yaml 2> cells.txt   (float32 x y z, non-finite points dropped)
+//   ./tiles --projector LAT LON > map_projector_info.yaml   (projectorInfoYaml with a GNSS origin)
 #include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -17,6 +19,10 @@
 
 int main(int argc, char ** argv)
 {
+  if (argc == 4 && std::string(argv[1]) == "--projector") {
+    std::cout << graphslam::map_saver::projectorInfoYaml(true, std::stod(argv[2]), std::stod(argv[3]));
+    return 0;
+  }
   if (argc != 2) {
     std::cerr << "usage: autoware_tiles_check points.f32\n";
     return 2;

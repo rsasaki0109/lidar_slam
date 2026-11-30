@@ -16,26 +16,32 @@ holds what it is built from:
 | `slam_pipeline_main.cpp` | native replay through both modules' C APIs; writes `demo_backend_reference.tum` |
 | `make_loop_clip.sh` | downloads the recording (cached) and writes the 4-minute loop clip the docs build serves |
 | `rosbag2_reader_check.js` | reads a rosbag2 (`.zip`, `.db3`, `.mcap` or directory) with the page's reader and doctor in Node.js |
-| `make_test_bag.py` | writes small sqlite3, MCAP, zipped and no-point-time test bags from the demo clip for that check |
+| `make_test_bag.py` | writes small sqlite3, MCAP, zipped and no-point-time test bags from the demo clip for that check, and (`--gnss-reference`) a bag with a synthetic NavSatFix |
 | `map_export_check.mjs`, `map_export_verify.py` | write map files with the page's encoders and read them back with numpy and laspy |
 | `autoware_tiles_check.cpp` | graph_based_slam's tiling (`map_saver.hpp`) of a cloud, to compare with the page's Autoware map |
+| `georef_check.mjs`, `georef_verify.py` | GNSS placement of the map (`docs/demo/georef.js`) on the GNSS test bag; map_projector_info.yaml against `map_saver.hpp`, lanelet2 against `simple_lanelet2_generator.py`'s validation |
+| `sensor_presets_check.js` | the sensor presets equal their `lidarslam/param/rko_lio_*.yaml` files; the sensor guess |
 | `i18n_check.mjs` | every label and doctor finding of the page has English and Japanese text (`docs/demo/i18n.js`) |
 
 The page's own scripts under `docs/demo/`: `slam_worker.js` (runs both modules), `rosbag2_reader.js`
 (zip, SQLite and MCAP readers and the CDR decoding of Imu and PointCloud2, no library; zstd MCAP
 chunks load [fzstd](https://github.com/101arrowz/fzstd) from jsDelivr), `bag_doctor.js` (the checks
-of `lidarslam-map doctor`) and `map_export.js` (PCD, PLY, LAS 1.2 and TUM writers).
+of `lidarslam-map doctor`), `map_export.js` (PCD, PLY, LAS 1.2 and TUM writers, the Autoware map),
+`georef.js` (GNSS placement, map_projector_info.yaml, lanelet2) and `sensor_presets.js`.
 
 ## Rosbag2 input, doctor and map files
 
 ```bash
-pip install numpy rosbags laspy
-python3 web/make_test_bag.py docs/demo/clip_mid360_60s.lswc2.gz /tmp/bags
+pip install numpy rosbags laspy scipy
+python3 web/make_test_bag.py docs/demo/clip_mid360_60s.lswc2.gz /tmp/bags --gnss-reference web/demo_reference.tum
 node web/rosbag2_reader_check.js /tmp/bags/test_sqlite3.zip --iterate --expect-status ready
 node web/rosbag2_reader_check.js /tmp/bags/test_no_point_time --expect-status action_required
 node web/map_export_check.mjs /tmp/export
 g++ -std=c++17 -Igraph_based_slam/include web/autoware_tiles_check.cpp -o /tmp/tiles
 python3 web/map_export_verify.py /tmp/export --tiles /tmp/tiles
+node web/georef_check.mjs /tmp/bags/test_gnss web/demo_reference.tum /tmp/georef
+python3 web/georef_verify.py /tmp/georef --tiles /tmp/tiles
+node web/sensor_presets_check.js
 node web/i18n_check.mjs
 ```
 

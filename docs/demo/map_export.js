@@ -139,9 +139,10 @@ export const FORMATS = {
 // The pointcloud map graph_based_slam writes on /map_save (map_saver.hpp, map_export.cpp): the
 // map split into grid cells of gridSize metres, pointcloud_map/<x>_<y>.pcd named by each cell's
 // truncated lower-left corner, pointcloud_map/pointcloud_map_metadata.yaml listing them (cells in
-// grid-index order), map_projector_info.yaml (a local projector: the browser has no GNSS origin)
-// and map.pcd, the whole map. Autoware's pointcloud_map_loader reads the directory.
-export function autowareMapFiles(points, gridSize = 20.0) {
+// grid-index order), map_projector_info.yaml (extra.projectorInfo, from georef.js: LocalCartesian
+// about the bag's GNSS origin, else a local projector), map.pcd, the whole map, and
+// lanelet2_map.osm when extra.lanelet2 is given. Autoware's map loaders read the directory.
+export function autowareMapFiles(points, gridSize = 20.0, extra = {}) {
   const p = finitePoints(points);
   const n = p.length / 3;
   const files = [];
@@ -176,8 +177,9 @@ export function autowareMapFiles(points, gridSize = 20.0) {
     }
   }
   files.push({ name: 'pointcloud_map/pointcloud_map_metadata.yaml', bytes: new TextEncoder().encode(meta.join('\n') + '\n') });
-  files.push({ name: 'map_projector_info.yaml', bytes: new TextEncoder().encode('projector_type: Local\n') });
+  files.push({ name: 'map_projector_info.yaml', bytes: new TextEncoder().encode(extra.projectorInfo || 'projector_type: Local\n') });
   files.push({ name: 'map.pcd', bytes: encodePcd(p) });
+  if (extra.lanelet2) files.push({ name: 'lanelet2_map.osm', bytes: new TextEncoder().encode(extra.lanelet2) });
   return files;
 }
 

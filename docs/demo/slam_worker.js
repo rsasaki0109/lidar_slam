@@ -161,13 +161,19 @@ function diagnoseBag(lidarId, imuId) {
   });
 }
 
-// The events of the chosen topics in bag order: { kind: 'imu', sec, nsec, values } and
+// The events of the chosen topics in bag order: { kind: 'imu', sec, nsec, values },
 // { kind: 'cloud', sec, nsec, width, height, pointStep, data, fieldsJson }, keeping every
-// keepEvery-th point of each cloud.
-function* bagEvents(lidarId, imuId, keepEvery) {
+// keepEvery-th point of each cloud, and { kind: 'gnss', fix } of the GNSS topic if there is one.
+function* bagEvents(lidarId, imuId, keepEvery, gnssId) {
   const lidar = bag.reader.topics.find((t) => t.id === lidarId);
   yield { kind: 'header', nScans: lidar && lidar.count ? lidar.count : 0 };
-  for (const m of bag.reader.messages([lidarId, imuId])) {
+  const ids = gnssId !== undefined && gnssId !== null ? [lidarId, imuId, gnssId] : [lidarId, imuId];
+  for (const m of bag.reader.messages(ids)) {
+    if (m.topicId === gnssId) {
+      const f = Rosbag2.decodeNavSatFix(m.data);
+      yield { kind: 'gnss', fix: { t: f.sec + f.nsec * 1e-9, status: f.status, latitude: f.latitude, longitude: f.longitude, altitude: f.altitude } };
+      continue;
+    }
     if (m.topicId === imuId) {
       const s = Rosbag2.decodeImu(m.data);
       yield { kind: 'imu', sec: s.sec, nsec: s.nsec, values: new Float64Array(s.values) };
@@ -294,11 +300,15 @@ async function run(msg) {
 
   let dataPtr = 0;
   let dataCap = 0;
-  const events = fromBag ? bagEvents(msg.lidarId, msg.imuId, msg.keepEvery || 1) : clipEvents(buffer);
+  const events = fromBag ? bagEvents(msg.lidarId, msg.imuId, msg.keepEvery || 1, msg.gnssId) : clipEvents(buffer);
   for (const ev of events) {
     if (ev.kind === 'header') {
       nScans = ev.nScans;
       self.postMessage({ type: 'header', nScans });
+      continue;
+    }
+    if (ev.kind === 'gnss') {
+      self.postMessage({ type: 'gnss', fix: ev.fix });
       continue;
     }
     if (ev.kind === 'imu') {

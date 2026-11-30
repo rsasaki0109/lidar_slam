@@ -5,13 +5,18 @@
 // values behind them (params), from which the page writes its plain-language text in each language
 // (i18n.js).
 //
-//   BagDoctor.diagnose(reader, Rosbag2) -> { status, findings, lidar, imu, summary }
+//   BagDoctor.diagnose(reader, Rosbag2) -> { status, findings, lidar, imu, gnss, summary }
+//
+// A sensor_msgs/msg/NavSatFix topic is optional: with a usable fix the page places the map on the
+// globe (georef.js) and the Autoware map gets a LocalCartesian origin.
 /* exported BagDoctor */
 'use strict';
 
 const BagDoctor = (() => {
   const POINTCLOUD2 = 'sensor_msgs/msg/PointCloud2';
   const IMU = 'sensor_msgs/msg/Imu';
+  const NAVSATFIX = 'sensor_msgs/msg/NavSatFix';
+  const SAMPLE_FIXES = 50;
   const TIME_FIELDS = ['t', 'timestamp', 'time', 'stamps', 'offset_time'];
   const TIME_TYPES = { 6: 'UINT32', 7: 'FLOAT32', 8: 'FLOAT64' };
   const FLOAT32 = 7;
@@ -62,8 +67,10 @@ const BagDoctor = (() => {
         { topic: imu.name, count: imu.count, choices: imus.length }));
     }
 
-    const summary = { lidarTopic: lidar && lidar.name, imuTopic: imu && imu.name };
-    if (!lidar || !imu) return finish(findings, lidar, imu, summary);
+    const gnss = (choice.gnssId !== undefined && topics.find((t) => t.id === choice.gnssId)) || best(topics, NAVSATFIX);
+    const summary = { lidarTopic: lidar && lidar.name, imuTopic: imu && imu.name, gnssTopic: gnss && gnss.name };
+    if (gnss) checkGnss(reader, Rosbag2, gnss, findings, summary);
+    if (!lidar || !imu) return finish(findings, lidar, imu, summary, gnss);
 
     // A sample from the start of the bag: the first clouds and IMU samples.
     const cloudStamps = [];
@@ -103,7 +110,7 @@ const BagDoctor = (() => {
         `The ${!firstCloud ? 'LiDAR' : 'IMU'} messages could not be read` + (decodeError ? `: ${decodeError}` : '.'),
         'Check the bag with `ros2 bag info`; re-record or repair it, then try again.',
         { which: !firstCloud ? 'lidar' : 'imu', error: decodeError || '' }));
-      return finish(findings, lidar, imu, summary);
+      return finish(findings, lidar, imu, summary, gnss);
     }
 
     // The PointCloud2 fields RKO-LIO reads.
@@ -177,16 +184,51 @@ const BagDoctor = (() => {
       scans: lidar.count, durationS: lidar.count && lidarHz ? lidar.count / lidarHz : null,
       timeField: timeField && timeField.name, fields: firstCloud.fields.map((f) => f.name),
     });
-    return finish(findings, lidar, imu, summary);
+    return finish(findings, lidar, imu, summary, gnss);
   }
 
-  function finish(findings, lidar, imu, summary) {
+  // The first fixes of the GNSS topic: is there a usable one (status >= 0, a real position)?
+  function checkGnss(reader, Rosbag2, gnss, findings, summary) {
+    let seen = 0;
+    let first = null;
+    try {
+      for (const m of reader.messages([gnss.id])) {
+        const f = Rosbag2.decodeNavSatFix(m.data);
+        seen += 1;
+        if (f.status >= 0 && usableFix(f.latitude, f.longitude, f.altitude)) { first = f; break; }
+        if (seen >= SAMPLE_FIXES) break;
+      }
+    } catch (e) {
+      seen = -1;
+    }
+    if (first) {
+      findings.push(finding('pass', 'gnss_topic',
+        `GNSS: ${gnss.name}` + (gnss.count !== undefined ? `, ${gnss.count} fixes` : '') +
+        `, first fix ${first.latitude.toFixed(6)}, ${first.longitude.toFixed(6)}; the map will be placed at these coordinates.`, '',
+        { topic: gnss.name, count: gnss.count, latitude: first.latitude, longitude: first.longitude }));
+      summary.gnssFirstFix = { latitude: first.latitude, longitude: first.longitude, altitude: first.altitude };
+    } else {
+      findings.push(finding('warn', 'gnss_no_fix',
+        `GNSS: ${gnss.name} has no usable fix in its first ${Math.max(seen, 0)} messages` +
+        (seen < 0 ? ' (they could not be read)' : '') + '; the map will be saved without a position on the globe.',
+        'Record the GNSS once it has a fix (status >= 0) to get a georeferenced map.',
+        { topic: gnss.name, sampled: Math.max(seen, 0) }));
+    }
+  }
+  // As graph_based_slam's isUsableGeodeticFix (gnss_geometry.hpp).
+  function usableFix(lat, lon, alt) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(alt)) return false;
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return false;
+    return Math.abs(lat) >= 1e-6 || Math.abs(lon) >= 1e-6;
+  }
+
+  function finish(findings, lidar, imu, summary, gnss = null) {
     const status = findings.some((f) => f.status === 'fail') ? 'action_required' :
       findings.some((f) => f.status === 'warn') ? 'ready_with_warnings' : 'ready';
-    return { status, findings, lidar, imu, summary };
+    return { status, findings, lidar, imu, gnss, summary };
   }
 
-  return { diagnose };
+  return { diagnose, usableFix };
 })();
 
 if (typeof module !== 'undefined') module.exports = BagDoctor;

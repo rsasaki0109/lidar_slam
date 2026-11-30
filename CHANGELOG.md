@@ -4,6 +4,16 @@
 
 ### Added
 
+- Browser app: GNSS and lanelet2 in the Autoware map. A bag's `sensor_msgs/msg/NavSatFix` (the
+  doctor reports it) places the map on the globe: the trajectory is fitted to the fixes as
+  graph_based_slam aligns to GNSS (planar yaw + position about the first fix,
+  `docs/demo/georef.js`), every saved file is east-north-up about that fix, and
+  `map_projector_info.yaml` is `LocalCartesian` with its latitude/longitude. The Autoware zip now
+  also holds `lanelet2_map.osm`, a lane along the driven path as
+  `scripts/simple_lanelet2_generator.py` writes it (local coordinates without GNSS).
+  `web/make_test_bag.py --gnss-reference` writes a GNSS test bag; `web/georef_check.mjs` and
+  `web/georef_verify.py` check the fit (30° and Tokyo Station recovered), the projector file
+  against `map_saver.hpp`, the lanelet2 structure and `verify_autoware_map.py --check-bounds`.
 - Browser app: sensor presets. Step 2 has a **LiDAR model** menu (Livox MID-360, MID-360
   handheld outdoors, Ouster, the NTU VIRAL rig, Velodyne, Hesai, Other) that fills the odometry
   parameters from `lidarslam/param/rko_lio_*.yaml` (`docs/demo/sensor_presets.js`); the page
