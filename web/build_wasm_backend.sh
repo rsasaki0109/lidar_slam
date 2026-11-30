@@ -44,7 +44,9 @@ for module in common filters kdtree search registration features octree sample_c
   PCL_INCLUDES+=(-I"${PCL}/${module}/include")
 done
 # web/wasm_config comes first: its g2o/config.h and pcl/pcl_config.h replace the generated ones.
-COMMON=(-O3 -DNDEBUG -I"${REPO_ROOT}/web/wasm_config" -I"${G2O}" "${PCL_INCLUDES[@]}"
+# -fexceptions: Emscripten drops C++ exceptions by default; backend_create/backend_add_frame catch
+# them to report an error to the page instead of aborting.
+COMMON=(-O3 -fexceptions -DNDEBUG -I"${REPO_ROOT}/web/wasm_config" -I"${G2O}" "${PCL_INCLUDES[@]}"
         -I"${INCLUDE_DIR}")
 BACKEND_FLAGS=(-std=c++17 "${COMMON[@]}" -include "${REPO_ROOT}/web/omp_shim/omp.h"
                -I"${REPO_ROOT}/web/omp_shim" -DG2O_USE_VENDORED_CERES
@@ -94,7 +96,7 @@ EXPORTS="['_backend_create','_backend_add_frame','_backend_submap_count',\
 '_backend_submap_odometry_pose','_backend_submap_optimized_pose','_backend_correction',\
 '_backend_loop_count','_backend_loop_pair','_backend_optimization_count',\
 '_backend_trajectory_tum','_malloc','_free']"
-LDFLAGS=(-O3 -s ALLOW_MEMORY_GROWTH=1 -s MAXIMUM_MEMORY=4GB -s MODULARIZE=1
+LDFLAGS=(-O3 -fexceptions -s ALLOW_MEMORY_GROWTH=1 -s MAXIMUM_MEMORY=4GB -s MODULARIZE=1
          -s EXPORT_NAME=createBackendModule -s ERROR_ON_UNDEFINED_SYMBOLS=1
          -s "EXPORTED_FUNCTIONS=${EXPORTS}"
          -s "EXPORTED_RUNTIME_METHODS=['ccall','UTF8ToString','HEAPU8','HEAPF64','HEAPF32','HEAP32']")

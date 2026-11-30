@@ -8,8 +8,9 @@ lang: ja
 
 `lidarslam_ros2`は、rosbag2からAutowareで読み込める地図一式を作成します。
 
-**まずはWebブラウザで試してみてください。** インストール不要の[ブラウザ版SLAM](https://rsasaki0109.github.io/lidar_slam/demo/index.html)が、
-オドメトリ、ループクロージャ、ポーズグラフ最適化をお使いの端末上（WebAssembly）で実行します。データはどこにも送信されません。
+**まずはWebブラウザで試してみてください。** インストール不要の[ブラウザ版SLAM](https://rsasaki0109.github.io/lidar_slam/demo/index.html)で、
+デモデータか自分のrosbag2（`.zip`、`.db3`、`.mcap`）を選ぶと、doctorが診断し、オドメトリ、ループクロージャ、ポーズグラフ最適化を
+お使いの端末上（WebAssembly）で実行し、地図をPCD・PLY・LASで保存できます。データはどこにも送信されません。
 
 初めての場合は、手元の環境に合う入口を1つだけ選んでください。
 

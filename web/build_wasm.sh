@@ -42,13 +42,15 @@ SOURCES=(
   "${RKO}/rko_lio/driver/point_cloud.cpp"
   "${REPO_ROOT}/web/slam_web.cpp"
 )
-CXXFLAGS=(-std=c++20 -O3 -msimd128 -msse -DNDEBUG -DSOPHUS_USE_BASIC_LOGGING -DSLAM_WEB_NO_MAIN
+# -fexceptions: Emscripten drops C++ exceptions by default; the page needs slam_create and
+# slam_add_cloud to report a bad parameter or cloud instead of aborting.
+CXXFLAGS=(-std=c++20 -O3 -msimd128 -msse -fexceptions -DNDEBUG -DSOPHUS_USE_BASIC_LOGGING -DSLAM_WEB_NO_MAIN
           -I"${REPO_ROOT}/web/tbb_shim" -I"${RKO}" -I"${INCLUDE_DIR}")
-EXPORTS="['_slam_create','_slam_add_imu','_slam_add_scan','_slam_output_count','_slam_output_pose',\
+EXPORTS="['_slam_create','_slam_add_imu','_slam_add_scan','_slam_add_cloud','_slam_output_count','_slam_output_pose',\
 '_slam_output_point_count','_slam_output_points','_slam_clear_outputs','_malloc','_free']"
-LDFLAGS=(-O3 -msimd128 -s ALLOW_MEMORY_GROWTH=1 -s MODULARIZE=1 -s EXPORT_NAME=createSlamModule
+LDFLAGS=(-O3 -msimd128 -fexceptions -s ALLOW_MEMORY_GROWTH=1 -s MODULARIZE=1 -s EXPORT_NAME=createSlamModule
          -s "EXPORTED_FUNCTIONS=${EXPORTS}"
-         -s "EXPORTED_RUNTIME_METHODS=['ccall','HEAPU8','HEAPF64','HEAPF32']")
+         -s "EXPORTED_RUNTIME_METHODS=['ccall','stringToUTF8','lengthBytesUTF8','HEAPU8','HEAPF64','HEAPF32']")
 
 OBJ_DIR="$(mktemp -d)"
 trap 'rm -rf "${OBJ_DIR}"' EXIT

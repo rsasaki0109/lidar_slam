@@ -15,6 +15,31 @@ holds what it is built from:
 | `build_wasm_backend.sh` | builds the backend module (`slam_backend.js/.wasm`, or `slam_backend_node.js`) from the repository, g2o, PCL's headers and lz4 |
 | `slam_pipeline_main.cpp` | native replay through both modules' C APIs; writes `demo_backend_reference.tum` |
 | `make_loop_clip.sh` | downloads the recording (cached) and writes the 4-minute loop clip the docs build serves |
+| `rosbag2_reader_check.js` | reads a rosbag2 (`.zip`, `.db3`, `.mcap` or directory) with the page's reader and doctor in Node.js |
+| `make_test_bag.py` | writes small sqlite3, MCAP, zipped and no-point-time test bags from the demo clip for that check |
+| `map_export_check.mjs`, `map_export_verify.py` | write map files with the page's encoders and read them back with numpy and laspy |
+
+The page's own scripts under `docs/demo/`: `slam_worker.js` (runs both modules), `rosbag2_reader.js`
+(zip, SQLite and MCAP readers and the CDR decoding of Imu and PointCloud2, no library; zstd MCAP
+chunks load [fzstd](https://github.com/101arrowz/fzstd) from jsDelivr), `bag_doctor.js` (the checks
+of `lidarslam-map doctor`) and `map_export.js` (PCD, PLY, LAS 1.2 and TUM writers).
+
+## Rosbag2 input, doctor and map files
+
+```bash
+pip install numpy rosbags laspy
+python3 web/make_test_bag.py docs/demo/clip_mid360_60s.lswc2.gz /tmp/bags
+node web/rosbag2_reader_check.js /tmp/bags/test_sqlite3.zip --iterate --expect-status ready
+node web/rosbag2_reader_check.js /tmp/bags/test_no_point_time --expect-status action_required
+node web/map_export_check.mjs /tmp/export && python3 web/map_export_verify.py /tmp/export
+```
+
+On the whole demo recording (its 517 MB zip) the reader gives the counts of its `metadata.yaml`
+(2772 clouds, 55435 IMU samples) and the same decoded values as `rosbags`; converted to MCAP, the
+same. The page needs `slam_add_cloud` (`slam_web.cpp`) for recorded clouds: it hands the
+PointCloud2's bytes and fields to RKO-LIO's driver, which finds the per-point time field as the
+ROS 2 node does. Both modules are built with `-fexceptions` so a bad parameter or cloud is reported
+to the page instead of aborting it.
 | `make_clip.py` | writes the page's compact LSWC2 clip from a rosbag2 |
 | `replay_node.js` | replays a clip through the module in Node.js, optionally against a reference trajectory |
 | `demo_reference.tum` | the native build's trajectory on `docs/demo/clip_mid360_60s.lswc2.gz` |

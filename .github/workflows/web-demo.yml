@@ -29,6 +29,25 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Read test rosbag2s and save map files with the page's code
+        shell: bash
+        run: |
+          python3 -m pip install --break-system-packages numpy rosbags laspy
+          python3 web/make_test_bag.py docs/demo/clip_mid360_60s.lswc2.gz "${RUNNER_TEMP}/bags"
+          for bag in test_sqlite3 test_mcap test_sqlite3.zip; do
+            node web/rosbag2_reader_check.js "${RUNNER_TEMP}/bags/${bag}" --iterate --expect-status ready >/dev/null
+          done
+          node web/rosbag2_reader_check.js "${RUNNER_TEMP}/bags/test_no_point_time" \
+            --expect-status action_required >/dev/null
+          mkdir -p "${RUNNER_TEMP}/export"
+          node web/map_export_check.mjs "${RUNNER_TEMP}/export"
+          python3 web/map_export_verify.py "${RUNNER_TEMP}/export"
+
       - name: Install the WebAssembly toolchain
         shell: bash
         run: web/install_wasm_toolchain.sh "${RUNNER_TEMP}/wasm-include"

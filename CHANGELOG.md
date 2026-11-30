@@ -16,6 +16,17 @@
   checked by `web-demo.yml`). The page also fixes map points that were not drawn when several
   worker messages arrived between two frames. Added dependencies are BSD/BSL (PCL, g2o core and
   slam3d, lz4, FLANN, Boost); no GPL.
+- Browser demo: map your own rosbag2. Choose its `.zip`, folder, `.db3` or `.mcap`; the page reads
+  it with no library (`docs/demo/rosbag2_reader.js`: zip incl. ZIP64, SQLite b-trees and overflow
+  pages, MCAP with summary statistics and zstd chunks, CDR Imu/PointCloud2), unpacking a deflated
+  zip into the browser's private storage. A doctor (`docs/demo/bag_doctor.js`) checks it first as
+  `lidarslam-map doctor` does (PointCloud2 x/y/z and per-point time field, Imu, rates, time order,
+  frames, IMU in g) and lists what to fix; then SLAM runs on the chosen topics
+  (`slam_add_cloud` in `web/slam_web.cpp` passes the recorded cloud to RKO-LIO's driver; IMU
+  accelerations in g are detected). The whole 517 MB demo bag, as its zip, maps in about a minute
+  and closes its loop. When the run ends, the map can be saved as PCD, PLY or LAS 1.2 (voxel
+  filter selectable) and the trajectory as TUM (`docs/demo/map_export.js`). `web-demo.yml` checks
+  the reader and doctor on generated sqlite3/MCAP/zip bags and the map files with numpy/laspy.
 - README and the Japanese quickstart open with a link to try the browser demo first.
 - graph_based_slam: `publish_map_to_odom_tf` (default off) broadcasts TF map -> the odometry's
   frame at `map_to_odom_tf_rate` (20 Hz): the newest submap's optimized pose times the inverse of

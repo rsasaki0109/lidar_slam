@@ -12,6 +12,29 @@ device, in a worker thread. Nothing is uploaded.
   back to its start. The backend closes the loop there (green marker), the pose
   graph is optimized, and the map and trajectory move to the optimized poses.
 
+## Your own rosbag2
+
+Under **Your rosbag2**, choose a ROS 2 bag: its `.zip`, its folder, or its
+`.db3` (SQLite) or `.mcap` file. It is read in the page (a deflated zip is
+unpacked into the browser's private storage first) and never uploaded.
+
+1. **Doctor.** As `lidarslam-map doctor <bag>` does, the page checks the bag
+   before mapping and lists what passes, what needs attention and what to do:
+   a `sensor_msgs/msg/PointCloud2` with float32 x/y/z and a per-point time
+   field (`t`, `timestamp`, `time`, `stamps` or `offset_time`), a
+   `sensor_msgs/msg/Imu`, scan and IMU rates, header time order, the LiDAR and
+   IMU frames, and whether the IMU reports accelerations in g. A bag that fails
+   a check cannot be started; choose other topics if the bag has several.
+2. **SLAM.** The same odometry and backend as the demo, on the chosen topics.
+   Use fewer points per scan for speed; set the LiDAR/IMU extrinsics under
+   *Advanced* when the two frames differ. The whole 517 MB demo recording, as
+   its zip, maps in about a minute.
+3. **Save the map.** When the run ends, download the map as **PCD**, **PLY** or
+   **LAS 1.2** (optionally voxel-filtered, 0.2 m by default) or the trajectory
+   as **TUM** text. The map is the points the page draws (at most 3 million),
+   in the optimized frame. For the Autoware map bundle (`pointcloud_map/`,
+   `map_projector_info.yaml`), use `lidarslam-map start` or the ROS 2 packages.
+
 <iframe src="demo/index.html" title="LiDAR SLAM in your browser"
         style="width: 100%; height: 70vh; border: 1px solid rgba(127,127,127,0.3); border-radius: 8px;"
         loading="lazy"></iframe>
