@@ -2809,3 +2809,21 @@ takes in all of it.
 Run 3 (0000 -> 0019, fourteen months): 19,609 core points, median level of detection 0.193 m,
 13% significant (14% of the up-facing), 91 m³ of fill and 70 m³ of cut in significant up-facing
 surface. Nothing was tuned after the run.
+
+### Surface displacement with tile-wise ICP (preregistered 2026-11-30, before the run)
+
+The first check failed on its registration term. `lidarslam.displacement.realign` now
+re-aligns the later session onto the earlier before M3C2: one rigid transform per 30 m tile
+(point-to-plane ICP on both sessions' surface points within 5 m of the tile, 0.2 m voxels,
+Huber weights at 0.1 m, 20 iterations), then the per-tile translation as before. On the
+development pairs the registration term fell from 0.098 to 0.081 m (0001 -> 0002) and from
+0.224 to 0.080 m (0016 -> 0017, the first check's pair, now development). A movement that covers
+a whole tile is still taken as misalignment.
+
+- **Run:** `lifelong/displacement/displacement_check.py POINTS OUT 0002 0003`: the same three
+  runs as the first check on a pair neither check has used, 0002 (2012-02-02) -> 0003
+  (2012-02-05), three days apart, and 0000 -> 0019 reported.
+- **Rule:** the same as the first check: (a) at most 10% of the core points significant in the
+  unaltered pair; (b) at least 10 of the 12 patches recovered within 0.03 m of their shift;
+  (c) in every patch moved by 0.20 m or more, at least 80% of the cores significant. Anything
+  else does not hold, and the result is reported whatever it is.

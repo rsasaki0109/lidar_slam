@@ -1,11 +1,12 @@
 """The preregistered check of surface displacement (roadmap, "Surface displacement between
 sessions").
 
-  displacement_check.py POINTS_DIR OUT.json
+  displacement_check.py POINTS_DIR OUT.json [FROM TO]
 
 POINTS_DIR holds each session's store-frame points of store E as <id>.npy (float32 x y z).
-1. The unaltered pair 0016 (2012-11-16) -> 0017 (2012-11-17).
-2. The same pair with 12 patches of 0017 moved: centres drawn (seed 0) among the surface cores
+1. The unaltered pair FROM -> TO (by default 0016 (2012-11-16) -> 0017 (2012-11-17), the first
+   check; the second check, with tile-wise ICP, runs 0002 (2012-02-02) -> 0003 (2012-02-05)).
+2. The same pair with 12 patches of TO moved: centres drawn (seed 0) among the surface cores
    of run 1, at least 20 m apart; every 0017 point within 3 m of a centre is moved along the
    centre's normal by +-0.10, +-0.20 and +-0.50 m (two patches each). A patch's recovered
    displacement is the median, over the cores within 1.5 m of its centre, of the altered run's
@@ -29,8 +30,9 @@ def main() -> int:
 
     root, out = sys.argv[1], sys.argv[2]
     load = lambda sid: np.load(f'{root}/{sid}.npy').astype(np.float64)
-    a, b = load('0016'), load('0017')
-    report = {}
+    pair = sys.argv[3:5] or ['0016', '0017']
+    a, b = load(pair[0]), load(pair[1])
+    report = {'pair': pair}
     start = time.time()
     base = d.displacement(a, b)
     report['unaltered'] = {**{k: v for k, v in d.summarize(base).items() if k != 'cells'},

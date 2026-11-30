@@ -42,6 +42,10 @@ MIN_POINTS = 5
 UP_Z = 0.8
 CELL_M = 5.0
 MAX_CURVATURE = 0.02  # smallest over summed eigenvalues: a core must lie on a surface, not foliage
+ICP_TILE_M = 30.0  # the to session is re-aligned by one rigid transform per tile (0: off)
+ICP_MARGIN_M = 5.0
+ICP_LEAF_M = 0.2
+ICP_ITERATIONS = 20
 TILE_M = 30.0  # sessions are re-aligned by one translation per tile (0 turns it off)
 POINT_LEAF_M = 0.1  # both sessions are thinned to one point per voxel of this size first
 CHUNK = 4096  # cores per neighbour query (bounds memory)
@@ -99,6 +103,75 @@ def _cylinder(tree, points, cores, normals):
     return count, mean, spread
 
 
+def _batched_normals(points: np.ndarray, k: int = 12):
+    """Unit normals and curvature (smallest eigenvalue over their sum) of every point from its
+    k nearest neighbours."""
+    from scipy.spatial import cKDTree
+    _, near = cKDTree(points).query(points, k)
+    local = points[near] - points[near].mean(1, keepdims=True)
+    values, vectors = np.linalg.eigh(np.einsum('nki,nkj->nij', local, local))
+    curvature = values[:, 0] / np.maximum(values.sum(1), 1e-12)
+    return vectors[:, :, 0], curvature
+
+
+def _icp(source: np.ndarray, target: np.ndarray, normals: np.ndarray, tree,
+         iterations: int = ICP_ITERATIONS) -> np.ndarray:
+    """Rigid transform (4 x 4) moving ``source`` onto ``target``: point-to-plane, small-angle
+    Gauss-Newton, Huber weights at 0.1 m, pairs within 1 m."""
+    transform = np.eye(4)
+    moved = source
+    for _ in range(iterations):
+        distance, index = tree.query(moved, distance_upper_bound=1.0)
+        found = np.isfinite(distance)
+        if found.sum() < 100:
+            break
+        p, q, n = moved[found], target[index[found]], normals[index[found]]
+        residual = np.einsum('ij,ij->i', p - q, n)
+        weights = np.minimum(1.0, 0.1 / np.maximum(np.abs(residual), 1e-9))
+        jacobian = np.c_[np.cross(p, n), n]
+        root = np.sqrt(weights)[:, None]
+        step = np.linalg.lstsq(jacobian * root, -residual * root[:, 0], rcond=1e-6)[0]
+        from scipy.spatial.transform import Rotation
+        update = np.eye(4)
+        update[:3, :3] = Rotation.from_rotvec(step[:3]).as_matrix()
+        update[:3, 3] = step[3:]
+        transform = update @ transform
+        moved = source @ transform[:3, :3].T + transform[:3, 3]
+        if np.linalg.norm(step) < 1e-5:
+            break
+    return transform
+
+
+def realign(from_points: np.ndarray, to_points: np.ndarray) -> tuple[np.ndarray, list]:
+    """The ``to`` points re-aligned onto the ``from`` points by one rigid transform per
+    ICP_TILE_M tile (XY), fitted by point-to-plane ICP on the surface points (curvature at most
+    MAX_CURVATURE) of both within ICP_MARGIN_M of the tile. What moved locally is down-weighted
+    (Huber); a movement that covers a whole tile is taken as misalignment. Returns the points and
+    each tile's transform."""
+    from scipy.spatial import cKDTree
+    target = _voxel(from_points, ICP_LEAF_M)
+    normals, curvature = _batched_normals(target)
+    target, normals = target[curvature <= MAX_CURVATURE], normals[curvature <= MAX_CURVATURE]
+    source_all = _voxel(to_points, ICP_LEAF_M)
+    _, source_curvature = _batched_normals(source_all)
+    source_all = source_all[source_curvature <= MAX_CURVATURE]
+    out = to_points.copy()
+    tiles = np.floor(to_points[:, :2] / ICP_TILE_M).astype(np.int64)
+    transforms = []
+    for tile in np.unique(tiles, axis=0):
+        lo, hi = tile * ICP_TILE_M - ICP_MARGIN_M, (tile + 1) * ICP_TILE_M + ICP_MARGIN_M
+        in_target = np.all((target[:, :2] >= lo) & (target[:, :2] < hi), axis=1)
+        in_source = np.all((source_all[:, :2] >= lo) & (source_all[:, :2] < hi), axis=1)
+        if in_target.sum() < 500 or in_source.sum() < 500:
+            continue
+        transform = _icp(source_all[in_source], target[in_target], normals[in_target],
+                         cKDTree(target[in_target]))
+        members = np.all(tiles == tile, axis=1)
+        out[members] = to_points[members] @ transform[:3, :3].T + transform[:3, 3]
+        transforms.append({'tile': tile.tolist(), 'transform': transform.round(6).tolist()})
+    return out, transforms
+
+
 def _tile_shifts(cores, normals, distance, iterations: int = 10):
     """Per TILE_M tile (XY), the translation t of the ``to`` session that best explains the
     displacements (d ~ n . t, Huber-weighted at 0.1 m, so that what moved locally does not pull
@@ -130,6 +203,8 @@ def displacement(from_points: np.ndarray, to_points: np.ndarray,
 
     from_points = _voxel(np.asarray(from_points, dtype=float), POINT_LEAF_M)
     to_points = _voxel(np.asarray(to_points, dtype=float), POINT_LEAF_M)
+    if ICP_TILE_M > 0:
+        to_points, _ = realign(from_points, to_points)
     cores = _voxel(from_points, CORE_SPACING_M)
     from_tree, to_tree = cKDTree(from_points), cKDTree(to_points)
     normals, ok = _normals(from_tree, from_points, cores)
