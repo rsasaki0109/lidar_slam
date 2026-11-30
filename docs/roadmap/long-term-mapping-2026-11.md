@@ -3060,7 +3060,7 @@ horizontal, vertical), and, as context, after fitting the session on its own.
   Otherwise it holds. The per-session numbers are reported whatever the result, and set the
   baseline for any correction.
 
-**Result (2026-11-30): holds, narrowly.** `lifelong/accuracy/store_ape.json`. All 7,646 committed
+**Result (2026-11-30): holds, narrowly.** `lifelong/accuracy/store_ape.json`. All 7,191 committed
 submaps of the twenty sessions were stamped and had ground truth.
 
 - The median horizontal RMSE is 0.491 m for 0001-0005 and 0.706 m for 0015-0019: 1.44 times and
