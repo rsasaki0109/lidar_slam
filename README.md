@@ -6,6 +6,8 @@
 [![GitHub stars](https://img.shields.io/github/stars/rsasaki0109/lidar_slam?style=flat&logo=github)](https://github.com/rsasaki0109/lidar_slam/stargazers)
 [![Sponsor on GitHub](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/rsasaki0109)
 
+> **First, try it in your web browser, no install:** [**LiDAR SLAM in your browser**](https://rsasaki0109.github.io/lidar_slam/demo/index.html). Odometry, loop closure and pose-graph optimization run on your device as WebAssembly; nothing is uploaded. ([How it works](https://rsasaki0109.github.io/lidar_slam/browser-demo.html))
+
 **Turn a rosbag into a map you can actually drive on.** LiDAR SLAM that writes an Autoware-compatible map bundle: `pointcloud_map/`, `map_projector_info.yaml` and lanelet2. It runs as ROS 2 packages (Humble, Jazzy) or without ROS 2 from `pip install lidarslam`. `RKO-LIO` (MIT) + `graph_based_slam` (BSD-2), no GPL on the default workflow. [Try it in your browser](https://rsasaki0109.github.io/lidar_slam/browser-demo.html) · [Open in Colab](https://colab.research.google.com/github/rsasaki0109/lidar_slam/blob/develop/examples/colab/first_map.ipynb) · [日本語クイックスタート](docs/getting-started-ja.md) · release notes [v0.13.0](docs/releases/v0.13.0.md) · [v0.12.0](docs/releases/v0.12.0.md)
 
 [Documentation](https://rsasaki0109.github.io/lidar_slam/) · [Supported inputs and outputs](docs/product-contract.md) · [Workflow and benchmark comparison](docs/comparison.md)

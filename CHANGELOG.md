@@ -4,6 +4,19 @@
 
 ### Added
 
+- Browser demo: the `graph_based_slam` backend now runs in the page too, as a second
+  WebAssembly module (`web/slam_backend_web.cpp`, `web/build_wasm_backend.sh`):
+  `GraphSlamApplication` with NDT loop registration, PCL (from its headers) and g2o's pose-graph
+  optimizer, single-threaded (`web/omp_shim`). As `graph_slam_offline_runner` does, a submap is
+  made every 1.5 m, each new submap runs the loop search, and the graph is optimized when a loop
+  edge is added; the page moves the map and trajectory to the optimized poses and marks the loop.
+  A 4-minute, 1.1 km clip that drives back to its start (`web/make_loop_clip.sh`, built with the
+  docs site, not committed) closes its loop in the browser in about 30 s. On the 60 s clip the
+  backend's submap trajectory equals the native build's (`web/demo_backend_reference.tum`,
+  checked by `web-demo.yml`). The page also fixes map points that were not drawn when several
+  worker messages arrived between two frames. Added dependencies are BSD/BSL (PCL, g2o core and
+  slam3d, lz4, FLANN, Boost); no GPL.
+- README and the Japanese quickstart open with a link to try the browser demo first.
 - graph_based_slam: `publish_map_to_odom_tf` (default off) broadcasts TF map -> the odometry's
   frame at `map_to_odom_tf_rate` (20 Hz): the newest submap's optimized pose times the inverse of
   its odometry pose, identity until the first optimization. The live node also reads
