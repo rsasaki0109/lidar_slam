@@ -3005,7 +3005,7 @@ moved by 0.30 m or more are within 15%.
 | -1.00 m | -36.0 m³ | -31.85 m³ | -12% | -32.75 m³ | 81% |
 
 This pair's median level of detection is 0.115 m, twice the development pair's (0.054 m), and
-its patches are less covered (81-87%, against 97-99%). Moves of 0.15 and 0.30 m, one to three
+its patches are less covered (81-87%, against 97% or more). Moves of 0.15 and 0.30 m, one to three
 times the level of detection, come out 18-49% short, since part of their cores are not
 significant and count 0 (counting every displacement recovers some of it). Moves of 0.50 m and
 1.00 m, four to nine times it, are 5-16% short. So the volumes can be read, to about 15%, for
