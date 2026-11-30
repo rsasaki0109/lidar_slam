@@ -100,3 +100,21 @@ where the Beltway loss comes from. p10_odyssey_drift_split.py on the screen outp
   on long roads with height changes, which the finer voxel perturbs. A fix belongs to the vertical channel (pitch),
   is independent of G25, and would be worth more on these drives than any keypoint setting. The reference's own
   vertical accuracy on these drives has not been checked.
+
+Diagnostic 2 (2026-11-30, after the above; development data, not part of any rule): is the Beltway height drift an
+attitude error, and does the existing gravity window fix it?
+  - Reference consistency: on Beltway1/2 the reference's own grade (10-m chord) minus its pitch has mean -0.03 deg
+    (std 0.3-0.4), like the odometry's; the reference is self-consistent in the vertical.
+  - Odometry pitch minus reference pitch: std 0.55 deg on the Beltways (0.26 on Marketplace3), with a slow part
+    (60-s smoothed std 0.25-0.38 deg; Marketplace3 0.10). Integrated over distance it reproduces most of the height
+    error (Beltway1 +4.3 +7.3 +6.6 +4.3 m at the quarter points against the measured +5.8 +7.8 +7.1 +3.4). Correlation
+    with longitudinal acceleration +0.3 (0.24-0.32 deg per m/s^2, about 5 % of a full gravity/acceleration mix-up).
+    So it is slow pitch wander of the LiDAR attitude on long open roads.
+  - Probe: G25a + gravity_window_alignment (no re-level; gain 0.05 = rko_lio default, and 0.2), Beltway1 (G25a rerun
+    byte-identical, md5 dd41f713): ATE 1.775 -> 3.833 (gain 0.05) and 4.983 m (0.2); vertical RMS 1.70 -> 3.69 /
+    4.75 m, grade bias b +1.7 -> +25.9 / +32.6 m/km (1.5 / 1.9 deg). The window pulls the attitude toward the
+    accelerometer's own vertical, which on this rig is 1.5-2 deg off: the failure chapter 30.9 anticipated (the window
+    cannot tell the sensor's tilt from attitude drift). Marketplace3 was not completed (stopped; decided on Beltway1).
+  Reading: the gravity window is not a candidate for this rig. A vertical fix would need either the IMU's tilt
+  calibrated (rig-specific, not a global setting) or a LiDAR-side pitch constraint (e.g. a road/ground-plane term on
+  vehicles); neither is screened here.
