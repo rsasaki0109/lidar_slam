@@ -206,7 +206,7 @@
     <button id="hero-pick" class="primary" data-i18n="hero_pick">Choose a bag…</button>
     <button id="hero-demo" data-i18n="hero_demo">Try a demo drive</button>
   </div>
-  <div class="hint" data-i18n-html="hero_hint">.zip, a bag folder, .db3 or .mcap · <a href="#" id="hero-folder">choose a folder</a></div>
+  <div class="hint" data-i18n-html="hero_hint">.zip, a bag folder, .db3, .mcap or a ROS 1 .bag · <a href="#" id="hero-folder">choose a folder</a></div>
 </section>
 
 <aside class="sidebar glass" aria-label="Steps">
@@ -218,9 +218,9 @@
         <p data-i18n="demo_note">A public Livox MID-360 drive, mapped right here.</p>
       </div>
       <div id="pane-bag" hidden>
-        <div class="dropzone" id="dropzone" data-i18n-html="dropzone"><b>Drop your rosbag2 here</b><br>its .zip, its folder, or its .db3 / .mcap file</div>
+        <div class="dropzone" id="dropzone" data-i18n-html="dropzone"><b>Drop your rosbag2 here</b><br>its .zip, its folder, its .db3 / .mcap file, or a ROS 1 .bag</div>
         <div class="row">
-          <input type="file" id="bag-file" accept=".zip,.db3,.mcap" hidden><button id="bag-pick" data-i18n="pick_file">Choose file…</button>
+          <input type="file" id="bag-file" accept=".zip,.db3,.mcap,.bag" hidden><button id="bag-pick" data-i18n="pick_file">Choose file…</button>
           <input type="file" id="bag-dir" webkitdirectory hidden><button id="bag-pick-dir" data-i18n="pick_dir">Choose folder…</button>
         </div>
         <label class="switch"><input type="checkbox" id="bag-auto" checked> <span data-i18n="auto_start">Make the map right after the check passes</span></label>
@@ -888,7 +888,7 @@ function renderDoctor() {
   const m = lastDoctor;
   if (!m) return;
   $('doctor').hidden = false;
-  $('doctor-name').textContent = `${m.name} (${m.format === 'mcap' ? 'MCAP' : 'SQLite'})`;
+  $('doctor-name').textContent = `${m.name} (${({ mcap: 'MCAP', ros1: 'ROS 1' })[m.format] || 'SQLite'})`;
   const badge = $('doctor-badge');
   badge.className = `badge ${m.report.status}`;
   badge.textContent = t(`status_${m.report.status}`);

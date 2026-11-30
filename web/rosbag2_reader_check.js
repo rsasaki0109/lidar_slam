@@ -71,13 +71,13 @@ async function storageSource(bag) {
   report.doctor = { status: doctor.status, findings: doctor.findings, summary: doctor.summary };
   report.sensor = SensorPresets.guess(doctor.summary);
   for (const m of lidar ? reader.messages([lidar.id]) : []) {
-    const c = Rosbag2.decodeCloud(lidar.type, m.data);
+    const c = Rosbag2.decodeCloud(lidar.type, m.data, m.encoding);
     report.first_cloud = { sec: c.sec, nsec: c.nsec, frameId: c.frameId, width: c.width,
       height: c.height, pointStep: c.pointStep, fields: c.fields, bytes: c.data.length };
     break;
   }
   for (const m of imu ? reader.messages([imu.id]) : []) {
-    report.first_imu = Rosbag2.decodeImu(m.data);
+    report.first_imu = Rosbag2.decodeImu(m.data, m.encoding);
     break;
   }
   if (flag === '--iterate' && lidar && imu) {
@@ -86,11 +86,11 @@ async function storageSource(bag) {
     let backwards = 0;
     for (const m of reader.messages([lidar.id, imu.id])) {
       if (m.topicId === lidar.id) {
-        const c = Rosbag2.decodeCloud(lidar.type, m.data);
+        const c = Rosbag2.decodeCloud(lidar.type, m.data, m.encoding);
         seen.lidar += 1;
         seen.points += c.width * c.height;
       } else {
-        Rosbag2.decodeImu(m.data);
+        Rosbag2.decodeImu(m.data, m.encoding);
         seen.imu += 1;
       }
       if (m.timestamp < last) backwards += 1;

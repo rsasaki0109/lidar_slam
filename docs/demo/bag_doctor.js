@@ -36,7 +36,7 @@ const BagDoctor = (() => {
     const findings = [];
     const topics = reader.topics;
     findings.push(finding('pass', 'storage_readable',
-      `${reader.format === 'mcap' ? 'MCAP' : 'SQLite (.db3)'} storage with ${topics.length} topics.`, '',
+      `${({ mcap: 'MCAP', ros1: 'ROS 1 .bag' })[reader.format] || 'SQLite (.db3)'} storage with ${topics.length} topics.`, '',
       { format: reader.format, topics: topics.length }));
 
     // PointCloud2, or the Livox driver's CustomMsg (read as one, rosbag2_reader.js).
@@ -91,7 +91,7 @@ const BagDoctor = (() => {
       for (const m of reader.messages([lidar.id, imu.id])) {
         if (m.topicId === lidar.id) {
           if (cloudStamps.length >= SAMPLE_CLOUDS) { if (imuStamps.length >= SAMPLE_IMU) break; continue; }
-          const c = Rosbag2.decodeCloud ? Rosbag2.decodeCloud(lidar.type, m.data) : Rosbag2.decodePointCloud2(m.data);
+          const c = Rosbag2.decodeCloud ? Rosbag2.decodeCloud(lidar.type, m.data, m.encoding) : Rosbag2.decodePointCloud2(m.data);
           if (!firstCloud) firstCloud = c;
           const t = c.sec + c.nsec * 1e-9;
           if (cloudStamps.length && t < cloudStamps[cloudStamps.length - 1]) backwardsCloud += 1;
@@ -99,7 +99,7 @@ const BagDoctor = (() => {
           points += c.width * c.height;
         } else {
           if (imuStamps.length >= SAMPLE_IMU) { if (cloudStamps.length >= SAMPLE_CLOUDS) break; continue; }
-          const s = Rosbag2.decodeImu(m.data);
+          const s = Rosbag2.decodeImu(m.data, m.encoding);
           if (!firstImu) firstImu = s;
           const t = s.sec + s.nsec * 1e-9;
           if (imuStamps.length && t < imuStamps[imuStamps.length - 1]) backwardsImu += 1;
@@ -198,7 +198,7 @@ const BagDoctor = (() => {
     let first = null;
     try {
       for (const m of reader.messages([gnss.id])) {
-        const f = Rosbag2.decodeNavSatFix(m.data);
+        const f = Rosbag2.decodeNavSatFix(m.data, m.encoding);
         seen += 1;
         if (f.status >= 0 && usableFix(f.latitude, f.longitude, f.altitude)) { first = f; break; }
         if (seen >= SAMPLE_FIXES) break;

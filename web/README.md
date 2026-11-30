@@ -22,7 +22,7 @@ holds what it is built from:
 | `georef_check.mjs`, `georef_verify.py` | GNSS placement of the map (`docs/demo/georef.js`) on the GNSS test bag; map_projector_info.yaml against `map_saver.hpp`, lanelet2 against `simple_lanelet2_generator.py`'s validation |
 | `map_quality_web.cpp`, `map_quality_check.js` | the map-quality metrics (`map_quality_metrics.hpp`) in the backend module; the check compares its report with the native build of the same file (`-DMAP_QUALITY_WEB_MAIN`) |
 | `osm_tiles_check.mjs` | the OpenStreetMap tiles under a georeferenced map (`docs/demo/osm_tiles.js`) cover it, within budget, edge to edge |
-| `livox_custommsg_check.js` | the Livox CustomMsg test bag reads to the same points and times as its PointCloud2 twin |
+| `bag_formats_check.js` | every test bag format (MCAP, Livox CustomMsg, ROS 1 .bag with bzip2 / LZ4 chunks and with livox_ros_driver CustomMsg) decodes to the same points, times, IMU samples and headers as the SQLite one |
 | `sensor_presets_check.js` | the sensor presets equal their `lidarslam/param/rko_lio_*.yaml` files; the sensor guess |
 | `i18n_check.mjs` | every label and doctor finding of the page has English and Japanese text (`docs/demo/i18n.js`) |
 
@@ -31,12 +31,13 @@ backend), `backend_worker.js` (the backend module, in parallel), `rosbag2_reader
 (zip, SQLite and MCAP readers and the CDR decoding of Imu and PointCloud2, no library; zstd MCAP
 chunks load [fzstd](https://github.com/101arrowz/fzstd) from jsDelivr), `bag_doctor.js` (the checks
 of `lidarslam-map doctor`), `map_export.js` (PCD, PLY, LAS 1.2 and TUM writers, the Autoware map),
-`georef.js` (GNSS placement, map_projector_info.yaml, lanelet2) and `sensor_presets.js`.
+`georef.js` (GNSS placement, map_projector_info.yaml, lanelet2), `sensor_presets.js` and
+`ros1_bag.js` (ROS 1 .bag: index, chunks, LZ4 frame and bzip2 decoding, no library).
 
 ## Rosbag2 input, doctor and map files
 
 ```bash
-pip install numpy rosbags laspy scipy
+pip install numpy rosbags laspy scipy lz4
 python3 web/make_test_bag.py docs/demo/clip_mid360_60s.lswc2.gz /tmp/bags --gnss-reference web/demo_reference.tum
 node web/rosbag2_reader_check.js /tmp/bags/test_sqlite3.zip --iterate --expect-status ready
 node web/rosbag2_reader_check.js /tmp/bags/test_no_point_time --expect-status action_required
