@@ -4,6 +4,17 @@
 
 ### Added
 
+- graph_based_slam: the saved map can also be written as LAS, LAZ and PLY. `map_export_formats`
+  (default empty: PCD only) takes a comma-separated list of `las`, `laz`, `ply` and writes
+  `map.las` / `map.laz` / `map.ply` next to `map.pcd` (same downsampled points; live
+  `/map_save` and `graph_slam_offline_runner` bundles alike). LAS is 1.2 point format 0 with
+  intensity, mm quantum (`map_export_las_scale`), and the GNSS origin as the `LIDARSLAM` VLR
+  that `tools/colored_map/las_export.py read_origin()` reads; PLY is binary little-endian
+  x/y/z/intensity. The files are byte-reproducible (no creation date). LAS and PLY need no
+  new dependency; LAZ uses LASzip (`liblaszip-dev`, LGPL-2.1, found at build time; without it
+  `laz` is rejected at startup). `ros2 run graph_based_slam map_format_convert map.pcd
+  map.las map.laz map.ply [--projector-info map_projector_info.yaml]` converts maps saved
+  earlier.
 - graph_based_slam: `publish_map_to_odom_tf` (default off) broadcasts TF map -> the odometry's
   frame at `map_to_odom_tf_rate` (20 Hz): the newest submap's optimized pose times the inverse of
   its odometry pose, identity until the first optimization. The live node also reads

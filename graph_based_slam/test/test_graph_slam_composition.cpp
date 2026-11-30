@@ -107,6 +107,8 @@ TEST(GraphSlamComposition, MapExportDefaultsAreTheLiveNodeDefaults)
   EXPECT_DOUBLE_EQ(live.map_grid_size_x, offline.map_grid_size_x);
   EXPECT_DOUBLE_EQ(live.map_grid_size_y, offline.map_grid_size_y);
   EXPECT_EQ(live.map_save_points_per_pass, offline.map_save_points_per_pass);
+  EXPECT_EQ(live.map_export_formats, offline.map_export_formats);
+  EXPECT_DOUBLE_EQ(live.map_export_las_scale, offline.map_export_las_scale);
   EXPECT_EQ(live.use_planar_map_filter, offline.use_planar_map_filter);
   EXPECT_DOUBLE_EQ(live.planar_map_filter.voxel_size, offline.planar_map_filter.voxel_size);
   EXPECT_EQ(live.planar_map_filter.min_neighbors, offline.planar_map_filter.min_neighbors);

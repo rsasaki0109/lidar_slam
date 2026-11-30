@@ -135,12 +135,33 @@ if(OPENMP_FOUND)
 endif()
 add_library(small_gicp::small_gicp ALIAS graph_based_slam_small_gicp)
 
+# Extra map file formats (LAS / LAZ / PLY encoders, map_file_formats.hpp). LAZ needs LASzip
+# (Ubuntu: liblaszip-dev, LGPL-2.1, dynamically linked); without it las and ply still work and
+# map_export_formats rejects laz.
+find_path(LASZIP_INCLUDE_DIR laszip/laszip_api.h)
+find_library(LASZIP_LIBRARY NAMES laszip)
+add_library(graph_slam_map_file_formats STATIC
+  src/map_file_formats.cpp
+)
+set_target_properties(graph_slam_map_file_formats PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_compile_features(graph_slam_map_file_formats PRIVATE cxx_std_17)
+target_include_directories(graph_slam_map_file_formats PUBLIC include)
+if(LASZIP_INCLUDE_DIR AND LASZIP_LIBRARY)
+  message(STATUS "graph_based_slam: LAZ map export enabled (${LASZIP_LIBRARY})")
+  target_compile_definitions(graph_slam_map_file_formats PRIVATE GRAPH_BASED_SLAM_HAVE_LASZIP)
+  target_include_directories(graph_slam_map_file_formats PRIVATE ${LASZIP_INCLUDE_DIR})
+  target_link_libraries(graph_slam_map_file_formats ${LASZIP_LIBRARY})
+else()
+  message(STATUS "graph_based_slam: LASzip not found, LAZ map export disabled (las/ply only)")
+endif()
+
 add_library(graph_slam_config STATIC
   src/graph_slam_config.cpp
 )
 set_target_properties(graph_slam_config PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(graph_slam_config PRIVATE src)
 ament_target_dependencies(graph_slam_config rclcpp)
+target_link_libraries(graph_slam_config graph_slam_map_file_formats)
 
 add_library(graph_slam_application STATIC
   src/graph_slam_application.cpp
@@ -182,7 +203,8 @@ target_compile_features(graph_slam_map_export PUBLIC cxx_std_17)
 target_include_directories(
   graph_slam_map_export PUBLIC include ${EIGEN3_INCLUDE_DIR} ${PCL_INCLUDE_DIRS}
 )
-target_link_libraries(graph_slam_map_export graph_slam_map_point ${PCL_LIBRARIES})
+target_link_libraries(
+  graph_slam_map_export graph_slam_map_point graph_slam_map_file_formats ${PCL_LIBRARIES})
 
 # The backend keeps packed submap clouds compressed with zstd when it is found (cloud_compression).
 add_library(graph_slam_cloud_compression STATIC
@@ -430,6 +452,13 @@ if(BUILD_TESTING)
   )
   if(TARGET test_map_saver)
     target_include_directories(test_map_saver PRIVATE include)
+  endif()
+  ament_add_gtest(
+    test_map_file_formats
+    test/test_map_file_formats.cpp
+  )
+  if(TARGET test_map_file_formats)
+    target_link_libraries(test_map_file_formats graph_slam_map_file_formats)
   endif()
   ament_add_gtest(
     test_map_export
@@ -1101,6 +1130,15 @@ add_executable(planar_map_filter
   src/planar_map_filter_main.cpp
 )
 
+# Converts a saved map.pcd (or .ply) to LAS / LAZ / PLY (map_file_formats.hpp).
+add_executable(map_format_convert
+  src/map_format_convert_main.cpp
+)
+target_compile_features(map_format_convert PRIVATE cxx_std_17)
+target_include_directories(
+  map_format_convert PRIVATE include ${EIGEN3_INCLUDE_DIR} ${PCL_INCLUDE_DIRS})
+target_link_libraries(map_format_convert graph_slam_map_file_formats ${PCL_LIBRARIES})
+
 # Eigen only: reads a saved pose_graph.g2o, no g2o or PCL link.
 add_executable(pose_graph_uncertainty_report
   src/pose_graph_uncertainty_report_main.cpp
@@ -1263,6 +1301,7 @@ install(TARGETS
   graph_based_slam_node
   graph_slam_offline_runner
   map_quality_report
+  map_format_convert
   planar_map_filter
   pose_graph_uncertainty_report
   DESTINATION lib/${PROJECT_NAME}

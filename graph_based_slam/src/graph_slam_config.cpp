@@ -34,6 +34,8 @@
 #include <string>
 #include <vector>
 
+#include "graph_based_slam/map_file_formats.hpp"
+
 namespace graphslam
 {
 namespace
@@ -211,6 +213,8 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(map_grid_size_y_, "map_grid_size_y");
   LOAD(map_leaf_size_, "map_leaf_size");
   LOAD(map_save_points_per_pass_, "map_save_points_per_pass");
+  LOAD(map_export_formats_, "map_export_formats");
+  LOAD(map_export_las_scale_, "map_export_las_scale");
   LOAD(use_gnss_, "use_gnss");
   LOAD(gnss_topic_, "gnss_topic");
   LOAD(gnss_info_weight_, "gnss_info_weight");
@@ -533,6 +537,19 @@ std::vector<std::string> validateGraphSlamConfig(const GraphSlamConfig & config)
   positive(config.map_leaf_size_, "map_leaf_size");
   if (config.map_save_points_per_pass_ < 0) {
     errors.emplace_back("map_save_points_per_pass must be >= 0");
+  }
+  positive(config.map_export_las_scale_, "map_export_las_scale");
+  const map_formats::ParsedFormats export_formats =
+    map_formats::parseMapFileFormats(config.map_export_formats_);
+  for (const std::string & error : export_formats.errors) {
+    errors.emplace_back("map_export_formats: " + error);
+  }
+  for (const map_formats::MapFileFormat format : export_formats.formats) {
+    if (format == map_formats::MapFileFormat::kLaz && !map_formats::lazSupported()) {
+      errors.emplace_back(
+        "map_export_formats: laz needs LASzip; rebuild graph_based_slam with liblaszip-dev "
+        "installed or use las");
+    }
   }
   if (config.odom_cloud_sync_queue_size_ < 1) {
     errors.emplace_back("odom_cloud_sync_queue_size must be >= 1");

@@ -234,6 +234,8 @@ map_export::MapExportConfig makeMapExportConfig(const GraphSlamConfig & config)
   result.map_grid_size_x = config.map_grid_size_x_;
   result.map_grid_size_y = config.map_grid_size_y_;
   result.map_save_points_per_pass = config.map_save_points_per_pass_;
+  result.map_export_formats = config.map_export_formats_;
+  result.map_export_las_scale = config.map_export_las_scale_;
   result.use_planar_map_filter = config.use_planar_map_filter_;
   result.planar_map_filter = makePlanarMapFilterConfig(config);
   result.use_dynamic_object_filter = config.use_dynamic_object_filter_;
