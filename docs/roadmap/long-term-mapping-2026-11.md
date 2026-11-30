@@ -2827,3 +2827,20 @@ a whole tile is still taken as misalignment.
   unaltered pair; (b) at least 10 of the 12 patches recovered within 0.03 m of their shift;
   (c) in every patch moved by 0.20 m or more, at least 80% of the cores significant. Anything
   else does not hold, and the result is reported whatever it is.
+
+**Result (2026-11-30): does not hold, narrowly.** `lifelong/displacement/check2.json`.
+
+- (a) holds: 8.0% of the 67,936 core points of 0002 -> 0003 are significant (2.9% of the
+  up-facing ones).
+- (b) fails: 9 of 12 patches within 0.03 m. The three others are two wall patches moved by
+  +0.10 m, recovered as +0.061 and +0.050 m, and a +0.50 m patch with three cores, recovered as
+  +0.456 m. The other nine are within 0.004-0.022 m.
+- (c) fails: 7 of the 8 patches moved by 0.20 m or more are significant in at least 80% of their
+  cores; the three-core patch is at 67%.
+
+With the ICP the median level of detection is 0.073 m (registration term 0.054 m), a third of the
+first check's. Moves of 0.10 m are significant on the ground (100% and 97% of the cores of the
+two -0.10 m patches) but only partly on walls (31% and 37%), where the re-alignment takes in about
+half of a 0.10 m move: its Huber scale is 0.10 m, so a move that small is not down-weighted.
+Run 3 (0000 -> 0019): median level of detection 0.106 m, 13% significant, 87 m³ of fill and
+60 m³ of cut. Nothing was tuned after the run.
