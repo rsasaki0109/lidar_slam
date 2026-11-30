@@ -18,6 +18,8 @@ holds what it is built from:
 | `rosbag2_reader_check.js` | reads a rosbag2 (`.zip`, `.db3`, `.mcap` or directory) with the page's reader and doctor in Node.js |
 | `make_test_bag.py` | writes small sqlite3, MCAP, zipped and no-point-time test bags from the demo clip for that check |
 | `map_export_check.mjs`, `map_export_verify.py` | write map files with the page's encoders and read them back with numpy and laspy |
+| `autoware_tiles_check.cpp` | graph_based_slam's tiling (`map_saver.hpp`) of a cloud, to compare with the page's Autoware map |
+| `i18n_check.mjs` | every label and doctor finding of the page has English and Japanese text (`docs/demo/i18n.js`) |
 
 The page's own scripts under `docs/demo/`: `slam_worker.js` (runs both modules), `rosbag2_reader.js`
 (zip, SQLite and MCAP readers and the CDR decoding of Imu and PointCloud2, no library; zstd MCAP
@@ -31,7 +33,10 @@ pip install numpy rosbags laspy
 python3 web/make_test_bag.py docs/demo/clip_mid360_60s.lswc2.gz /tmp/bags
 node web/rosbag2_reader_check.js /tmp/bags/test_sqlite3.zip --iterate --expect-status ready
 node web/rosbag2_reader_check.js /tmp/bags/test_no_point_time --expect-status action_required
-node web/map_export_check.mjs /tmp/export && python3 web/map_export_verify.py /tmp/export
+node web/map_export_check.mjs /tmp/export
+g++ -std=c++17 -Igraph_based_slam/include web/autoware_tiles_check.cpp -o /tmp/tiles
+python3 web/map_export_verify.py /tmp/export --tiles /tmp/tiles
+node web/i18n_check.mjs
 ```
 
 On the whole demo recording (its 517 MB zip) the reader gives the counts of its `metadata.yaml`

@@ -29,11 +29,24 @@ unpacked into the browser's private storage first) and never uploaded.
    Use fewer points per scan for speed; set the LiDAR/IMU extrinsics under
    *Advanced* when the two frames differ. The whole 517 MB demo recording, as
    its zip, maps in about a minute.
-3. **Save the map.** When the run ends, download the map as **PCD**, **PLY** or
-   **LAS 1.2** (optionally voxel-filtered, 0.2 m by default) or the trajectory
-   as **TUM** text. The map is the points the page draws (at most 3 million),
-   in the optimized frame. For the Autoware map bundle (`pointcloud_map/`,
-   `map_projector_info.yaml`), use `lidarslam-map start` or the ROS 2 packages.
+3. **Save the map.** When the run ends, download the map as **PCD**, **PLY**,
+   **LAS 1.2** or an **Autoware map** (optionally voxel-filtered, 0.2 m by
+   default), or the trajectory as **TUM** text. The map is the points the page
+   draws (at most 3 million), in the optimized frame.
+
+The **Autoware map** is a zip with the layout `graph_based_slam` writes on
+`/map_save`: `pointcloud_map/` split into 20 m tiles named by their lower-left
+corner (`<x>_<y>.pcd`), `pointcloud_map/pointcloud_map_metadata.yaml`,
+`map_projector_info.yaml` (a local projector: the page has no GNSS origin) and
+`map.pcd`. Point Autoware's map loader at the unzipped folder. The tiling is
+the C++ one (`map_saver.hpp`), checked against it in `web-demo.yml`.
+
+## English and Japanese
+
+The app is in English; **日本語** (top right) switches it to Japanese, and the
+choice is remembered. `?lang=ja` opens it in Japanese. The doctor explains each
+finding in plain words, what it means and what to do, in either language;
+the technical text (topic, field and type names) is under *Technical details*.
 
 <iframe src="demo/index.html" title="LiDAR SLAM in your browser"
         style="width: 100%; height: 70vh; border: 1px solid rgba(127,127,127,0.3); border-radius: 8px;"

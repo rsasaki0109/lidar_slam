@@ -4,6 +4,15 @@
 
 ### Added
 
+- Browser app: English and Japanese (日本語, top right; `?lang=ja`; remembered), with the
+  doctor's findings in plain words in either language: what was found, what it means and what to
+  do, with the technical text folded under *Technical details* (`docs/demo/i18n.js`; the doctor
+  now returns each finding's values). The map can also be saved as an **Autoware map**: a zip of
+  `pointcloud_map/` in 20 m tiles, its metadata, `map_projector_info.yaml` and `map.pcd`, tiled
+  as graph_based_slam's `/map_save` does (`map_saver.hpp`; `web-demo.yml` compares the metadata
+  and per-tile counts with the C++ tiling via `web/autoware_tiles_check.cpp` and runs
+  `scripts/verify_autoware_map.py --check-bounds`). `web/i18n_check.mjs` keeps every label and
+  finding in both languages.
 - Browser demo: the `graph_based_slam` backend now runs in the page too, as a second
   WebAssembly module (`web/slam_backend_web.cpp`, `web/build_wasm_backend.sh`):
   `GraphSlamApplication` with NDT loop registration, PCL (from its headers) and g2o's pose-graph

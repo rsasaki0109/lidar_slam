@@ -46,7 +46,9 @@ jobs:
             --expect-status action_required >/dev/null
           mkdir -p "${RUNNER_TEMP}/export"
           node web/map_export_check.mjs "${RUNNER_TEMP}/export"
-          python3 web/map_export_verify.py "${RUNNER_TEMP}/export"
+          g++ -std=c++17 -Igraph_based_slam/include web/autoware_tiles_check.cpp -o "${RUNNER_TEMP}/tiles"
+          python3 web/map_export_verify.py "${RUNNER_TEMP}/export" --tiles "${RUNNER_TEMP}/tiles"
+          node web/i18n_check.mjs
 
       - name: Install the WebAssembly toolchain
         shell: bash

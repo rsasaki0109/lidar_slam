@@ -12,7 +12,9 @@ let bag = null; // { reader, name } of the inspected rosbag2
 
 self.onmessage = async (event) => {
   const msg = event.data;
-  const fail = (e) => self.postMessage({ type: 'error', message: String(e && e.message || e) });
+  const fail = (e) => self.postMessage({
+    type: 'error', message: String(e && e.message || e), code: e && e.code, params: e && e.params,
+  });
   if (msg.type === 'start') run(msg).catch(fail);
   if (msg.type === 'inspect') inspect(msg.files).catch(fail);
   if (msg.type === 'diagnose') diagnoseBag(msg.lidarId, msg.imuId);
@@ -39,10 +41,11 @@ async function inflateEntry(file, entry) {
   const progress = (done) => self.postMessage({ type: 'unpack', name: entry.name, done, total: entry.size });
   const tooBig = 'this browser has too little free storage to unzip the bag ' +
     `(${(entry.size / 1e9).toFixed(1)} GB). Unzip it on your computer and choose its .db3 or .mcap file instead.`;
+  const storageFull = () => Object.assign(new Error(tooBig), { code: 'storage_full', params: { size: (entry.size / 1e9).toFixed(1) } });
   let handle = null;
   try {
     const estimate = navigator.storage.estimate ? await navigator.storage.estimate() : null;
-    if (estimate && estimate.quota - estimate.usage < entry.size * 1.05 && entry.size > 1.5e9) throw new Error(tooBig);
+    if (estimate && estimate.quota - estimate.usage < entry.size * 1.05 && entry.size > 1.5e9) throw storageFull();
     const root = await navigator.storage.getDirectory();
     const name = 'lidarslam-bag-' + entry.name.replace(/[^A-Za-z0-9._-]/g, '_');
     await root.removeEntry(name).catch(() => {});
@@ -63,7 +66,7 @@ async function inflateEntry(file, entry) {
         handle.write(value, { at: offset });
       } catch (e) {
         handle.close();
-        throw new Error(tooBig);
+        throw storageFull();
       }
     } else {
       chunks.push(value);
@@ -76,7 +79,7 @@ async function inflateEntry(file, entry) {
     handle.flush();
     return { size: offset, readAt: (o, l) => { const b = new Uint8Array(l); handle.read(b, { at: o }); return b; } };
   }
-  if (offset > 1.8e9) throw new Error(tooBig);
+  if (offset > 1.8e9) throw storageFull();
   const all = new Uint8Array(offset);
   let p = 0;
   for (const c of chunks) { all.set(c, p); p += c.length; }
@@ -110,7 +113,9 @@ async function openBag(files) {
       storages.push({ name: file.name, source: fileSource(file) });
     }
   }
-  if (!storages.length) throw new Error('choose a rosbag2: its .zip, its folder, or its .db3/.mcap file');
+  if (!storages.length) {
+    throw Object.assign(new Error('choose a rosbag2: its .zip, its folder, or its .db3/.mcap file'), { code: 'no_storage' });
+  }
   storages.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   const readers = storages.map((s) => Rosbag2.openStorage(s.source, s.name, mcapOptions));
   if (readers.length === 1) return { reader: readers[0], name: storages[0].name };
@@ -322,7 +327,9 @@ async function run(msg) {
       const ok = M.ccall('slam_add_cloud', 'number',
         ['number', 'number', 'number', 'number', 'number', 'number', 'number', 'string'],
         [ev.sec, ev.nsec, ev.width, ev.height, ev.pointStep, dataPtr, ev.data.length, ev.fieldsJson]);
-      if (!ok) throw new Error('the odometry could not use a point cloud (see the browser console)');
+      if (!ok) {
+        throw Object.assign(new Error('the odometry could not use a point cloud (see the browser console)'), { code: 'bad_cloud' });
+      }
       computeMs += performance.now() - t0;
       scan += 1;
       lastStamp = stamp;
