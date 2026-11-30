@@ -3044,3 +3044,18 @@ its centre, is k's misalignment there, horizontal and vertical.
 So the check cannot tell how accurate the store is horizontally. A measure that only counts
 directions the surfaces fix (displacements along the normals, as in M3C2), or the ground truth,
 is needed before any correction is judged.
+
+### Store accuracy against ground truth (preregistered 2026-11-30, before the ground truth is read)
+
+With the user's go-ahead, the NCLT ground truth is read for this check (until now it was used
+only to choose stretches of data). `lifelong/accuracy/store_ape.py`: every session's committed
+submaps in the store frame, as the export places them after the height corrections, stamped from
+the session's own optimized trajectory; the ground truth of that date interpolated at the stamps;
+one rigid transform (no scale) from the store frame to the ground truth fitted to all twenty
+sessions together, since the store is one map; each session's error after it (RMSE 3D,
+horizontal, vertical), and, as context, after fitting the session on its own.
+
+- **Rule:** the store's accuracy **degrades** as sessions are added when the median horizontal
+  RMSE of 0015-0019 is more than 1.5 times that of 0001-0005 and more than 0.10 m above it.
+  Otherwise it holds. The per-session numbers are reported whatever the result, and set the
+  baseline for any correction.

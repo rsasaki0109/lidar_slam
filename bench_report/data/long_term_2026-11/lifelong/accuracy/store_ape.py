@@ -1,0 +1,94 @@
+"""Absolute accuracy of every session of a long-term store against NCLT ground truth
+(preregistered, roadmap "Store accuracy against ground truth").
+
+  store_ape.py STORE BENCH OUT.json
+
+STORE is store E (stores/lifelong_trace); BENCH the NCLT bench directory (runs, gt/). For each
+session, its committed submaps in the store frame (as the export places them, after the height
+corrections) get stamps from the session's own trajectory_optimized.tum (the pose nearest in the
+session frame, within 0.05 m); the ground truth of that date is interpolated at those stamps.
+One rigid transform (no scale, Umeyama) from the store frame to the ground-truth frame is fitted
+to all sessions' submaps together, and each session's error after it is reported: RMSE 3D,
+horizontal and vertical. Also, as context, the same after fitting each session on its own.
+"""
+
+import json
+from pathlib import Path
+import sys
+
+import numpy as np
+
+RUNS = {'0000': 'runs/ate1_2012-01-15'}  # the base session; the others: lifelong_trace/run_<day>
+
+
+def umeyama(source, target):
+    mu_s, mu_t = source.mean(0), target.mean(0)
+    u, _, vt = np.linalg.svd((target - mu_t).T @ (source - mu_s))
+    d = np.diag([1, 1, np.sign(np.linalg.det(u @ vt))])
+    rotation = u @ d @ vt
+    return rotation, mu_t - rotation @ mu_s
+
+
+def main() -> int:
+    from datetime import datetime, timezone
+    import shutil
+    import tempfile
+    from scipy.spatial import cKDTree
+    from lidarslam.height_check import submap_poses
+    from lidarslam.store import Store
+
+    store, bench, out = Store.open(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+    sessions = store.sessions
+    placed = submap_poses([store.session_dir(e['id']) for e in sessions],
+                          [np.asarray(e.get('store_from_session', np.eye(4))) for e in sessions])
+    data = {}
+    for entry, poses in zip(sessions, placed):
+        sid = entry['id']
+        day = datetime.fromtimestamp(entry['first_stamp_sec'], timezone.utc).date().isoformat()
+        run = bench / RUNS.get(sid, f'lifelong_trace/run_{day}')
+        # the session's submaps in its own frame (without the store's corrected poses)
+        with tempfile.TemporaryDirectory() as tmp:
+            for f in store.session_dir(sid).iterdir():
+                if f.name != 'store_submap_poses.npy':
+                    (Path(tmp) / f.name).symlink_to(f.resolve())
+            own = submap_poses([tmp], [np.eye(4)])[0][:, :3, 3]
+        trajectory = np.loadtxt(run / 'trajectory_optimized.tum')
+        distance, index = cKDTree(trajectory[:, 1:4]).query(own)
+        matched = distance <= 0.05
+        stamps = trajectory[index[matched], 0]
+        gt = np.load(bench / 'gt' / f'{day}.npy')  # utime, x, y, z, ... (NCLT ground truth)
+        t = gt[:, 0] * 1e-6 if gt[0, 0] > 1e12 else gt[:, 0]
+        inside = (stamps >= t[0]) & (stamps <= t[-1])
+        truth = np.stack([np.interp(stamps[inside], t, gt[:, c]) for c in (1, 2, 3)], 1)
+        data[sid] = {'day': day, 'store': poses[matched][inside][:, :3, 3], 'truth': truth,
+                     'submaps': int(len(own)), 'matched': int(matched.sum()),
+                     'with_truth': int(inside.sum())}
+    rotation, translation = umeyama(np.concatenate([v['store'] for v in data.values()]),
+                                    np.concatenate([v['truth'] for v in data.values()]))
+    report = {'sessions': []}
+    for sid, v in data.items():
+        aligned = v['store'] @ rotation.T + translation
+        error = aligned - v['truth']
+        r_own, t_own = umeyama(v['store'], v['truth'])
+        own_error = v['store'] @ r_own.T + t_own - v['truth']
+        rms = lambda e: round(float(np.sqrt(np.mean(np.sum(e ** 2, axis=1)))), 4)
+        report['sessions'].append({
+            'session': sid, 'day': v['day'], 'submaps': v['submaps'], 'matched': v['matched'],
+            'with_truth': v['with_truth'],
+            'rmse_m': rms(error), 'horizontal_rmse_m': rms(error[:, :2]),
+            'vertical_rmse_m': rms(error[:, 2:]),
+            'own_fit_rmse_m': rms(own_error)})
+    h = {s['session']: s['horizontal_rmse_m'] for s in report['sessions']}
+    first = float(np.median([h[f'{k:04d}'] for k in range(1, 6)]))
+    last = float(np.median([h[f'{k:04d}'] for k in range(15, 20)]))
+    report['rule'] = {'first_five_horizontal_rmse_m': round(first, 4),
+                      'last_five_horizontal_rmse_m': round(last, 4),
+                      'degrades': bool(last > 1.5 * first and last - first > 0.10)}
+    with open(out, 'w') as f:
+        json.dump(report, f, indent=1)
+    print(json.dumps(report['rule']))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
