@@ -156,6 +156,8 @@ the header, then run the script; a test fails while the page is out of date.
 | `map_grid_size_y` | `double` | `20.0` |  |
 | `map_leaf_size` | `double` | `0.2` | Voxel size (m) the saved map is downsampled to. |
 | `map_save_points_per_pass` | `int` | `2000000` | The saved map is downsampled from the submap clouds in passes of at most this many points, without assembling the whole map (map_saver::voxelGridFilterStreamed). 0: assemble it and downsample it with one VoxelGrid, as before Phase 4. Not used when the map is also published or the dynamic object filter is on (both need the whole map). |
+| `map_export_formats` | `std::string` | `""` | Extra formats of the saved map besides map.pcd: comma-separated las, laz, ply (map.las / map.laz / map.ply next to map.pcd). Empty: PCD only. |
+| `map_export_las_scale` | `double` | `0.001` | LAS/LAZ coordinate quantum (m). |
 
 ## Optional absolute and inertial constraints
 
@@ -201,4 +203,4 @@ the header, then run the script; a test fails while the page is out of date.
 | `degeneracy_diagnostics_csv_path` | `std::string` | `""` |  |
 | `save_degeneracy_report` | `bool` | `false` |  |
 
-162 parameters.
+164 parameters.

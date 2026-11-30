@@ -1112,6 +1112,8 @@ graphslam::map_export::MapExportConfig readMapExportConfig(const RunnerParameter
   node.get_parameter_or("map_grid_size_y", m.map_grid_size_y, d.map_grid_size_y);
   node.get_parameter_or(
     "map_save_points_per_pass", m.map_save_points_per_pass, d.map_save_points_per_pass);
+  node.get_parameter_or("map_export_formats", m.map_export_formats, d.map_export_formats);
+  node.get_parameter_or("map_export_las_scale", m.map_export_las_scale, d.map_export_las_scale);
   node.get_parameter_or("use_planar_map_filter", m.use_planar_map_filter, d.use_planar_map_filter);
   node.get_parameter_or(
     "planar_map_filter_voxel_size", m.planar_map_filter.voxel_size,
