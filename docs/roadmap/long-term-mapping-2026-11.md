@@ -2844,3 +2844,24 @@ two -0.10 m patches) but only partly on walls (31% and 37%), where the re-alignm
 half of a 0.10 m move: its Huber scale is 0.10 m, so a move that small is not down-weighted.
 Run 3 (0000 -> 0019): median level of detection 0.106 m, 13% significant, 87 m³ of fill and
 60 m³ of cut. Nothing was tuned after the run.
+
+### Surface displacement, third check (preregistered 2026-11-30, before the run)
+
+Two changes after the second check, made on the development pairs (0001 -> 0002, 0002 -> 0003
+and 0016 -> 0017):
+
+- The re-alignment's Huber scale is 0.03 m (`HUBER_M`, was 0.10 m), so that a 0.10 m move is
+  down-weighted rather than taken in.
+- A wall's normals are oriented one way (`_orient`: up for surfaces facing up or down, else
+  towards +x): before, a near-vertical normal took its sign from a tiny z, so neighbouring cores
+  of one wall could disagree and a move came out with the wrong sign.
+
+On 0002 -> 0003 and 0016 -> 0017 the patches were then recovered within 0.03 m in 12 of 12.
+
+- **Run:** `displacement_check.py POINTS OUT 0006 0007`: 0006 (2012-03-25) -> 0007 (2012-03-31),
+  six days apart, sessions no displacement check has used (0007 is the session of the chain whose
+  height consistency is worst, 0.39 m), and 0000 -> 0019 reported.
+- **Rule:** the same as the first two checks: (a) at most 10% of the core points significant in
+  the unaltered pair; (b) at least 10 of the 12 patches recovered within 0.03 m; (c) in every
+  patch moved by 0.20 m or more, at least 80% of the cores significant. Anything else does not
+  hold, and the result is reported whatever it is.

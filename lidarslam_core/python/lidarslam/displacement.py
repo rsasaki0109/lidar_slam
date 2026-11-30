@@ -7,7 +7,8 @@ POINT_LEAF_M voxels; core points on a grid of the
 which leaves out foliage and clutter); at each, the normal from those points; the mean
 position of each session's points in a cylinder along it (radius CYLINDER_RADIUS_M, half length
 CYLINDER_HALF_M); the displacement is the ``to`` mean minus the ``from`` mean along the normal
-(positive: towards the side the normal points to, outwards from the surface the sensor saw).
+(positive: along the normal, which points up on surfaces facing up or down and towards +x,
+or +y along x = 0, on walls; see :func:`_orient`).
 
 Each displacement has a level of detection at 95%:
 ``1.96 * sqrt(s_from^2 / n_from + s_to^2 / n_to) + registration``, where s and n are the spread
@@ -42,6 +43,7 @@ MIN_POINTS = 5
 UP_Z = 0.8
 CELL_M = 5.0
 MAX_CURVATURE = 0.02  # smallest over summed eigenvalues: a core must lie on a surface, not foliage
+HUBER_M = 0.03  # re-alignment residuals beyond this are down-weighted (what moved)
 ICP_TILE_M = 30.0  # the to session is re-aligned by one rigid transform per tile (0: off)
 ICP_MARGIN_M = 5.0
 ICP_LEAF_M = 0.2
@@ -63,6 +65,15 @@ def _chunked(tree, cores, radius):
             yield start + offset, near
 
 
+def _orient(normal: np.ndarray) -> np.ndarray:
+    """One sign for a whole surface: up for a surface facing up or down (|z| above 0.3),
+    otherwise towards +x (or +y along x = 0), so that a wall's cores agree."""
+    if abs(normal[2]) > 0.3:
+        return normal if normal[2] > 0 else -normal
+    key = normal[0] if abs(normal[0]) > 1e-6 else normal[1]
+    return normal if key > 0 else -normal
+
+
 def _normals(tree, points: np.ndarray, cores: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Unit normals (PCA, smallest eigenvector) at the cores; ``ok`` where enough neighbours."""
     normals = np.full((len(cores), 3), np.nan)
@@ -74,10 +85,7 @@ def _normals(tree, points: np.ndarray, cores: np.ndarray) -> tuple[np.ndarray, n
         values, vectors = np.linalg.eigh(local.T @ local)
         if values[0] > MAX_CURVATURE * max(values.sum(), 1e-12):
             continue  # not a surface (vegetation, clutter, edges)
-        normal = vectors[:, 0]
-        if normal[2] < 0:  # an up-facing or sideways normal points up
-            normal = -normal
-        normals[i] = normal
+        normals[i] = _orient(vectors[:, 0])
         ok[i] = True
     return normals, ok
 
@@ -117,7 +125,7 @@ def _batched_normals(points: np.ndarray, k: int = 12):
 def _icp(source: np.ndarray, target: np.ndarray, normals: np.ndarray, tree,
          iterations: int = ICP_ITERATIONS) -> np.ndarray:
     """Rigid transform (4 x 4) moving ``source`` onto ``target``: point-to-plane, small-angle
-    Gauss-Newton, Huber weights at 0.1 m, pairs within 1 m."""
+    Gauss-Newton, Huber weights at HUBER_M, pairs within 1 m."""
     transform = np.eye(4)
     moved = source
     for _ in range(iterations):
@@ -127,7 +135,7 @@ def _icp(source: np.ndarray, target: np.ndarray, normals: np.ndarray, tree,
             break
         p, q, n = moved[found], target[index[found]], normals[index[found]]
         residual = np.einsum('ij,ij->i', p - q, n)
-        weights = np.minimum(1.0, 0.1 / np.maximum(np.abs(residual), 1e-9))
+        weights = np.minimum(1.0, HUBER_M / np.maximum(np.abs(residual), 1e-9))
         jacobian = np.c_[np.cross(p, n), n]
         root = np.sqrt(weights)[:, None]
         step = np.linalg.lstsq(jacobian * root, -residual * root[:, 0], rcond=1e-6)[0]
@@ -174,7 +182,7 @@ def realign(from_points: np.ndarray, to_points: np.ndarray) -> tuple[np.ndarray,
 
 def _tile_shifts(cores, normals, distance, iterations: int = 10):
     """Per TILE_M tile (XY), the translation t of the ``to`` session that best explains the
-    displacements (d ~ n . t, Huber-weighted at 0.1 m, so that what moved locally does not pull
+    displacements (d ~ n . t, Huber-weighted at HUBER_M, so that what moved locally does not pull
     it): what is left of the sessions' misalignment there. Along a direction no normal of the
     tile constrains, t stays 0 (least squares of minimum norm); tiles with fewer than 50 cores
     keep t = 0."""
@@ -191,7 +199,7 @@ def _tile_shifts(cores, normals, distance, iterations: int = 10):
             root = np.sqrt(weights)[:, None]
             t = np.linalg.lstsq(n * root, d * root[:, 0], rcond=0.1)[0]
             residual = np.abs(n @ t - d)
-            weights = np.minimum(1.0, 0.1 / np.maximum(residual, 1e-9))
+            weights = np.minimum(1.0, HUBER_M / np.maximum(residual, 1e-9))
         shift[members] = t
     return shift
 
