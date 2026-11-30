@@ -1,0 +1,222 @@
+// Text of the browser app in English (default) and Japanese: the page's labels, its status lines,
+// and the doctor's findings in plain language (bag_doctor.js gives each a code and its values; the
+// technical English stays available under "Technical details").
+
+export const LANGUAGES = { en: 'English', ja: '日本語' };
+
+const UI = {
+  title: { en: 'LiDAR SLAM in your browser', ja: 'ブラウザで LiDAR SLAM' },
+  lead: {
+    en: '<a href="https://github.com/rsasaki0109/lidar_slam">lidar_slam</a> compiled to WebAssembly: RKO-LIO odometry, and the graph_based_slam backend that closes loops and optimizes the pose graph. Map a demo drive or your own rosbag2, then save the map as PCD, PLY, LAS or an Autoware map. Everything runs on this device; nothing is uploaded.',
+    ja: '<a href="https://github.com/rsasaki0109/lidar_slam">lidar_slam</a> を WebAssembly にしたものです。RKO-LIO のオドメトリと、ループを閉じて全体を補正する graph_based_slam が、この端末の中で動きます。デモの走行データか自分の rosbag2 から地図を作り、PCD・PLY・LAS・Autoware 用地図で保存できます。データはどこにも送信されません。',
+  },
+  tab_demo: { en: 'Demo recording', ja: 'デモデータ' },
+  tab_bag: { en: 'Your rosbag2', ja: '自分の rosbag2' },
+  dataset_clip60: { en: '60 s drive (7.4 MB)', ja: '60 秒の走行（7.4 MB）' },
+  dataset_loop: { en: '4 min drive with a loop (20 MB)', ja: '一周して戻る 4 分の走行（20 MB）' },
+  dropzone: {
+    en: '<b>Drop your rosbag2 here</b><br>its .zip, its folder, or its .db3 / .mcap file',
+    ja: '<b>ここに rosbag2 をドロップ</b><br>.zip、フォルダ、または .db3 / .mcap ファイル',
+  },
+  bag_intro: {
+    en: 'First a check (like <code>lidarslam-map doctor</code>) looks at whether the bag can be mapped, then SLAM makes the map. The bag is read on this device and never uploaded.',
+    ja: 'まず地図を作れる bag かを診断し（<code>lidarslam-map doctor</code> と同じ確認）、そのあと SLAM で地図を作ります。bag はこの端末の中だけで読み、送信しません。',
+  },
+  pick_file: { en: 'Choose file…', ja: 'ファイルを選ぶ…' },
+  pick_dir: { en: 'Choose folder…', ja: 'フォルダを選ぶ…' },
+  auto_start: { en: 'Make the map right after the check passes', ja: '診断に合格したらすぐ地図を作る' },
+  doctor: { en: 'Check', ja: '診断' },
+  lidar_topic: { en: 'LiDAR (PointCloud2)', ja: 'LiDAR（PointCloud2）' },
+  imu_topic: { en: 'IMU', ja: 'IMU' },
+  keep: { en: 'Points used per scan', ja: '1 スキャンで使う点' },
+  keep_1: { en: 'All', ja: 'すべて' },
+  keep_2: { en: 'Every 2nd', ja: '2 点に 1 点' },
+  keep_4: { en: 'Every 4th (faster)', ja: '4 点に 1 点（速い）' },
+  keep_8: { en: 'Every 8th', ja: '8 点に 1 点' },
+  advanced: { en: 'Advanced: odometry parameters (RKO-LIO, JSON)', ja: '詳細設定：オドメトリのパラメータ（RKO-LIO、JSON）' },
+  loops: { en: 'Loop closure (graph SLAM)', ja: 'ループ閉じ込み（graph SLAM）' },
+  start: { en: 'Start', ja: '開始' },
+  pause: { en: 'Pause', ja: '一時停止' },
+  resume: { en: 'Resume', ja: '再開' },
+  speed_1: { en: 'Real time', ja: '実時間' },
+  speed_4: { en: '4× real time', ja: '4 倍速' },
+  speed_0: { en: 'As fast as possible', ja: '最速' },
+  follow: { en: 'Follow', ja: '追従' },
+  stat_scans: { en: 'Scans', ja: 'スキャン' },
+  stat_time: { en: 'Data time', ja: 'データ時間' },
+  stat_speed: { en: 'Odometry speed', ja: '処理速度' },
+  stat_dist: { en: 'Distance', ja: '移動距離' },
+  stat_points: { en: 'Map points', ja: '地図の点数' },
+  stat_submaps: { en: 'Submaps', ja: 'サブマップ' },
+  stat_loops: { en: 'Loop closures', ja: 'ループ閉じ込み' },
+  save_map: { en: 'Save the map', ja: '地図を保存' },
+  format: { en: 'Format', ja: '形式' },
+  voxel: { en: 'Voxel filter', ja: '間引き（ボクセル）' },
+  voxel_none: { en: 'None', ja: 'なし' },
+  download: { en: 'Download', ja: 'ダウンロード' },
+  credit: {
+    en: 'Red: trajectory, green: loop closures. Drag to orbit, scroll to zoom.',
+    ja: '赤：軌跡、緑：ループ閉じ込み。ドラッグで回転、スクロールで拡大縮小。',
+  },
+  credit_data: {
+    en: 'Data: Livox MID-360 public driving recording (<a href="https://zenodo.org/records/14841855">Zenodo 14841855</a>, CC BY 4.0), thinned. ',
+    ja: 'データ：Livox MID-360 の公開走行データ（<a href="https://zenodo.org/records/14841855">Zenodo 14841855</a>、CC BY 4.0）を間引いたもの。',
+  },
+  drop_overlay: { en: 'Drop the rosbag2 to map it', ja: 'ドロップすると地図を作ります' },
+  technical: { en: 'Technical details', ja: '技術的な詳細' },
+  // Dynamic text.
+  running: { en: 'Running…', ja: '実行中…' },
+  done: { en: 'Done', ja: '完了' },
+  reading_bag: { en: 'Reading the bag…', ja: 'bag を読み込み中…' },
+  unzipping: { en: 'Unzipping {done} / {total} MB…', ja: '展開中 {done} / {total} MB…' },
+  choose_bag_first: { en: 'Choose a bag first', ja: 'まず bag を選んでください' },
+  fix_bag_first: { en: 'Fix the bag first', ja: 'bag の修正が必要です' },
+  off: { en: 'off', ja: 'オフ' },
+  realtime: { en: '{x}× real time', ja: '実時間の {x} 倍' },
+  optimizations: { en: '{loops} ({n} optimizations)', ja: '{loops}（最適化 {n} 回）' },
+  points_saved: { en: '{n} points', ja: '{n} 点' },
+  params_invalid: { en: 'The advanced parameters are not valid JSON: {error}', ja: '詳細設定が JSON として正しくありません：{error}' },
+  status_ready: { en: 'ready', ja: '準備完了' },
+  status_ready_with_warnings: { en: 'ready, with notes', ja: '準備完了（注意あり）' },
+  status_action_required: { en: 'needs fixing', ja: '要修正' },
+  fmt_pcd: { en: 'Map: PCD (binary)', ja: '地図：PCD（バイナリ）' },
+  fmt_ply: { en: 'Map: PLY (binary)', ja: '地図：PLY（バイナリ）' },
+  fmt_las: { en: 'Map: LAS 1.2', ja: '地図：LAS 1.2' },
+  fmt_autoware: { en: 'Map: Autoware pointcloud_map (zip)', ja: '地図：Autoware 用 pointcloud_map（zip）' },
+  fmt_tum: { en: 'Trajectory: TUM text', ja: '軌跡：TUM テキスト' },
+  autoware_note: {
+    en: '{n} points in {tiles} tiles of 20 m (pointcloud_map/, metadata, map_projector_info.yaml, map.pcd)',
+    ja: '{n} 点、20 m タイル {tiles} 枚（pointcloud_map/、メタデータ、map_projector_info.yaml、map.pcd）',
+  },
+  err_storage_full: {
+    en: 'This browser has too little free storage to unzip the bag ({size} GB). Unzip it on your computer and choose its .db3 or .mcap file instead.',
+    ja: 'ブラウザの空き容量が足りず、bag（{size} GB）を展開できません。パソコンで解凍してから、中の .db3 か .mcap ファイルを選んでください。',
+  },
+  err_no_storage: {
+    en: 'Choose a rosbag2: its .zip, its folder, or its .db3/.mcap file.',
+    ja: 'rosbag2 を選んでください（.zip、フォルダ、または .db3 / .mcap ファイル）。',
+  },
+  err_bad_cloud: {
+    en: 'The map could not use one of the point clouds (details in the browser console).',
+    ja: '点群の 1 つを地図に使えませんでした（詳しくはブラウザのコンソールに出ています）。',
+  },
+};
+
+let current = 'en';
+
+export function setLanguage(lang) { current = LANGUAGES[lang] ? lang : 'en'; }
+export function language() { return current; }
+
+// Whether `key` has text in `lang` (web/i18n_check.mjs).
+export function hasText(key, lang) { return !!(UI[key] && UI[key][lang]); }
+
+// The text of `key` in the current language, with {name} replaced by params.name.
+export function t(key, params = {}) {
+  const entry = UI[key];
+  const text = entry ? (entry[current] || entry.en) : key;
+  return text.replace(/\{(\w+)\}/g, (m, name) => (params[name] !== undefined ? String(params[name]) : m));
+}
+
+const fmtHz = (hz) => (hz ? (hz >= 20 ? Math.round(hz) : hz.toFixed(1)) : '?');
+const num = (n) => (n === undefined || n === null ? '?' : Number(n).toLocaleString(current === 'ja' ? 'ja-JP' : 'en-US'));
+
+// The doctor's findings in plain words: { text, next } for a finding (code, status, params).
+const DOCTOR = {
+  storage_readable: (p) => ({
+    en: [`The bag opened fine (${p.format === 'mcap' ? 'MCAP' : 'SQLite'} format, ${p.topics} topics).`],
+    ja: [`bag を開けました（${p.format === 'mcap' ? 'MCAP' : 'SQLite'} 形式、トピック ${p.topics} 個）。`],
+  }),
+  pointcloud_topic: (p) => ({
+    en: [`Found the LiDAR point clouds (${num(p.count)} scans${p.choices > 1 ? '; another LiDAR can be chosen below' : ''}).`],
+    ja: [`LiDAR の点群が見つかりました（${num(p.count)} スキャン${p.choices > 1 ? '。下で別の LiDAR も選べます' : ''}）。`],
+  }),
+  pointcloud_topic_missing: () => ({
+    en: ['There are no LiDAR point clouds in this bag.',
+      'Record the LiDAR as standard point clouds (sensor_msgs/PointCloud2). For a Livox LiDAR, set xfer_format to 0 in its driver.'],
+    ja: ['この bag には LiDAR の点群が入っていません。',
+      'LiDAR を標準の点群形式（sensor_msgs/PointCloud2）で記録し直してください。Livox ならドライバの xfer_format を 0 にします。'],
+  }),
+  imu_topic: (p) => ({
+    en: [`Found the IMU (the motion sensor) data (${num(p.count)} samples${p.choices > 1 ? '; another IMU can be chosen below' : ''}).`],
+    ja: [`IMU（動きを測るセンサ）のデータが見つかりました（${num(p.count)} 件${p.choices > 1 ? '。下で別の IMU も選べます' : ''}）。`],
+  }),
+  imu_topic_missing: () => ({
+    en: ['There is no IMU (motion sensor) data. This SLAM needs it together with the LiDAR.',
+      'Record the IMU along with the LiDAR. LiDARs with a built-in IMU (such as the Livox MID-360) publish it as its own topic.'],
+    ja: ['IMU（動きを測るセンサ）のデータがありません。この SLAM には LiDAR と一緒に必要です。',
+      'LiDAR と一緒に IMU も記録してください。IMU を内蔵した LiDAR（Livox MID-360 など）は別のトピックで出しています。'],
+  }),
+  messages_unreadable: (p) => ({
+    en: [`The ${p.which === 'lidar' ? 'LiDAR' : 'IMU'} data could not be read; the bag may be damaged.`,
+      'Look at it with `ros2 bag info` on a computer with ROS 2, or record it again.'],
+    ja: [`${p.which === 'lidar' ? 'LiDAR' : 'IMU'} のデータを読めませんでした。bag が壊れているかもしれません。`,
+      'ROS 2 の入ったパソコンで `ros2 bag info` を使って確認するか、記録し直してください。'],
+  }),
+  pointcloud_xyz_fields: () => ({
+    en: ['The point clouds are stored in a layout this SLAM cannot read (it needs x, y, z as 32-bit numbers).',
+      'Change the LiDAR driver\'s output format and record again.'],
+    ja: ['点群の保存形式がこの SLAM では読めません（x, y, z が 32 ビットの数値である必要があります）。',
+      'LiDAR ドライバの出力形式を変えて、記録し直してください。'],
+  }),
+  pointcloud_timestamp_field: () => ({
+    en: ['Every point has its own time, so the movement during each scan can be corrected.'],
+    ja: ['点ごとに時刻があるので、スキャン中の動きを補正できます。'],
+  }),
+  pointcloud_timestamp_field_missing: () => ({
+    en: ['The points carry no time of their own, so the movement during each scan cannot be corrected and the map would blur.',
+      'Turn on per-point timestamps in the LiDAR driver and record again (Livox: xfer_format 0; Ouster and Velodyne drivers include them by default).'],
+    ja: ['点ごとの時刻が記録されていないため、スキャン中の動きを補正できず、地図がぶれてしまいます。',
+      'LiDAR ドライバで点ごとの時刻を出す設定にして、記録し直してください（Livox は xfer_format を 0。Ouster や Velodyne のドライバは標準で出ます）。'],
+  }),
+  pointcloud_big_endian: () => ({
+    en: ['The point clouds use a byte order this page cannot read.', 'Convert the bag on a computer with ROS 2.'],
+    ja: ['点群のバイト順がこのページでは読めない形式です。', 'ROS 2 の入ったパソコンで bag を変換してください。'],
+  }),
+  lidar_rate: (p, status) => (status === 'pass' ? {
+    en: [`The LiDAR scans ${fmtHz(p.hz)} times a second, with about ${num(p.points)} points each.`],
+    ja: [`LiDAR は 1 秒に ${fmtHz(p.hz)} 回スキャンし、1 回あたり約 ${num(p.points)} 点です。`],
+  } : {
+    en: [`The LiDAR scans ${fmtHz(p.hz)} times a second; about 10 is usual.`, 'Mapping may still work; try it.'],
+    ja: [`LiDAR は 1 秒に ${fmtHz(p.hz)} 回スキャンしています（普通は 10 回くらいです）。`, 'それでも地図はできることが多いので、試してみてください。'],
+  }),
+  imu_rate: (p, status) => (status === 'pass' ? {
+    en: [`The IMU reports ${fmtHz(p.hz)} times a second.`],
+    ja: [`IMU は 1 秒に ${fmtHz(p.hz)} 回データを出しています。`],
+  } : {
+    en: [`The IMU reports only ${fmtHz(p.hz)} times a second, so the map may come out blurred.`,
+      'If the driver allows, record the IMU at 100 Hz or more.'],
+    ja: [`IMU は 1 秒に ${fmtHz(p.hz)} 回しかデータを出していないため、地図がぶれるかもしれません。`,
+      'ドライバで設定できるなら、IMU を 100 Hz 以上で記録してください。'],
+  }),
+  timestamp_order: (p, status) => (status === 'pass' ? {
+    en: ['The data is in time order.'],
+    ja: ['データは時刻の順に並んでいます。'],
+  } : {
+    en: ['Some times go backwards, which can break the map.', 'Check that the sensors\' clocks are set correctly.'],
+    ja: ['時刻が逆戻りしているデータがあり、地図が崩れることがあります。', 'センサの時計が正しく設定されているか確認してください。'],
+  }),
+  lidar_imu_time_offset: (p) => ({
+    en: [`The LiDAR's and the IMU's clocks are ${p.seconds ? p.seconds.toFixed(1) : '?'} s apart.`,
+      'Synchronize the two sensors\' clocks (for example with PTP) and record again.'],
+    ja: [`LiDAR と IMU の時計が ${p.seconds ? p.seconds.toFixed(1) : '?'} 秒ずれています。`,
+      '2 つのセンサの時計を合わせて（PTP など）、記録し直してください。'],
+  }),
+  imu_acceleration_unit: () => ({
+    en: ['The IMU gives acceleration in g; it is converted automatically.'],
+    ja: ['IMU の加速度は g 単位ですが、自動で変換します。'],
+  }),
+  lidar_imu_frames: (p) => ({
+    en: [`The LiDAR ("${p.lidar}") and the IMU ("${p.imu}") have different coordinate frames; the map assumes they are mounted at the same spot.`,
+      'If they are mounted apart, enter where each one sits under "Advanced" (the extrinsics).'],
+    ja: [`LiDAR（"${p.lidar}"）と IMU（"${p.imu}"）の座標系が違います。地図は 2 つが同じ位置にあるものとして作ります。`,
+      '離れて取り付けている場合は、「詳細設定」でそれぞれの取り付け位置（外部パラメータ）を入力してください。'],
+  }),
+};
+
+export function doctorText(finding) {
+  const make = DOCTOR[finding.code];
+  if (!make) return { text: finding.message, next: finding.next };
+  const both = make(finding.params || {}, finding.status);
+  const [text, next] = both[current] || both.en;
+  return { text, next: next || '' };
+}

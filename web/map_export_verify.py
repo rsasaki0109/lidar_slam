@@ -3,11 +3,17 @@
 
 PCD and PLY bodies must equal the finite input points; LAS (read with laspy) must be within half
 its 1 mm quantum; the voxel-filtered PCD must be smaller; the TUM file must have the two poses.
+The Autoware map zip must unpack to graph_based_slam's layout, with the metadata and per-tile
+point counts the C++ tiling gives (web/autoware_tiles_check.cpp, built with --tiles), and pass
+scripts/verify_autoware_map.py --check-bounds (every point inside its tile).
 
-  python3 web/map_export_verify.py DIR
+  python3 web/map_export_verify.py DIR [--tiles PATH_TO_autoware_tiles_check]
 """
 
+import subprocess
 import sys
+import tempfile
+import zipfile
 from pathlib import Path
 
 import laspy
@@ -37,7 +43,32 @@ def main() -> int:
     tum = np.loadtxt(d / 'trajectory.tum')
     assert tum.shape == (2, 8) and tum[1, 0] == 2.5, 'TUM'
     print(f'map files OK: {len(points)} points, {len(voxel)} after the voxel filter')
+    if '--tiles' in sys.argv:
+        check_autoware(d, Path(sys.argv[sys.argv.index('--tiles') + 1]))
     return 0
+
+
+def check_autoware(d: Path, tiles: Path) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        zipfile.ZipFile(d / 'autoware_map.zip').extractall(tmp)
+        root = Path(tmp) / 'lidarslam_autoware_map'
+        cpp = subprocess.run([str(tiles), str(d / 'around.f32')], capture_output=True, text=True, check=True)
+        metadata = (root / 'pointcloud_map' / 'pointcloud_map_metadata.yaml').read_text()
+        assert metadata == cpp.stdout, 'Autoware metadata differs from graph_based_slam'
+        for line in cpp.stderr.split('\n'):
+            if not line:
+                continue
+            name, count = line.split()
+            _, cell = body(root / 'pointcloud_map' / name, b'DATA binary\n')
+            assert len(cell) == int(count), f'{name}: {len(cell)} points, C++ has {count}'
+        assert (root / 'map_projector_info.yaml').read_text() == 'projector_type: Local\n'
+        whole = body(root / 'map.pcd', b'DATA binary\n')[1]
+        cells = sum(int(line.split()[1]) for line in cpp.stderr.split('\n') if line)
+        assert len(whole) == cells, 'map.pcd'
+        repo = Path(__file__).resolve().parents[1]
+        subprocess.run([sys.executable, str(repo / 'scripts' / 'verify_autoware_map.py'), '--check-bounds',
+                        str(root / 'pointcloud_map')], check=True, stdout=subprocess.DEVNULL)
+        print(f'Autoware map OK: {cells} points in {len(cpp.stderr.split()) // 2} tiles, as graph_based_slam tiles them')
 
 
 if __name__ == '__main__':

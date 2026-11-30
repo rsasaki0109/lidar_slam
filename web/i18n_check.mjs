@@ -1,0 +1,40 @@
+// Checks the browser app's text (docs/demo/i18n.js) is complete: every label the page uses
+// (data-i18n / data-i18n-html in docs/demo/index.html, t('...') calls) has English and Japanese,
+// and every finding code docs/demo/bag_doctor.js can report has plain-language text in both.
+//
+//   node web/i18n_check.mjs
+import { readFileSync } from 'node:fs';
+import { doctorText, hasText, setLanguage } from '../docs/demo/i18n.js';
+
+const root = new URL('../docs/demo/', import.meta.url);
+const html = readFileSync(new URL('index.html', root), 'utf8');
+const doctor = readFileSync(new URL('bag_doctor.js', root), 'utf8');
+const keys = new Set([
+  ...[...html.matchAll(/data-i18n(?:-html)?="([\w-]+)"/g)].map((m) => m[1]),
+  ...[...html.matchAll(/\bt\('([\w]+)'/g)].map((m) => m[1]),
+  ...[...html.matchAll(/label: '([\w]+)'/g)].map((m) => m[1]),
+  'status_ready', 'status_ready_with_warnings', 'status_action_required',
+  'fmt_pcd', 'fmt_ply', 'fmt_las', 'fmt_autoware', 'fmt_tum',
+  'err_storage_full', 'err_no_storage', 'err_bad_cloud',
+]);
+const problems = [];
+for (const key of keys) {
+  for (const lang of ['en', 'ja']) {
+    if (!hasText(key, lang)) problems.push(`"${key}" has no ${lang} text`);
+  }
+}
+const codes = new Set([...doctor.matchAll(/finding\('(?:pass|warn|fail)',\s*'(\w+)'/g)].map((m) => m[1]));
+for (const code of codes) {
+  for (const status of ['pass', 'warn', 'fail']) {
+    for (const lang of ['en', 'ja']) {
+      setLanguage(lang);
+      const text = doctorText({ code, status, params: {}, message: '__fallback__' });
+      if (text.text === '__fallback__' || !text.text) problems.push(`doctor "${code}" has no ${lang} text`);
+    }
+  }
+}
+if (problems.length) {
+  console.error(problems.join('\n'));
+  process.exit(1);
+}
+console.log(`i18n OK: ${keys.size} labels and ${codes.size} doctor findings in English and Japanese`);

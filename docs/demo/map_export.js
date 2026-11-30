@@ -128,5 +128,116 @@ export const FORMATS = {
   pcd: { label: 'Map: PCD (binary)', extension: 'pcd', mime: 'application/octet-stream', encode: encodePcd },
   ply: { label: 'Map: PLY (binary)', extension: 'ply', mime: 'application/octet-stream', encode: encodePly },
   las: { label: 'Map: LAS 1.2', extension: 'las', mime: 'application/octet-stream', encode: (p) => encodeLas(p) },
+  autoware: {
+    label: 'Map: Autoware pointcloud_map (zip)', extension: 'zip', mime: 'application/zip',
+    encode: (p) => zipFiles(autowareMapFiles(p), 'lidarslam_autoware_map'),
+  },
   tum: { label: 'Trajectory: TUM text', extension: 'tum', mime: 'text/plain', trajectory: true },
 };
+
+// ------------------------------------------------------------------ Autoware map bundle ---
+// The pointcloud map graph_based_slam writes on /map_save (map_saver.hpp, map_export.cpp): the
+// map split into grid cells of gridSize metres, pointcloud_map/<x>_<y>.pcd named by each cell's
+// truncated lower-left corner, pointcloud_map/pointcloud_map_metadata.yaml listing them (cells in
+// grid-index order), map_projector_info.yaml (a local projector: the browser has no GNSS origin)
+// and map.pcd, the whole map. Autoware's pointcloud_map_loader reads the directory.
+export function autowareMapFiles(points, gridSize = 20.0) {
+  const p = finitePoints(points);
+  const n = p.length / 3;
+  const files = [];
+  const meta = [`x_resolution: ${gridSize.toFixed(1)}`, `y_resolution: ${gridSize.toFixed(1)}`];
+  if (n > 0) {
+    // As pcl::getMinMax3D on the float cloud, then computeGridBounds / cellIndexFor / makeCellFile.
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (let i = 0; i < n; i++) {
+      minX = Math.min(minX, p[i * 3]); maxX = Math.max(maxX, p[i * 3]);
+      minY = Math.min(minY, p[i * 3 + 1]); maxY = Math.max(maxY, p[i * 3 + 1]);
+    }
+    const xMin = Math.floor(minX / gridSize) * gridSize;
+    const yMin = Math.floor(minY / gridSize) * gridSize;
+    const cells = new Map();
+    for (let i = 0; i < n; i++) {
+      const ix = Math.floor((p[i * 3] - xMin) / gridSize);
+      const iy = Math.floor((p[i * 3 + 1] - yMin) / gridSize);
+      const key = `${ix},${iy}`;
+      let cell = cells.get(key);
+      if (!cell) { cell = { ix, iy, indices: [] }; cells.set(key, cell); }
+      cell.indices.push(i);
+    }
+    const ordered = [...cells.values()].sort((a, b) => a.ix - b.ix || a.iy - b.iy);
+    for (const cell of ordered) {
+      const labelX = Math.trunc(xMin + cell.ix * gridSize);
+      const labelY = Math.trunc(yMin + cell.iy * gridSize);
+      const name = `${labelX}_${labelY}.pcd`;
+      const cloud = new Float32Array(cell.indices.length * 3);
+      cell.indices.forEach((src, k) => cloud.set(p.subarray(src * 3, src * 3 + 3), k * 3));
+      files.push({ name: `pointcloud_map/${name}`, bytes: encodePcd(cloud) });
+      meta.push(`${name}: [${labelX}, ${labelY}]`);
+    }
+  }
+  files.push({ name: 'pointcloud_map/pointcloud_map_metadata.yaml', bytes: new TextEncoder().encode(meta.join('\n') + '\n') });
+  files.push({ name: 'map_projector_info.yaml', bytes: new TextEncoder().encode('projector_type: Local\n') });
+  files.push({ name: 'map.pcd', bytes: encodePcd(p) });
+  return files;
+}
+
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[i] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+// A zip of files [{ name, bytes }], stored (no compression: point clouds barely deflate and the
+// archive is built in memory). Every entry lives under `folder`/.
+export function zipFiles(files, folder) {
+  const enc = new TextEncoder();
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  for (const f of files) {
+    const name = enc.encode(`${folder}/${f.name}`);
+    const crc = crc32(f.bytes);
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true);
+    local.setUint16(4, 20, true);
+    local.setUint16(6, 0x0800, true);  // UTF-8 names
+    local.setUint32(14, crc, true);
+    local.setUint32(18, f.bytes.length, true);
+    local.setUint32(22, f.bytes.length, true);
+    local.setUint16(26, name.length, true);
+    parts.push(new Uint8Array(local.buffer), name, f.bytes);
+    const cd = new DataView(new ArrayBuffer(46));
+    cd.setUint32(0, 0x02014b50, true);
+    cd.setUint16(4, 20, true);
+    cd.setUint16(6, 20, true);
+    cd.setUint16(8, 0x0800, true);
+    cd.setUint32(16, crc, true);
+    cd.setUint32(20, f.bytes.length, true);
+    cd.setUint32(24, f.bytes.length, true);
+    cd.setUint16(28, name.length, true);
+    cd.setUint32(42, offset, true);
+    central.push(new Uint8Array(cd.buffer), name);
+    offset += 30 + name.length + f.bytes.length;
+  }
+  const cdSize = central.reduce((s, b) => s + b.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, files.length, true);
+  end.setUint16(10, files.length, true);
+  end.setUint32(12, cdSize, true);
+  end.setUint32(16, offset, true);
+  const all = [...parts, ...central, new Uint8Array(end.buffer)];
+  const out = new Uint8Array(all.reduce((s, b) => s + b.length, 0));
+  let at = 0;
+  for (const b of all) { out.set(b, at); at += b.length; }
+  return out;
+}

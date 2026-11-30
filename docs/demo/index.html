@@ -31,6 +31,14 @@
   textarea { width: 100%; box-sizing: border-box; min-height: 110px; font: 12px/1.4 ui-monospace, monospace; background: transparent; color: var(--text); border: 1px solid var(--border); border-radius: 6px; }
   details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
   [hidden] { display: none !important; }
+  .lang { position: absolute; right: 12px; top: 12px; display: flex; gap: 0; }
+  .lang button { padding: 2px 8px; font-size: 12px; border-radius: 0; }
+  .lang button:first-child { border-radius: 6px 0 0 6px; }
+  .lang button:last-child { border-radius: 0 6px 6px 0; }
+  .lang button[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: transparent; }
+  h1 { padding-right: 96px; }
+  .doctor details { font-size: 11px; color: var(--muted); }
+  .doctor details summary { font-size: 11px; }
   .dropzone { border: 2px dashed var(--border); border-radius: 8px; padding: 12px; text-align: center; color: var(--muted); font-size: 13px; margin: 6px 0; }
   .dropzone b { color: var(--text); }
   body.dragging .dropzone, .dropzone.over { border-color: var(--accent); color: var(--text); background: rgba(79, 195, 247, 0.08); }
@@ -60,92 +68,94 @@
 <body>
 <div id="view"></div>
 <div class="panel">
-  <h1>LiDAR SLAM in your browser</h1>
-  <p class="lead"><a href="https://github.com/rsasaki0109/lidar_slam">lidar_slam</a> compiled to WebAssembly: RKO-LIO odometry, and the graph_based_slam backend that closes loops and optimizes the pose graph. Map a demo drive or your own rosbag2, then save the map as PCD, PLY or LAS. Everything runs on this device; nothing is uploaded.</p>
+  <div class="lang" role="group" aria-label="Language"><button id="lang-en" aria-pressed="true">EN</button><button id="lang-ja" aria-pressed="false">日本語</button></div>
+  <h1 data-i18n="title">LiDAR SLAM in your browser</h1>
+  <p class="lead" data-i18n-html="lead"><a href="https://github.com/rsasaki0109/lidar_slam">lidar_slam</a> compiled to WebAssembly: RKO-LIO odometry, and the graph_based_slam backend that closes loops and optimizes the pose graph. Map a demo drive or your own rosbag2, then save the map as PCD, PLY or LAS. Everything runs on this device; nothing is uploaded.</p>
   <div class="tabs" role="tablist">
-    <button id="tab-demo" role="tab" aria-selected="true">Demo recording</button>
-    <button id="tab-bag" role="tab" aria-selected="false">Your rosbag2</button>
+    <button id="tab-demo" role="tab" aria-selected="true" data-i18n="tab_demo">Demo recording</button>
+    <button id="tab-bag" role="tab" aria-selected="false" data-i18n="tab_bag">Your rosbag2</button>
   </div>
   <div id="pane-demo">
     <div class="row"><select id="dataset" aria-label="Recording"></select></div>
   </div>
   <div id="pane-bag" hidden>
-    <div class="dropzone" id="dropzone"><b>Drop your rosbag2 here</b><br>its .zip, its folder, or its .db3 / .mcap file</div>
-    <p>The doctor checks it first (as <code>lidarslam-map doctor</code> does), then SLAM maps it. It is read on this device and never uploaded.</p>
+    <div class="dropzone" id="dropzone" data-i18n-html="dropzone"><b>Drop your rosbag2 here</b><br>its .zip, its folder, or its .db3 / .mcap file</div>
+    <p data-i18n-html="bag_intro">The doctor checks it first (as <code>lidarslam-map doctor</code> does), then SLAM maps it. It is read on this device and never uploaded.</p>
     <div class="row">
-      <input type="file" id="bag-file" accept=".zip,.db3,.mcap" hidden><button id="bag-pick">Choose file…</button>
-      <input type="file" id="bag-dir" webkitdirectory hidden><button id="bag-pick-dir">Choose folder…</button>
+      <input type="file" id="bag-file" accept=".zip,.db3,.mcap" hidden><button id="bag-pick" data-i18n="pick_file">Choose file…</button>
+      <input type="file" id="bag-dir" webkitdirectory hidden><button id="bag-pick-dir" data-i18n="pick_dir">Choose folder…</button>
     </div>
-    <label><input type="checkbox" id="bag-auto" checked> Map right after the check when it passes</label>
+    <label><input type="checkbox" id="bag-auto" checked> <span data-i18n="auto_start">Make the map right after the check passes</span></label>
     <div id="doctor" hidden>
       <details id="doctor-details" open>
-      <summary><h2 style="display:inline">Doctor <span id="doctor-badge" class="badge"></span></h2></summary>
+      <summary><h2 style="display:inline"><span data-i18n="doctor">Check</span> <span id="doctor-badge" class="badge"></span></h2></summary>
       <div id="doctor-name" style="font-size:12px;color:var(--muted)"></div>
       <ul id="doctor-findings" class="doctor"></ul>
       </details>
       <div class="row">
-        <label class="field">LiDAR (PointCloud2)<select id="bag-lidar"></select></label>
-        <label class="field">IMU<select id="bag-imu"></select></label>
+        <label class="field"><span data-i18n="lidar_topic">LiDAR (PointCloud2)</span><select id="bag-lidar"></select></label>
+        <label class="field"><span data-i18n="imu_topic">IMU</span><select id="bag-imu"></select></label>
       </div>
       <div class="row">
-        <label class="field">Points used per scan<select id="bag-keep">
-          <option value="1">All</option><option value="2">Every 2nd</option>
-          <option value="4" selected>Every 4th (faster)</option><option value="8">Every 8th</option></select></label>
+        <label class="field"><span data-i18n="keep">Points used per scan</span><select id="bag-keep">
+          <option value="1" data-i18n="keep_1">All</option><option value="2" data-i18n="keep_2">Every 2nd</option>
+          <option value="4" selected data-i18n="keep_4">Every 4th (faster)</option><option value="8" data-i18n="keep_8">Every 8th</option></select></label>
       </div>
-      <details><summary>Advanced: odometry parameters (RKO-LIO, JSON)</summary>
+      <details><summary data-i18n="advanced">Advanced: odometry parameters (RKO-LIO, JSON)</summary>
         <textarea id="bag-params" spellcheck="false"></textarea>
       </details>
     </div>
   </div>
   <div class="row">
-    <label><input type="checkbox" id="loops" checked> Loop closure (graph SLAM)</label>
+    <label><input type="checkbox" id="loops" checked> <span data-i18n="loops">Loop closure (graph SLAM)</span></label>
   </div>
   <div class="row">
-    <button id="start" class="primary">Start</button>
-    <button id="pause" disabled>Pause</button>
+    <button id="start" class="primary" data-i18n="start">Start</button>
+    <button id="pause" disabled data-i18n="pause">Pause</button>
     <select id="speed" aria-label="Playback speed">
-      <option value="1">Real time</option>
-      <option value="4">4× real time</option>
-      <option value="0" selected>As fast as possible</option>
+      <option value="1" data-i18n="speed_1">Real time</option>
+      <option value="4" data-i18n="speed_4">4× real time</option>
+      <option value="0" selected data-i18n="speed_0">As fast as possible</option>
     </select>
-    <label><input type="checkbox" id="follow" checked> Follow</label>
+    <label><input type="checkbox" id="follow" checked> <span data-i18n="follow">Follow</span></label>
   </div>
   <progress id="progress" value="0" max="1"></progress>
   <div class="stats" aria-live="polite">
-    <span>Scans</span><span id="s-scans">–</span>
-    <span>Data time</span><span id="s-time">–</span>
-    <span>Odometry speed</span><span id="s-speed">–</span>
-    <span>Distance</span><span id="s-dist">–</span>
-    <span>Map points</span><span id="s-points">–</span>
-    <span>Submaps</span><span id="s-submaps">–</span>
-    <span>Loop closures</span><span id="s-loops">–</span>
+    <span data-i18n="stat_scans">Scans</span><span id="s-scans">–</span>
+    <span data-i18n="stat_time">Data time</span><span id="s-time">–</span>
+    <span data-i18n="stat_speed">Odometry speed</span><span id="s-speed">–</span>
+    <span data-i18n="stat_dist">Distance</span><span id="s-dist">–</span>
+    <span data-i18n="stat_points">Map points</span><span id="s-points">–</span>
+    <span data-i18n="stat_submaps">Submaps</span><span id="s-submaps">–</span>
+    <span data-i18n="stat_loops">Loop closures</span><span id="s-loops">–</span>
   </div>
   <p id="error"></p>
   <div id="export" hidden>
-    <h2>Save the map</h2>
+    <h2 data-i18n="save_map">Save the map</h2>
     <div class="row">
-      <label class="field">Format<select id="export-format"></select></label>
-      <label class="field">Voxel filter<select id="export-voxel">
-        <option value="0">None</option><option value="0.1">0.1 m</option>
+      <label class="field"><span data-i18n="format">Format</span><select id="export-format"></select></label>
+      <label class="field"><span data-i18n="voxel">Voxel filter</span><select id="export-voxel">
+        <option value="0" data-i18n="voxel_none">None</option><option value="0.1">0.1 m</option>
         <option value="0.2" selected>0.2 m</option><option value="0.5">0.5 m</option></select></label>
     </div>
-    <div class="row"><button id="export-save" class="primary">Download</button><span id="export-note" style="font-size:12px;color:var(--muted)"></span></div>
+    <div class="row"><button id="export-save" class="primary" data-i18n="download">Download</button><span id="export-note" style="font-size:12px;color:var(--muted)"></span></div>
   </div>
 </div>
-<div id="drop-overlay">Drop the rosbag2 to map it</div>
-<div class="credit"><span id="credit-data">Data: Livox MID-360 public driving recording (<a href="https://zenodo.org/records/14841855">Zenodo 14841855</a>, CC BY 4.0), thinned. </span>Red: trajectory, green: loop closures. Drag to orbit, scroll to zoom.</div>
+<div id="drop-overlay" data-i18n="drop_overlay">Drop the rosbag2 to map it</div>
+<div class="credit"><span id="credit-data" data-i18n-html="credit_data">Data: Livox MID-360 public driving recording (<a href="https://zenodo.org/records/14841855">Zenodo 14841855</a>, CC BY 4.0), thinned. </span><span data-i18n="credit">Red: trajectory, green: loop closures. Drag to orbit, scroll to zoom.</span></div>
 
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { FORMATS, encodeTum, voxelDownsample } from './map_export.js';
+import { FORMATS, autowareMapFiles, encodeTum, voxelDownsample, zipFiles } from './map_export.js';
+import { LANGUAGES, doctorText, language, setLanguage, t } from './i18n.js';
 
 const MAX_POINTS = 3_000_000;
 const MAX_POSES = 40000;
 const MAX_SUBMAPS = 20000;
 const DATASETS = [
-  { id: 'clip60', label: '60 s drive (7.4 MB)', clip: 'clip_mid360_60s.lswc2.gz' },
-  { id: 'loop', label: '4 min drive with a loop (20 MB)', clip: 'clip_mid360_loop.lswc2.gz', optional: true },
+  { id: 'clip60', label: 'dataset_clip60', clip: 'clip_mid360_60s.lswc2.gz' },
+  { id: 'loop', label: 'dataset_loop', clip: 'clip_mid360_loop.lswc2.gz', optional: true },
 ];
 const container = document.getElementById('view');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -314,12 +324,51 @@ function applyGraph(m) {
   loopGeometry.setAttribute('position', new THREE.BufferAttribute(segments, 3));
   loopGeometry.computeBoundingSphere();
   loopCount = m.loops.length / 2;
-  $('s-loops').textContent = `${loopCount} (${m.optimizations} optimizations)`;
+  stats.loops = { loops: loopCount, n: m.optimizations };
+  renderStats();
 }
 
 const $ = (id) => document.getElementById(id);
+
+// ------------------------------------------------------------------------- state and text ---
+let phase = 'idle';  // idle | inspecting | running | done
+const stats = {};
+let lastError = null;
+function renderStats() {
+  const locale = language() === 'ja' ? 'ja-JP' : 'en-US';
+  if (stats.scans) $('s-scans').textContent = stats.scans;
+  if (stats.time !== undefined) $('s-time').textContent = `${stats.time.toFixed(1)} s`;
+  if (stats.speed !== undefined) $('s-speed').textContent = t('realtime', { x: stats.speed.toFixed(1) });
+  if (stats.scans) $('s-dist').textContent = `${distance.toFixed(1)} m`;
+  if (stats.scans) $('s-points').textContent = pointCount.toLocaleString(locale);
+  if (stats.submaps !== undefined) $('s-submaps').textContent = stats.submaps ? stats.submaps.toLocaleString(locale) : t('off');
+  if (stats.loops === null) $('s-loops').textContent = t('off');
+  else if (stats.loops) $('s-loops').textContent = stats.loops.n ? t('optimizations', stats.loops) : String(stats.loops.loops);
+}
+// Worker errors with a code are shown in the current language; others as they came.
+function renderError() {
+  if (!lastError) return;
+  $('error').style.display = 'block';
+  $('error').textContent = lastError.code ? t(lastError.code === 'params_invalid' ? 'params_invalid' : `err_${lastError.code}`, lastError.params || {}) : lastError.message;
+}
+function applyLanguage(lang) {
+  setLanguage(lang);
+  document.documentElement.lang = language();
+  for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
+  for (const el of document.querySelectorAll('[data-i18n-html]')) el.innerHTML = t(el.dataset.i18nHtml);
+  for (const code of Object.keys(LANGUAGES)) $(`lang-${code}`).setAttribute('aria-pressed', String(code === language()));
+  document.title = t('title');
+  $('pause').textContent = t(paused ? 'resume' : 'pause');
+  updateStart();
+  renderStats();
+  renderDoctor();
+  renderError();
+  try { localStorage.setItem('lidarslam-demo-lang', language()); } catch (e) { /* private mode */ }
+}
+for (const code of Object.keys(LANGUAGES)) $(`lang-${code}`).onclick = () => applyLanguage(code);
 for (const d of DATASETS) {
-  const option = new Option(d.label, d.id);
+  const option = new Option(t(d.label), d.id);
+  option.dataset.i18n = d.label;
   option.hidden = !!d.optional;
   $('dataset').add(option);
   // The loop clip is built with the docs site (web/README.md); offer it when it is there.
@@ -341,34 +390,37 @@ worker.onmessage = (event) => {
     addPoints(m.points, m.pointCounts, m.submapIds);
     addPoses(m.poses, m.submapIds);
     $('progress').value = m.scan;
-    $('s-scans').textContent = `${m.scan} / ${m.nScans}`;
-    $('s-time').textContent = `${m.dataSeconds.toFixed(1)} s`;
-    $('s-speed').textContent = `${(m.dataSeconds * 1000 / Math.max(m.computeMs + m.backendMs, 1)).toFixed(1)}× real time`;
-    $('s-dist').textContent = `${distance.toFixed(1)} m`;
-    $('s-points').textContent = pointCount.toLocaleString();
-    $('s-submaps').textContent = m.submaps ? m.submaps.toLocaleString() : 'off';
+    Object.assign(stats, {
+      scans: `${m.scan} / ${m.nScans}`, time: m.dataSeconds,
+      speed: m.dataSeconds * 1000 / Math.max(m.computeMs + m.backendMs, 1), submaps: m.submaps,
+    });
+    renderStats();
   } else if (m.type === 'graph') {
     applyGraph(m);
   } else if (m.type === 'done') {
     fitView();
     $('pause').disabled = true;
-    $('start').textContent = 'Done';
+    phase = 'done';
+    updateStart();
     $('export').hidden = false;
     $('export').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   } else if (m.type === 'inspecting') {
     $('doctor').hidden = true;
     $('error').style.display = 'none';
+    phase = 'inspecting';
     $('start').disabled = true;
-    $('start').textContent = 'Reading the bag…';
+    $('start').textContent = t('reading_bag');
   } else if (m.type === 'unpack') {
     $('progress').max = m.total || 1; $('progress').value = m.done;
-    $('start').textContent = `Unzipping ${(m.done / 1e6).toFixed(0)} / ${(m.total / 1e6).toFixed(0)} MB…`;
+    $('start').textContent = t('unzipping', { done: (m.done / 1e6).toFixed(0), total: (m.total / 1e6).toFixed(0) });
   } else if (m.type === 'doctor') {
     showDoctor(m);
   } else if (m.type === 'error') {
     $('error').style.display = 'block';
-    $('error').textContent = m.message;
-    if ($('start').textContent !== 'Running…') updateStart();
+    lastError = m;
+    renderError();
+    if (phase === 'inspecting') phase = 'idle';
+    if (phase !== 'running') updateStart();
   }
 };
 // ------------------------------------------------------------------ source: demo or rosbag2 ---
@@ -384,11 +436,15 @@ function selectTab(which) {
   updateStart();
 }
 function updateStart() {
-  if ($('start').textContent === 'Running…' || $('start').textContent === 'Done') return;
+  if (phase === 'running' || phase === 'done') {
+    $('start').textContent = t(phase === 'running' ? 'running' : 'done');
+    return;
+  }
+  if (phase === 'inspecting') return;
   const ready = source === 'demo' || (doctorReport && doctorReport.status !== 'action_required');
   $('start').disabled = !ready;
-  $('start').textContent = source === 'demo' || ready ? 'Start' :
-    doctorReport ? 'Fix the bag first' : 'Choose a bag first';
+  $('start').textContent = source === 'demo' || ready ? t('start') :
+    doctorReport ? t('fix_bag_first') : t('choose_bag_first');
 }
 // ?source=bag opens on "Your rosbag2" (the docs home page embeds the page that way).
 if (new URLSearchParams(location.search).get('source') === 'bag') selectTab('bag');
@@ -426,7 +482,7 @@ async function droppedFiles(dataTransfer) {
   return files;
 }
 let dragDepth = 0;
-const running = () => ['Running…', 'Done'].includes($('start').textContent);
+const running = () => phase === 'running' || phase === 'done';
 window.addEventListener('dragenter', (e) => { e.preventDefault(); if (!running()) { dragDepth++; document.body.classList.add('dragging'); } });
 window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
 window.addEventListener('dragover', (e) => e.preventDefault());
@@ -450,25 +506,10 @@ fetch('params.json').then((r) => r.json()).then((params) => {
 
 function showDoctor(m) {
   doctorReport = m.report;
+  lastDoctor = m;
+  if (phase === 'inspecting') phase = 'idle';
+  renderDoctor();
   $('doctor').hidden = false;
-  $('doctor-name').textContent = `${m.name} (${m.format === 'mcap' ? 'MCAP' : 'SQLite'})`;
-  const badge = $('doctor-badge');
-  badge.className = `badge ${m.report.status}`;
-  badge.textContent = { ready: 'ready', ready_with_warnings: 'ready, with warnings', action_required: 'action required' }[m.report.status];
-  const list = $('doctor-findings');
-  list.replaceChildren();
-  for (const f of m.report.findings) {
-    const li = document.createElement('li');
-    li.className = f.status;
-    li.textContent = f.message;
-    if (f.next) {
-      const next = document.createElement('span');
-      next.className = 'next';
-      next.textContent = f.next;
-      li.appendChild(next);
-    }
-    list.appendChild(li);
-  }
   const fill = (select, type, chosen) => {
     select.replaceChildren();
     for (const t of m.topics.filter((x) => x.type === type)) {
@@ -495,12 +536,48 @@ function showDoctor(m) {
   } catch (e) { /* left for the user to fix; Start reports it */ }
   $('progress').value = 0;
   updateStart();
-  if (m.report.status === 'ready' && $('bag-auto').checked && !running() && !autoStarted) {
+  if (m.report.status === 'ready' && $('bag-auto').checked && phase === 'idle' && !autoStarted) {
     autoStarted = true;
     $('start').click();
   }
 }
 let autoStarted = false;
+let lastDoctor = null;
+
+// The doctor's findings in plain words in the current language; the technical text is folded.
+function renderDoctor() {
+  const m = lastDoctor;
+  if (!m) return;
+  $('doctor').hidden = false;
+  $('doctor-name').textContent = `${m.name} (${m.format === 'mcap' ? 'MCAP' : 'SQLite'})`;
+  const badge = $('doctor-badge');
+  badge.className = `badge ${m.report.status}`;
+  badge.textContent = t(`status_${m.report.status}`);
+  const list = $('doctor-findings');
+  list.replaceChildren();
+  for (const f of m.report.findings) {
+    const plain = doctorText(f);
+    const li = document.createElement('li');
+    li.className = f.status;
+    li.append(plain.text);
+    if (plain.next && f.status !== 'pass') {
+      const next = document.createElement('span');
+      next.className = 'next';
+      next.textContent = plain.next;
+      li.appendChild(next);
+    }
+    if (f.status !== 'pass') {
+      const tech = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.textContent = t('technical');
+      tech.append(summary, `${f.code}: ${f.message}${f.next ? ' ' + f.next : ''}`);
+      li.appendChild(tech);
+    } else {
+      li.title = `${f.code}: ${f.message}`;
+    }
+    list.appendChild(li);
+  }
+}
 const rediagnose = () => worker.postMessage({
   type: 'diagnose', lidarId: Number($('bag-lidar').value), imuId: Number($('bag-imu').value) });
 $('bag-lidar').onchange = rediagnose;
@@ -521,7 +598,8 @@ $('start').onclick = () => {
       params = JSON.stringify(values);
     } catch (e) {
       $('error').style.display = 'block';
-      $('error').textContent = `Advanced parameters are not valid JSON: ${e.message}`;
+      lastError = { code: 'params_invalid', params: { error: e.message } };
+      renderError();
       return;
     }
     start = {
@@ -530,17 +608,23 @@ $('start').onclick = () => {
     };
   }
   for (const id of ['start', 'dataset', 'loops', 'tab-demo', 'tab-bag', 'bag-pick', 'bag-pick-dir', 'bag-lidar', 'bag-imu', 'bag-keep']) $(id).disabled = true;
-  $('start').textContent = 'Running…';
+  phase = 'running';
+  updateStart();
   $('pause').disabled = false;
   $('error').style.display = 'none';
   $('doctor-details').open = false;
-  $('s-loops').textContent = $('loops').checked ? '0' : 'off';
+  stats.loops = $('loops').checked ? { loops: 0, n: 0 } : null;
+  renderStats();
   worker.postMessage({ type: 'speed', speed: Number($('speed').value) });
   worker.postMessage({ ...start, backendParamsUrl: 'backend_params.json', loopClosure: $('loops').checked });
 };
 
 // ----------------------------------------------------------------------------- map export ---
-for (const [key, f] of Object.entries(FORMATS)) $('export-format').add(new Option(f.label, key));
+for (const key of Object.keys(FORMATS)) {
+  const option = new Option(t(`fmt_${key}`), key);
+  option.dataset.i18n = `fmt_${key}`;
+  $('export-format').add(option);
+}
 $('export-format').onchange = () => { $('export-voxel').disabled = !!FORMATS[$('export-format').value].trajectory; };
 $('export-save').onclick = () => {
   const key = $('export-format').value;
@@ -563,18 +647,26 @@ $('export-save').onclick = () => {
     bytes = encodeTum(trackTimes.subarray(0, poseCount), poses);
   } else {
     const points = voxelDownsample(positions.subarray(0, pointCount * 3), Number($('export-voxel').value));
+    const n = (points.length / 3).toLocaleString(language() === 'ja' ? 'ja-JP' : 'en-US');
     try {
-      bytes = format.encode(points);
+      if (key === 'autoware') {
+        const files = autowareMapFiles(points);
+        bytes = zipFiles(files, 'lidarslam_autoware_map');
+        const tiles = files.filter((f) => /^pointcloud_map\/.*\.pcd$/.test(f.name)).length;
+        $('export-note').textContent = t('autoware_note', { n, tiles });
+      } else {
+        bytes = format.encode(points);
+        $('export-note').textContent = t('points_saved', { n });
+      }
     } catch (e) {
       $('export-note').textContent = e.message;
       return;
     }
-    $('export-note').textContent = `${(points.length / 3).toLocaleString()} points`;
   }
   const url = URL.createObjectURL(new Blob([bytes], { type: format.mime }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = `lidarslam_${format.trajectory ? 'trajectory' : 'map'}.${format.extension}`;
+  a.download = `lidarslam_${format.trajectory ? 'trajectory' : key === 'autoware' ? 'autoware_map' : 'map'}.${format.extension}`;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -582,7 +674,7 @@ $('export-save').onclick = () => {
 };
 $('pause').onclick = () => {
   paused = !paused;
-  $('pause').textContent = paused ? 'Resume' : 'Pause';
+  $('pause').textContent = t(paused ? 'resume' : 'pause');
   worker.postMessage({ type: 'pause', paused });
 };
 $('speed').onchange = () => worker.postMessage({ type: 'speed', speed: Number($('speed').value) });
@@ -619,6 +711,13 @@ renderer.setAnimationLoop(() => {
   uploadDirty();
   renderer.render(scene, camera);
 });
+
+// English unless ?lang=ja or the viewer chose Japanese before.
+{
+  let saved = null;
+  try { saved = localStorage.getItem('lidarslam-demo-lang'); } catch (e) { /* private mode */ }
+  applyLanguage(new URLSearchParams(location.search).get('lang') || saved || 'en');
+}
 </script>
 </body>
 </html>

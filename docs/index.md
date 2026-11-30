@@ -34,8 +34,8 @@ description: Create Autoware-compatible pointcloud maps from LiDAR bags with RKO
 
 Drop your ROS 2 bag (its `.zip`, its folder, or its `.db3` / `.mcap` file) onto the app below.
 A doctor checks it as `lidarslam-map doctor` does; when it passes, RKO-LIO odometry, loop closure
-and pose-graph optimization map it on your device (WebAssembly), and you save the map as PCD, PLY
-or LAS. The bag never leaves your computer. No bag at hand? Switch to **Demo recording**.
+and pose-graph optimization map it on your device (WebAssembly), and you save the map as PCD, PLY,
+LAS or an Autoware `pointcloud_map/` (zip). The bag never leaves your computer. No bag at hand? Switch to **Demo recording**.
 [Open the app full screen](demo/index.html?source=bag) · [how it works](browser-demo.md)
 
 <iframe class="browser-slam" src="demo/index.html?source=bag" title="LiDAR SLAM in your browser: drop a rosbag2"

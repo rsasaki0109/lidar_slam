@@ -1,7 +1,9 @@
 // The browser's `lidarslam-map doctor`: read-only checks of a rosbag2 before mapping it, in the
 // spirit of scripts/preflight_autoware_map_bag.py (the RKO-LIO input contract: a PointCloud2 with
 // float32 x/y/z and a per-point time field, an Imu, header times in order). Each finding has a
-// status (pass, warn, fail), a code, a message and what to do next.
+// status (pass, warn, fail), a code, a message and what to do next in technical English, and the
+// values behind them (params), from which the page writes its plain-language text in each language
+// (i18n.js).
 //
 //   BagDoctor.diagnose(reader, Rosbag2) -> { status, findings, lidar, imu, summary }
 /* exported BagDoctor */
@@ -16,7 +18,7 @@ const BagDoctor = (() => {
   const SAMPLE_CLOUDS = 50;
   const SAMPLE_IMU = 2000;
 
-  const finding = (status, code, message, next = '') => ({ status, code, message, next });
+  const finding = (status, code, message, next = '', params = {}) => ({ status, code, message, next, params });
   const best = (topics, type) => topics.filter((t) => t.type === type)
     .sort((a, b) => (b.count || 0) - (a.count || 0))[0] || null;
   const rate = (stamps) => {
@@ -29,7 +31,8 @@ const BagDoctor = (() => {
     const findings = [];
     const topics = reader.topics;
     findings.push(finding('pass', 'storage_readable',
-      `${reader.format === 'mcap' ? 'MCAP' : 'SQLite (.db3)'} storage with ${topics.length} topics.`));
+      `${reader.format === 'mcap' ? 'MCAP' : 'SQLite (.db3)'} storage with ${topics.length} topics.`, '',
+      { format: reader.format, topics: topics.length }));
 
     const clouds = topics.filter((t) => t.type === POINTCLOUD2);
     const imus = topics.filter((t) => t.type === IMU);
@@ -39,20 +42,24 @@ const BagDoctor = (() => {
       const other = topics.filter((t) => /Livox|Velodyne|Ouster|PointCloud|Scan/i.test(t.type)).map((t) => `${t.name} (${t.type})`);
       findings.push(finding('fail', 'pointcloud_topic_missing',
         'No sensor_msgs/msg/PointCloud2 topic.' + (other.length ? ` Found ${other.join(', ')}.` : ''),
-        'Record or convert the LiDAR to sensor_msgs/msg/PointCloud2 (e.g. the Livox driver with xfer_format 0), or use the ROS 2 packages for packet bags.'));
+        'Record or convert the LiDAR to sensor_msgs/msg/PointCloud2 (e.g. the Livox driver with xfer_format 0), or use the ROS 2 packages for packet bags.',
+        { other: other.join(', ') }));
     } else {
       findings.push(finding('pass', 'pointcloud_topic',
         `LiDAR: ${lidar.name}` + (lidar.count !== undefined ? `, ${lidar.count} messages` : '') +
-        (clouds.length > 1 ? ` (${clouds.length} PointCloud2 topics; choose another below)` : '') + '.'));
+        (clouds.length > 1 ? ` (${clouds.length} PointCloud2 topics; choose another below)` : '') + '.', '',
+        { topic: lidar.name, count: lidar.count, choices: clouds.length }));
     }
     if (!imu) {
       findings.push(finding('fail', 'imu_topic_missing',
         'No sensor_msgs/msg/Imu topic. RKO-LIO, the odometry here, needs an IMU.',
-        'Record a sensor_msgs/msg/Imu topic with the LiDAR (most LiDARs with a built-in IMU publish one), then try again.'));
+        'Record a sensor_msgs/msg/Imu topic with the LiDAR (most LiDARs with a built-in IMU publish one), then try again.',
+        {}));
     } else {
       findings.push(finding('pass', 'imu_topic',
         `IMU: ${imu.name}` + (imu.count !== undefined ? `, ${imu.count} messages` : '') +
-        (imus.length > 1 ? ` (${imus.length} Imu topics; choose another below)` : '') + '.'));
+        (imus.length > 1 ? ` (${imus.length} Imu topics; choose another below)` : '') + '.', '',
+        { topic: imu.name, count: imu.count, choices: imus.length }));
     }
 
     const summary = { lidarTopic: lidar && lidar.name, imuTopic: imu && imu.name };
@@ -94,7 +101,8 @@ const BagDoctor = (() => {
     if (decodeError || !firstCloud || !firstImu) {
       findings.push(finding('fail', 'messages_unreadable',
         `The ${!firstCloud ? 'LiDAR' : 'IMU'} messages could not be read` + (decodeError ? `: ${decodeError}` : '.'),
-        'Check the bag with `ros2 bag info`; re-record or repair it, then try again.'));
+        'Check the bag with `ros2 bag info`; re-record or repair it, then try again.',
+        { which: !firstCloud ? 'lidar' : 'imu', error: decodeError || '' }));
       return finish(findings, lidar, imu, summary);
     }
 
@@ -104,21 +112,24 @@ const BagDoctor = (() => {
     if (badXyz.length) {
       findings.push(finding('fail', 'pointcloud_xyz_fields',
         `The cloud needs float32 x, y, z fields; invalid or missing: ${badXyz.join(', ')}.`,
-        'Re-publish the cloud with float32 x/y/z (most drivers have an option for it).'));
+        'Re-publish the cloud with float32 x/y/z (most drivers have an option for it).',
+        { fields: badXyz.join(', ') }));
     }
     const timeField = TIME_FIELDS.map((n) => byName[n]).find((f) => f && TIME_TYPES[f.datatype] && f.count > 0);
     if (timeField) {
       findings.push(finding('pass', 'pointcloud_timestamp_field',
-        `Per-point time field "${timeField.name}" (${TIME_TYPES[timeField.datatype]}) for deskewing.`));
+        `Per-point time field "${timeField.name}" (${TIME_TYPES[timeField.datatype]}) for deskewing.`, '',
+        { field: timeField.name, type: TIME_TYPES[timeField.datatype] }));
     } else {
       findings.push(finding('fail', 'pointcloud_timestamp_field_missing',
         `No per-point time field (one of ${TIME_FIELDS.join(', ')}, UINT32/FLOAT32/FLOAT64); fields: ` +
         `${firstCloud.fields.map((f) => f.name).join(', ')}.`,
-        'Enable per-point timestamps in the LiDAR driver (Livox: xfer_format 0, timestamp; Ouster: t; Velodyne: time), then re-record.'));
+        'Enable per-point timestamps in the LiDAR driver (Livox: xfer_format 0, timestamp; Ouster: t; Velodyne: time), then re-record.',
+        { fields: firstCloud.fields.map((f) => f.name).join(', ') }));
     }
     if (firstCloud.isBigEndian) {
       findings.push(finding('fail', 'pointcloud_big_endian', 'The cloud is big-endian; the page reads little-endian clouds.',
-        'Convert the bag to little-endian PointCloud2.'));
+        'Convert the bag to little-endian PointCloud2.', {}));
     }
 
     // Rates and order of the header times.
@@ -127,33 +138,39 @@ const BagDoctor = (() => {
     const perScan = Math.round(points / cloudStamps.length);
     findings.push(finding(lidarHz && lidarHz >= 5 && lidarHz <= 30 ? 'pass' : 'warn', 'lidar_rate',
       `LiDAR ${lidarHz ? lidarHz.toFixed(1) + ' Hz' : 'rate unknown'}, ${perScan.toLocaleString()} points per scan, frame "${firstCloud.frameId}".`,
-      lidarHz && lidarHz >= 5 && lidarHz <= 30 ? '' : 'RKO-LIO expects about 10 Hz scans; mapping may still work.'));
+      lidarHz && lidarHz >= 5 && lidarHz <= 30 ? '' : 'RKO-LIO expects about 10 Hz scans; mapping may still work.',
+      { hz: lidarHz, points: perScan, frame: firstCloud.frameId }));
     findings.push(finding(imuHz && imuHz >= 50 ? 'pass' : 'warn', 'imu_rate',
       `IMU ${imuHz ? imuHz.toFixed(0) + ' Hz' : 'rate unknown'}, frame "${firstImu.frameId}".`,
-      imuHz && imuHz >= 50 ? '' : 'A slow IMU (< 50 Hz) weakens deskewing and odometry.'));
+      imuHz && imuHz >= 50 ? '' : 'A slow IMU (< 50 Hz) weakens deskewing and odometry.',
+      { hz: imuHz, frame: firstImu.frameId }));
     if (backwardsCloud || backwardsImu) {
       findings.push(finding('warn', 'timestamp_order',
         `Header times go backwards in the first ${cloudStamps.length} clouds / ${imuStamps.length} IMU samples (${backwardsCloud} / ${backwardsImu} times).`,
-        'Check the drivers\' clocks; out-of-order data can break the odometry.'));
+        'Check the drivers\' clocks; out-of-order data can break the odometry.',
+        { clouds: cloudStamps.length, imus: imuStamps.length, backwardsCloud, backwardsImu }));
     } else {
-      findings.push(finding('pass', 'timestamp_order', 'Header times are in order at the start of the bag.'));
+      findings.push(finding('pass', 'timestamp_order', 'Header times are in order at the start of the bag.', '', {}));
     }
     const lag = Math.abs(cloudStamps[0] - imuStamps[0]);
     if (lag > 1.0) {
       findings.push(finding('warn', 'lidar_imu_time_offset',
         `The first LiDAR and IMU header times are ${lag.toFixed(1)} s apart.`,
-        'The LiDAR and IMU should share a clock (e.g. PTP or the driver\'s time sync).'));
+        'The LiDAR and IMU should share a clock (e.g. PTP or the driver\'s time sync).',
+        { seconds: lag }));
     }
     accel.sort((a, b) => a - b);
     const medianAccel = accel[Math.floor(accel.length / 2)];
     if (medianAccel < 0.5 * 9.80665) {
       findings.push(finding('pass', 'imu_acceleration_unit',
-        `IMU accelerations are in g (|a| ≈ ${medianAccel.toFixed(2)}); the odometry converts them (imu_acceleration_unit: auto).`));
+        `IMU accelerations are in g (|a| ≈ ${medianAccel.toFixed(2)}); the odometry converts them (imu_acceleration_unit: auto).`, '',
+        { magnitude: medianAccel }));
     }
     if (firstCloud.frameId !== firstImu.frameId) {
       findings.push(finding('warn', 'lidar_imu_frames',
         `The LiDAR ("${firstCloud.frameId}") and IMU ("${firstImu.frameId}") frames differ; the odometry assumes they coincide unless you give their extrinsics.`,
-        'Set extrinsic_lidar2base_quat_xyzw_xyz and extrinsic_imu2base_quat_xyzw_xyz under Advanced (as in lidarslam/param/rko_lio_*.yaml).'));
+        'Set extrinsic_lidar2base_quat_xyzw_xyz and extrinsic_imu2base_quat_xyzw_xyz under Advanced (as in lidarslam/param/rko_lio_*.yaml).',
+        { lidar: firstCloud.frameId, imu: firstImu.frameId }));
     }
     Object.assign(summary, {
       lidarHz, imuHz, pointsPerScan: perScan, lidarFrame: firstCloud.frameId, imuFrame: firstImu.frameId,
