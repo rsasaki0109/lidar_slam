@@ -3140,3 +3140,17 @@ cover; this was not checked before the run. The rule meant anchored sessions (th
 check it). The ground truth of those six dates was read for this run, over those logs' stretches.
 A hold-out check needs sessions that overlap store E, such as the stretches the removal audit
 converted from NCLT's archives (`fresh_windows.json`), which have to be downloaded again.
+
+### Shrunk 3D profile on hold-out sessions, second run (preregistered 2026-11-30, before the run)
+
+The same check on sessions that overlap store E: the stretches the removal audit used
+(`fresh_windows.json`: 2012-01-08, 2012-02-04, 2012-02-12, 2012-02-19 and 2013-04-05, 5-9 minutes
+each), converted again from NCLT's archives (`lifelong/accuracy/holdout_run2.sh`). The ground
+truth of four of those dates was read in the void run, over other stretches (the gate area). A
+session committed without a store transform (never anchored) is now not scored.
+
+- **Rule:** as before, the halfway profile **improves** the hold-out sessions when all hold:
+  (a) at least 4 of the 5 are anchored and committed; (b) their median horizontal RMSE with the
+  factor 0.5 is at least 10% below that with 0; (c) no session's horizontal RMSE rises by more
+  than 0.10 m from 0 to 0.5. Anything else does not hold, and the result is reported whatever it
+  is, with the factor 1.

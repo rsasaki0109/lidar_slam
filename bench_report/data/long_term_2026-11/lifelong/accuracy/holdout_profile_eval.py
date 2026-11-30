@@ -1,7 +1,7 @@
 """Shrunk 3D translation profile on hold-out sessions, against NCLT ground truth (preregistered,
 roadmap "Shrunk 3D profile on hold-out sessions").
 
-  holdout_profile_eval.py STORE BENCH POINTS_DIR OUT.json
+  holdout_profile_eval.py STORE BENCH POINTS_DIR OUT.json [HOLDOUT_DIR DAY ...]
 
 STORE is store E; POINTS_DIR its sessions' points (<id>.npz). For each hold-out session that
 holdout_run.sh appended to a copy of E (BENCH/accuracy/holdout/<day>/E, session 0020): its
@@ -32,6 +32,8 @@ def main() -> int:
     from profile3d_eval import KNOT_SUBMAPS, LEAF_M, fit_translation
 
     store_dir, bench, points_dir, out = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4]
+    holdout = sys.argv[5] if len(sys.argv) > 5 else 'holdout'
+    days = sys.argv[6:] or DAYS
     base = store_ape.collect(Store.open(store_dir), bench)
     rotation, translation = store_ape.umeyama(np.concatenate([v['store'] for v in base.values()]),
                                               np.concatenate([v['truth'] for v in base.values()]))
@@ -42,11 +44,13 @@ def main() -> int:
     target, normals = target[keep], normals[keep]
     tree = cKDTree(target)
     report = {'sessions': []}
-    for day in DAYS:
-        root = bench / 'accuracy' / 'holdout' / day
+    for day in days:
+        root = bench / 'accuracy' / holdout / day
         index = json.loads((root / 'E' / 'store.json').read_text())
-        if len(index['sessions']) < 21:
-            report['sessions'].append({'day': day, 'committed': False})
+        if len(index['sessions']) < 21 or 'store_from_session' not in index['sessions'][20]:
+            # not committed, or committed in its own frame (never anchored): not scored
+            report['sessions'].append({'day': day, 'committed': len(index['sessions']) >= 21,
+                                       'anchored': False})
             continue
         entry = index['sessions'][20]
         with tempfile.TemporaryDirectory() as tmp:  # a store of just that session
@@ -60,7 +64,7 @@ def main() -> int:
             one = Store.open(tmp)
             points = one.points()
             xyz, submap = points['xyz'].astype(np.float64), points['submap']
-            data = store_ape.collect(one, bench, days=[day], runs={entry['id']: f'accuracy/holdout/{day}/run'})
+            data = store_ape.collect(one, bench, days=[day], runs={entry['id']: f'accuracy/{holdout}/{day}/run'})
         count = int(submap.max()) + 1
         knots, values = [], []
         for knot in range(0, count, KNOT_SUBMAPS):
@@ -84,7 +88,7 @@ def main() -> int:
             row[f'factor_{factor}'] = store_ape.errors(moved, v['truth'], rotation, translation)
         report['sessions'].append(row)
         print(row, flush=True)
-    committed = [r for r in report['sessions'] if r['committed']]
+    committed = [r for r in report['sessions'] if r.get('anchored', True) and r['committed']]
     h = lambda f: [r[f'factor_{f}']['horizontal_rmse_m'] for r in committed]
     if committed:
         none, half, full = (float(np.median(h(f))) for f in FACTORS)
