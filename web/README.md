@@ -1,36 +1,65 @@
 # Browser demo (WebAssembly)
 
-The docs page [Try It in Your Browser](../docs/browser-demo.md) runs RKO-LIO odometry in
-the browser. This directory holds what it is built from:
+The docs page [Try It in Your Browser](../docs/browser-demo.md) runs RKO-LIO odometry and the
+graph_based_slam backend (loop closure, pose-graph optimization) in the browser. This directory
+holds what it is built from:
 
 | File | Purpose |
 | --- | --- |
 | `slam_web.cpp` | `rko_lio::driver::OfflineDriver` behind a small C API for the page; built natively, `main()` replays a clip and writes a TUM trajectory |
 | `tbb_shim/tbb/` | single-threaded stand-in for the oneTBB headers RKO-LIO uses; splitting follows oneTBB, so deterministic sums keep their order |
-| `build_wasm.sh` | builds the module with Emscripten (`--target web` for the page, `--target node` for the check below) |
+| `build_wasm.sh` | builds the odometry module with Emscripten (`--target web` for the page, `--target node` for the check below) |
+| `slam_backend_web.cpp` | `graphslam::GraphSlamApplication` behind a small C API: a submap every 1.5 m of odometry, loop search per submap, pose-graph optimization when a loop edge is added |
+| `omp_shim/omp.h` | serial stand-in for OpenMP (NDT-OMP, small_gicp) |
+| `wasm_config/` | the generated `g2o/config.h` and `pcl/pcl_config.h` for the WebAssembly build (static, no OpenGL, PCL from headers with `PCL_NO_PRECOMPILE`) |
+| `build_wasm_backend.sh` | builds the backend module (`slam_backend.js/.wasm`, or `slam_backend_node.js`) from the repository, g2o, PCL's headers and lz4 |
+| `slam_pipeline_main.cpp` | native replay through both modules' C APIs; writes `demo_backend_reference.tum` |
+| `make_loop_clip.sh` | downloads the recording (cached) and writes the 4-minute loop clip the docs build serves |
+| `rosbag2_reader_check.js` | reads a rosbag2 (`.zip`, `.db3`, `.mcap` or directory) with the page's reader and doctor in Node.js |
+| `make_test_bag.py` | writes small sqlite3, MCAP, zipped and no-point-time test bags from the demo clip for that check |
+| `map_export_check.mjs`, `map_export_verify.py` | write map files with the page's encoders and read them back with numpy and laspy |
+
+The page's own scripts under `docs/demo/`: `slam_worker.js` (runs both modules), `rosbag2_reader.js`
+(zip, SQLite and MCAP readers and the CDR decoding of Imu and PointCloud2, no library; zstd MCAP
+chunks load [fzstd](https://github.com/101arrowz/fzstd) from jsDelivr), `bag_doctor.js` (the checks
+of `lidarslam-map doctor`) and `map_export.js` (PCD, PLY, LAS 1.2 and TUM writers).
+
+## Rosbag2 input, doctor and map files
+
+```bash
+pip install numpy rosbags laspy
+python3 web/make_test_bag.py docs/demo/clip_mid360_60s.lswc2.gz /tmp/bags
+node web/rosbag2_reader_check.js /tmp/bags/test_sqlite3.zip --iterate --expect-status ready
+node web/rosbag2_reader_check.js /tmp/bags/test_no_point_time --expect-status action_required
+node web/map_export_check.mjs /tmp/export && python3 web/map_export_verify.py /tmp/export
+```
+
+On the whole demo recording (its 517 MB zip) the reader gives the counts of its `metadata.yaml`
+(2772 clouds, 55435 IMU samples) and the same decoded values as `rosbags`; converted to MCAP, the
+same. The page needs `slam_add_cloud` (`slam_web.cpp`) for recorded clouds: it hands the
+PointCloud2's bytes and fields to RKO-LIO's driver, which finds the per-point time field as the
+ROS 2 node does. Both modules are built with `-fexceptions` so a bad parameter or cloud is reported
+to the page instead of aborting it.
 | `make_clip.py` | writes the page's compact LSWC2 clip from a rosbag2 |
 | `replay_node.js` | replays a clip through the module in Node.js, optionally against a reference trajectory |
 | `demo_reference.tum` | the native build's trajectory on `docs/demo/clip_mid360_60s.lswc2.gz` |
+| `demo_backend_reference.tum` | the native build's optimized submap trajectory on the same clip |
 
-The page itself (`docs/demo/index.html`, `slam_worker.js`, `params.json`, the clip) lives under
-`docs/demo/`. The docs workflow builds `slam_web.js` and `slam_web.wasm` there before MkDocs runs;
-they are not committed.
+The page itself (`docs/demo/index.html`, `slam_worker.js`, `params.json`, `backend_params.json`,
+the 60 s clip) lives under `docs/demo/`. The docs workflow builds `slam_web.*`, `slam_backend.*`
+and the loop clip there before MkDocs runs; they are not committed.
 
 ## Build
 
-Emscripten (Ubuntu 24.04: `apt install emscripten`, 3.1.6) and the header-only dependencies,
-gathered in one include directory:
+Emscripten (Ubuntu 24.04: `apt install emscripten`, 3.1.6) and the dependencies, gathered in one
+directory by `install_wasm_toolchain.sh` (Ubuntu packages for the header-only libraries; Sophus,
+g2o 20230806, lz4 1.9.4 and a sparse checkout of PCL 1.14.0 cloned at fixed tags):
 
 ```bash
-sudo apt install emscripten libeigen3-dev robin-map-dev nlohmann-json3-dev
-git clone --depth 1 -b 1.22.10 https://github.com/strasdat/Sophus.git /tmp/Sophus
-mkdir -p /tmp/wasm-include
-ln -s /usr/include/eigen3/Eigen /tmp/wasm-include/Eigen
-ln -s /tmp/Sophus/sophus /tmp/wasm-include/sophus
-ln -s /usr/include/tsl /tmp/wasm-include/tsl
-ln -s /usr/include/nlohmann /tmp/wasm-include/nlohmann
-
+web/install_wasm_toolchain.sh /tmp/wasm-include
 web/build_wasm.sh --include-dir /tmp/wasm-include --out-dir docs/demo
+web/build_wasm_backend.sh --include-dir /tmp/wasm-include --out-dir docs/demo
+web/make_loop_clip.sh /tmp/demo-bag   # optional: the 4-minute loop clip (517 MB download)
 python3 -m http.server -d docs/demo 8000   # then open http://localhost:8000
 ```
 
@@ -42,7 +71,41 @@ node web/replay_node.js /tmp/wasm-node/slam_web_node.js docs/demo/clip_mid360_60
   docs/demo/params.json /tmp/wasm.tum --reference web/demo_reference.tum
 ```
 
-All 599 poses match the native trajectory to the 9 printed decimals. `demo_reference.tum`
+All 599 poses match the native trajectory to the 9 printed decimals. With the backend:
+
+```bash
+web/build_wasm_backend.sh --include-dir /tmp/wasm-include --out-dir /tmp/wasm-node --target node
+node web/replay_node.js /tmp/wasm-node/slam_web_node.js docs/demo/clip_mid360_60s.lswc2.gz \
+  docs/demo/params.json /tmp/wasm.tum --reference web/demo_reference.tum \
+  --backend /tmp/wasm-node/slam_backend_node.js --backend-params docs/demo/backend_params.json \
+  --backend-out /tmp/wasm_submaps.tum --backend-reference web/demo_backend_reference.tum
+```
+
+The 106 submap poses equal the native build's. On the loop clip, `--expect-loops 1` checks that
+the loop back to the start is closed (submap 7 -> 599 in the WebAssembly build) and the graph
+optimized; the odometry there is not bit-identical to the native build's (glibc and Emscripten's
+libm round differently; the trajectories part after about 150 s), so poses are not compared.
+
+`demo_backend_reference.tum` comes from the native build of both modules and
+`slam_pipeline_main.cpp`, with the backend compiled against Ubuntu's PCL and g2o and the same
+`omp_shim`:
+
+```bash
+G=graph_based_slam; B="-std=c++17 -O2 -DNDEBUG -include web/omp_shim/omp.h -Iweb/omp_shim \
+  -DG2O_USE_VENDORED_CERES -I$G/include -I$G/third_party/small_gicp/include \
+  -Ilidarslam_plugin_interfaces/include -IThirdparty/ndt_omp_ros2/include \
+  -I/usr/include/pcl-1.14 -I/usr/include/eigen3 -I/tmp/wasm-include"
+for f in $G/src/graph_slam_application.cpp $G/src/three_d_bbs_loop_verifier.cpp \
+    $G/third_party/small_gicp/src/small_gicp/registration/registration.cpp \
+    Thirdparty/ndt_omp_ros2/src/pclomp/{ndt_omp,gicp_omp,voxel_grid_covariance_omp}.cpp \
+    web/slam_backend_web.cpp; do g++ $B -c $f -o /tmp/b_$(basename ${f%.cpp}).o; done
+# ... the odometry objects as above, with -DSLAM_WEB_NO_MAIN for slam_web.cpp, then:
+g++ /tmp/*.o web/slam_pipeline_main.cpp -I/tmp/wasm-include -o /tmp/slam_pipeline -lpcl_filters \
+  -lpcl_kdtree -lpcl_search -lpcl_registration -lpcl_common -lg2o_core -lg2o_types_slam3d \
+  -lg2o_solver_eigen -lg2o_stuff -ltbb
+/tmp/slam_pipeline /tmp/clip.lswc2 docs/demo/params.json docs/demo/backend_params.json \
+  /tmp/odometry.tum web/demo_backend_reference.tum
+``` `demo_reference.tum`
 comes from the native build of `slam_web.cpp` (g++ with oneTBB, same Eigen and Sophus):
 
 ```bash

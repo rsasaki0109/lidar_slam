@@ -1,9 +1,39 @@
 # Try It in Your Browser
 
-RKO-LIO, the LiDAR-inertial odometry behind `lidarslam-map start`, runs here as
-WebAssembly. Press **Start**: the page downloads a 60-second clip of a public
-Livox MID-360 drive (7.4 MB) and builds the map on your device, in a worker
-thread. Nothing is uploaded.
+The mapping pipeline behind `lidarslam-map start` runs here as WebAssembly: RKO-LIO
+odometry and the `graph_based_slam` backend, which finds loop closures and
+optimizes the pose graph. Pick a recording and press **Start**: the page
+downloads a clip of a public Livox MID-360 drive and builds the map on your
+device, in a worker thread. Nothing is uploaded.
+
+- **60 s drive** (7.4 MB): the first minute; no place is visited twice, so the
+  backend only makes submaps.
+- **4 min drive with a loop** (20 MB): the whole 1.1 km recording, which comes
+  back to its start. The backend closes the loop there (green marker), the pose
+  graph is optimized, and the map and trajectory move to the optimized poses.
+
+## Your own rosbag2
+
+Under **Your rosbag2**, choose a ROS 2 bag: its `.zip`, its folder, or its
+`.db3` (SQLite) or `.mcap` file. It is read in the page (a deflated zip is
+unpacked into the browser's private storage first) and never uploaded.
+
+1. **Doctor.** As `lidarslam-map doctor <bag>` does, the page checks the bag
+   before mapping and lists what passes, what needs attention and what to do:
+   a `sensor_msgs/msg/PointCloud2` with float32 x/y/z and a per-point time
+   field (`t`, `timestamp`, `time`, `stamps` or `offset_time`), a
+   `sensor_msgs/msg/Imu`, scan and IMU rates, header time order, the LiDAR and
+   IMU frames, and whether the IMU reports accelerations in g. A bag that fails
+   a check cannot be started; choose other topics if the bag has several.
+2. **SLAM.** The same odometry and backend as the demo, on the chosen topics.
+   Use fewer points per scan for speed; set the LiDAR/IMU extrinsics under
+   *Advanced* when the two frames differ. The whole 517 MB demo recording, as
+   its zip, maps in about a minute.
+3. **Save the map.** When the run ends, download the map as **PCD**, **PLY** or
+   **LAS 1.2** (optionally voxel-filtered, 0.2 m by default) or the trajectory
+   as **TUM** text. The map is the points the page draws (at most 3 million),
+   in the optimized frame. For the Autoware map bundle (`pointcloud_map/`,
+   `map_projector_info.yaml`), use `lidarslam-map start` or the ROS 2 packages.
 
 <iframe src="demo/index.html" title="LiDAR SLAM in your browser"
         style="width: 100%; height: 70vh; border: 1px solid rgba(127,127,127,0.3); border-radius: 8px;"
@@ -21,9 +51,22 @@ thread. Nothing is uploaded.
 - On the clip, the WebAssembly build gives the native build's trajectory: all
   599 poses agree to the 9 printed decimals (`web/replay_node.js` checks this
   against `web/demo_reference.tum`, written by the native build).
-- The map is the accumulated deskewed scans at the odometry poses. The pose
-  graph, loop closure and the Autoware map bundle of the full pipeline are not
-  part of this page; use `pip install lidarslam` or the ROS 2 packages for those.
+- The backend is `GraphSlamApplication` from `graph_based_slam` (the class the
+  ROS 2 node and `graph_slam_offline_runner` use), with NDT loop registration,
+  PCL, and g2o's pose-graph optimizer, compiled single-threaded
+  (`web/omp_shim` stands in for OpenMP). As the offline runner does, a submap is
+  made every 1.5 m of travel, each new submap runs the loop search, and the
+  graph is optimized when a loop edge is added. The parameters
+  (`backend_params.json`) are those of the MID-360 profile
+  `lidarslam/param/lidarslam_mid360_rko_graph.yaml`.
+- On the 60 s clip the backend's submap trajectory equals the native build's
+  (`web/demo_backend_reference.tum`). On the loop clip the WebAssembly odometry
+  is not bit-identical to the native one (the math libraries round differently
+  after about 150 s, 0.4 m apart at the end), so the check there is that the loop
+  is closed and the graph optimized.
+- The map is the deskewed scans, each moved by the correction of its submap.
+  The Autoware map bundle of the full pipeline is not part of this page; use
+  `pip install lidarslam` or the ROS 2 packages for it.
 
 ## The clip
 
@@ -36,4 +79,9 @@ this thinned clip the odometry stays within 2 m of the raw trajectory of the
 product demo (`lidarslam-map demo`, all points) over the same 60 s: 0.8 m on
 average over 178 m.
 
-Build the module yourself with `web/build_wasm.sh`; see `web/README.md`.
+The loop clip is the whole recording with every eighth point, written by
+`web/make_loop_clip.sh` when the docs site is built (it is not in the
+repository).
+
+Build the modules yourself with `web/build_wasm.sh` and
+`web/build_wasm_backend.sh`; see `web/README.md`.

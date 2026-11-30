@@ -96,6 +96,23 @@ public:
     view.data_size = buffer_.size();
     driver_->add_lidar(view, rko_lio::core::Nsec(header_ns));
   }
+  // A sensor_msgs/PointCloud2 as recorded (a rosbag2 the page reads): its point_step, data and
+  // fields, as JSON [{"name", "offset", "datatype", "count"}]. The driver finds the per-point time
+  // field (t, timestamp, time, stamps or offset_time) as the ROS 2 node does.
+  void add_cloud(int32_t sec, uint32_t nsec, uint32_t width, uint32_t height, uint32_t point_step,
+                 const uint8_t* data, uint32_t data_size, const std::string& fields_json) {
+    rko_lio::driver::PointCloudView view;
+    view.height = height;
+    view.width = width;
+    view.point_step = point_step;
+    for (const auto& f : nlohmann::json::parse(fields_json)) {
+      view.fields.push_back({f.at("name").get<std::string>(), f.at("offset").get<uint32_t>(),
+                             f.at("datatype").get<uint8_t>(), f.at("count").get<uint32_t>()});
+    }
+    view.data = data;
+    view.data_size = data_size;
+    driver_->add_lidar(view, rko_lio::core::Nsec(int64_t(sec) * 1000000000LL + nsec));
+  }
   std::vector<Output> outputs;
 
 private:
@@ -130,6 +147,17 @@ API int slam_create(const char* params_json) {
 API void slam_add_imu(int32_t sec, uint32_t nsec, const double* values) { g_session->add_imu(sec, nsec, values); }
 API void slam_add_scan(int32_t sec, uint32_t nsec, uint32_t n, const int16_t* xyz, const uint16_t* dt) {
   g_session->add_scan(sec, nsec, n, xyz, dt);
+}
+// Returns 1, or 0 when the cloud cannot be used (the reason goes to stderr: the page's console).
+API int slam_add_cloud(int32_t sec, uint32_t nsec, uint32_t width, uint32_t height, uint32_t point_step,
+                       const uint8_t* data, uint32_t data_size, const char* fields_json) {
+  try {
+    g_session->add_cloud(sec, nsec, width, height, point_step, data, data_size, fields_json);
+    return 1;
+  } catch (const std::exception& e) {
+    std::cerr << "slam_add_cloud: " << e.what() << "\n";
+    return 0;
+  }
 }
 API int slam_output_count() { return int(g_session->outputs.size()); }
 API const double* slam_output_pose(int i) { return &g_session->outputs[i].time_s; }

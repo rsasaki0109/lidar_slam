@@ -18,16 +18,29 @@ description: Create Autoware-compatible pointcloud maps from LiDAR bags with RKO
       <span>Autoware-compatible output</span>
     </div>
     <div class="hero__actions">
-      <a class="md-button md-button--primary" href="getting-started.html">Get started</a>
+      <a class="md-button md-button--primary" href="#map-a-rosbag2-in-your-browser">Map a rosbag in your browser</a>
+      <a class="md-button" href="getting-started.html">Get started</a>
       <a class="md-button" href="getting-started-ja.html">日本語で始める</a>
       <a class="md-button" href="autoware-map-authoring.html">Map my bag</a>
     </div>
-    <p class="hero__hint">New here? The Docker one-liner needs no ROS 2 workspace.</p>
+    <p class="hero__hint">New here? Drop a rosbag2 below: it is checked and mapped right on this page, with nothing to install and nothing uploaded.</p>
   </div>
   <div class="hero__visual">
     <img src="assets/images/slam_outdoor_walk.gif" alt="Live map building on a handheld outdoor walk, coloured by when each part was mapped" />
   </div>
 </section>
+
+## Map a rosbag2 in your browser
+
+Drop your ROS 2 bag (its `.zip`, its folder, or its `.db3` / `.mcap` file) onto the app below.
+A doctor checks it as `lidarslam-map doctor` does; when it passes, RKO-LIO odometry, loop closure
+and pose-graph optimization map it on your device (WebAssembly), and you save the map as PCD, PLY
+or LAS. The bag never leaves your computer. No bag at hand? Switch to **Demo recording**.
+[Open the app full screen](demo/index.html?source=bag) · [how it works](browser-demo.md)
+
+<iframe class="browser-slam" src="demo/index.html?source=bag" title="LiDAR SLAM in your browser: drop a rosbag2"
+        loading="lazy" allow="fullscreen"
+        style="width: 100%; height: min(82vh, 860px); border: 1px solid rgba(127,127,127,0.3); border-radius: 10px;"></iframe>
 
 ## Pick your path
 

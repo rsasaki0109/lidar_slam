@@ -6,6 +6,12 @@ on:
       - 'web/**'
       - 'docs/demo/**'
       - 'Thirdparty/rko_lio'
+      - 'Thirdparty/ndt_omp_ros2'
+      - 'graph_based_slam/src/graph_slam_application.cpp'
+      - 'graph_based_slam/src/three_d_bbs_loop_verifier.cpp'
+      - 'graph_based_slam/include/**'
+      - 'graph_based_slam/third_party/small_gicp/**'
+      - 'lidarslam_plugin_interfaces/include/**'
       - '.github/workflows/web-demo.yml'
   workflow_dispatch:
 
@@ -14,7 +20,7 @@ permissions:
 
 jobs:
   wasm:
-    name: WebAssembly build matches the native trajectory
+    name: WebAssembly builds match the native trajectories
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -23,19 +29,46 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Read test rosbag2s and save map files with the page's code
+        shell: bash
+        run: |
+          python3 -m pip install --break-system-packages numpy rosbags laspy
+          python3 web/make_test_bag.py docs/demo/clip_mid360_60s.lswc2.gz "${RUNNER_TEMP}/bags"
+          for bag in test_sqlite3 test_mcap test_sqlite3.zip; do
+            node web/rosbag2_reader_check.js "${RUNNER_TEMP}/bags/${bag}" --iterate --expect-status ready >/dev/null
+          done
+          node web/rosbag2_reader_check.js "${RUNNER_TEMP}/bags/test_no_point_time" \
+            --expect-status action_required >/dev/null
+          mkdir -p "${RUNNER_TEMP}/export"
+          node web/map_export_check.mjs "${RUNNER_TEMP}/export"
+          python3 web/map_export_verify.py "${RUNNER_TEMP}/export"
+
       - name: Install the WebAssembly toolchain
         shell: bash
         run: web/install_wasm_toolchain.sh "${RUNNER_TEMP}/wasm-include"
 
-      - name: Build the page module
+      - name: Build the page modules
         shell: bash
-        run: web/build_wasm.sh --include-dir "${RUNNER_TEMP}/wasm-include" --out-dir "${RUNNER_TEMP}/wasm-web"
+        run: |
+          web/build_wasm.sh --include-dir "${RUNNER_TEMP}/wasm-include" --out-dir "${RUNNER_TEMP}/wasm-web"
+          web/build_wasm_backend.sh --include-dir "${RUNNER_TEMP}/wasm-include" --out-dir "${RUNNER_TEMP}/wasm-web"
 
       - name: Replay the demo clip against the native trajectory
         shell: bash
         run: |
           web/build_wasm.sh --include-dir "${RUNNER_TEMP}/wasm-include" \
             --out-dir "${RUNNER_TEMP}/wasm-node" --target node
+          web/build_wasm_backend.sh --include-dir "${RUNNER_TEMP}/wasm-include" \
+            --out-dir "${RUNNER_TEMP}/wasm-node" --target node
           node web/replay_node.js "${RUNNER_TEMP}/wasm-node/slam_web_node.js" \
             docs/demo/clip_mid360_60s.lswc2.gz docs/demo/params.json \
-            "${RUNNER_TEMP}/wasm.tum" --reference web/demo_reference.tum
+            "${RUNNER_TEMP}/wasm.tum" --reference web/demo_reference.tum \
+            --backend "${RUNNER_TEMP}/wasm-node/slam_backend_node.js" \
+            --backend-params docs/demo/backend_params.json \
+            --backend-out "${RUNNER_TEMP}/wasm_submaps.tum" \
+            --backend-reference web/demo_backend_reference.tum

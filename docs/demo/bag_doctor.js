@@ -1,0 +1,175 @@
+// The browser's `lidarslam-map doctor`: read-only checks of a rosbag2 before mapping it, in the
+// spirit of scripts/preflight_autoware_map_bag.py (the RKO-LIO input contract: a PointCloud2 with
+// float32 x/y/z and a per-point time field, an Imu, header times in order). Each finding has a
+// status (pass, warn, fail), a code, a message and what to do next.
+//
+//   BagDoctor.diagnose(reader, Rosbag2) -> { status, findings, lidar, imu, summary }
+/* exported BagDoctor */
+'use strict';
+
+const BagDoctor = (() => {
+  const POINTCLOUD2 = 'sensor_msgs/msg/PointCloud2';
+  const IMU = 'sensor_msgs/msg/Imu';
+  const TIME_FIELDS = ['t', 'timestamp', 'time', 'stamps', 'offset_time'];
+  const TIME_TYPES = { 6: 'UINT32', 7: 'FLOAT32', 8: 'FLOAT64' };
+  const FLOAT32 = 7;
+  const SAMPLE_CLOUDS = 50;
+  const SAMPLE_IMU = 2000;
+
+  const finding = (status, code, message, next = '') => ({ status, code, message, next });
+  const best = (topics, type) => topics.filter((t) => t.type === type)
+    .sort((a, b) => (b.count || 0) - (a.count || 0))[0] || null;
+  const rate = (stamps) => {
+    if (stamps.length < 2) return null;
+    const span = stamps[stamps.length - 1] - stamps[0];
+    return span > 0 ? (stamps.length - 1) / span : null;
+  };
+
+  function diagnose(reader, Rosbag2, choice = {}) {
+    const findings = [];
+    const topics = reader.topics;
+    findings.push(finding('pass', 'storage_readable',
+      `${reader.format === 'mcap' ? 'MCAP' : 'SQLite (.db3)'} storage with ${topics.length} topics.`));
+
+    const clouds = topics.filter((t) => t.type === POINTCLOUD2);
+    const imus = topics.filter((t) => t.type === IMU);
+    const lidar = (choice.lidarId !== undefined && topics.find((t) => t.id === choice.lidarId)) || best(topics, POINTCLOUD2);
+    const imu = (choice.imuId !== undefined && topics.find((t) => t.id === choice.imuId)) || best(topics, IMU);
+    if (!lidar) {
+      const other = topics.filter((t) => /Livox|Velodyne|Ouster|PointCloud|Scan/i.test(t.type)).map((t) => `${t.name} (${t.type})`);
+      findings.push(finding('fail', 'pointcloud_topic_missing',
+        'No sensor_msgs/msg/PointCloud2 topic.' + (other.length ? ` Found ${other.join(', ')}.` : ''),
+        'Record or convert the LiDAR to sensor_msgs/msg/PointCloud2 (e.g. the Livox driver with xfer_format 0), or use the ROS 2 packages for packet bags.'));
+    } else {
+      findings.push(finding('pass', 'pointcloud_topic',
+        `LiDAR: ${lidar.name}` + (lidar.count !== undefined ? `, ${lidar.count} messages` : '') +
+        (clouds.length > 1 ? ` (${clouds.length} PointCloud2 topics; choose another below)` : '') + '.'));
+    }
+    if (!imu) {
+      findings.push(finding('fail', 'imu_topic_missing',
+        'No sensor_msgs/msg/Imu topic. RKO-LIO, the odometry here, needs an IMU.',
+        'Record a sensor_msgs/msg/Imu topic with the LiDAR (most LiDARs with a built-in IMU publish one), then try again.'));
+    } else {
+      findings.push(finding('pass', 'imu_topic',
+        `IMU: ${imu.name}` + (imu.count !== undefined ? `, ${imu.count} messages` : '') +
+        (imus.length > 1 ? ` (${imus.length} Imu topics; choose another below)` : '') + '.'));
+    }
+
+    const summary = { lidarTopic: lidar && lidar.name, imuTopic: imu && imu.name };
+    if (!lidar || !imu) return finish(findings, lidar, imu, summary);
+
+    // A sample from the start of the bag: the first clouds and IMU samples.
+    const cloudStamps = [];
+    const imuStamps = [];
+    let firstCloud = null;
+    let firstImu = null;
+    let points = 0;
+    let backwardsCloud = 0;
+    let backwardsImu = 0;
+    let accel = [];
+    let decodeError = null;
+    try {
+      for (const m of reader.messages([lidar.id, imu.id])) {
+        if (m.topicId === lidar.id) {
+          if (cloudStamps.length >= SAMPLE_CLOUDS) { if (imuStamps.length >= SAMPLE_IMU) break; continue; }
+          const c = Rosbag2.decodePointCloud2(m.data);
+          if (!firstCloud) firstCloud = c;
+          const t = c.sec + c.nsec * 1e-9;
+          if (cloudStamps.length && t < cloudStamps[cloudStamps.length - 1]) backwardsCloud += 1;
+          cloudStamps.push(t);
+          points += c.width * c.height;
+        } else {
+          if (imuStamps.length >= SAMPLE_IMU) { if (cloudStamps.length >= SAMPLE_CLOUDS) break; continue; }
+          const s = Rosbag2.decodeImu(m.data);
+          if (!firstImu) firstImu = s;
+          const t = s.sec + s.nsec * 1e-9;
+          if (imuStamps.length && t < imuStamps[imuStamps.length - 1]) backwardsImu += 1;
+          imuStamps.push(t);
+          if (accel.length < 200) accel.push(Math.hypot(s.values[0], s.values[1], s.values[2]));
+        }
+      }
+    } catch (e) {
+      decodeError = String(e && e.message || e);
+    }
+    if (decodeError || !firstCloud || !firstImu) {
+      findings.push(finding('fail', 'messages_unreadable',
+        `The ${!firstCloud ? 'LiDAR' : 'IMU'} messages could not be read` + (decodeError ? `: ${decodeError}` : '.'),
+        'Check the bag with `ros2 bag info`; re-record or repair it, then try again.'));
+      return finish(findings, lidar, imu, summary);
+    }
+
+    // The PointCloud2 fields RKO-LIO reads.
+    const byName = Object.fromEntries(firstCloud.fields.map((f) => [f.name, f]));
+    const badXyz = ['x', 'y', 'z'].filter((n) => !byName[n] || byName[n].datatype !== FLOAT32 || byName[n].count <= 0);
+    if (badXyz.length) {
+      findings.push(finding('fail', 'pointcloud_xyz_fields',
+        `The cloud needs float32 x, y, z fields; invalid or missing: ${badXyz.join(', ')}.`,
+        'Re-publish the cloud with float32 x/y/z (most drivers have an option for it).'));
+    }
+    const timeField = TIME_FIELDS.map((n) => byName[n]).find((f) => f && TIME_TYPES[f.datatype] && f.count > 0);
+    if (timeField) {
+      findings.push(finding('pass', 'pointcloud_timestamp_field',
+        `Per-point time field "${timeField.name}" (${TIME_TYPES[timeField.datatype]}) for deskewing.`));
+    } else {
+      findings.push(finding('fail', 'pointcloud_timestamp_field_missing',
+        `No per-point time field (one of ${TIME_FIELDS.join(', ')}, UINT32/FLOAT32/FLOAT64); fields: ` +
+        `${firstCloud.fields.map((f) => f.name).join(', ')}.`,
+        'Enable per-point timestamps in the LiDAR driver (Livox: xfer_format 0, timestamp; Ouster: t; Velodyne: time), then re-record.'));
+    }
+    if (firstCloud.isBigEndian) {
+      findings.push(finding('fail', 'pointcloud_big_endian', 'The cloud is big-endian; the page reads little-endian clouds.',
+        'Convert the bag to little-endian PointCloud2.'));
+    }
+
+    // Rates and order of the header times.
+    const lidarHz = rate(cloudStamps);
+    const imuHz = rate(imuStamps);
+    const perScan = Math.round(points / cloudStamps.length);
+    findings.push(finding(lidarHz && lidarHz >= 5 && lidarHz <= 30 ? 'pass' : 'warn', 'lidar_rate',
+      `LiDAR ${lidarHz ? lidarHz.toFixed(1) + ' Hz' : 'rate unknown'}, ${perScan.toLocaleString()} points per scan, frame "${firstCloud.frameId}".`,
+      lidarHz && lidarHz >= 5 && lidarHz <= 30 ? '' : 'RKO-LIO expects about 10 Hz scans; mapping may still work.'));
+    findings.push(finding(imuHz && imuHz >= 50 ? 'pass' : 'warn', 'imu_rate',
+      `IMU ${imuHz ? imuHz.toFixed(0) + ' Hz' : 'rate unknown'}, frame "${firstImu.frameId}".`,
+      imuHz && imuHz >= 50 ? '' : 'A slow IMU (< 50 Hz) weakens deskewing and odometry.'));
+    if (backwardsCloud || backwardsImu) {
+      findings.push(finding('warn', 'timestamp_order',
+        `Header times go backwards in the first ${cloudStamps.length} clouds / ${imuStamps.length} IMU samples (${backwardsCloud} / ${backwardsImu} times).`,
+        'Check the drivers\' clocks; out-of-order data can break the odometry.'));
+    } else {
+      findings.push(finding('pass', 'timestamp_order', 'Header times are in order at the start of the bag.'));
+    }
+    const lag = Math.abs(cloudStamps[0] - imuStamps[0]);
+    if (lag > 1.0) {
+      findings.push(finding('warn', 'lidar_imu_time_offset',
+        `The first LiDAR and IMU header times are ${lag.toFixed(1)} s apart.`,
+        'The LiDAR and IMU should share a clock (e.g. PTP or the driver\'s time sync).'));
+    }
+    accel.sort((a, b) => a - b);
+    const medianAccel = accel[Math.floor(accel.length / 2)];
+    if (medianAccel < 0.5 * 9.80665) {
+      findings.push(finding('pass', 'imu_acceleration_unit',
+        `IMU accelerations are in g (|a| ≈ ${medianAccel.toFixed(2)}); the odometry converts them (imu_acceleration_unit: auto).`));
+    }
+    if (firstCloud.frameId !== firstImu.frameId) {
+      findings.push(finding('warn', 'lidar_imu_frames',
+        `The LiDAR ("${firstCloud.frameId}") and IMU ("${firstImu.frameId}") frames differ; the odometry assumes they coincide unless you give their extrinsics.`,
+        'Set extrinsic_lidar2base_quat_xyzw_xyz and extrinsic_imu2base_quat_xyzw_xyz under Advanced (as in lidarslam/param/rko_lio_*.yaml).'));
+    }
+    Object.assign(summary, {
+      lidarHz, imuHz, pointsPerScan: perScan, lidarFrame: firstCloud.frameId, imuFrame: firstImu.frameId,
+      scans: lidar.count, durationS: lidar.count && lidarHz ? lidar.count / lidarHz : null,
+      timeField: timeField && timeField.name,
+    });
+    return finish(findings, lidar, imu, summary);
+  }
+
+  function finish(findings, lidar, imu, summary) {
+    const status = findings.some((f) => f.status === 'fail') ? 'action_required' :
+      findings.some((f) => f.status === 'warn') ? 'ready_with_warnings' : 'ready';
+    return { status, findings, lidar, imu, summary };
+  }
+
+  return { diagnose };
+})();
+
+if (typeof module !== 'undefined') module.exports = BagDoctor;

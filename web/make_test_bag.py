@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Write small rosbag2 test bags for the browser demo's reader and doctor (web/README.md).
+
+From the first scans of an LSWC2 clip (web/make_clip.py) it writes a sqlite3 bag, an MCAP bag, a
+deflated .zip of the sqlite3 bag, and a sqlite3 bag whose clouds have no per-point time (which the
+doctor must reject), each with a Livox-style sensor_msgs/msg/PointCloud2
+(float32 x/y/z, float64 absolute "timestamp" in ns) on /livox/lidar and sensor_msgs/msg/Imu on
+/livox/imu, so web/rosbag2_reader_check.js can read them without the 517 MB recording.
+
+  python3 web/make_test_bag.py CLIP.lswc2.gz OUT_DIR [--scans N]
+"""
+
+import argparse
+import gzip
+import json
+import struct
+import zipfile
+from pathlib import Path
+
+import numpy as np
+from rosbags.rosbag2 import StoragePlugin, Writer
+from rosbags.typesys import Stores, get_typestore
+
+
+def read_clip(path: Path, max_scans: int):
+    blob = gzip.open(path).read()
+    json_len = struct.unpack_from('<I', blob, 8)[0]
+    header = json.loads(blob[12:12 + json_len])
+    off = 12 + json_len
+    imus = []
+    for _ in range(header['n_imu']):
+        sec, nsec = struct.unpack_from('<iI', blob, off)
+        imus.append((sec, nsec, struct.unpack_from('<6d', blob, off + 8)))
+        off += 56
+    scans = []
+    for _ in range(min(max_scans, header['n_scans'])):
+        sec, nsec, n = struct.unpack_from('<iII', blob, off)
+        off += 12
+        cols = []
+        for _ in range(4):
+            z = np.frombuffer(blob, '<u2', n, off).astype(np.int32)
+            off += 2 * n
+            cols.append(np.cumsum((z >> 1) ^ -(z & 1)))
+        xyz = np.stack(cols[:3], 1).astype(np.float32) * 0.01
+        stamps = (sec * 1_000_000_000 + nsec) + cols[3].astype(np.float64) * 2000.0
+        scans.append((sec, nsec, xyz, stamps))
+    last = scans[-1][0] * 1_000_000_000 + scans[-1][1] + 200_000_000
+    imus = [m for m in imus if m[0] * 1_000_000_000 + m[1] <= last]
+    return imus, scans
+
+
+def write_bag(out: Path, storage: StoragePlugin, imus, scans, point_time: bool = True) -> None:
+    store = get_typestore(Stores.ROS2_HUMBLE)
+    Imu = store.types['sensor_msgs/msg/Imu']
+    PointCloud2 = store.types['sensor_msgs/msg/PointCloud2']
+    PointField = store.types['sensor_msgs/msg/PointField']
+    Header = store.types['std_msgs/msg/Header']
+    Time = store.types['builtin_interfaces/msg/Time']
+    Vector3 = store.types['geometry_msgs/msg/Vector3']
+    Quaternion = store.types['geometry_msgs/msg/Quaternion']
+    layout = (('x', 0, 7), ('y', 4, 7), ('z', 8, 7)) + ((('timestamp', 12, 8),) if point_time else ())
+    fields = [PointField(name=n, offset=o, datatype=t, count=1) for n, o, t in layout]
+    events = [(s * 1_000_000_000 + ns, 'imu', (s, ns, v)) for s, ns, v in imus]
+    events += [(s * 1_000_000_000 + ns, 'lidar', (s, ns, xyz, t)) for s, ns, xyz, t in scans]
+    events.sort(key=lambda e: e[0])
+    with Writer(out, version=8, storage_plugin=storage) as writer:
+        lidar = writer.add_connection('/livox/lidar', PointCloud2.__msgtype__, typestore=store)
+        imu = writer.add_connection('/livox/imu', Imu.__msgtype__, typestore=store)
+        zero9 = np.zeros(9)
+        for stamp, kind, data in events:
+            if kind == 'imu':
+                s, ns, v = data
+                msg = Imu(header=Header(stamp=Time(sec=s, nanosec=ns), frame_id='livox_frame'),
+                          orientation=Quaternion(x=0.0, y=0.0, z=0.0, w=1.0), orientation_covariance=zero9,
+                          angular_velocity=Vector3(x=v[3], y=v[4], z=v[5]), angular_velocity_covariance=zero9,
+                          linear_acceleration=Vector3(x=v[0], y=v[1], z=v[2]),
+                          linear_acceleration_covariance=zero9)
+                writer.write(imu, stamp, store.serialize_cdr(msg, Imu.__msgtype__))
+            else:
+                s, ns, xyz, t = data
+                dtype = [('x', '<f4'), ('y', '<f4'), ('z', '<f4')] + ([('timestamp', '<f8')] if point_time else [])
+                rec = np.zeros(len(xyz), dtype=dtype)
+                rec['x'], rec['y'], rec['z'] = xyz[:, 0], xyz[:, 1], xyz[:, 2]
+                if point_time:
+                    rec['timestamp'] = t
+                step = rec.dtype.itemsize
+                msg = PointCloud2(header=Header(stamp=Time(sec=s, nanosec=ns), frame_id='livox_frame'),
+                                  height=1, width=len(rec), fields=fields, is_bigendian=False,
+                                  point_step=step, row_step=step * len(rec),
+                                  data=np.frombuffer(rec.tobytes(), np.uint8), is_dense=True)
+                writer.write(lidar, stamp, store.serialize_cdr(msg, PointCloud2.__msgtype__))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('clip')
+    parser.add_argument('out_dir')
+    parser.add_argument('--scans', type=int, default=40)
+    args = parser.parse_args()
+    out = Path(args.out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    imus, scans = read_clip(Path(args.clip), args.scans)
+    write_bag(out / 'test_sqlite3', StoragePlugin.SQLITE3, imus, scans)
+    write_bag(out / 'test_mcap', StoragePlugin.MCAP, imus, scans)
+    write_bag(out / 'test_no_point_time', StoragePlugin.SQLITE3, imus, scans, point_time=False)
+    with zipfile.ZipFile(out / 'test_sqlite3.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+        for f in sorted((out / 'test_sqlite3').iterdir()):
+            z.write(f, f'test_sqlite3/{f.name}')
+    print(json.dumps({'scans': len(scans), 'imu': len(imus)}))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

@@ -4,13 +4,38 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LiDAR SLAM in your browser</title>
-<meta name="description" content="RKO-LIO LiDAR-inertial odometry from lidar_slam, compiled to WebAssembly, mapping a public Livox MID-360 recording in your browser.">
+<meta name="description" content="lidar_slam (RKO-LIO odometry and graph_based_slam loop closure), compiled to WebAssembly, mapping a public Livox MID-360 recording in your browser.">
 <style>
   :root { --bg: #0e1116; --panel: rgba(18, 22, 30, 0.86); --text: #e6e9ef; --muted: #9aa3b2; --accent: #4fc3f7; --border: rgba(255,255,255,0.12); }
   @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --bg: #f4f6fa; --panel: rgba(255,255,255,0.9); --text: #1b1f27; --muted: #5b6474; --accent: #0277bd; --border: rgba(0,0,0,0.12); } }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
   #view { position: fixed; inset: 0; }
-  .panel { position: fixed; left: 16px; top: 16px; max-width: min(420px, calc(100vw - 32px)); background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; backdrop-filter: blur(6px); box-sizing: border-box; }
+  .panel { position: fixed; left: 16px; top: 16px; width: min(440px, calc(100vw - 32px)); max-height: calc(100vh - 56px); overflow-y: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; backdrop-filter: blur(6px); box-sizing: border-box; }
+  .tabs { display: flex; gap: 0; margin: 4px 0 8px; }
+  .tabs button { border-radius: 0; flex: 1; }
+  .tabs button:first-child { border-radius: 6px 0 0 6px; }
+  .tabs button:last-child { border-radius: 0 6px 6px 0; }
+  .tabs button[aria-selected="true"] { background: var(--accent); color: #fff; border-color: transparent; }
+  h2 { font-size: 13px; margin: 12px 0 4px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+  .doctor { list-style: none; padding: 0; margin: 6px 0; font-size: 13px; }
+  .doctor li { margin: 3px 0; padding-left: 20px; position: relative; }
+  .doctor li::before { position: absolute; left: 0; font-weight: 700; }
+  .doctor li.pass::before { content: "✓"; color: #43a047; }
+  .doctor li.warn::before { content: "!"; color: #fb8c00; left: 4px; }
+  .doctor li.fail::before { content: "✗"; color: #e53935; }
+  .doctor .next { display: block; color: var(--muted); font-size: 12px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; color: #fff; }
+  .badge.ready { background: #43a047; } .badge.ready_with_warnings { background: #fb8c00; } .badge.action_required { background: #e53935; }
+  label.field { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); flex: 1; min-width: 140px; }
+  label.field select { color: var(--text); }
+  textarea { width: 100%; box-sizing: border-box; min-height: 110px; font: 12px/1.4 ui-monospace, monospace; background: transparent; color: var(--text); border: 1px solid var(--border); border-radius: 6px; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+  [hidden] { display: none !important; }
+  .dropzone { border: 2px dashed var(--border); border-radius: 8px; padding: 12px; text-align: center; color: var(--muted); font-size: 13px; margin: 6px 0; }
+  .dropzone b { color: var(--text); }
+  body.dragging .dropzone, .dropzone.over { border-color: var(--accent); color: var(--text); background: rgba(79, 195, 247, 0.08); }
+  #drop-overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(2, 119, 189, 0.18); border: 4px dashed var(--accent); font-size: 22px; font-weight: 700; color: var(--text); z-index: 10; pointer-events: none; }
+  body.dragging #drop-overlay { display: flex; }
   h1 { font-size: 17px; margin: 0 0 6px; }
   p { margin: 0 0 10px; color: var(--muted); }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
@@ -36,9 +61,47 @@
 <div id="view"></div>
 <div class="panel">
   <h1>LiDAR SLAM in your browser</h1>
-  <p class="lead">RKO-LIO, the LiDAR-inertial odometry of <a href="https://github.com/rsasaki0109/lidar_slam">lidar_slam</a>, compiled to WebAssembly. It maps 60 s of a public Livox MID-360 drive on this device; nothing is uploaded.</p>
+  <p class="lead"><a href="https://github.com/rsasaki0109/lidar_slam">lidar_slam</a> compiled to WebAssembly: RKO-LIO odometry, and the graph_based_slam backend that closes loops and optimizes the pose graph. Map a demo drive or your own rosbag2, then save the map as PCD, PLY or LAS. Everything runs on this device; nothing is uploaded.</p>
+  <div class="tabs" role="tablist">
+    <button id="tab-demo" role="tab" aria-selected="true">Demo recording</button>
+    <button id="tab-bag" role="tab" aria-selected="false">Your rosbag2</button>
+  </div>
+  <div id="pane-demo">
+    <div class="row"><select id="dataset" aria-label="Recording"></select></div>
+  </div>
+  <div id="pane-bag" hidden>
+    <div class="dropzone" id="dropzone"><b>Drop your rosbag2 here</b><br>its .zip, its folder, or its .db3 / .mcap file</div>
+    <p>The doctor checks it first (as <code>lidarslam-map doctor</code> does), then SLAM maps it. It is read on this device and never uploaded.</p>
+    <div class="row">
+      <input type="file" id="bag-file" accept=".zip,.db3,.mcap" hidden><button id="bag-pick">Choose file…</button>
+      <input type="file" id="bag-dir" webkitdirectory hidden><button id="bag-pick-dir">Choose folder…</button>
+    </div>
+    <label><input type="checkbox" id="bag-auto" checked> Map right after the check when it passes</label>
+    <div id="doctor" hidden>
+      <details id="doctor-details" open>
+      <summary><h2 style="display:inline">Doctor <span id="doctor-badge" class="badge"></span></h2></summary>
+      <div id="doctor-name" style="font-size:12px;color:var(--muted)"></div>
+      <ul id="doctor-findings" class="doctor"></ul>
+      </details>
+      <div class="row">
+        <label class="field">LiDAR (PointCloud2)<select id="bag-lidar"></select></label>
+        <label class="field">IMU<select id="bag-imu"></select></label>
+      </div>
+      <div class="row">
+        <label class="field">Points used per scan<select id="bag-keep">
+          <option value="1">All</option><option value="2">Every 2nd</option>
+          <option value="4" selected>Every 4th (faster)</option><option value="8">Every 8th</option></select></label>
+      </div>
+      <details><summary>Advanced: odometry parameters (RKO-LIO, JSON)</summary>
+        <textarea id="bag-params" spellcheck="false"></textarea>
+      </details>
+    </div>
+  </div>
   <div class="row">
-    <button id="start" class="primary">Start (7.4 MB download)</button>
+    <label><input type="checkbox" id="loops" checked> Loop closure (graph SLAM)</label>
+  </div>
+  <div class="row">
+    <button id="start" class="primary">Start</button>
     <button id="pause" disabled>Pause</button>
     <select id="speed" aria-label="Playback speed">
       <option value="1">Real time</option>
@@ -54,16 +117,36 @@
     <span>Odometry speed</span><span id="s-speed">–</span>
     <span>Distance</span><span id="s-dist">–</span>
     <span>Map points</span><span id="s-points">–</span>
+    <span>Submaps</span><span id="s-submaps">–</span>
+    <span>Loop closures</span><span id="s-loops">–</span>
   </div>
   <p id="error"></p>
+  <div id="export" hidden>
+    <h2>Save the map</h2>
+    <div class="row">
+      <label class="field">Format<select id="export-format"></select></label>
+      <label class="field">Voxel filter<select id="export-voxel">
+        <option value="0">None</option><option value="0.1">0.1 m</option>
+        <option value="0.2" selected>0.2 m</option><option value="0.5">0.5 m</option></select></label>
+    </div>
+    <div class="row"><button id="export-save" class="primary">Download</button><span id="export-note" style="font-size:12px;color:var(--muted)"></span></div>
+  </div>
 </div>
-<div class="credit">Data: Livox MID-360 public driving recording (<a href="https://zenodo.org/records/14841855">Zenodo 14841855</a>, CC BY 4.0), every 4th point. Drag to orbit, scroll to zoom.</div>
+<div id="drop-overlay">Drop the rosbag2 to map it</div>
+<div class="credit"><span id="credit-data">Data: Livox MID-360 public driving recording (<a href="https://zenodo.org/records/14841855">Zenodo 14841855</a>, CC BY 4.0), thinned. </span>Red: trajectory, green: loop closures. Drag to orbit, scroll to zoom.</div>
 
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { FORMATS, encodeTum, voxelDownsample } from './map_export.js';
 
 const MAX_POINTS = 3_000_000;
+const MAX_POSES = 40000;
+const MAX_SUBMAPS = 20000;
+const DATASETS = [
+  { id: 'clip60', label: '60 s drive (7.4 MB)', clip: 'clip_mid360_60s.lswc2.gz' },
+  { id: 'loop', label: '4 min drive with a loop (20 MB)', clip: 'clip_mid360_loop.lswc2.gz', optional: true },
+];
 const container = document.getElementById('view');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -77,6 +160,10 @@ camera.position.set(-30, -30, 40);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 
+// Points are kept in the odometry frame (raw) with the submap they came with; what is drawn is
+// each point moved by its submap's correction (optimized pose x odometry pose^-1).
+const rawPositions = new Float32Array(MAX_POINTS * 3);
+const pointSubmap = new Int32Array(MAX_POINTS);
 const positions = new Float32Array(MAX_POINTS * 3);
 const colors = new Float32Array(MAX_POINTS * 3);
 const cloudGeometry = new THREE.BufferGeometry();
@@ -85,21 +172,51 @@ cloudGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3).setUsag
 cloudGeometry.setDrawRange(0, 0);
 scene.add(new THREE.Points(cloudGeometry, new THREE.PointsMaterial({ size: 0.12, vertexColors: true })));
 
-const MAX_POSES = 20000;
+const rawTrack = new Float64Array(MAX_POSES * 7);
+const trackTimes = new Float64Array(MAX_POSES);
+const trackSubmap = new Int32Array(MAX_POSES);
 const trackPositions = new Float32Array(MAX_POSES * 3);
 const trackGeometry = new THREE.BufferGeometry();
 trackGeometry.setAttribute('position', new THREE.BufferAttribute(trackPositions, 3).setUsage(THREE.DynamicDrawUsage));
 trackGeometry.setDrawRange(0, 0);
 scene.add(new THREE.Line(trackGeometry, new THREE.LineBasicMaterial({ color: 0xff5252 })));
+const loopGeometry = new THREE.BufferGeometry();
+scene.add(new THREE.LineSegments(loopGeometry, new THREE.LineBasicMaterial({ color: 0x66bb6a })));
+// The two submaps of each loop closure, drawn at a fixed screen size (a loop edge can be shorter
+// than a metre).
+scene.add(new THREE.Points(loopGeometry, new THREE.PointsMaterial({ color: 0x43a047, size: 14, sizeAttenuation: false, depthTest: false })));
 const marker = new THREE.Mesh(new THREE.ConeGeometry(0.8, 2.4, 16), new THREE.MeshBasicMaterial({ color: 0xffd54f }));
 marker.geometry.rotateZ(-Math.PI / 2);
 marker.visible = false;
 scene.add(marker);
 
+// Row-major 3x4 correction per submap; submap -1 (no backend) is the identity.
+const corrections = new Float64Array(MAX_SUBMAPS * 12);
+const optimizedSubmaps = new Float64Array(MAX_SUBMAPS * 3);
 let pointCount = 0;
 let poseCount = 0;
 let distance = 0;
 let lastPose = null;
+let keepEvery = 0;
+let loopCount = 0;
+
+function matrixOf(p) {  // x y z qx qy qz qw -> row-major 3x4
+  const m = new THREE.Matrix4().compose(new THREE.Vector3(p[0], p[1], p[2]),
+    new THREE.Quaternion(p[3], p[4], p[5], p[6]), new THREE.Vector3(1, 1, 1));
+  return m;
+}
+function setCorrection(id, odometry, optimized) {
+  const c = matrixOf(optimized).multiply(matrixOf(odometry).invert()).elements;  // column-major
+  corrections.set([c[0], c[4], c[8], c[12], c[1], c[5], c[9], c[13], c[2], c[6], c[10], c[14]], id * 12);
+  optimizedSubmaps.set([optimized[0], optimized[1], optimized[2]], id * 3);
+}
+function correct(src, si, s, dst, di) {
+  if (s < 0) { dst[di] = src[si]; dst[di + 1] = src[si + 1]; dst[di + 2] = src[si + 2]; return; }
+  const c = s * 12, x = src[si], y = src[si + 1], z = src[si + 2];
+  dst[di] = corrections[c] * x + corrections[c + 1] * y + corrections[c + 2] * z + corrections[c + 3];
+  dst[di + 1] = corrections[c + 4] * x + corrections[c + 5] * y + corrections[c + 6] * z + corrections[c + 7];
+  dst[di + 2] = corrections[c + 8] * x + corrections[c + 9] * y + corrections[c + 10] * z + corrections[c + 11];
+}
 
 function heightColor(z, out, i) {
   const t = Math.min(1, Math.max(0, (z + 3) / 12));
@@ -107,38 +224,107 @@ function heightColor(z, out, i) {
   out[i] = c.r; out[i + 1] = c.g; out[i + 2] = c.b;
 }
 
-function addPoints(points) {
-  const n = Math.min(points.length / 3, MAX_POINTS - pointCount);
-  if (n <= 0) return;
-  positions.set(points.subarray(0, n * 3), pointCount * 3);
-  for (let i = 0; i < n; i++) heightColor(points[i * 3 + 2], colors, (pointCount + i) * 3);
-  const attr = cloudGeometry.attributes;
-  attr.position.clearUpdateRanges();
-  attr.color.clearUpdateRanges();
-  attr.position.addUpdateRange(pointCount * 3, n * 3);
-  attr.color.addUpdateRange(pointCount * 3, n * 3);
-  attr.position.needsUpdate = true;
-  attr.color.needsUpdate = true;
-  pointCount += n;
+let sampleCounter = 0;
+function addPoints(points, pointCounts, submapIds) {
+  const start = pointCount;
+  let p = 0;
+  for (let o = 0; o < pointCounts.length; o++) {
+    const s = submapIds[o];
+    for (let i = 0; i < pointCounts[o]; i++, p += 3) {
+      if (sampleCounter++ % keepEvery !== 0 || pointCount >= MAX_POINTS) continue;
+      rawPositions[pointCount * 3] = points[p];
+      rawPositions[pointCount * 3 + 1] = points[p + 1];
+      rawPositions[pointCount * 3 + 2] = points[p + 2];
+      pointSubmap[pointCount] = s;
+      correct(rawPositions, pointCount * 3, s, positions, pointCount * 3);
+      heightColor(points[p + 2], colors, pointCount * 3);
+      pointCount += 1;
+    }
+  }
+  if (pointCount <= start) return;
+  markDirty(start, pointCount);
   cloudGeometry.setDrawRange(0, pointCount);
 }
 
-function addPoses(poses) {
+// Points changed since the last frame, uploaded once before it is drawn (several worker messages
+// can arrive between two frames, so ranges are merged rather than replaced).
+let dirtyStart = Infinity;
+let dirtyEnd = 0;
+function markDirty(start, end) {
+  dirtyStart = Math.min(dirtyStart, start);
+  dirtyEnd = Math.max(dirtyEnd, end);
+}
+function uploadDirty() {
+  if (dirtyEnd <= dirtyStart) return;
+  for (const attr of [cloudGeometry.attributes.position, cloudGeometry.attributes.color]) {
+    attr.clearUpdateRanges();
+    attr.addUpdateRange(dirtyStart * 3, (dirtyEnd - dirtyStart) * 3);
+    attr.needsUpdate = true;
+  }
+  dirtyStart = Infinity;
+  dirtyEnd = 0;
+}
+
+function placeTrackPoint(i) {
+  correct(rawTrack, i * 7, trackSubmap[i], trackPositions, i * 3);
+}
+function addPoses(poses, submapIds) {
   for (let i = 0; i < poses.length / 8 && poseCount < MAX_POSES; i++) {
+    rawTrack.set(poses.subarray(i * 8 + 1, i * 8 + 8), poseCount * 7);
+    trackTimes[poseCount] = poses[i * 8];
+    trackSubmap[poseCount] = submapIds[i];
     const x = poses[i * 8 + 1], y = poses[i * 8 + 2], z = poses[i * 8 + 3];
-    trackPositions.set([x, y, z], poseCount * 3);
     if (lastPose) distance += Math.hypot(x - lastPose[0], y - lastPose[1], z - lastPose[2]);
     lastPose = [x, y, z];
+    placeTrackPoint(poseCount);
     poseCount += 1;
-    marker.position.set(x, y, z);
-    marker.quaternion.set(poses[i * 8 + 4], poses[i * 8 + 5], poses[i * 8 + 6], poses[i * 8 + 7]);
-    marker.visible = true;
   }
+  updateMarker();
   trackGeometry.attributes.position.needsUpdate = true;
   trackGeometry.setDrawRange(0, poseCount);
 }
+function updateMarker() {
+  if (!poseCount) return;
+  const i = poseCount - 1;
+  marker.position.set(trackPositions[i * 3], trackPositions[i * 3 + 1], trackPositions[i * 3 + 2]);
+  const q = new THREE.Quaternion(rawTrack[i * 7 + 3], rawTrack[i * 7 + 4], rawTrack[i * 7 + 5], rawTrack[i * 7 + 6]);
+  const s = trackSubmap[i];
+  if (s >= 0) {
+    const c = corrections.subarray(s * 12, s * 12 + 12);
+    const r = new THREE.Matrix4().set(c[0], c[1], c[2], 0, c[4], c[5], c[6], 0, c[8], c[9], c[10], 0, 0, 0, 0, 1);
+    q.premultiply(new THREE.Quaternion().setFromRotationMatrix(r));
+  }
+  marker.quaternion.copy(q);
+  marker.visible = true;
+}
+
+// A pose-graph optimization moved every submap: redraw the map, the trajectory and the loops.
+function applyGraph(m) {
+  const count = m.odometry.length / 7;
+  for (let i = 0; i < count && i < MAX_SUBMAPS; i++) {
+    setCorrection(i, m.odometry.subarray(i * 7, i * 7 + 7), m.optimized.subarray(i * 7, i * 7 + 7));
+  }
+  for (let i = 0; i < pointCount; i++) correct(rawPositions, i * 3, pointSubmap[i], positions, i * 3);
+  for (let i = 0; i < poseCount; i++) placeTrackPoint(i);
+  markDirty(0, pointCount);
+  trackGeometry.attributes.position.needsUpdate = true;
+  updateMarker();
+  const segments = new Float32Array(m.loops.length * 3);
+  for (let k = 0; k < m.loops.length; k++) segments.set(optimizedSubmaps.subarray(m.loops[k] * 3, m.loops[k] * 3 + 3), k * 3);
+  loopGeometry.setAttribute('position', new THREE.BufferAttribute(segments, 3));
+  loopGeometry.computeBoundingSphere();
+  loopCount = m.loops.length / 2;
+  $('s-loops').textContent = `${loopCount} (${m.optimizations} optimizations)`;
+}
 
 const $ = (id) => document.getElementById(id);
+for (const d of DATASETS) {
+  const option = new Option(d.label, d.id);
+  option.hidden = !!d.optional;
+  $('dataset').add(option);
+  // The loop clip is built with the docs site (web/README.md); offer it when it is there.
+  if (d.optional) fetch(d.clip, { method: 'HEAD' }).then((r) => { option.hidden = !r.ok; }).catch(() => {});
+}
 const worker = new Worker('slam_worker.js');
 let paused = false;
 worker.onmessage = (event) => {
@@ -146,31 +332,253 @@ worker.onmessage = (event) => {
   if (m.type === 'download') {
     $('progress').max = m.total || 1; $('progress').value = m.received;
   } else if (m.type === 'header') {
-    $('progress').max = m.header.n_scans; $('progress').value = 0;
+    $('progress').max = m.nScans; $('progress').value = 0;
   } else if (m.type === 'progress') {
-    addPoints(m.points);
-    addPoses(m.poses);
+    // Thin what is drawn so the whole recording fits the point budget.
+    if (!keepEvery && m.scanPoints) keepEvery = Math.max(1, Math.ceil(m.scanPoints * m.nScans / MAX_POINTS));
+    if (!keepEvery) keepEvery = 1;
+    for (const s of m.newSubmaps) setCorrection(s.id, s.odometry, s.optimized);
+    addPoints(m.points, m.pointCounts, m.submapIds);
+    addPoses(m.poses, m.submapIds);
     $('progress').value = m.scan;
     $('s-scans').textContent = `${m.scan} / ${m.nScans}`;
     $('s-time').textContent = `${m.dataSeconds.toFixed(1)} s`;
-    $('s-speed').textContent = `${(m.dataSeconds * 1000 / Math.max(m.computeMs, 1)).toFixed(1)}× real time`;
+    $('s-speed').textContent = `${(m.dataSeconds * 1000 / Math.max(m.computeMs + m.backendMs, 1)).toFixed(1)}× real time`;
     $('s-dist').textContent = `${distance.toFixed(1)} m`;
     $('s-points').textContent = pointCount.toLocaleString();
+    $('s-submaps').textContent = m.submaps ? m.submaps.toLocaleString() : 'off';
+  } else if (m.type === 'graph') {
+    applyGraph(m);
   } else if (m.type === 'done') {
     fitView();
     $('pause').disabled = true;
     $('start').textContent = 'Done';
+    $('export').hidden = false;
+    $('export').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } else if (m.type === 'inspecting') {
+    $('doctor').hidden = true;
+    $('error').style.display = 'none';
+    $('start').disabled = true;
+    $('start').textContent = 'Reading the bag…';
+  } else if (m.type === 'unpack') {
+    $('progress').max = m.total || 1; $('progress').value = m.done;
+    $('start').textContent = `Unzipping ${(m.done / 1e6).toFixed(0)} / ${(m.total / 1e6).toFixed(0)} MB…`;
+  } else if (m.type === 'doctor') {
+    showDoctor(m);
   } else if (m.type === 'error') {
     $('error').style.display = 'block';
     $('error').textContent = m.message;
+    if ($('start').textContent !== 'Running…') updateStart();
   }
 };
+// ------------------------------------------------------------------ source: demo or rosbag2 ---
+let source = 'demo';
+let doctorReport = null;
+function selectTab(which) {
+  source = which;
+  $('tab-demo').setAttribute('aria-selected', String(which === 'demo'));
+  $('tab-bag').setAttribute('aria-selected', String(which === 'bag'));
+  $('pane-demo').hidden = which !== 'demo';
+  $('pane-bag').hidden = which !== 'bag';
+  $('credit-data').hidden = which !== 'demo';
+  updateStart();
+}
+function updateStart() {
+  if ($('start').textContent === 'Running…' || $('start').textContent === 'Done') return;
+  const ready = source === 'demo' || (doctorReport && doctorReport.status !== 'action_required');
+  $('start').disabled = !ready;
+  $('start').textContent = source === 'demo' || ready ? 'Start' :
+    doctorReport ? 'Fix the bag first' : 'Choose a bag first';
+}
+// ?source=bag opens on "Your rosbag2" (the docs home page embeds the page that way).
+if (new URLSearchParams(location.search).get('source') === 'bag') selectTab('bag');
+$('tab-demo').onclick = () => selectTab('demo');
+$('tab-bag').onclick = () => selectTab('bag');
+$('bag-pick').onclick = () => $('bag-file').click();
+$('bag-pick-dir').onclick = () => $('bag-dir').click();
+const inspectFiles = (files) => {
+  if (!files.length || running()) return;
+  doctorReport = null;
+  autoStarted = false;
+  worker.postMessage({ type: 'inspect', files: [...files] });
+};
+$('bag-file').onchange = (e) => inspectFiles(e.target.files);
+$('bag-dir').onchange = (e) => inspectFiles(e.target.files);
+
+// Drag and drop anywhere: files, or a bag folder (its entries are read recursively).
+async function droppedFiles(dataTransfer) {
+  const entries = [...dataTransfer.items].map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (!entries.length) return [...dataTransfer.files];
+  const files = [];
+  const walk = async (entry) => {
+    if (entry.isFile) {
+      files.push(await new Promise((resolve, reject) => entry.file(resolve, reject)));
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      for (;;) {
+        const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+        if (!batch.length) break;
+        for (const e of batch) await walk(e);
+      }
+    }
+  };
+  for (const e of entries) await walk(e);
+  return files;
+}
+let dragDepth = 0;
+const running = () => ['Running…', 'Done'].includes($('start').textContent);
+window.addEventListener('dragenter', (e) => { e.preventDefault(); if (!running()) { dragDepth++; document.body.classList.add('dragging'); } });
+window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', async (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  document.body.classList.remove('dragging');
+  if (running()) return;
+  selectTab('bag');
+  inspectFiles(await droppedFiles(e.dataTransfer));
+});
+$('dropzone').onclick = () => $('bag-file').click();
+
+// RKO-LIO parameters for an uploaded bag: the demo's, with the IMU acceleration unit detected
+// (m/s^2 or g); the topics are the chosen ones and the frame is the LiDAR's (set on Start and by
+// the doctor), and the extrinsics are the user's to set under Advanced.
+fetch('params.json').then((r) => r.json()).then((params) => {
+  params.imu_acceleration_unit = 'auto';
+  $('bag-params').value = JSON.stringify(params, null, 2);
+});
+
+function showDoctor(m) {
+  doctorReport = m.report;
+  $('doctor').hidden = false;
+  $('doctor-name').textContent = `${m.name} (${m.format === 'mcap' ? 'MCAP' : 'SQLite'})`;
+  const badge = $('doctor-badge');
+  badge.className = `badge ${m.report.status}`;
+  badge.textContent = { ready: 'ready', ready_with_warnings: 'ready, with warnings', action_required: 'action required' }[m.report.status];
+  const list = $('doctor-findings');
+  list.replaceChildren();
+  for (const f of m.report.findings) {
+    const li = document.createElement('li');
+    li.className = f.status;
+    li.textContent = f.message;
+    if (f.next) {
+      const next = document.createElement('span');
+      next.className = 'next';
+      next.textContent = f.next;
+      li.appendChild(next);
+    }
+    list.appendChild(li);
+  }
+  const fill = (select, type, chosen) => {
+    select.replaceChildren();
+    for (const t of m.topics.filter((x) => x.type === type)) {
+      select.add(new Option(`${t.name}${t.count !== undefined ? ` (${t.count})` : ''}`, t.id, false, chosen && chosen.id === t.id));
+    }
+    select.disabled = select.options.length < 2;
+  };
+  fill($('bag-lidar'), 'sensor_msgs/msg/PointCloud2', m.report.lidar);
+  fill($('bag-imu'), 'sensor_msgs/msg/Imu', m.report.imu);
+  // Use about 5,000 points of each scan by default (the demo clips keep a similar number).
+  const perScan = m.report.summary && m.report.summary.pointsPerScan;
+  if (perScan) {
+    const keep = [1, 2, 4, 8].find((k) => perScan / k <= 6000) || 8;
+    $('bag-keep').value = String(keep);
+  }
+  // The odometry's output frame: the LiDAR's, unless the user changed it.
+  const lidarFrame = m.report.summary && m.report.summary.lidarFrame;
+  try {
+    const params = JSON.parse($('bag-params').value);
+    if (lidarFrame && (!params.base_frame || params.base_frame === 'livox_frame')) {
+      params.base_frame = lidarFrame;
+      $('bag-params').value = JSON.stringify(params, null, 2);
+    }
+  } catch (e) { /* left for the user to fix; Start reports it */ }
+  $('progress').value = 0;
+  updateStart();
+  if (m.report.status === 'ready' && $('bag-auto').checked && !running() && !autoStarted) {
+    autoStarted = true;
+    $('start').click();
+  }
+}
+let autoStarted = false;
+const rediagnose = () => worker.postMessage({
+  type: 'diagnose', lidarId: Number($('bag-lidar').value), imuId: Number($('bag-imu').value) });
+$('bag-lidar').onchange = rediagnose;
+$('bag-imu').onchange = rediagnose;
+
 $('start').onclick = () => {
-  $('start').disabled = true;
+  let start;
+  if (source === 'demo') {
+    const dataset = DATASETS.find((d) => d.id === $('dataset').value);
+    start = { type: 'start', clipUrl: dataset.clip, paramsUrl: 'params.json' };
+  } else {
+    let params;
+    try {
+      const values = JSON.parse($('bag-params').value);
+      const topicName = (select) => select.options[select.selectedIndex].text.replace(/ \(\d+\)$/, '');
+      values.lidar_topic = topicName($('bag-lidar'));
+      values.imu_topic = topicName($('bag-imu'));
+      params = JSON.stringify(values);
+    } catch (e) {
+      $('error').style.display = 'block';
+      $('error').textContent = `Advanced parameters are not valid JSON: ${e.message}`;
+      return;
+    }
+    start = {
+      type: 'start', source: 'bag', params, lidarId: doctorReport.lidar.id,
+      imuId: doctorReport.imu.id, keepEvery: Number($('bag-keep').value),
+    };
+  }
+  for (const id of ['start', 'dataset', 'loops', 'tab-demo', 'tab-bag', 'bag-pick', 'bag-pick-dir', 'bag-lidar', 'bag-imu', 'bag-keep']) $(id).disabled = true;
   $('start').textContent = 'Running…';
   $('pause').disabled = false;
+  $('error').style.display = 'none';
+  $('doctor-details').open = false;
+  $('s-loops').textContent = $('loops').checked ? '0' : 'off';
   worker.postMessage({ type: 'speed', speed: Number($('speed').value) });
-  worker.postMessage({ type: 'start', clipUrl: 'clip_mid360_60s.lswc2.gz', paramsUrl: 'params.json' });
+  worker.postMessage({ ...start, backendParamsUrl: 'backend_params.json', loopClosure: $('loops').checked });
+};
+
+// ----------------------------------------------------------------------------- map export ---
+for (const [key, f] of Object.entries(FORMATS)) $('export-format').add(new Option(f.label, key));
+$('export-format').onchange = () => { $('export-voxel').disabled = !!FORMATS[$('export-format').value].trajectory; };
+$('export-save').onclick = () => {
+  const key = $('export-format').value;
+  const format = FORMATS[key];
+  let bytes;
+  if (format.trajectory) {
+    // The trajectory as drawn: every odometry pose moved by its submap's correction.
+    const poses = new Float64Array(poseCount * 7);
+    for (let i = 0; i < poseCount; i++) {
+      poses.set(trackPositions.subarray(i * 3, i * 3 + 3), i * 7);
+      const q = new THREE.Quaternion(rawTrack[i * 7 + 3], rawTrack[i * 7 + 4], rawTrack[i * 7 + 5], rawTrack[i * 7 + 6]);
+      const s = trackSubmap[i];
+      if (s >= 0) {
+        const c = corrections.subarray(s * 12, s * 12 + 12);
+        q.premultiply(new THREE.Quaternion().setFromRotationMatrix(
+          new THREE.Matrix4().set(c[0], c[1], c[2], 0, c[4], c[5], c[6], 0, c[8], c[9], c[10], 0, 0, 0, 0, 1)));
+      }
+      poses.set([q.x, q.y, q.z, q.w], i * 7 + 3);
+    }
+    bytes = encodeTum(trackTimes.subarray(0, poseCount), poses);
+  } else {
+    const points = voxelDownsample(positions.subarray(0, pointCount * 3), Number($('export-voxel').value));
+    try {
+      bytes = format.encode(points);
+    } catch (e) {
+      $('export-note').textContent = e.message;
+      return;
+    }
+    $('export-note').textContent = `${(points.length / 3).toLocaleString()} points`;
+  }
+  const url = URL.createObjectURL(new Blob([bytes], { type: format.mime }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `lidarslam_${format.trajectory ? 'trajectory' : 'map'}.${format.extension}`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 };
 $('pause').onclick = () => {
   paused = !paused;
@@ -186,7 +594,7 @@ function fitView() {
   if (!box || box.isEmpty()) return;
   const center = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3());
-  const radius = Math.max(size.x, size.y) * 0.6;
+  const radius = Math.max(size.x, size.y) * 0.75;
   $('follow').checked = false;
   controls.target.copy(center);
   camera.position.set(center.x - radius * 0.35, center.y - radius * 0.6, center.z + radius);
@@ -208,6 +616,7 @@ renderer.setAnimationLoop(() => {
     camera.position.copy(controls.target).add(offset);
   }
   controls.update();
+  uploadDirty();
   renderer.render(scene, camera);
 });
 </script>

@@ -4,6 +4,33 @@
 
 ### Added
 
+- Browser demo: the `graph_based_slam` backend now runs in the page too, as a second
+  WebAssembly module (`web/slam_backend_web.cpp`, `web/build_wasm_backend.sh`):
+  `GraphSlamApplication` with NDT loop registration, PCL (from its headers) and g2o's pose-graph
+  optimizer, single-threaded (`web/omp_shim`). As `graph_slam_offline_runner` does, a submap is
+  made every 1.5 m, each new submap runs the loop search, and the graph is optimized when a loop
+  edge is added; the page moves the map and trajectory to the optimized poses and marks the loop.
+  A 4-minute, 1.1 km clip that drives back to its start (`web/make_loop_clip.sh`, built with the
+  docs site, not committed) closes its loop in the browser in about 30 s. On the 60 s clip the
+  backend's submap trajectory equals the native build's (`web/demo_backend_reference.tum`,
+  checked by `web-demo.yml`). The page also fixes map points that were not drawn when several
+  worker messages arrived between two frames. Added dependencies are BSD/BSL (PCL, g2o core and
+  slam3d, lz4, FLANN, Boost); no GPL.
+- Browser demo: map your own rosbag2. Choose its `.zip`, folder, `.db3` or `.mcap`; the page reads
+  it with no library (`docs/demo/rosbag2_reader.js`: zip incl. ZIP64, SQLite b-trees and overflow
+  pages, MCAP with summary statistics and zstd chunks, CDR Imu/PointCloud2), unpacking a deflated
+  zip into the browser's private storage. A doctor (`docs/demo/bag_doctor.js`) checks it first as
+  `lidarslam-map doctor` does (PointCloud2 x/y/z and per-point time field, Imu, rates, time order,
+  frames, IMU in g) and lists what to fix; then SLAM runs on the chosen topics
+  (`slam_add_cloud` in `web/slam_web.cpp` passes the recorded cloud to RKO-LIO's driver; IMU
+  accelerations in g are detected). The whole 517 MB demo bag, as its zip, maps in about a minute
+  and closes its loop. When the run ends, the map can be saved as PCD, PLY or LAS 1.2 (voxel
+  filter selectable) and the trajectory as TUM (`docs/demo/map_export.js`). `web-demo.yml` checks
+  the reader and doctor on generated sqlite3/MCAP/zip bags and the map files with numpy/laspy.
+- The docs home page embeds the browser app on "Your rosbag2": drop a bag (`.zip`, folder, `.db3`
+  or `.mcap`) anywhere on it and it is checked and, when the doctor passes, mapped right away
+  (`demo/index.html?source=bag`; drag and drop and auto-start in the app).
+- README and the Japanese quickstart open with a link to try it in the browser first.
 - graph_based_slam: the saved map can also be written as LAS, LAZ and PLY. `map_export_formats`
   (default empty: PCD only) takes a comma-separated list of `las`, `laz`, `ply` and writes
   `map.las` / `map.laz` / `map.ply` next to `map.pcd` (same downsampled points; live
