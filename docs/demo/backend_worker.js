@@ -12,21 +12,45 @@
 //   port -> { type: 'ack', processed }
 //   page <- { type: 'frames', first, submapIds, newSubmaps, submaps, time, backendMs },
 //           { type: 'graph', ... }, { type: 'backend-done', backendMs }, { type: 'error', message }
+//
+// It also runs the map-quality check (web/map_quality_web.cpp: graph_based_slam's
+// map_quality_metrics.hpp, as map_quality_report) on the page's map, with or without a run:
+//   page -> { type: 'quality', points (Float32Array), downsample }
+//   page <- { type: 'quality', yaml, points (Float32Array), values (Float32Array: patch thickness
+//            per point, -1 off planes), ms }
 /* global importScripts, createBackendModule */
 importScripts('slam_backend.js');
 
 // The pose of a backend call (7 doubles: x y z qx qy qz qw) as a copy.
 const pose7 = (B, ptr) => Array.from(B.HEAPF64.subarray(ptr / 8, ptr / 8 + 7));
 
+let modulePromise = null;
+const backendModule = () => modulePromise || (modulePromise = createBackendModule());
+
 self.onmessage = (event) => {
   if (event.data.type === 'start') start(event.data).catch(fail);
+  if (event.data.type === 'quality') quality(event.data).catch(fail);
 };
+
+async function quality(msg) {
+  const B = await backendModule();
+  const t0 = performance.now();
+  const ptr = B._malloc(msg.points.length * 4);
+  B.HEAPF32.set(msg.points, ptr / 4);
+  const n = B._quality_compute(msg.points.length / 3, ptr, msg.downsample);
+  B._free(ptr);
+  if (n < 0) throw new Error('quality_compute failed');
+  const yaml = B.UTF8ToString(B._quality_report_yaml());
+  const points = B.HEAPF32.slice(B._quality_points() / 4, B._quality_points() / 4 + n * 3);
+  const values = B.HEAPF32.slice(B._quality_values() / 4, B._quality_values() / 4 + n);
+  self.postMessage({ type: 'quality', yaml, points, values, ms: performance.now() - t0 }, [points.buffer, values.buffer]);
+}
 function fail(e) {
   self.postMessage({ type: 'error', message: String(e && e.message || e), code: e && e.code });
 }
 
 async function start(msg) {
-  const [B, params] = await Promise.all([createBackendModule(),
+  const [B, params] = await Promise.all([backendModule(),
     msg.backendParams || fetch(msg.backendParamsUrl).then((r) => r.text())]);
   if (!B.ccall('backend_create', 'number', ['string'], [params])) throw new Error('backend_create failed');
   const posePtr = B._malloc(7 * 8);

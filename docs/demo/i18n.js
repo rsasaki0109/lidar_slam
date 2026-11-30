@@ -114,6 +114,33 @@ const UI = {
     en: '{n} points in {tiles} tiles of 20 m (pointcloud_map/, metadata, map_projector_info.yaml, map.pcd)',
     ja: '{n} 点、20 m タイル {tiles} 枚（pointcloud_map/、メタデータ、map_projector_info.yaml、map.pcd）',
   },
+  quality_run: { en: 'Check map quality', ja: '地図の品質を確認' },
+  quality_again: { en: 'Check again', ja: 'もう一度確認' },
+  quality_running: { en: 'Checking…', ja: '確認中…' },
+  quality_color: { en: 'Colour the map by sharpness', ja: 'くっきり度で地図を色分け' },
+  quality_sharp: { en: 'sharp', ja: 'くっきり' },
+  quality_blurred: { en: 'blurred', ja: 'ぼやけ' },
+  quality_not_flat: { en: 'not flat', ja: '平面でない' },
+  quality_ready: { en: 'sharp', ja: 'くっきり' },
+  quality_ready_with_warnings: { en: 'check the notes', ja: '注意あり' },
+  quality_action_required: { en: 'blurred', ja: 'ぼやけ' },
+  quality_thickness: {
+    en: 'Walls and floors are {cm} cm thick on average (95% of them under {p95} cm); under 8.5 cm counts as sharp.',
+    ja: '壁や床の厚みは平均 {cm} cm（95% が {p95} cm 以下）です。8.5 cm 以下ならくっきりしています。',
+  },
+  quality_not_meaningful: {
+    en: 'Too few flat surfaces (walls, floors) to judge the sharpness, as in vegetation or open fields.',
+    ja: '壁や床のような平面が少なく、くっきり度を判定できません（植生や開けた場所など）。',
+  },
+  quality_coverage: { en: 'Flat surfaces cover {pct}% of the map (indoor maps pass at 30%).', ja: '地図の {pct}% が平面です（屋内の地図は 30% 以上で合格）。' },
+  quality_entropy: {
+    en: 'Point spread (mean map entropy): {mme}; lower is crisper, indoor maps pass at −0.80 or below.',
+    ja: '点のばらつき（平均マップエントロピー）：{mme}。低いほどくっきりで、屋内の地図は −0.80 以下で合格です。',
+  },
+  quality_profile: {
+    en: 'graph_based_slam\'s map_quality_report on {n} points (0.1 m), judged by the indoor_construction profile.',
+    ja: 'graph_based_slam の map_quality_report を {n} 点（0.1 m 間引き）で実行し、indoor_construction プロファイルで判定しました。',
+  },
   lanelet_note: { en: '+ lanelet2_map.osm ({lanelets} lanelets along the path)', ja: '＋ lanelet2_map.osm（走行経路に沿ったレーン {lanelets} 区間）' },
   geo_placed: {
     en: 'Placed on the globe from GNSS: origin {lat}, {lon} ({n} fixes, fit {rms} m). Files are saved east-north-up about that origin.',

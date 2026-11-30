@@ -4,6 +4,13 @@
 
 ### Added
 
+- Browser app: map quality. After a run, *Check map quality* runs graph_based_slam's
+  `map_quality_metrics.hpp` (as `map_quality_report`, 0.1 m downsample) in the backend worker
+  (`web/map_quality_web.cpp`, compiled into the backend module). It shows plane thickness, planar
+  coverage and mean map entropy in plain words with a verdict by the `indoor_construction`
+  profile. It can colour the map by each point's patch thickness and download
+  `map_quality_report.yaml`. `web/map_quality_check.js` checks the WebAssembly report against the
+  native build byte for byte (`web-demo.yml`).
 - Browser app: faster on big bags. The bag is read through a 4 MB block cache
   (`Rosbag2.blockCache`, also used by `web/rosbag2_reader_check.js`) instead of one synchronous
   File/OPFS read per 4 KB SQLite page: the 517 MB demo recording (1.4 GB `.db3`) maps in 71 s

@@ -129,6 +129,12 @@
   .hero .actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
   .hero .actions button { padding: 12px 20px; font-size: 14.5px; }
   .hero .hint { margin-top: 18px; font-size: 12px; color: var(--faint); }
+  .quality { border: 1px solid var(--line, rgba(255,255,255,0.08)); border-radius: 10px; padding: 10px 12px; margin: 12px 0 0; }
+  .quality .row { margin: 0; }
+  .quality .doctor { margin-top: 10px; }
+  .quality-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--muted); margin: 8px 0 4px; }
+  .quality-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+  .quality-yaml { font-size: 11.5px; color: var(--muted); }
   .geo-note { font-size: 12px; margin: 2px 0 10px; }
   .sensor-why { font-size: 11px; color: var(--faint); font-weight: 400; min-height: 1em; }
   .hero .hint a { color: var(--muted); }
@@ -274,6 +280,21 @@
       <div id="export-geo" class="muted geo-note" hidden></div>
       <div class="row"><button id="export-save" class="primary wide" data-i18n="download">Download</button></div>
       <div id="export-note" class="muted" style="font-size:12px"></div>
+      <div class="quality">
+        <div class="row" style="align-items:center"><button id="quality-run" data-i18n="quality_run">Check map quality</button>
+          <span id="quality-badge" class="badge" hidden></span></div>
+        <div id="quality-summary" hidden>
+          <ul id="quality-lines" class="doctor"></ul>
+          <label class="switch"><input type="checkbox" id="quality-color"> <span data-i18n="quality_color">Colour the map by sharpness</span></label>
+          <div id="quality-legend" class="quality-legend" hidden>
+            <span><i style="background:#34d399"></i><span data-i18n="quality_sharp">sharp</span></span>
+            <span><i style="background:#fde047"></i>4 cm</span><span><i style="background:#fb923c"></i>8.5 cm</span>
+            <span><i style="background:#ef4444"></i><span data-i18n="quality_blurred">blurred</span></span>
+            <span><i style="background:#475569"></i><span data-i18n="quality_not_flat">not flat</span></span>
+          </div>
+          <a href="#" id="quality-yaml" class="quality-yaml">map_quality_report.yaml</a>
+        </div>
+      </div>
     </section>
   </div>
   <div class="about"><p class="lead" data-i18n-html="lead"><a href="https://github.com/rsasaki0109/lidar_slam">lidar_slam</a> compiled to WebAssembly.</p></div>
@@ -336,7 +357,8 @@ const cloudGeometry = new THREE.BufferGeometry();
 cloudGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
 cloudGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3).setUsage(THREE.DynamicDrawUsage));
 cloudGeometry.setDrawRange(0, 0);
-scene.add(new THREE.Points(cloudGeometry, new THREE.PointsMaterial({ size: 0.12, vertexColors: true })));
+const cloudPoints = new THREE.Points(cloudGeometry, new THREE.PointsMaterial({ size: 0.12, vertexColors: true }));
+scene.add(cloudPoints);
 
 const rawTrack = new Float64Array(MAX_POSES * 7);
 const trackTimes = new Float64Array(MAX_POSES);
@@ -558,6 +580,7 @@ function applyLanguage(lang) {
   renderError();
   renderSensorWhy();
   if (phase === 'done') renderGeo();
+  renderQuality();
   try { localStorage.setItem('lidarslam-demo-lang', language()); } catch (e) { /* private mode */ }
 }
 for (const code of Object.keys(LANGUAGES)) $(`lang-${code}`).onclick = () => applyLanguage(code);
@@ -628,6 +651,8 @@ function onBackendMessage(event) {
     renderStats();
   } else if (m.type === 'graph') {
     applyGraph(m);
+  } else if (m.type === 'quality') {
+    showQuality(m);
   } else if (m.type === 'backend-done') {
     backendDone = true;
     if (odometryDone) finishRun();
@@ -939,6 +964,122 @@ for (const key of Object.keys(FORMATS)) {
   $('export-format').add(option);
 }
 $('export-format').onchange = () => { $('export-voxel').disabled = !!FORMATS[$('export-format').value].trajectory; };
+// ------------------------------------------------------------------------------ map quality ---
+// graph_based_slam's map-quality metrics (map_quality_report, web/map_quality_web.cpp) on the map
+// as drawn, downsampled to 0.1 m as scripts/run_map_quality_check.sh does, in the backend worker.
+// The verdict uses the indoor_construction profile (configs/map_quality_profiles/), the blocking
+// one; the map can be coloured by the thickness of the flat patch each point lies on.
+const QUALITY_PROFILE = {
+  name: 'indoor_construction', thickness_rms_mean_max_m: 0.085, thickness_rms_p95_max_m: 0.15,
+  planar_coverage_min: 0.30, mean_map_entropy_max_nats: -0.80, mme_valid_fraction_min: 0.90,
+};
+let qualityYaml = '';
+let qualityReport = null;
+let qualityCloud = null;
+function qualityWorker() {
+  if (!backendWorker) {
+    backendWorker = new Worker('backend_worker.js');
+    backendWorker.onmessage = onBackendMessage;
+  }
+  return backendWorker;
+}
+$('quality-run').onclick = () => {
+  if (!pointCount) return;
+  $('quality-run').disabled = true;
+  $('quality-run').textContent = t('quality_running');
+  const points = positions.slice(0, pointCount * 3);
+  qualityWorker().postMessage({ type: 'quality', points, downsample: 0.1 }, [points.buffer]);
+};
+function parseQualityYaml(yaml) {
+  const num = (key) => Number((new RegExp(`${key}: ([-\\d.]+)`)).exec(yaml)[1]);
+  return {
+    mme: num('value_nats'), validFraction: num('valid_fraction'), meaningful: /meaningful: true/.test(yaml),
+    thicknessMean: num('thickness_rms_mean_m'), thicknessP95: num('thickness_rms_p95_m'),
+    coverage: num('planar_coverage'), points: num('evaluated_points'),
+  };
+}
+// The verdict: ready (meets the profile), ready_with_warnings (flat surfaces are thin but another
+// row fails, or too few flat surfaces to judge) or action_required (flat surfaces are blurred).
+function qualityVerdict(r) {
+  const p = QUALITY_PROFILE;
+  if (!r.meaningful) return 'ready_with_warnings';
+  if (r.thicknessMean > p.thickness_rms_mean_max_m) return 'action_required';
+  const pass = r.thicknessP95 <= p.thickness_rms_p95_max_m && r.coverage >= p.planar_coverage_min &&
+    r.mme <= p.mean_map_entropy_max_nats && r.validFraction >= p.mme_valid_fraction_min;
+  return pass ? 'ready' : 'ready_with_warnings';
+}
+const QUALITY_RAMP = [[0, 0x34d399], [0.04, 0xfde047], [0.085, 0xfb923c], [0.15, 0xef4444]].map(([at, hex]) => [at, new THREE.Color(hex)]);
+const NOT_FLAT = new THREE.Color(0x475569);
+function qualityColor(v, out, i) {
+  if (v < 0) { out[i] = NOT_FLAT.r; out[i + 1] = NOT_FLAT.g; out[i + 2] = NOT_FLAT.b; return; }
+  let k = 1;
+  while (k < QUALITY_RAMP.length - 1 && v > QUALITY_RAMP[k][0]) k++;
+  const [a0, c0] = QUALITY_RAMP[k - 1];
+  const [a1, c1] = QUALITY_RAMP[k];
+  rampColor.copy(c0).lerp(c1, Math.min(1, Math.max(0, (v - a0) / (a1 - a0))));
+  out[i] = rampColor.r; out[i + 1] = rampColor.g; out[i + 2] = rampColor.b;
+}
+function showQuality(m) {
+  qualityYaml = m.yaml;
+  qualityReport = parseQualityYaml(m.yaml);
+  const colors = new Float32Array(m.values.length * 3);
+  for (let i = 0; i < m.values.length; i++) qualityColor(m.values[i], colors, i * 3);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(m.points, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  if (qualityCloud) scene.remove(qualityCloud);
+  qualityCloud = new THREE.Points(geometry, new THREE.PointsMaterial({ size: 0.14, vertexColors: true }));
+  scene.add(qualityCloud);
+  $('quality-run').disabled = false;
+  $('quality-summary').hidden = false;
+  $('quality-color').checked = true;
+  applyQualityColor();
+  renderQuality();
+}
+function applyQualityColor() {
+  const on = $('quality-color').checked && !!qualityCloud;
+  if (qualityCloud) qualityCloud.visible = on;
+  cloudPoints.visible = !on;
+  $('quality-legend').hidden = !on;
+}
+$('quality-color').onchange = applyQualityColor;
+function renderQuality() {
+  const r = qualityReport;
+  $('quality-run').textContent = t(r ? 'quality_again' : 'quality_run');
+  if (!r) return;
+  const verdict = qualityVerdict(r);
+  $('quality-badge').hidden = false;
+  $('quality-badge').className = `badge ${verdict}`;
+  $('quality-badge').textContent = t(`quality_${verdict}`);
+  const p = QUALITY_PROFILE;
+  const lines = [];
+  if (r.meaningful) {
+    lines.push([r.thicknessMean <= p.thickness_rms_mean_max_m && r.thicknessP95 <= p.thickness_rms_p95_max_m ? 'pass' : r.thicknessMean <= p.thickness_rms_mean_max_m ? 'warn' : 'fail',
+      t('quality_thickness', { cm: (r.thicknessMean * 100).toFixed(1), p95: (r.thicknessP95 * 100).toFixed(1) })]);
+  } else {
+    lines.push(['warn', t('quality_not_meaningful')]);
+  }
+  lines.push([r.coverage >= p.planar_coverage_min ? 'pass' : 'warn', t('quality_coverage', { pct: (r.coverage * 100).toFixed(0) })]);
+  lines.push([r.mme <= p.mean_map_entropy_max_nats ? 'pass' : 'warn', t('quality_entropy', { mme: r.mme.toFixed(2) })]);
+  $('quality-lines').replaceChildren(...lines.map(([cls, text]) => {
+    const li = document.createElement('li');
+    li.className = cls;
+    li.textContent = text;
+    return li;
+  }));
+  $('quality-lines').append(Object.assign(document.createElement('span'), { className: 'next', textContent: t('quality_profile', { n: r.points.toLocaleString(language() === 'ja' ? 'ja-JP' : 'en-US') }) }));
+}
+$('quality-yaml').onclick = (e) => {
+  e.preventDefault();
+  if (!qualityYaml) return;
+  const url = URL.createObjectURL(new Blob([qualityYaml], { type: 'text/yaml' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: 'map_quality_report.yaml' });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+};
+
 // GNSS: the bag's NavSatFix messages. When the trajectory fits them (georef.js, as graph_based_slam
 // aligns to GNSS), every saved file is in the east-north frame of the first fix, and the Autoware
 // map gets that origin; otherwise the map keeps the odometry's frame and a local projector.
