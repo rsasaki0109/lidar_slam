@@ -3079,3 +3079,20 @@ scan matching) was not examined. So the store does not lose accuracy quickly, bu
 to about half a metre horizontally and a third of a metre vertically against the ground truth, and
 the error is mostly each session's own trajectory; aligning a session better to the store at
 commit could only remove the part between the per-session and the store fit.
+
+### A 3D translation profile at commit, against ground truth (preregistered 2026-11-30, before the run)
+
+Most of the error is inside each session. The height profile already bends a session in height
+along its path; `lifelong/accuracy/profile3d_eval.py` tries the same in 3D: a translation every 30
+submaps along the session, fitted from the session's surface points to the surfaces of the
+sessions committed before it (point-to-plane, translation only, Huber 0.03 m, minimum norm along
+directions the surfaces do not fix), linear between knots. It is applied offline to store E's
+committed placement in the chain's order (each session against the corrected ones before it),
+without running the sessions again, and scored with `store_ape.py` against the same ground truth.
+The store's first session is not moved, so the store can only become as accurate as its shape.
+
+- **Rule:** the 3D profile **improves** the store when both hold: (a) the median horizontal RMSE
+  of sessions 0001-0019 falls by at least 15% from `store_ape.json` (0.5364 m over all twenty;
+  the baseline is recomputed over 0001-0019); (b) no session's horizontal RMSE rises by more than
+  0.10 m. Anything else does not hold, and the result is reported whatever it is, with the
+  vertical and 3D RMSE and each session's shifts.

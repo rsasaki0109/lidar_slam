@@ -18,6 +18,7 @@ import sys
 
 import numpy as np
 
+SHIFTS = {}  # session id -> per-submap store-frame translation (profile3d_eval.py), else none
 RUNS = {'0000': 'runs/ate1_2012-01-15'}  # the base session; the others: lifelong_trace/run_<day>
 # The NCLT dates of store E's sessions, in order (trace_chain.sh; a UTC date can be a day later).
 DAYS = ['2012-01-15', '2012-01-22', '2012-02-02', '2012-02-05', '2012-02-18', '2012-03-17',
@@ -63,7 +64,10 @@ def main() -> int:
         t = gt[:, 0] * 1e-6 if gt[0, 0] > 1e12 else gt[:, 0]
         inside = (stamps >= t[0]) & (stamps <= t[-1])
         truth = np.stack([np.interp(stamps[inside], t, gt[:, c]) for c in (1, 2, 3)], 1)
-        data[sid] = {'day': day, 'store': poses[matched][inside][:, :3, 3], 'truth': truth,
+        positions = poses[:, :3, 3].copy()
+        if SHIFTS.get(sid) is not None:
+            positions = positions + SHIFTS[sid]
+        data[sid] = {'day': day, 'store': positions[matched][inside], 'truth': truth,
                      'submaps': int(len(own)), 'matched': int(matched.sum()),
                      'with_truth': int(inside.sum())}
     rotation, translation = umeyama(np.concatenate([v['store'] for v in data.values()]),
