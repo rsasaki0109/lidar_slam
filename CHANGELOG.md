@@ -4,6 +4,12 @@
 
 ### Added
 
+- Browser app: lane editor for the Autoware export. With the Autoware format chosen, a *Lanes*
+  panel sets the `lanelet2_map.osm`: lane width, speed limit, lanelet length, and the stretch of
+  the driven path to cover (start/end sliders). The lane boundaries are previewed on the map as
+  they change. An opened map's own lanelet2 map is drawn and kept unless replaced.
+  `georef.js` adds `trimPath` / `lanelet2Lines` and returns the boundaries; `web/georef_check.mjs`
+  checks width, speed tag, trimming and lanelet count.
 - Browser app: open saved maps. Dropping or choosing a map instead of a bag shows it, with the
   quality check, the OpenStreetMap view and the exports (format conversion, Autoware tiling).
   Supported files (`docs/demo/map_import.js`, no library):

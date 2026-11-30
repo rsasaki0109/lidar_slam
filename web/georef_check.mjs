@@ -73,3 +73,23 @@ if (projectorInfoYaml(null) !== 'projector_type: Local\n') failures.push('local 
 if (lanelet.lanelets < 2) failures.push(`${lanelet.lanelets} lanelet(s) along the path`);
 if (failures.length) { console.error(failures.join('\n')); process.exit(1); }
 console.log(`georef OK: yaw ${yawDeg.toFixed(4)} deg, rms ${(align.rms * 1000).toFixed(2)} mm, ${align.pairs} fixes, ${lanelet.lanelets} lanelets`);
+
+// The lane editor's options: width, speed limit, lanelet length and trimming.
+{
+  const straight = [];
+  for (let i = 0; i <= 100; i++) straight.push([i, 0, 0]);
+  const lane = lanelet2Osm(straight, null, { laneWidth: 4.2, speedLimit: 30, segmentLength: 20, from: 0.1, to: 0.6 });
+  const problems = [];
+  const span = Math.hypot(lane.left[0][0] - lane.right[0][0], lane.left[0][1] - lane.right[0][1]);
+  if (Math.abs(span - 4.2) > 1e-9) problems.push(`lane width ${span}`);
+  if (Math.abs(lane.left[0][0] - 10) > 1e-9 || Math.abs(lane.left[lane.left.length - 1][0] - 60) > 1e-9) {
+    problems.push(`trimmed lane from ${lane.left[0][0]} to ${lane.left[lane.left.length - 1][0]}, expected 10 to 60`);
+  }
+  if (lane.lanelets !== 2) problems.push(`${lane.lanelets} lanelets for 50 m at 20 points, expected 2`);
+  if (!lane.xml.includes('<tag k="speed_limit" v="30" />')) problems.push('speed limit tag');
+  if (problems.length) {
+    console.error(problems.join('\n'));
+    process.exit(1);
+  }
+  console.log('lane options OK: 4.2 m wide, 30 km/h, trimmed to 10-60 m, 2 lanelets');
+}

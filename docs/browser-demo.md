@@ -76,6 +76,15 @@ without it, a `Local` projector and the lanelets' `local_x`/`local_y`. Point
 Autoware's map loader at the unzipped folder. The tiling is
 the C++ one (`map_saver.hpp`), checked against it in `web-demo.yml`.
 
+## Lanes for Autoware
+
+When the Autoware map format is chosen, a **Lanes** panel sets the
+`lanelet2_map.osm` that goes with it: lane width, speed limit, lanelet length,
+and where along the driven path the lane starts and ends (for example to leave
+out a parking lot). The lane is previewed on the map as it changes. An opened
+map's own lanelet2 map is kept and shown instead, unless you replace it with a
+lane along its trajectory.
+
 ## Opening a saved map
 
 Drop or choose a map instead of a bag to look at it and use the steps below on
