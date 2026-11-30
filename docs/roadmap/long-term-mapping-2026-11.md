@@ -2794,7 +2794,7 @@ and cut volumes per 5 m cell. Written: `displacement.pcd`, `displacement.npz`, `
   up-facing ones).
 - (b) fails: 9 of the 12 patches are recovered within 0.03 m. The other three are moved inwards
   and come out short: -0.20 m as -0.143 m, -0.50 m as -0.388 m (10 cores, level of detection
-  0.67 m) and -0.50 m as -0.452 m. The nine others are within 0.010-0.023 m.
+  0.67 m) and -0.50 m as -0.452 m. The nine others are within 0.001-0.023 m.
 - (c) fails: of the six patches moved by 0.20 m or more, three are mostly significant (the
   +0.50 m two and one -0.50 m). The 0.20 m patches are not: the median level of detection on this
   pair is 0.255 m, of which the registration term is 0.224 m.
