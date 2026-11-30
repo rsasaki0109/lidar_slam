@@ -175,7 +175,7 @@ const BagDoctor = (() => {
     Object.assign(summary, {
       lidarHz, imuHz, pointsPerScan: perScan, lidarFrame: firstCloud.frameId, imuFrame: firstImu.frameId,
       scans: lidar.count, durationS: lidar.count && lidarHz ? lidar.count / lidarHz : null,
-      timeField: timeField && timeField.name,
+      timeField: timeField && timeField.name, fields: firstCloud.fields.map((f) => f.name),
     });
     return finish(findings, lidar, imu, summary);
   }

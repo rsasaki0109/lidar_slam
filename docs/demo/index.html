@@ -129,6 +129,7 @@
   .hero .actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
   .hero .actions button { padding: 12px 20px; font-size: 14.5px; }
   .hero .hint { margin-top: 18px; font-size: 12px; color: var(--faint); }
+  .sensor-why { font-size: 11px; color: var(--faint); font-weight: 400; min-height: 1em; }
   .hero .hint a { color: var(--muted); }
   .hero-drop { margin: 0 auto 22px; width: 84px; height: 84px; border-radius: 22px; display: grid; place-items: center; background: rgba(56, 209, 255, 0.08); border: 1.5px dashed rgba(56, 209, 255, 0.45); }
   body.dragging .hero-drop { background: rgba(56, 209, 255, 0.16); }
@@ -225,6 +226,10 @@
           <ul id="doctor-findings" class="doctor"></ul>
         </details>
         <div class="row">
+          <label class="field"><span data-i18n="sensor">LiDAR model</span><select id="bag-sensor"></select>
+            <small id="bag-sensor-why" class="sensor-why"></small></label>
+        </div>
+        <div class="row">
           <label class="field"><span data-i18n="lidar_topic">LiDAR (PointCloud2)</span><select id="bag-lidar"></select></label>
           <label class="field"><span data-i18n="imu_topic">IMU</span><select id="bag-imu"></select></label>
         </div>
@@ -284,7 +289,9 @@
 <div class="legend"><span id="credit-data" data-i18n-html="credit_data">Data: Livox MID-360 public driving recording (<a href="https://zenodo.org/records/14841855">Zenodo 14841855</a>, CC BY 4.0), thinned. </span><span data-i18n="credit">Yellow: trajectory, green: loop closures. Drag to orbit, scroll to zoom.</span></div>
 <div id="drop-overlay" data-i18n="drop_overlay">Drop the rosbag2 to map it</div>
 
+<script src="sensor_presets.js"></script>
 <script type="module">
+/* global SensorPresets */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FORMATS, autowareMapFiles, encodeTum, voxelDownsample, zipFiles } from './map_export.js';
@@ -517,6 +524,7 @@ function applyLanguage(lang) {
   renderStats();
   renderDoctor();
   renderError();
+  renderSensorWhy();
   try { localStorage.setItem('lidarslam-demo-lang', language()); } catch (e) { /* private mode */ }
 }
 for (const code of Object.keys(LANGUAGES)) $(`lang-${code}`).onclick = () => applyLanguage(code);
@@ -640,6 +648,7 @@ const inspectFiles = (files) => {
   if (!files.length || running()) return;
   doctorReport = null;
   autoStarted = false;
+  sensorChosen = false;
   closeHero();
   worker.postMessage({ type: 'inspect', files: [...files] });
 };
@@ -682,11 +691,35 @@ window.addEventListener('drop', async (e) => {
 $('dropzone').onclick = () => $('bag-file').click();
 
 // RKO-LIO parameters for an uploaded bag: the demo's, with the IMU acceleration unit detected
-// (m/s^2 or g); the topics are the chosen ones and the frame is the LiDAR's (set on Start and by
-// the doctor), and the extrinsics are the user's to set under Advanced.
+// (m/s^2 or g), then the chosen sensor preset (sensor_presets.js, from lidarslam/param/); the
+// topics are the chosen ones and the frame is the LiDAR's (set on Start and by the doctor). The
+// JSON stays editable under Advanced; choosing another sensor rewrites it.
+let baseParams = null;
+let sensorChosen = false;
+let sensorGuess = { id: 'generic', reason: 'default' };
+for (const p of SensorPresets.PRESETS) {
+  const option = new Option(t(`sensor_${p.id}`), p.id);
+  option.dataset.i18n = `sensor_${p.id}`;
+  $('bag-sensor').add(option);
+}
+function applySensor(id) {
+  if (!baseParams) return;
+  $('bag-sensor').value = id;
+  const params = SensorPresets.paramsFor(id, baseParams);
+  const lidarFrame = doctorReport && doctorReport.summary && doctorReport.summary.lidarFrame;
+  if (lidarFrame) params.base_frame = lidarFrame;
+  $('bag-params').value = JSON.stringify(params, null, 2);
+  renderSensorWhy();
+}
+function renderSensorWhy() {
+  const guessed = !sensorChosen && sensorGuess.reason !== 'default' && $('bag-sensor').value === sensorGuess.id;
+  $('bag-sensor-why').textContent = guessed ? t(`sensor_why_${sensorGuess.reason}`) : '';
+}
+$('bag-sensor').onchange = () => { sensorChosen = true; applySensor($('bag-sensor').value); };
 fetch('params.json').then((r) => r.json()).then((params) => {
   params.imu_acceleration_unit = 'auto';
-  $('bag-params').value = JSON.stringify(params, null, 2);
+  baseParams = params;
+  applySensor($('bag-sensor').value || 'generic');
 });
 
 function showDoctor(m) {
@@ -710,15 +743,21 @@ function showDoctor(m) {
     const keep = [1, 2, 4, 8].find((k) => perScan / k <= 6000) || 8;
     $('bag-keep').value = String(keep);
   }
-  // The odometry's output frame: the LiDAR's, unless the user changed it.
-  const lidarFrame = m.report.summary && m.report.summary.lidarFrame;
-  try {
-    const params = JSON.parse($('bag-params').value);
-    if (lidarFrame && (!params.base_frame || params.base_frame === 'livox_frame')) {
-      params.base_frame = lidarFrame;
-      $('bag-params').value = JSON.stringify(params, null, 2);
-    }
-  } catch (e) { /* left for the user to fix; Start reports it */ }
+  // The sensor the doctor's summary points to (frame ids, fields), unless the user chose one;
+  // its preset sets the parameters, with the LiDAR's frame as the odometry's output frame.
+  sensorGuess = SensorPresets.guess(m.report.summary);
+  if (!sensorChosen) {
+    applySensor(sensorGuess.id);
+  } else {
+    const lidarFrame = m.report.summary && m.report.summary.lidarFrame;
+    try {
+      const params = JSON.parse($('bag-params').value);
+      if (lidarFrame) {
+        params.base_frame = lidarFrame;
+        $('bag-params').value = JSON.stringify(params, null, 2);
+      }
+    } catch (e) { /* left for the user to fix; Start reports it */ }
+  }
   $('progress').value = 0;
   updateStart();
   if (m.report.status === 'ready' && $('bag-auto').checked && phase === 'idle' && !autoStarted) {
@@ -792,7 +831,7 @@ $('start').onclick = () => {
       imuId: doctorReport.imu.id, keepEvery: Number($('bag-keep').value),
     };
   }
-  for (const id of ['start', 'dataset', 'loops', 'tab-demo', 'tab-bag', 'bag-pick', 'bag-pick-dir', 'bag-lidar', 'bag-imu', 'bag-keep']) $(id).disabled = true;
+  for (const id of ['start', 'dataset', 'loops', 'tab-demo', 'tab-bag', 'bag-pick', 'bag-pick-dir', 'bag-lidar', 'bag-imu', 'bag-keep', 'bag-sensor']) $(id).disabled = true;
   phase = 'running';
   updateStart();
   $('pause').disabled = false;

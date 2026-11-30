@@ -3,11 +3,12 @@
 // .zip, its .db3 / .mcap file, or the bag directory. A deflated zip entry is inflated to a
 // temporary file first, as the page inflates it into the browser's private file system.
 //
-//   node web/rosbag2_reader_check.js BAG [--iterate] [--expect-status STATUS]
+//   node web/rosbag2_reader_check.js BAG [--iterate] [--expect-status STATUS] [--expect-sensor ID]
 //
 // The report includes the browser doctor's findings (docs/demo/bag_doctor.js). --iterate also
 // reads every PointCloud2 and Imu message and reports how many decoded; --expect-status exits 1
-// unless the doctor's status is STATUS (ready, ready_with_warnings or action_required).
+// unless the doctor's status is STATUS (ready, ready_with_warnings or action_required);
+// --expect-sensor exits 1 unless the page's sensor guess (docs/demo/sensor_presets.js) is ID.
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -15,6 +16,7 @@ const path = require('path');
 const zlib = require('zlib');
 const Rosbag2 = require('../docs/demo/rosbag2_reader.js');
 const BagDoctor = require('../docs/demo/bag_doctor.js');
+const SensorPresets = require('../docs/demo/sensor_presets.js');
 
 function fileSource(file) {
   const fd = fs.openSync(file, 'r');
@@ -52,6 +54,8 @@ async function storageSource(bag) {
   const args = process.argv.slice(2);
   const statusAt = args.indexOf('--expect-status');
   const expectStatus = statusAt >= 0 ? args.splice(statusAt, 2)[1] : null;
+  const sensorAt = args.indexOf('--expect-sensor');
+  const expectSensor = sensorAt >= 0 ? args.splice(sensorAt, 2)[1] : null;
   const [bag, flag] = args;
   if (!bag) {
     console.error('usage: node web/rosbag2_reader_check.js BAG [--iterate]');
@@ -64,6 +68,7 @@ async function storageSource(bag) {
   const report = { format: reader.format, topics: reader.topics };
   const doctor = BagDoctor.diagnose(reader, Rosbag2);
   report.doctor = { status: doctor.status, findings: doctor.findings, summary: doctor.summary };
+  report.sensor = SensorPresets.guess(doctor.summary);
   for (const m of lidar ? reader.messages([lidar.id]) : []) {
     const c = Rosbag2.decodePointCloud2(m.data);
     report.first_cloud = { sec: c.sec, nsec: c.nsec, frameId: c.frameId, width: c.width,
@@ -95,6 +100,10 @@ async function storageSource(bag) {
   console.log(JSON.stringify(report, null, 1));
   if (expectStatus && doctor.status !== expectStatus) {
     console.error(`doctor status ${doctor.status}, expected ${expectStatus}`);
+    process.exit(1);
+  }
+  if (expectSensor && report.sensor.id !== expectSensor) {
+    console.error(`sensor guess ${report.sensor.id}, expected ${expectSensor}`);
     process.exit(1);
   }
 })().catch((e) => { console.error(e); process.exit(1); });
