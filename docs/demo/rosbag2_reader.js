@@ -420,6 +420,8 @@ const Rosbag2 = (() => {
     }
     align(n) { const r = (this.p - 4) % n; if (r) this.p += n - r; }
     u8() { return this.b[this.p++]; }
+    i8() { const v = this.b[this.p++]; return v > 127 ? v - 256 : v; }
+    u16() { this.align(2); const v = this.dv.getUint16(this.p, this.little); this.p += 2; return v; }
     u32() { this.align(4); const v = this.dv.getUint32(this.p, this.little); this.p += 4; return v; }
     i32() { this.align(4); const v = this.dv.getInt32(this.p, this.little); this.p += 4; return v; }
     f64() { this.align(8); const v = this.dv.getFloat64(this.p, this.little); this.p += 8; return v; }
@@ -436,6 +438,22 @@ const Rosbag2 = (() => {
     for (let i = 0; i < 9; i++) c.f64();
     const a = [c.f64(), c.f64(), c.f64()];
     return { ...h, values: [a[0], a[1], a[2], w[0], w[1], w[2]] };
+  }
+
+  // sensor_msgs/msg/NavSatFix -> { sec, nsec, frameId, status (-1 no fix, 0 fix, 1 SBAS,
+  // 2 GBAS/RTK), service, latitude, longitude, altitude, covariance (9), covarianceType }
+  function decodeNavSatFix(data) {
+    const c = new Cdr(data);
+    const h = c.header();
+    const status = c.i8();
+    const service = c.u16();
+    const latitude = c.f64();
+    const longitude = c.f64();
+    const altitude = c.f64();
+    const covariance = [];
+    for (let i = 0; i < 9; i++) covariance.push(c.f64());
+    const covarianceType = c.u8();
+    return { ...h, status, service, latitude, longitude, altitude, covariance, covarianceType };
   }
 
   // sensor_msgs/msg/PointCloud2 -> { sec, nsec, frameId, height, width, fields, isBigEndian,
@@ -462,7 +480,7 @@ const Rosbag2 = (() => {
     return { ...h, height, width, fields, isBigEndian, pointStep, rowStep, data: bytes };
   }
 
-  return { zipEntries, storedEntrySource, openStorage, openSqlite, openMcap, decodeImu, decodePointCloud2 };
+  return { zipEntries, storedEntrySource, openStorage, openSqlite, openMcap, decodeImu, decodeNavSatFix, decodePointCloud2 };
 })();
 
 if (typeof module !== 'undefined') module.exports = Rosbag2;

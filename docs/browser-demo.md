@@ -41,13 +41,20 @@ unpacked into the browser's private storage first) and never uploaded.
 3. **Save the map.** When the run ends, download the map as **PCD**, **PLY**,
    **LAS 1.2** or an **Autoware map** (optionally voxel-filtered, 0.2 m by
    default), or the trajectory as **TUM** text. The map is the points the page
-   draws (at most 3 million), in the optimized frame.
+   draws (at most 3 million), in the optimized frame. With a GNSS topic
+   (`sensor_msgs/msg/NavSatFix`) the page fits the trajectory to the fixes and
+   saves every file in the east-north-up frame of the first fix.
 
 The **Autoware map** is a zip with the layout `graph_based_slam` writes on
 `/map_save`: `pointcloud_map/` split into 20 m tiles named by their lower-left
 corner (`<x>_<y>.pcd`), `pointcloud_map/pointcloud_map_metadata.yaml`,
-`map_projector_info.yaml` (a local projector: the page has no GNSS origin) and
-`map.pcd`. Point Autoware's map loader at the unzipped folder. The tiling is
+`map_projector_info.yaml`, `map.pcd` and `lanelet2_map.osm`, a one-lane road
+along the driven path (as `scripts/simple_lanelet2_generator.py`: 3.5 m wide,
+10 km/h, lanelets connected through shared nodes). With GNSS,
+`map_projector_info.yaml` is `LocalCartesian` about the first fix and the map is
+placed as `graph_based_slam` aligns to GNSS (a planar fit of yaw and position);
+without it, a `Local` projector and the lanelets' `local_x`/`local_y`. Point
+Autoware's map loader at the unzipped folder. The tiling is
 the C++ one (`map_saver.hpp`), checked against it in `web-demo.yml`.
 
 ## English and Japanese

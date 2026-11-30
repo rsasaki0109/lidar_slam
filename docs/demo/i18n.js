@@ -113,6 +113,23 @@ const UI = {
     en: '{n} points in {tiles} tiles of 20 m (pointcloud_map/, metadata, map_projector_info.yaml, map.pcd)',
     ja: '{n} 点、20 m タイル {tiles} 枚（pointcloud_map/、メタデータ、map_projector_info.yaml、map.pcd）',
   },
+  lanelet_note: { en: '+ lanelet2_map.osm ({lanelets} lanelets along the path)', ja: '＋ lanelet2_map.osm（走行経路に沿ったレーン {lanelets} 区間）' },
+  geo_placed: {
+    en: 'Placed on the globe from GNSS: origin {lat}, {lon} ({n} fixes, fit {rms} m). Files are saved east-north-up about that origin.',
+    ja: 'GNSS で地球上に配置しました：原点 {lat}, {lon}（{n} 点、ずれ {rms} m）。ファイルはこの原点の東・北・上の座標で保存します。',
+  },
+  geo_no_fix: {
+    en: 'The GNSS never had a usable fix, so the map stays in its own frame.',
+    ja: 'GNSS が一度も測位できていないため、地図は独自の座標のままです。',
+  },
+  geo_few_pairs: {
+    en: 'Too few GNSS fixes during the drive to place the map; it stays in its own frame.',
+    ja: '走行中の GNSS 測位が少なすぎて地図を配置できません。地図は独自の座標のままです。',
+  },
+  geo_short: {
+    en: 'The drive is too short (under 5 m) to tell its heading from GNSS; the map stays in its own frame.',
+    ja: '走行が短すぎて（5 m 未満）GNSS から向きを決められません。地図は独自の座標のままです。',
+  },
   err_storage_full: {
     en: 'This browser has too little free storage to unzip the bag ({size} GB). Unzip it on your computer and choose its .db3 or .mcap file instead.',
     ja: 'ブラウザの空き容量が足りず、bag（{size} GB）を展開できません。パソコンで解凍してから、中の .db3 か .mcap ファイルを選んでください。',
@@ -170,6 +187,16 @@ const DOCTOR = {
       'Record the IMU along with the LiDAR. LiDARs with a built-in IMU (such as the Livox MID-360) publish it as its own topic.'],
     ja: ['IMU（動きを測るセンサ）のデータがありません。この SLAM には LiDAR と一緒に必要です。',
       'LiDAR と一緒に IMU も記録してください。IMU を内蔵した LiDAR（Livox MID-360 など）は別のトピックで出しています。'],
+  }),
+  gnss_topic: (p) => ({
+    en: [`Found GNSS positions (${num(p.count)} fixes), so the map will be placed where it was recorded (near ${Number(p.latitude).toFixed(4)}, ${Number(p.longitude).toFixed(4)}).`],
+    ja: [`GNSS の位置が見つかりました（${num(p.count)} 件）。地図を記録した場所（${Number(p.latitude).toFixed(4)}, ${Number(p.longitude).toFixed(4)} 付近）に配置します。`],
+  }),
+  gnss_no_fix: () => ({
+    en: ['There is GNSS data, but it has no usable position at the start, so the map will not be placed on the globe.',
+      'This is fine for a map on its own. For a georeferenced map, record once the GNSS has a fix.'],
+    ja: ['GNSS のデータはありますが、最初のうちに有効な位置がないため、地図を地球上には配置しません。',
+      '地図だけなら問題ありません。位置付きの地図にするには、GNSS が測位できてから記録してください。'],
   }),
   messages_unreadable: (p) => ({
     en: [`The ${p.which === 'lidar' ? 'LiDAR' : 'IMU'} data could not be read; the bag may be damaged.`,
