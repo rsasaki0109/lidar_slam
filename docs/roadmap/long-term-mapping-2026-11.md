@@ -3169,7 +3169,7 @@ with no profile to 0.764 m with the halfway one, an 8.8% drop, short of the 10% 
 | 2013-04-05 | 0.610 | 0.576 | 0.610 |
 
 The halfway profile lowered the error of four sessions of five and was never worse than the full
-one by more than 0.10 m; the full profile raised 2012-02-04 by 0.115 m, as it raised 2012-11-04
+one by more than 0.10 m; the full profile raised 2012-02-04 by 0.116 m, as it raised 2012-11-04
 in the store. Two sessions (2012-02-12, 2012-02-19) stay at 2-3 m whatever the factor: they
 anchored, but at least part of them was placed metres off, which a profile fitted by small
 point-to-plane steps cannot pull back. The halfway profile is a consistent small gain, not the
