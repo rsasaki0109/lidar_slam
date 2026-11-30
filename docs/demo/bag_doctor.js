@@ -75,7 +75,7 @@ const BagDoctor = (() => {
     }
 
     const gnss = (choice.gnssId !== undefined && topics.find((t) => t.id === choice.gnssId)) || best(topics, NAVSATFIX);
-    const summary = { lidarTopic: lidar && lidar.name, imuTopic: imu && imu.name, gnssTopic: gnss && gnss.name };
+    const summary = { lidarTopic: lidar && lidar.name, lidarType: lidar && lidar.type, imuTopic: imu && imu.name, gnssTopic: gnss && gnss.name };
     if (gnss) checkGnss(reader, Rosbag2, gnss, findings, summary);
     if (!lidar || !imu) return finish(findings, lidar, imu, summary, gnss);
 
