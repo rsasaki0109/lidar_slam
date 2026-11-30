@@ -3011,3 +3011,18 @@ significant and count 0 (counting every displacement recovers some of it). Moves
 1.00 m, four to nine times it, are 5-16% short. So the volumes can be read, to about 15%, for
 changes several times the run's level of detection, and they are low for changes near it. The
 method is left as it is.
+
+### Does the store's accuracy hold as sessions are added? (preregistered 2026-11-30, before the run)
+
+The store's height consistency (0.11 m) has been measured, not how far the sessions are apart
+horizontally, nor whether that grows as sessions are added. `lifelong/accuracy/misalignment.py`
+measures it without ground truth: for each session k of store E (1 .. 19), the tile-wise ICP of
+`lidarslam.displacement.realign` (30 m tiles) fitted from k onto (i) session 0000, the first map,
+and (ii) sessions 0000 .. k-1, the store k was committed to. The translation each tile needs, at
+its centre, is k's misalignment there, horizontal and vertical.
+
+- **Rule:** the store's accuracy **degrades** as sessions are added when, against the first map,
+  the median horizontal misalignment of the last five sessions (0015-0019) is more than 1.5 times
+  that of the first five (0001-0005) and more than 0.05 m above it. Otherwise it holds. Either
+  way, the per-session numbers against both references are reported, and they set the baseline
+  for any correction.
