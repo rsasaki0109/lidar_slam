@@ -4,6 +4,12 @@
 
 ### Added
 
+- Browser app: Livox CustomMsg bags. A `livox_ros_driver2/msg/CustomMsg` (or `livox_ros_driver`)
+  LiDAR topic, what the Livox driver records with xfer_format 1, is read directly as a
+  PointCloud2 view (no copy: the CDR points are a 20-byte array with `offset_time` in ns, which
+  RKO-LIO reads natively). It is checked by the doctor, mapped and preselected as a Livox sensor.
+  `web/make_test_bag.py` writes a `test_livox` twin of the PointCloud2 test bag;
+  `web/livox_custommsg_check.js` checks that both decode to identical points and times.
 - Browser app: OpenStreetMap under the map. With a GNSS-placed map, *Show on OpenStreetMap*
   (opt-in, since it loads tiles from openstreetmap.org) moves the 3D view into the GNSS
   east-north frame. It lays the OSM tiles covering the map (at most 64, finest zoom that fits,

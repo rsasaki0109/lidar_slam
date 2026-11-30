@@ -206,14 +206,14 @@ const DOCTOR = {
     ja: [`bag を開けました（${p.format === 'mcap' ? 'MCAP' : 'SQLite'} 形式、トピック ${p.topics} 個）。`],
   }),
   pointcloud_topic: (p) => ({
-    en: [`Found the LiDAR point clouds (${num(p.count)} scans${p.choices > 1 ? '; another LiDAR can be chosen below' : ''}).`],
-    ja: [`LiDAR の点群が見つかりました（${num(p.count)} スキャン${p.choices > 1 ? '。下で別の LiDAR も選べます' : ''}）。`],
+    en: [`Found the LiDAR point clouds (${num(p.count)} scans${p.livox ? ', in the Livox driver\'s own format, read as is' : ''}${p.choices > 1 ? '; another LiDAR can be chosen below' : ''}).`],
+    ja: [`LiDAR の点群が見つかりました（${num(p.count)} スキャン${p.livox ? '。Livox ドライバ独自の形式のまま読み込みます' : ''}${p.choices > 1 ? '。下で別の LiDAR も選べます' : ''}）。`],
   }),
   pointcloud_topic_missing: () => ({
     en: ['There are no LiDAR point clouds in this bag.',
-      'Record the LiDAR as standard point clouds (sensor_msgs/PointCloud2). For a Livox LiDAR, set xfer_format to 0 in its driver.'],
+      'Record the LiDAR as point clouds: sensor_msgs/PointCloud2, or for a Livox LiDAR its driver\'s CustomMsg (either xfer_format works).'],
     ja: ['この bag には LiDAR の点群が入っていません。',
-      'LiDAR を標準の点群形式（sensor_msgs/PointCloud2）で記録し直してください。Livox ならドライバの xfer_format を 0 にします。'],
+      'LiDAR を点群として記録し直してください：sensor_msgs/PointCloud2、Livox ならドライバの CustomMsg でも構いません（xfer_format はどちらでも可）。'],
   }),
   imu_topic: (p) => ({
     en: [`Found the IMU (the motion sensor) data (${num(p.count)} samples${p.choices > 1 ? '; another IMU can be chosen below' : ''}).`],

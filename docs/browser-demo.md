@@ -26,7 +26,8 @@ unpacked into the browser's private storage first) and never uploaded.
 1. **Doctor.** As `lidarslam-map doctor <bag>` does, the page checks the bag
    before mapping and lists what passes, what needs attention and what to do:
    a `sensor_msgs/msg/PointCloud2` with float32 x/y/z and a per-point time
-   field (`t`, `timestamp`, `time`, `stamps` or `offset_time`), a
+   field (`t`, `timestamp`, `time`, `stamps` or `offset_time`), or the Livox
+   driver's own `livox_ros_driver2/msg/CustomMsg` (read as is, no conversion), a
    `sensor_msgs/msg/Imu`, scan and IMU rates, header time order, the LiDAR and
    IMU frames, and whether the IMU reports accelerations in g. A bag that fails
    a check cannot be started; choose other topics if the bag has several.

@@ -39,21 +39,26 @@ const BagDoctor = (() => {
       `${reader.format === 'mcap' ? 'MCAP' : 'SQLite (.db3)'} storage with ${topics.length} topics.`, '',
       { format: reader.format, topics: topics.length }));
 
-    const clouds = topics.filter((t) => t.type === POINTCLOUD2);
+    // PointCloud2, or the Livox driver's CustomMsg (read as one, rosbag2_reader.js).
+    const cloudTypes = Rosbag2.CLOUD_TYPES || [POINTCLOUD2];
+    const clouds = topics.filter((t) => cloudTypes.includes(t.type));
     const imus = topics.filter((t) => t.type === IMU);
-    const lidar = (choice.lidarId !== undefined && topics.find((t) => t.id === choice.lidarId)) || best(topics, POINTCLOUD2);
+    const lidar = (choice.lidarId !== undefined && topics.find((t) => t.id === choice.lidarId)) ||
+      clouds.slice().sort((a, b) => (b.count || 0) - (a.count || 0))[0] || null;
     const imu = (choice.imuId !== undefined && topics.find((t) => t.id === choice.imuId)) || best(topics, IMU);
     if (!lidar) {
       const other = topics.filter((t) => /Livox|Velodyne|Ouster|PointCloud|Scan/i.test(t.type)).map((t) => `${t.name} (${t.type})`);
       findings.push(finding('fail', 'pointcloud_topic_missing',
-        'No sensor_msgs/msg/PointCloud2 topic.' + (other.length ? ` Found ${other.join(', ')}.` : ''),
-        'Record or convert the LiDAR to sensor_msgs/msg/PointCloud2 (e.g. the Livox driver with xfer_format 0), or use the ROS 2 packages for packet bags.',
+        'No sensor_msgs/msg/PointCloud2 or Livox CustomMsg topic.' + (other.length ? ` Found ${other.join(', ')}.` : ''),
+        'Record the LiDAR as sensor_msgs/msg/PointCloud2 or livox_ros_driver2/msg/CustomMsg, or use the ROS 2 packages for packet bags.',
         { other: other.join(', ') }));
     } else {
+      const livox = lidar.type !== POINTCLOUD2;
       findings.push(finding('pass', 'pointcloud_topic',
-        `LiDAR: ${lidar.name}` + (lidar.count !== undefined ? `, ${lidar.count} messages` : '') +
-        (clouds.length > 1 ? ` (${clouds.length} PointCloud2 topics; choose another below)` : '') + '.', '',
-        { topic: lidar.name, count: lidar.count, choices: clouds.length }));
+        `LiDAR: ${lidar.name}` + (livox ? ` (${lidar.type}, read as PointCloud2)` : '') +
+        (lidar.count !== undefined ? `, ${lidar.count} messages` : '') +
+        (clouds.length > 1 ? ` (${clouds.length} LiDAR topics; choose another below)` : '') + '.', '',
+        { topic: lidar.name, count: lidar.count, choices: clouds.length, livox }));
     }
     if (!imu) {
       findings.push(finding('fail', 'imu_topic_missing',
@@ -86,7 +91,7 @@ const BagDoctor = (() => {
       for (const m of reader.messages([lidar.id, imu.id])) {
         if (m.topicId === lidar.id) {
           if (cloudStamps.length >= SAMPLE_CLOUDS) { if (imuStamps.length >= SAMPLE_IMU) break; continue; }
-          const c = Rosbag2.decodePointCloud2(m.data);
+          const c = Rosbag2.decodeCloud ? Rosbag2.decodeCloud(lidar.type, m.data) : Rosbag2.decodePointCloud2(m.data);
           if (!firstCloud) firstCloud = c;
           const t = c.sec + c.nsec * 1e-9;
           if (cloudStamps.length && t < cloudStamps[cloudStamps.length - 1]) backwardsCloud += 1;

@@ -843,15 +843,16 @@ function showDoctor(m) {
   if (phase === 'inspecting') phase = 'idle';
   renderDoctor();
   $('doctor').hidden = false;
-  const fill = (select, type, chosen) => {
+  const fill = (select, types, chosen) => {
     select.replaceChildren();
-    for (const t of m.topics.filter((x) => x.type === type)) {
+    for (const t of m.topics.filter((x) => types.includes(x.type))) {
       select.add(new Option(`${t.name}${t.count !== undefined ? ` (${t.count})` : ''}`, t.id, false, chosen && chosen.id === t.id));
     }
     select.disabled = select.options.length < 2;
   };
-  fill($('bag-lidar'), 'sensor_msgs/msg/PointCloud2', m.report.lidar);
-  fill($('bag-imu'), 'sensor_msgs/msg/Imu', m.report.imu);
+  // LiDAR: PointCloud2 or the Livox driver's CustomMsg (as rosbag2_reader.js CLOUD_TYPES).
+  fill($('bag-lidar'), ['sensor_msgs/msg/PointCloud2', 'livox_ros_driver2/msg/CustomMsg', 'livox_ros_driver/msg/CustomMsg'], m.report.lidar);
+  fill($('bag-imu'), ['sensor_msgs/msg/Imu'], m.report.imu);
   // Use about 5,000 points of each scan by default (the demo clips keep a similar number).
   const perScan = m.report.summary && m.report.summary.pointsPerScan;
   if (perScan) {

@@ -8,7 +8,7 @@
 //   const bag = Rosbag2.openStorage(source, name);         // .db3 or .mcap
 //   bag.topics            -> [{ id, name, type, count? }]
 //   bag.messages(topicIds) -> iterator of { topicId, timestamp (ns, Number), data (Uint8Array CDR) }
-//   Rosbag2.decodeImu(data), Rosbag2.decodePointCloud2(data)
+//   Rosbag2.decodeImu(data), Rosbag2.decodePointCloud2(data), Rosbag2.decodeCloud(type, data)
 /* exported Rosbag2 */
 'use strict';
 
@@ -515,7 +515,51 @@ const Rosbag2 = (() => {
     };
   }
 
-  return { blockCache, zipEntries, storedEntrySource, openStorage, openSqlite, openMcap, decodeImu, decodeNavSatFix, decodePointCloud2 };
+  // livox_ros_driver2/msg/CustomMsg (and livox_ros_driver's): the Livox driver's own point format
+  // (xfer_format 1), read as a PointCloud2 without copying. In CDR every CustomPoint (uint32
+  // offset_time, float32 x y z, uint8 reflectivity tag line) is 19 bytes padded to 20, so the
+  // points are a regular array: point_step 20 with these fields. offset_time is nanoseconds from
+  // the header stamp, which RKO-LIO's driver reads as the Livox ROS driver writes it; the
+  // reflectivity becomes "intensity" as scripts/convert_geode_bag.py converts it.
+  const LIVOX_FIELDS = [
+    { name: 'offset_time', offset: 0, datatype: 6, count: 1 },
+    { name: 'x', offset: 4, datatype: 7, count: 1 },
+    { name: 'y', offset: 8, datatype: 7, count: 1 },
+    { name: 'z', offset: 12, datatype: 7, count: 1 },
+    { name: 'intensity', offset: 16, datatype: 2, count: 1 },
+    { name: 'tag', offset: 17, datatype: 2, count: 1 },
+    { name: 'line', offset: 18, datatype: 2, count: 1 },
+  ];
+  const LIVOX_TYPES = ['livox_ros_driver2/msg/CustomMsg', 'livox_ros_driver/msg/CustomMsg'];
+  function decodeLivoxCustomMsg(data) {
+    const c = new Cdr(data);
+    const h = c.header();
+    c.align(8);
+    const timebaseLo = c.u32();  // uint64 timebase (the scan start in ns), not needed: header.stamp
+    const timebaseHi = c.u32();
+    const pointNum = c.u32();
+    c.p += 1 + 3;  // lidar_id, rsvd[3]
+    const n = c.u32();
+    c.align(4);
+    let bytes = c.b.subarray(c.p, c.p + n * 20);
+    if (bytes.length < n * 20) {  // the last point has no padding byte
+      const full = new Uint8Array(n * 20);
+      full.set(bytes);
+      bytes = full;
+    }
+    return {
+      ...h, height: 1, width: n, fields: LIVOX_FIELDS, isBigEndian: !c.little, pointStep: 20, rowStep: n * 20,
+      data: bytes, livox: { timebase: timebaseHi * 4294967296 + timebaseLo, pointNum },
+    };
+  }
+
+  const CLOUD_TYPES = ['sensor_msgs/msg/PointCloud2', ...LIVOX_TYPES];
+  // A LiDAR message of any CLOUD_TYPES as a PointCloud2.
+  function decodeCloud(type, data) {
+    return LIVOX_TYPES.includes(type) ? decodeLivoxCustomMsg(data) : decodePointCloud2(data);
+  }
+
+  return { CLOUD_TYPES, LIVOX_TYPES, decodeCloud, decodeLivoxCustomMsg, blockCache, zipEntries, storedEntrySource, openStorage, openSqlite, openMcap, decodeImu, decodeNavSatFix, decodePointCloud2 };
 })();
 
 if (typeof module !== 'undefined') module.exports = Rosbag2;

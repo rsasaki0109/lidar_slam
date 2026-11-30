@@ -22,6 +22,7 @@ holds what it is built from:
 | `georef_check.mjs`, `georef_verify.py` | GNSS placement of the map (`docs/demo/georef.js`) on the GNSS test bag; map_projector_info.yaml against `map_saver.hpp`, lanelet2 against `simple_lanelet2_generator.py`'s validation |
 | `map_quality_web.cpp`, `map_quality_check.js` | the map-quality metrics (`map_quality_metrics.hpp`) in the backend module; the check compares its report with the native build of the same file (`-DMAP_QUALITY_WEB_MAIN`) |
 | `osm_tiles_check.mjs` | the OpenStreetMap tiles under a georeferenced map (`docs/demo/osm_tiles.js`) cover it, within budget, edge to edge |
+| `livox_custommsg_check.js` | the Livox CustomMsg test bag reads to the same points and times as its PointCloud2 twin |
 | `sensor_presets_check.js` | the sensor presets equal their `lidarslam/param/rko_lio_*.yaml` files; the sensor guess |
 | `i18n_check.mjs` | every label and doctor finding of the page has English and Japanese text (`docs/demo/i18n.js`) |
 
