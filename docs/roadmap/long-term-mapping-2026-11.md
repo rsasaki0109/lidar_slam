@@ -3102,7 +3102,7 @@ The store's first session is not moved, so the store can only become as accurate
 
 - (a) holds: the median horizontal RMSE of 0001-0019 falls from 0.573 m to 0.449 m (-21.5%). The
   3D median falls from 0.616 to 0.540 m; the vertical is unchanged (0.299 -> 0.300 m).
-- (b) fails: 2012-11-04 rises by 0.131 m (0.493 -> 0.625 m). Five more rise by less than 0.10 m
+- (b) fails: 2012-11-04 rises by 0.131 m (0.493 -> 0.625 m). Four more rise by less than 0.10 m
   (2012-02-18, 2012-08-20, 2012-09-28, 2012-10-28; 0.02-0.04 m), and 2012-03-31 is still the
   worst (1.49 -> 1.30 m).
 - The largest gains are the sessions the store had placed worst: 2012-02-02 0.65 -> 0.39 m,
