@@ -19,6 +19,11 @@ import sys
 import numpy as np
 
 RUNS = {'0000': 'runs/ate1_2012-01-15'}  # the base session; the others: lifelong_trace/run_<day>
+# The NCLT dates of store E's sessions, in order (trace_chain.sh; a UTC date can be a day later).
+DAYS = ['2012-01-15', '2012-01-22', '2012-02-02', '2012-02-05', '2012-02-18', '2012-03-17',
+        '2012-03-25', '2012-03-31', '2012-05-11', '2012-05-26', '2012-06-15', '2012-08-04',
+        '2012-08-20', '2012-09-28', '2012-10-28', '2012-11-04', '2012-11-16', '2012-11-17',
+        '2012-12-01', '2013-02-23']
 
 
 def umeyama(source, target):
@@ -30,8 +35,6 @@ def umeyama(source, target):
 
 
 def main() -> int:
-    from datetime import datetime, timezone
-    import shutil
     import tempfile
     from scipy.spatial import cKDTree
     from lidarslam.height_check import submap_poses
@@ -42,9 +45,9 @@ def main() -> int:
     placed = submap_poses([store.session_dir(e['id']) for e in sessions],
                           [np.asarray(e.get('store_from_session', np.eye(4))) for e in sessions])
     data = {}
-    for entry, poses in zip(sessions, placed):
+    for k, (entry, poses) in enumerate(zip(sessions, placed)):
         sid = entry['id']
-        day = datetime.fromtimestamp(entry['first_stamp_sec'], timezone.utc).date().isoformat()
+        day = DAYS[k]
         run = bench / RUNS.get(sid, f'lifelong_trace/run_{day}')
         # the session's submaps in its own frame (without the store's corrected poses)
         with tempfile.TemporaryDirectory() as tmp:
