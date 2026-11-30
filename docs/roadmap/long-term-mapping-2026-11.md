@@ -2963,7 +2963,7 @@ moved by 0.30 m or more are within 15%; every patch is estimated short.
 The shortfall follows the coverage, the share of the square's 0.5 m plan squares that have an
 up-facing core: 11-13% short at 97-98%, 24-48% short at 82-88%. The method counts only squares
 with a core, so a square it does not see adds nothing. Even fully covered, about a tenth is
-missing (the edges of the square, and ground within the square more than 0.5 m from the centre's
-height, which the injection did not move). Counting every displacement, significant or not,
-changes the estimates by at most 1 m³. This pair's median level of detection is 0.054 m.
+missing, probably at the edges of the square and where its ground lies more than 0.5 m from the
+centre's height (the injection did not move it); this was not examined. Counting every
+displacement, significant or not, changes the estimates by 0.02-1.03 m³. This pair's median level of detection is 0.054 m.
 Nothing was tuned after the run.
