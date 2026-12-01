@@ -11,6 +11,23 @@
   `lidarslam_core/test/test_python_browser_parity.py` checks the rules, both metadata layouts, a
   synthetic Ouster log mapping from its metadata alone (without it the run refuses for lack of
   extrinsics) and a Livox `CustomMsg` log.
+- Browser app: large maps stay smooth to move around. While the view is dragged, zoomed or
+  follows the sensor, every s-th point is drawn (an index buffer, extended as points arrive), with a
+  point budget that follows the frame time (lower on slow frames, higher on fast ones, 250k at
+  least); all points are drawn again once the view stops (`docs/demo/lod.js`,
+  `web/lod_check.mjs`). On a 2.8 M-point PCD under software WebGL, dragging went from 1.3 to 8.8
+  frames per second.
+- Docs and browser app: *Recording a Good Bag* (`docs/recording-guide.md`, Japanese
+  `recording-guide-ja.md`). It covers:
+  - storage;
+  - which topics to record for Livox MID-360, Ouster (with `/ouster/metadata`) and Velodyne,
+    with the record commands;
+  - per-point time, the IMU rate, LiDAR/IMU placement and clocks;
+  - how to move (start still, move smoothly, keep structure in view, come back to known places);
+  - GNSS.
+  The app links to it from the data step, and from each doctor finding and run-report issue to
+  the matching section, in the page's language. `web/guide_check.py` keeps the linked sections
+  present in both pages.
 - Browser app: a result report to share. *Save a report to share (HTML)* writes one self-contained
   page (inline styles, images as data URLs, no scripts) in the page's language
   (`docs/demo/report.js`). It holds the map from above with the path, the quality check, the run
