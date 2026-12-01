@@ -41,7 +41,9 @@ VLS-128, told apart by the packets, decoded as `velodyne_pointcloud` does).
    Pick the **LiDAR model** (Livox MID-360, Ouster, Velodyne, Hesai, the NTU
    VIRAL rig, or *Other*) instead of writing parameters: each preset is the
    RKO-LIO settings of a `lidarslam/param/rko_lio_*.yaml` file, and the page
-   preselects it from the bag's frame ids and point fields. Use fewer points
+   preselects it from the bag's frame ids and point fields. For an Ouster bag
+   recorded with ouster-ros, the sensor's own calibration (`/ouster/metadata`)
+   fills in where the LiDAR and the IMU sit, so nothing needs to be typed. Use fewer points
    per scan for speed; the parameters stay editable as JSON under *Advanced*
    (set the LiDAR/IMU extrinsics there when the two frames differ). The
    odometry and the loop-closure backend run in two workers at once, and the

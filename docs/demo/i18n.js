@@ -292,6 +292,10 @@ const DOCTOR = {
     ja: ['GNSS のデータはありますが、最初のうちに有効な位置がないため、地図を地球上には配置しません。',
       '地図だけなら問題ありません。位置付きの地図にするには、GNSS が測位できてから記録してください。'],
   }),
+  ouster_metadata: () => ({
+    en: ['Found the Ouster sensor\'s own calibration in the bag, so how the LiDAR and the IMU sit inside it is filled in automatically.'],
+    ja: ['bag に Ouster センサー自身のキャリブレーションがあったので、LiDAR と IMU の取り付け位置を自動で設定しました。'],
+  }),
   messages_unreadable: (p) => ({
     en: [`The ${p.which === 'lidar' ? 'LiDAR' : 'IMU'} data could not be read; the bag may be damaged.`,
       'Look at it with `ros2 bag info` on a computer with ROS 2, or record it again.'],

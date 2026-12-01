@@ -14,7 +14,8 @@ GNSS alignment (docs/demo/georef.js) must find that yaw and origin. It also writ
 from those 100 scans, starting in a featureless corridor and with a 1 s gap, for the run report
 (docs/demo/run_diagnostics.js, web/run_diagnostics_check.js), and test_velodyne: those 100 scans
 as VLP-16 packets (velodyne_msgs/msg/VelodyneScan on /velodyne_packets; see vlp16_packets) for
-web/velodyne_web.cpp.
+web/velodyne_web.cpp, and test_ouster: those 100 scans as an ouster-ros cloud in os_lidar (turned 180 deg
+and offset by OUSTER_LIDAR_TO_SENSOR), the IMU in os_imu, and the calibration on /ouster/metadata.
 
 It also writes ROS 1 bags of the same scans (test_ros1_bz2.bag, test_ros1_lz4.bag, and
 test_ros1_livox.bag with livox_ros_driver/msg/CustomMsg) for docs/demo/ros1_bag.js, and test_livox: the same scans as livox_ros_driver2/msg/CustomMsg (the Livox driver's
@@ -88,6 +89,32 @@ def vlp16_packets(scan_ns: int, xyz) -> list:
         data += struct.pack('<IBB', 0, 0x37, 0x22)  # timestamp, strongest return, VLP-16
         packets.append((scan_ns + round(p * 12 * 110.592e3), bytes(data)))
     return packets
+
+
+# An Ouster OS1's factory calibration as ouster-ros publishes it on /ouster/metadata (row-major
+# 4x4, mm): the LiDAR turned 180 deg about z, 36.18 mm up; the IMU offset in the sensor frame.
+OUSTER_LIDAR_TO_SENSOR = [-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 36.18, 0, 0, 0, 1]
+OUSTER_IMU_TO_SENSOR = [1, 0, 0, 6.253, 0, 1, 0, -11.775, 0, 0, 1, 7.645, 0, 0, 0, 1]
+
+
+def ouster_cloud(xyz, t, header_ns):
+    """The scan as an ouster-ros cloud in os_lidar: the clip's points are taken as seen from the IMU
+    (os_imu, which the clip's LiDAR coincides with), moved into os_sensor and then os_lidar by the
+    calibration above; fields as ouster-ros's: x y z, t (uint32 ns from the stamp), reflectivity,
+    ring, ambient, range."""
+    lidar = np.array(OUSTER_LIDAR_TO_SENSOR, float).reshape(4, 4)
+    imu = np.array(OUSTER_IMU_TO_SENSOR, float).reshape(4, 4)
+    p_sensor = xyz.astype(np.float64) + imu[:3, 3] / 1000.0
+    p_lidar = (p_sensor - lidar[:3, 3] / 1000.0) @ lidar[:3, :3]  # R^T (p - t), row vectors
+    dtype = [('x', '<f4'), ('y', '<f4'), ('z', '<f4'), ('pad', '<f4'), ('t', '<u4'), ('reflectivity', '<u2'),
+             ('ring', '<u2'), ('ambient', '<u2'), ('pad2', '<u2'), ('range', '<u4')]
+    rec = np.zeros(len(xyz), dtype=dtype)
+    rec['x'], rec['y'], rec['z'] = p_lidar[:, 0], p_lidar[:, 1], p_lidar[:, 2]
+    rec['t'] = np.clip(np.round(t - header_ns), 0, 2**32 - 1).astype(np.uint32)
+    rec['range'] = (np.linalg.norm(p_lidar, axis=1) * 1000).astype(np.uint32)
+    layout = (('x', 0, 7), ('y', 4, 7), ('z', 8, 7), ('t', 16, 6), ('reflectivity', 20, 4), ('ring', 22, 4),
+              ('ambient', 24, 4), ('range', 28, 6))
+    return rec, layout
 
 
 class BagOut:
@@ -197,7 +224,7 @@ def read_clip(path: Path, max_scans: int):
 
 
 def write_bag(out: Path, storage: StoragePlugin, imus, scans, point_time: bool = True, gnss=(),
-              livox: bool = False, ros1_compression=None, velodyne: bool = False) -> None:
+              livox: bool = False, ros1_compression=None, velodyne: bool = False, ouster: bool = False) -> None:
     bag = BagOut(out, storage, ros1_compression)
     store = bag.store
     Imu = store.types['sensor_msgs/msg/Imu']
@@ -216,8 +243,16 @@ def write_bag(out: Path, storage: StoragePlugin, imus, scans, point_time: bool =
     with bag:
         lidar_type = (f'{bag.livox}/msg/CustomMsg' if livox else
                       'velodyne_msgs/msg/VelodyneScan' if velodyne else PointCloud2.__msgtype__)
-        lidar = bag.add('/velodyne_packets' if velodyne else '/livox/lidar', lidar_type)
-        imu = bag.add('/livox/imu', Imu.__msgtype__)
+        lidar = bag.add('/velodyne_packets' if velodyne else '/ouster/points' if ouster else '/livox/lidar', lidar_type)
+        imu = bag.add('/ouster/imu' if ouster else '/livox/imu', Imu.__msgtype__)
+        if ouster:
+            import json
+            String = store.types['std_msgs/msg/String']
+            meta = bag.add('/ouster/metadata', String.__msgtype__)
+            text = json.dumps({'sensor_info': {'prod_line': 'OS-1-64'},
+                               'lidar_intrinsics': {'lidar_to_sensor_transform': OUSTER_LIDAR_TO_SENSOR},
+                               'imu_intrinsics': {'imu_to_sensor_transform': OUSTER_IMU_TO_SENSOR}})
+            bag.write(meta, events[0][0] - 1, String(data=text))
         fix = bag.add('/gnss/fix', NavSatFix.__msgtype__) if gnss else None
         covariance = np.array([0.0004, 0.0, 0.0, 0.0, 0.0004, 0.0, 0.0, 0.0, 0.0009])
         zero9 = np.zeros(9)
@@ -230,7 +265,7 @@ def write_bag(out: Path, storage: StoragePlugin, imus, scans, point_time: bool =
                 bag.write(fix, stamp, msg)
             elif kind == 'imu':
                 s, ns, v = data
-                msg = Imu(header=bag.header(s, ns, 'livox_frame'),
+                msg = Imu(header=bag.header(s, ns, 'os_imu' if ouster else 'livox_frame'),
                           orientation=Quaternion(x=0.0, y=0.0, z=0.0, w=1.0), orientation_covariance=zero9,
                           angular_velocity=Vector3(x=v[3], y=v[4], z=v[5]), angular_velocity_covariance=zero9,
                           linear_acceleration=Vector3(x=v[0], y=v[1], z=v[2]),
@@ -248,6 +283,15 @@ def write_bag(out: Path, storage: StoragePlugin, imus, scans, point_time: bool =
             elif livox:
                 s, ns, xyz, t = data
                 write_livox(bag, lidar, bag.header(s, ns, 'livox_frame'), s * 1_000_000_000 + ns, xyz, t, stamp)
+            elif ouster:
+                s, ns, xyz, t = data
+                rec, layout = ouster_cloud(xyz, t, s * 1_000_000_000 + ns)
+                step = rec.dtype.itemsize
+                ofields = [PointField(name=n, offset=o, datatype=dt, count=1) for n, o, dt in layout]
+                msg = PointCloud2(header=bag.header(s, ns, 'os_lidar'), height=1, width=len(rec), fields=ofields,
+                                  is_bigendian=False, point_step=step, row_step=step * len(rec),
+                                  data=np.frombuffer(rec.tobytes(), np.uint8), is_dense=True)
+                bag.write(lidar, stamp, msg)
             else:
                 s, ns, xyz, t = data
                 dtype = [('x', '<f4'), ('y', '<f4'), ('z', '<f4')] + ([('timestamp', '<f8')] if point_time else [])
@@ -348,6 +392,7 @@ def main() -> int:
         t_imus, t_scans = trouble(imus, scans, args.gnss_reference)
         write_bag(out / 'test_trouble', StoragePlugin.SQLITE3, t_imus, t_scans)
         write_bag(out / 'test_velodyne', StoragePlugin.SQLITE3, imus, scans, velodyne=True)
+        write_bag(out / 'test_ouster', StoragePlugin.SQLITE3, imus, scans, ouster=True)
         report['trouble'] = {'scans': len(t_scans)}
     print(json.dumps(report))
     return 0
