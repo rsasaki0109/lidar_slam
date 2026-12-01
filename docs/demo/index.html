@@ -368,6 +368,7 @@ import { LANGUAGES, doctorText, language, setLanguage, t } from './i18n.js';
 import { alignToGnss, lanelet2Lines, lanelet2Osm, projectorInfoYaml, transformPoints } from './georef.js';
 import { tilesForBounds } from './osm_tiles.js';
 import { isMapUpload, openMapFiles } from './map_import.js';
+import { LOD_IDLE_MS, PointLod } from './lod.js';
 import { buildReportHtml } from './report.js';
 
 const MAX_POINTS = 3_000_000;
@@ -412,6 +413,8 @@ cloudGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3).setUsag
 cloudGeometry.setDrawRange(0, 0);
 const cloudPoints = new THREE.Points(cloudGeometry, new THREE.PointsMaterial({ size: 0.12, vertexColors: true }));
 world.add(cloudPoints);
+// Large maps draw every s-th point while the view moves (docs/demo/lod.js).
+const cloudLod = new PointLod(cloudGeometry, MAX_POINTS, (array) => new THREE.BufferAttribute(array, 1).setUsage(THREE.DynamicDrawUsage));
 
 const rawTrack = new Float64Array(MAX_POSES * 7);
 const trackTimes = new Float64Array(MAX_POSES);
@@ -1223,6 +1226,7 @@ function captureTop(cx, cy, cz, halfW, halfH, width = 1200) {
   scene.fog = null;
   renderer.setPixelRatio(1);
   renderer.setSize(width, height, false);
+  cloudLod.all(pointCount); // the report shows every point, even if the view was moving
   renderer.render(scene, ortho);
   const url = renderer.domElement.toDataURL('image/jpeg', 0.85);
   renderer.setPixelRatio(ratio);
@@ -1652,14 +1656,29 @@ window.addEventListener('resize', resize);
 resize();
 const offset = new THREE.Vector3();
 const markerWorld = new THREE.Vector3();
+// The view counts as moving while it is dragged or zoomed, a moment after, and while it follows
+// the sensor (not while OrbitControls' damping slowly settles: that would keep the map thinned).
+let interacting = false;
+let lastMove = -Infinity;
+let lastFrame = 0;
+controls.addEventListener('start', () => { interacting = true; });
+controls.addEventListener('end', () => { interacting = false; lastMove = performance.now(); });
 renderer.setAnimationLoop(() => {
   if ($('follow').checked && marker.visible) {
     offset.copy(camera.position).sub(controls.target);
     controls.target.lerp(marker.getWorldPosition(markerWorld), 0.1);
     camera.position.copy(controls.target).add(offset);
+    if (phase === 'running') lastMove = performance.now();
   }
   controls.update();
   uploadDirty();
+  const now = performance.now();
+  const moving = interacting || now - lastMove < LOD_IDLE_MS;
+  // A frame time only counts while the view keeps moving (the first after a pause includes it).
+  const frameMs = moving && now - lastFrame < 1000 ? now - lastFrame : 0;
+  lastFrame = now;
+  const drawn = cloudLod.frame(pointCount, moving, frameMs);
+  if (container.dataset.drawn !== String(drawn)) container.dataset.drawn = String(drawn);
   renderer.render(scene, camera);
 });
 

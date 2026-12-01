@@ -60,6 +60,7 @@ jobs:
           node web/report_check.mjs
           node web/sensor_presets_check.js
           node web/osm_tiles_check.mjs
+          node web/lod_check.mjs
           node web/bag_formats_check.js "${RUNNER_TEMP}/bags"
           node web/rosbag2_reader_check.js "${RUNNER_TEMP}/bags/test_velodyne" --iterate \
             --expect-status ready_with_warnings --expect-sensor velodyne >/dev/null

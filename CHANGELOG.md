@@ -4,6 +4,12 @@
 
 ### Added
 
+- Browser app: large maps stay smooth to move around. While the view is dragged, zoomed or
+  follows the sensor, every s-th point is drawn (an index buffer, extended as points arrive), with a
+  point budget that follows the frame time (lower on slow frames, higher on fast ones, 250k at
+  least); all points are drawn again once the view stops (`docs/demo/lod.js`,
+  `web/lod_check.mjs`). On a 2.8 M-point PCD under software WebGL, dragging went from 1.3 to 8.8
+  frames per second.
 - Docs and browser app: *Recording a Good Bag* (`docs/recording-guide.md`, Japanese
   `recording-guide-ja.md`). It covers:
   - storage;
