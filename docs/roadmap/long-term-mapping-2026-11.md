@@ -3174,3 +3174,23 @@ in the store. Two sessions (2012-02-12, 2012-02-19) stay at 2-3 m whatever the f
 anchored, but at least part of them was placed metres off, which a profile fitted by small
 point-to-plane steps cannot pull back. The halfway profile is a consistent small gain, not the
 10% the rule asked for; it is not adopted on this result.
+
+### Finding distorted stretches without ground truth (preregistered 2026-12-01, before the run)
+
+The two hold-out sessions that stayed 2-3 m off (2012-02-12, 2012-02-19) were anchored correctly:
+fitted to the ground truth on their own, their error barely falls (3.00 m and 1.97 m), and the
+rotation left over after E's transform is about 0.5°. Their own trajectories bend within the run,
+by up to 8.5 m in the middle of 2012-02-12 and 5.3 m at the end of 2012-02-19, while the store is
+matched only once, at the anchor (exploratory, from the second hold-out run). A robot has no ground
+truth, so before correcting such stretches it has to find them. The question: does how well a
+stretch of a session overlaps the store's points tell where it is distorted?
+
+- **Run:** `lifelong/accuracy/drift_detect.py` on the five hold-out sessions of the second run,
+  as committed. Each is cut into windows of 30 submaps; a window's score is the fraction of its
+  points (0.2 m voxels) within 0.3 m of store E's twenty sessions' points, with no ground truth.
+  A window is distorted when the mean horizontal error of its submaps after E's store-to-truth
+  transform exceeds 1.0 m. Windows with fewer than 10 submaps with truth or 500 points are left out.
+- **Rule:** the overlap **finds** distorted stretches when (a) at least 5 windows are distorted
+  and (b) the AUC of (1 - score) for distorted against the rest is at least 0.80. Anything else
+  does not hold. Reported too, as context: recall and false alarms when flagging below 0.5.
+  The ground truth of these stretches was read in the second run; their window scores were not.
