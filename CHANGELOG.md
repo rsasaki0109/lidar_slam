@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Security
+
+- pip package: the `gsplat` extra (images for `python -m lidarslam colmap`) now needs Pillow 13 or
+  newer, which fixes the open advisories against older Pillow releases. Pillow 13 needs Python
+  3.11+, so on Python 3.10 the extra installs nothing and `colmap` says so. The wheel tests use the
+  same requirement.
+- Release workflow: `pypa/gh-action-pypi-publish` v1.12.4 → v1.14.3 (GHSA-5xjx-3w67-w9x9: a
+  revoked CA in the Sigstore chain used by Trusted Publishing and PyPI attestations).
+
 ### Added
 
 - pip package (`lidarslam-map --engine core`, `lidarslam.odometry.run`): the browser app's run
