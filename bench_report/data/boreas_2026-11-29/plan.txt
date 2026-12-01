@@ -89,3 +89,16 @@ Record
     The Sun drive's share is the measure's floor (dark surfaces, glass, far edges), not precipitation. On the snowfall
     drive the share is highest on the long north-south leg and the last stretch east (to ~60 %), lowest in the
     northern loop. Not used for any decision: phase A proposed no candidate, so no snow filter is screened.
+
+Phase B (preregistered 2026-12-01, before any byte of these drives other than their key listing is read): does
+phase A's reading hold on the second drive of each weather?
+  Drives: the holdout above, boreas-2020-12-01-13-26 (Snowing), boreas-2021-07-20-17-33 (Rain), boreas-2021-06-17-17-52
+  (Sun). Same harness, configuration and scores as phase A (p11_boreas_run.sh, G22 + rig keys, frontend only, one run
+  each; reference fetched after each run).
+  Reading (fixed now, as in phase A): a weather effect is named if the Snowing or Rain drive's KITTI translational
+  error is above 1.25 x this Sun drive's; otherwise "no weather effect visible on the second drive each". With phase
+  A, "no effect on two drives each" is the strongest statement this design allows (speed, traffic and season still
+  differ between drives). Reported besides: ATE, rotational KITTI, Sim(3) scale, mean speed, the dark share above
+  the road (p11_boreas_snow_route.py) and wall time.
+  Cost to the holdout: G22's scores on these drives become known; a later weather candidate can still be judged
+  against G22 there (its own tuning never sees them), and this is stated in any such rule.
