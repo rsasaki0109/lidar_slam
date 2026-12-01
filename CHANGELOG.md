@@ -13,6 +13,14 @@
 
 ### Added
 
+- Browser app: the result report as PDF, for phones. **Save the report as PDF** writes the same
+  report (`report.js` `reportContent`, now shared with the HTML page) as A4 pages drawn on a canvas
+  with the device's fonts, so Japanese needs no embedded font, stored as JPEG in a PDF written
+  without a library (`docs/demo/report_pdf.js`); the OpenStreetMap link stays a link. A PDF opens
+  in any mail, chat or file app, where an `.html` attachment often does not. The HTML report now
+  fits a phone screen (long setting names wrap; issue close-ups no wider than the screen).
+  `web/report_pdf_check.mjs` checks the layout in both languages and the PDF structure; a real run
+  gives a 2–3 page PDF that pypdf and pdftoppm read, with the link annotation.
 - pip package (`lidarslam-map --engine core`, `lidarslam.odometry.run`): the browser app's run
   report (`lidarslam/run_report.py`, the rules of `docs/demo/run_diagnostics.js`, written as
   `<run>_run_report.json` and printed), Ouster extrinsics from `/ouster/metadata` when the

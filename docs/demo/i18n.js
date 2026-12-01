@@ -197,6 +197,7 @@ const UI = {
   guide_link: { en: 'How to record a good bag ↗', ja: 'よい bag の録り方 ↗' },
   guide_more: { en: 'How to avoid this when recording ↗', ja: '記録のときに防ぐには ↗' },
   rep_save: { en: 'Save a report to share (HTML)', ja: '共有用のレポートを保存（HTML）' },
+  rep_save_pdf: { en: 'Save the report as PDF (opens on any phone)', ja: 'レポートを PDF で保存（スマホでもそのまま開けます）' },
   rep_title: { en: 'LiDAR map report', ja: 'LiDAR 地図レポート' },
   rep_created: { en: 'Made with lidar_slam in the browser on {date}.', ja: '{date} にブラウザ版 lidar_slam で作成。' },
   rep_summary: { en: 'Summary', ja: '概要' },

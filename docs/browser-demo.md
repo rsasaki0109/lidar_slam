@@ -90,6 +90,11 @@ install, and holds:
 - the GNSS origin with a link to OpenStreetMap;
 - what the Autoware export holds.
 
+To show it on a phone, use **Save the report as PDF**: the same report as an A4
+PDF, which opens in any mail, chat or file app (an `.html` attachment often
+does not). The pages are drawn with the device's fonts (Japanese included) and
+the OpenStreetMap link can be tapped. The HTML page also fits a phone screen.
+
 ## Lanes for Autoware
 
 When the Autoware map format is chosen, a **Lanes** panel sets the
