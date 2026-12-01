@@ -102,3 +102,20 @@ phase A's reading hold on the second drive of each weather?
   the road (p11_boreas_snow_route.py) and wall time.
   Cost to the holdout: G22's scores on these drives become known; a later weather candidate can still be judged
   against G22 there (its own tuning never sees them), and this is stated in any such rule.
+  Result 2026-12-01 (one run each, G22 + rig keys, frontend only; runs/<seq>/G22/score.json in the work tree):
+                 drive                     ATE      KITTI t   KITTI r          Sim(3) scale  mean speed  path
+      Snowing  boreas-2020-12-01-13-26   10.28 m   0.367 %   0.125 deg/100m   0.99967       29.8 km/h   7953 m
+      Rain     boreas-2021-07-20-17-33    7.30 m   0.510 %   0.157 deg/100m   0.99979       24.5 km/h   7666 m
+      Sun      boreas-2021-06-17-17-52    7.30 m   0.507 %   0.158 deg/100m   1.00005       23.2 km/h   7959 m
+    Coverage 1.000 on all three. Wall time 35 / 41 / 46 min, peak RSS 1.30-1.36 GB; this includes streaming the scans
+    from the bucket, so it says nothing about real-time margin.
+  Reading (as fixed above): Snowing 0.367 % = 0.72 x Sun, Rain 0.510 % = 1.01 x Sun; neither is above 1.25 x.
+    "No weather effect visible on the second drive each." With phase A (0.58 x, 0.87 x): no effect on two drives each.
+    Still not a claim that weather helps: speed, traffic and season differ between drives.
+  Dark share above the road (p11_boreas_snow_route.py, every 25th scan; snow_route/*.csv, figures/snow_route_phaseB.png),
+    median (95th percentile) [share of sampled scans above 20 %]:
+      phase B  Snowing 9.1 % (25.3 %) [11 %], Rain 7.2 % (24.1 %) [11 %], Sun 5.8 % (19.2 %) [4 %]
+      phase A  Snowing 28.6 % (59.0 %) [73 %], Rain 10.1 % (29.3 %) [26 %], Sun 4.3 % (19.8 %) [5 %]
+    So the second "Snowing" drive had little falling snow in the LiDAR (close to the Sun floor), much less than the
+    phase A snowfall drive. Phase B therefore tests heavy snowfall only weakly; the heavy-snowfall evidence is still
+    the one phase A drive. Boreas's weather tag is per drive and does not say how hard it snowed.
