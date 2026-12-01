@@ -147,6 +147,8 @@
   .lanes input[type=number] { width: 100%; box-sizing: border-box; background: var(--surface-2); color: inherit; font: inherit;
     border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 11px; }
   .lanes input[type=range] { width: 100%; accent-color: #f472b6; }
+  .guide-link { display: inline-block; font-size: 12px; color: var(--muted); margin: 4px 0 8px; }
+  a.guide { display: inline-block; margin-top: 3px; font-size: 12px; color: var(--muted); }
   .geo-note { font-size: 12px; margin: 2px 0 10px; }
   .sensor-why { font-size: 11px; color: var(--faint); font-weight: 400; min-height: 1em; }
   .hero .hint a { color: var(--muted); }
@@ -234,6 +236,7 @@
           <input type="file" id="bag-dir" webkitdirectory hidden><button id="bag-pick-dir" data-i18n="pick_dir">Choose folder…</button>
         </div>
         <div id="map-info" class="file-name" hidden></div>
+        <a id="guide-link" class="guide-link" target="_blank" rel="noopener" data-i18n="guide_link">How to record a good bag ↗</a>
         <label class="switch"><input type="checkbox" id="bag-auto" checked> <span data-i18n="auto_start">Make the map right after the check passes</span></label>
       </div>
     </section>
@@ -638,6 +641,7 @@ function applyLanguage(lang) {
   renderQuality();
   renderReport();
   renderMapInfo();
+  $('guide-link').href = guideUrl();
   if (phase === 'done') updateLanes();
   try { localStorage.setItem('lidarslam-demo-lang', language()); } catch (e) { /* private mode */ }
 }
@@ -947,6 +951,25 @@ function showDoctor(m) {
 }
 let autoStarted = false;
 
+// The recording guide (docs/recording-guide*.md, next to the app on the docs site) and the section
+// each doctor finding and run report issue points to.
+const GUIDE_SECTIONS = {
+  pointcloud_topic_missing: 'topics', imu_topic_missing: 'topics', messages_unreadable: 'topics',
+  pointcloud_xyz_fields: 'per-point-time', pointcloud_timestamp_field_missing: 'per-point-time',
+  imu_rate: 'imu', lidar_rate: 'topics', timestamp_order: 'clocks', lidar_imu_time_offset: 'clocks',
+  lidar_imu_frames: 'extrinsics', gnss_no_fix: 'gnss',
+  gap: 'before', jump: 'moving', weak_geometry: 'moving', dropped: 'topics',
+};
+const guideUrl = (section = '') => `../${language() === 'ja' ? 'recording-guide-ja' : 'recording-guide'}.html${section ? `#${section}` : ''}`;
+function guideAnchor(code) {
+  if (!GUIDE_SECTIONS[code]) return null;
+  const a = Object.assign(document.createElement('a'), {
+    className: 'guide', href: guideUrl(GUIDE_SECTIONS[code]), target: '_blank', rel: 'noopener', textContent: t('guide_more'),
+  });
+  a.onclick = (e) => e.stopPropagation();
+  return a;
+}
+
 // The doctor's findings in plain words in the current language; the technical text is folded.
 function renderDoctor() {
   const m = lastDoctor;
@@ -968,6 +991,8 @@ function renderDoctor() {
       next.className = 'next';
       next.textContent = plain.next;
       li.appendChild(next);
+      const guide = guideAnchor(f.code);
+      if (guide) li.append(document.createElement('br'), guide);
     }
     if (f.status !== 'pass') {
       const tech = document.createElement('details');
@@ -1140,6 +1165,8 @@ function renderReport() {
     next.className = 'next';
     next.textContent = t(`issue_${issue.kind}_next`);
     li.appendChild(next);
+    const guide = guideAnchor(issue.kind);
+    if (guide) li.append(document.createElement('br'), guide);
     li.title = t('report_show');
     li.onclick = () => focusFrame(issue.frame, reportMarkers.children[k]);
     return li;
