@@ -32,3 +32,17 @@ updated. If not: G25a stays the opt-in forest profile and G stays G22.
 Record
   Each step is appended here before it is run.
   2026-12-01, criterion 1 (LS, 8 missions): /home/user/g25a_gt.sh ls ...; rows in grandtour_g25a.csv.
+    Result (ATE without reference spikes, m; grandtour_g25a.csv, duplicate rows from a re-printed tail removed):
+                G22t     G25at    ratio
+      heap-1    0.0458   0.0459   1.002
+      arc-3     0.0275   0.0309   1.124  (+3.4 mm)
+      arc-4     0.0208   0.0167   0.803
+      arc-6     0.0174   0.0155   0.891
+      con-1     0.0817   0.0853   1.044  (+3.6 mm)
+      eig-2     0.0386   0.0353   0.915
+      snow-3    0.0259   0.0255   0.985
+      spx-1     0.0438   0.0379   0.865
+      mean      0.03769  0.03663  0.972
+    The mean passes; arc-3 is worse by more than 10 % and more than 2 mm at once. Criterion 1 fails: G25a is not
+    adopted as G. Criteria 2-4 were not run. G stays G22; G25a stays the opt-in forest profile.
+    Reported: G25a lowers the ATE on 5 of 8 LS missions (to -20 %); wall time +0 to +39 %; peak RSS within 5 %.
