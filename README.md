@@ -107,6 +107,14 @@ python -m lidarslam backend /path/to/backend_input \
 
 `lidarslam-map` is the same product command as the ROS 2 install (`run`, `start`, `view`, `sessions`, `report`, ...). Its map engine is chosen by `--engine auto`, the default: ROS 2 when the `ros2` command is found, else the pip package (`--engine core`). With the core engine the maps of an RKO-LIO profile are byte-identical to the ROS 2 offline path, and `--join-map` / `merge --place-recognition` run the multi-session join from the package. With a graph parameter file that sets `use_gnss` (e.g. `--lidarslam-param lidarslam_rtk_gnss.yaml`) the core engine anchors the map to the bag's RTK GNSS (RTK-SLAM Stadtgarten: 0.100 / 0.067 m absolute, the same as the ROS 2 `--bag-gnss` benchmark path). A Velodyne packet bag (VelodyneScan + Imu) maps with the RKO-LIO profile on the packets when you pass `--engine core` (with ROS 2 found, `auto` keeps the ROS 2 profiles); pass the bag's extrinsics as for any RKO-LIO bag. The classic GNSS and packet profiles still need ROS 2.
 
+Like the browser app, the pip package also:
+- writes a run report (`<run>_run_report.json`, also printed). It lists gaps in the data, sudden
+  jumps of the position, and stretches where the scans could not tell how far the sensor moved,
+  such as a corridor or open field (`lidarslam/run_report.py`);
+- takes an Ouster bag's extrinsics from its own `/ouster/metadata` when the parameter file gives
+  neither extrinsic (`lidarslam/ouster.py`);
+- reads Livox `livox_ros_driver2/msg/CustomMsg` clouds, with their per-point `offset_time`.
+
 `backend` runs `graph_slam_offline_runner` without ROS 2 on a backend input (the frontend's odometry and deskewed clouds, `/rko_lio/odometry` and `/rko_lio/frame`): it reads the `graph_based_slam` section of the parameter files, takes `-p name:=value` overrides like ROS 2, and writes the same files as the ROS 2 runner, byte for byte on the MapsHD checks. Registration plugins loaded through pluginlib still need ROS 2; the built-in NDT, GICP and SMALL_GICP do not.
 
 ## Use your own bag

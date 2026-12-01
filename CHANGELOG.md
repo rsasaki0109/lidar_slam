@@ -4,6 +4,13 @@
 
 ### Added
 
+- pip package (`lidarslam-map --engine core`, `lidarslam.odometry.run`): the browser app's run
+  report (`lidarslam/run_report.py`, the rules of `docs/demo/run_diagnostics.js`, written as
+  `<run>_run_report.json` and printed), Ouster extrinsics from `/ouster/metadata` when the
+  parameters give none (`lidarslam/ouster.py`), and Livox `CustomMsg` input (`lidarslam/io.py`).
+  `lidarslam_core/test/test_python_browser_parity.py` checks the rules, both metadata layouts, a
+  synthetic Ouster log mapping from its metadata alone (without it the run refuses for lack of
+  extrinsics) and a Livox `CustomMsg` log.
 - Browser app: large maps stay smooth to move around. While the view is dragged, zoomed or
   follows the sensor, every s-th point is drawn (an index buffer, extended as points arrive), with a
   point budget that follows the frame time (lower on slow frames, higher on fast ones, 250k at
