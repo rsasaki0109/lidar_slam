@@ -15,6 +15,12 @@
   The app links to it from the data step, and from each doctor finding and run-report issue to
   the matching section, in the page's language. `web/guide_check.py` keeps the linked sections
   present in both pages.
+- Browser app: a result report to share. *Save a report to share (HTML)* writes one self-contained
+  page (inline styles, images as data URLs, no scripts) in the page's language
+  (`docs/demo/report.js`). It holds the map from above with the path, the quality check, the run
+  report with a top-view close-up of each place, the LiDAR model and settings, the GNSS origin
+  with an OpenStreetMap link, and the Autoware lanes. `web/report_check.mjs` checks both
+  languages, escaping of bag text and that only data-URL images get in.
 - Browser app: Ouster bags map without typing extrinsics. When a bag has the ouster-ros metadata
   topic (`/ouster/metadata`, the sensor's factory calibration), the doctor reads
   `lidar_to_sensor_transform` / `imu_to_sensor_transform` (both metadata layouts) and the page

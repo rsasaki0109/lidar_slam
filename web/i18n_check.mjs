@@ -11,9 +11,11 @@ const root = new URL('../docs/demo/', import.meta.url);
 const html = readFileSync(new URL('index.html', root), 'utf8');
 const doctor = readFileSync(new URL('bag_doctor.js', root), 'utf8');
 const presets = readFileSync(new URL('sensor_presets.js', root), 'utf8');
+const report = readFileSync(new URL('report.js', root), 'utf8');
 const keys = new Set([
   ...[...html.matchAll(/data-i18n(?:-html)?="([\w-]+)"/g)].map((m) => m[1]),
   ...[...html.matchAll(/\bt\('([\w]+)'/g)].map((m) => m[1]),
+  ...[...report.matchAll(/\bt\('([\w]+)'/g)].map((m) => m[1]),
   ...[...html.matchAll(/label: '([\w]+)'/g)].map((m) => m[1]),
   'status_ready', 'status_ready_with_warnings', 'status_action_required',
   'fmt_pcd', 'fmt_ply', 'fmt_las', 'fmt_autoware', 'fmt_tum',
