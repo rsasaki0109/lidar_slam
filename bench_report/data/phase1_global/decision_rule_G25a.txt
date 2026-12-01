@@ -31,3 +31,4 @@ updated. If not: G25a stays the opt-in forest profile and G stays G22.
 
 Record
   Each step is appended here before it is run.
+  2026-12-01, criterion 1 (LS, 8 missions): /home/user/g25a_gt.sh ls ...; rows in grandtour_g25a.csv.
