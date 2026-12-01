@@ -58,6 +58,7 @@ jobs:
           node web/i18n_check.mjs
           python3 web/guide_check.py
           node web/report_check.mjs
+          node web/report_pdf_check.mjs
           node web/sensor_presets_check.js
           node web/osm_tiles_check.mjs
           node web/lod_check.mjs

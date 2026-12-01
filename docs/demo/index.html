@@ -325,6 +325,7 @@
       <div class="row"><button id="export-save" class="primary wide" data-i18n="download">Download</button></div>
       <div id="export-note" class="muted" style="font-size:12px"></div>
       <div class="row" style="margin-top:8px"><button id="report-save" class="wide" data-i18n="rep_save">Save a report to share (HTML)</button></div>
+      <div class="row" style="margin-top:6px"><button id="report-pdf" class="wide" data-i18n="rep_save_pdf">Save the report as PDF (opens on any phone)</button></div>
       <div class="quality">
         <div class="row" style="align-items:center"><button id="quality-run" data-i18n="quality_run">Check map quality</button>
           <span id="quality-badge" class="badge" hidden></span></div>
@@ -369,7 +370,8 @@ import { alignToGnss, lanelet2Lines, lanelet2Osm, projectorInfoYaml, transformPo
 import { tilesForBounds } from './osm_tiles.js';
 import { isMapUpload, openMapFiles } from './map_import.js';
 import { LOD_IDLE_MS, PointLod } from './lod.js';
-import { buildReportHtml } from './report.js';
+import { buildReportHtml, reportContent } from './report.js';
+import { reportPdf } from './report_pdf.js';
 
 const MAX_POINTS = 3_000_000;
 const MAX_POSES = 40000;
@@ -1287,14 +1289,27 @@ function reportData() {
     issues, overview, origin: g && g.valid ? g.origin : null, autoware,
   };
 }
-$('report-save').onclick = () => {
-  const html = buildReportHtml(reportData(), t, language());
-  const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
-  const a = Object.assign(document.createElement('a'), { href: url, download: 'lidarslam_report.html' });
+function downloadBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+$('report-save').onclick = () => {
+  downloadBlob(new Blob([buildReportHtml(reportData(), t, language())], { type: 'text/html' }), 'lidarslam_report.html');
+};
+// The same report as a PDF, which opens in any mail, chat or file app on a phone.
+$('report-pdf').onclick = async () => {
+  const button = $('report-pdf');
+  button.disabled = true;
+  try {
+    const pdf = await reportPdf(reportContent(reportData(), t, language()));
+    downloadBlob(new Blob([pdf], { type: 'application/pdf' }), 'lidarslam_report.pdf');
+  } finally {
+    button.disabled = false;
+  }
 };
 
 // ------------------------------------------------------------------------------ map quality ---

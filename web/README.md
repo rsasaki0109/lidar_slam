@@ -28,6 +28,7 @@ holds what it is built from:
 | `make_map_files.py`, `map_import_check.mjs` | saved maps the page opens (`docs/demo/map_import.js`): PCD ascii / binary / binary_compressed (LZF), PLY ascii / binary LE / BE, LAS 1.2 / 1.4, TUM, an Autoware map zip, and the page's own exports, read back exactly |
 | `ouster_check.js` | an Ouster bag maps with the extrinsics read from its `/ouster/metadata` (and fails without them) |
 | `guide_check.py` | every recording-guide section the app links to exists in both `docs/recording-guide*.md` |
+| `report_pdf_check.mjs` | the report as PDF (`docs/demo/report_pdf.js`): layout in both languages (word / character wrapping, no line starting with 、。）, pages numbered, inside the margins), the OpenStreetMap link annotation, a valid PDF xref |
 | `report_check.mjs` | the shareable result report (`docs/demo/report.js`): all sections in both languages, bag text escaped, data-URL images only, no scripts |
 | `sensor_presets_check.js` | the sensor presets equal their `lidarslam/param/rko_lio_*.yaml` files; the sensor guess |
 | `i18n_check.mjs` | every label and doctor finding of the page has English and Japanese text (`docs/demo/i18n.js`) |
