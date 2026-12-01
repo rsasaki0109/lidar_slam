@@ -194,6 +194,8 @@ const UI = {
   lanes_show: { en: 'Show the lanes on the map', ja: '車線を地図に表示' },
   lanes_summary: { en: 'A {m} m lane in {n} lanelets.', ja: '長さ {m} m の車線、{n} 区間。' },
   lanes_none: { en: 'The chosen stretch is too short for a lane.', ja: '選んだ区間が短すぎて車線を作れません。' },
+  guide_link: { en: 'How to record a good bag ↗', ja: 'よい bag の録り方 ↗' },
+  guide_more: { en: 'How to avoid this when recording ↗', ja: '記録のときに防ぐには ↗' },
   rep_save: { en: 'Save a report to share (HTML)', ja: '共有用のレポートを保存（HTML）' },
   rep_title: { en: 'LiDAR map report', ja: 'LiDAR 地図レポート' },
   rep_created: { en: 'Made with lidar_slam in the browser on {date}.', ja: '{date} にブラウザ版 lidar_slam で作成。' },
