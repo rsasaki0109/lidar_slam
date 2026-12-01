@@ -41,3 +41,21 @@ Reading (fixed now, as phases A and B): a snowfall effect is named if a snow dri
   above 1.25 x the clear control's; otherwise "no snowfall effect visible on heavy-snowfall drive(s)". Reported
   besides: ATE, rotational KITTI, Sim(3) scale, mean speed, the dark share, coverage and wall time. Not a claim about
   the cause either way (speed, traffic and the snow on the ground differ between drives).
+
+Record
+  2026-12-01, adapter check (boreas-2025-09-22-13-16, files 2000-2299, G22t): ATE 0.025 m over 76 m, Sim(3) scale
+    0.9992, coverage 1.000. Passes.
+  2026-12-01, step 1 (p11_boreas_dark_share.py, every 50th file; dark_share_selection.csv). Median (95th percentile)
+    [share of sampled scans above 20 %]:
+      boreas-2024-12-03-10-24   6.9 % (25.2 %) [13 %]      boreas-2025-02-15-16-58   8.7 % (27.1 %) [15 %]
+      boreas-2024-12-03-12-54   6.9 % (25.9 %) [13 %]      boreas-2025-02-15-17-19  11.8 % (31.2 %) [25 %]
+      boreas-2024-12-05-14-25  11.1 % (23.7 %) [15 %]      boreas-2025-02-21-14-51   6.9 % (20.5 %) [ 6 %]
+      boreas-2025-01-08-10-59   6.4 % (25.4 %) [ 9 %]      boreas-2025-02-22-11-32   5.2 % (22.5 %) [ 6 %]
+      boreas-2025-01-08-11-22   7.7 % (23.7 %) [13 %]      boreas-2025-02-22-12-26   6.7 % (19.4 %) [ 4 %]
+      boreas-2025-01-08-12-28   7.7 % (26.3 %) [ 9 %]
+    No drive reaches 20 % (highest 11.8 %; Boreas phase A's snowfall drive 28.6 %, its clear drive 4.3 %, phase B's
+    "Snowing" drive 9.1 %). By the rule fixed above, phase C stops here: Boreas-RT's Suburbs route has no
+    heavy-snowfall drive by this measure, and no odometry is run. boreas-2025-02-15-16-58, listed as Snowing on the
+    dataset's page (phase A plan), is at 8.7 %: light snowfall at most.
+  Where this leaves the snowfall question: G22 has one heavy-snowfall drive (boreas-2021-01-26-11-22, 0.58 x its
+    clear drive) and several light ones, all without an effect. More heavy snowfall needs another dataset.
