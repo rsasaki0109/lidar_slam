@@ -21,6 +21,9 @@ Rig (base_frame = the LiDAR, so the odometry is the LiDAR's pose, as applanix/li
   T_applanix_imu: rotation x_app = -y_imu, y_app = -x_imu, z_app = -z_imu (fitted on boreas-2021-01-26-11-22 from
   imu_raw.csv against the post-processed imu.csv: angular-velocity residual 7e-5 rad/s), no lever arm (none is
   documented). extrinsic_imu2base = T_lidar_applanix * T_applanix_imu, extrinsic_lidar2base = identity.
+--imu dmu (Boreas-RT): imu/dmu_imu.csv instead (Silicon Sensing DMU41 as recorded, 200 Hz, time in ns, wx, wy, wz
+  [rad/s], ax, ay, az [m/s^2] in the DMU frame), extrinsic from calib/T_applanix_dmu.txt (rotation and lever arm).
+  Boreas-RT's applanix/imu.csv feeds its reference and is not used (DATA_RT_REFERENCE.md).
 Writes OUT_DIR/odometry_tum.txt and odometry.csv (as python -m lidarslam odometry), summary.json.
 """
 import argparse
@@ -96,29 +99,43 @@ def main():
     ap.add_argument('--rig-yaml')
     ap.add_argument('--rig-only', action='store_true', help='write --rig-yaml and stop')
     ap.add_argument('--jobs', type=int, default=16)
+    ap.add_argument('--imu', choices=('applanix_raw', 'dmu'), default='applanix_raw')
     a = ap.parse_args()
     seq = a.sequence.strip('/')
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
 
     T_app_lidar = np.loadtxt(io.BytesIO(get(f'{seq}/calib/T_applanix_lidar.txt')))
-    T_app_imu = np.eye(4)
-    T_app_imu[:3, :3] = R_APP_IMU
+    if a.imu == 'dmu':
+        T_app_imu = np.loadtxt(io.BytesIO(get(f'{seq}/calib/T_applanix_dmu.txt')))
+    else:
+        T_app_imu = np.eye(4)
+        T_app_imu[:3, :3] = R_APP_IMU
     T_lidar_imu = np.linalg.inv(T_app_lidar) @ T_app_imu
     rig = {'imu': [*R_to_quat(T_lidar_imu[:3, :3]).tolist(), *T_lidar_imu[:3, 3].tolist()],
            'lidar': [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]}
     if a.rig_yaml:
         with open(a.rig_yaml, 'w') as f:
-            f.write(f'# Boreas rig keys (p11_boreas_stream.py, {seq}/calib/T_applanix_lidar.txt; base = the LiDAR)\n')
+            f.write(f'# Boreas rig keys (p11_boreas_stream.py --imu {a.imu}, {seq}/calib; base = the LiDAR)\n')
             f.write('/**:\n  ros__parameters:\n    base_frame: lidar\n    imu_acceleration_unit: mps2\n')
             for name in ('imu', 'lidar'):
                 f.write(f'    extrinsic_{name}2base_quat_xyzw_xyz: [{", ".join(repr(float(v)) for v in rig[name])}]\n')
     if a.rig_only:
         return
 
-    imu_raw = get(f'{seq}/applanix/imu_raw.csv')
-    imu = np.loadtxt(io.BytesIO(imu_raw), delimiter=',', skiprows=1, dtype=np.float64, ndmin=2)
-    imu_us = np.round(imu[:, 0] * 1e6).astype(np.int64)
+    if a.imu == 'dmu':
+        imu_raw = get(f'{seq}/imu/dmu_imu.csv')
+        d = np.loadtxt(io.BytesIO(imu_raw), delimiter=',', skiprows=1, dtype=np.float64, ndmin=2)
+        ns = np.loadtxt(io.BytesIO(imu_raw), delimiter=',', skiprows=1, usecols=0, dtype=np.int64, ndmin=1)
+        imu_us = ns // 1000
+        imu = np.empty_like(d)  # the applanix_raw column layout: t, wz, wy, wx, az, ay, ax
+        imu[:, 0] = imu_us * 1e-6
+        imu[:, 1:4] = d[:, 3:0:-1]
+        imu[:, 4:7] = d[:, 6:3:-1]
+    else:
+        imu_raw = get(f'{seq}/applanix/imu_raw.csv')
+        imu = np.loadtxt(io.BytesIO(imu_raw), delimiter=',', skiprows=1, dtype=np.float64, ndmin=2)
+        imu_us = np.round(imu[:, 0] * 1e6).astype(np.int64)
     order = np.argsort(imu_us, kind='stable')
     imu_us, imu = imu_us[order], imu[order]
 
