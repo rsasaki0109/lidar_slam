@@ -83,3 +83,9 @@ Record
       Same place, 100 scans each: Snowing (3250-3349) 36.2 %; Sun (1570-1669) 1.8 %, mostly moving vehicles on the
         road; Rain (2290-2389) 3.4 %.
     Whether this filter changes the odometry is not tested; it is a candidate only if a later preregistration takes it.
+  2026-12-01, falling snow along the route (illustration, nothing scored; p11_boreas_snow_route.py, every 25th scan;
+    route from lidar_poses.csv positions; snow_route/*.csv, figures/snow_route.png). Share of above-road returns at
+    2.5..30 m with zero intensity, median (95th percentile): Snowing 29 % (59 %), Rain 10 % (29 %), Sun 4 % (20 %).
+    The Sun drive's share is the measure's floor (dark surfaces, glass, far edges), not precipitation. On the snowfall
+    drive the share is highest on the long north-south leg and the last stretch east (to ~60 %), lowest in the
+    northern loop. Not used for any decision: phase A proposed no candidate, so no snow filter is screened.
