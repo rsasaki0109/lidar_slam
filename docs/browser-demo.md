@@ -102,6 +102,11 @@ With a `LocalCartesian` projector, the map can be shown on OpenStreetMap and
 its Autoware export keeps that origin; an opened `lanelet2_map.osm` is kept in
 the export.
 
+Large maps stay smooth to move around: while the view is dragged, zoomed or
+follows the sensor, it draws an even sample of the points (every few points,
+as many as the device draws at about 25 frames per second or more), and all of
+them again as soon as it stops (`docs/demo/lod.js`).
+
 ## Map quality
 
 After a run, **Check map quality** runs `graph_based_slam`'s map-quality
