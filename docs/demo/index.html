@@ -321,6 +321,7 @@
       </div>
       <div class="row"><button id="export-save" class="primary wide" data-i18n="download">Download</button></div>
       <div id="export-note" class="muted" style="font-size:12px"></div>
+      <div class="row" style="margin-top:8px"><button id="report-save" class="wide" data-i18n="rep_save">Save a report to share (HTML)</button></div>
       <div class="quality">
         <div class="row" style="align-items:center"><button id="quality-run" data-i18n="quality_run">Check map quality</button>
           <span id="quality-badge" class="badge" hidden></span></div>
@@ -365,6 +366,7 @@ import { alignToGnss, lanelet2Lines, lanelet2Osm, projectorInfoYaml, transformPo
 import { tilesForBounds } from './osm_tiles.js';
 import { isMapUpload, openMapFiles } from './map_import.js';
 import { LOD_IDLE_MS, PointLod } from './lod.js';
+import { buildReportHtml } from './report.js';
 
 const MAX_POINTS = 3_000_000;
 const MAX_POSES = 40000;
@@ -1173,6 +1175,100 @@ function focusFrame(frame, marker) {
     setTimeout(() => marker.scale.setScalar(1), 900);
   }
 }
+
+// --------------------------------------------------------------------------- result report ---
+// One HTML page to hand to someone else (report.js): the map from above, the quality check, the run
+// report with a close-up of each place, the sensor and settings, the GNSS origin, the Autoware
+// lanes. The images are rendered from above with the page's own renderer.
+function captureTop(cx, cy, cz, halfW, halfH, width = 1200) {
+  const height = Math.max(200, Math.round(width * halfH / halfW));
+  const ortho = new THREE.OrthographicCamera(-halfW, halfW, halfH, -halfH, 0.1, 10000);
+  ortho.up.set(0, 1, 0);
+  ortho.position.set(cx, cy, cz + 2000);
+  ortho.lookAt(cx, cy, cz);
+  const size = renderer.getSize(new THREE.Vector2());
+  const ratio = renderer.getPixelRatio();
+  // Height colours, as the report's caption says, and the run report's markers large enough to see.
+  const hidden = [grid, marker, qualityCloud].filter((o) => o && o.visible);
+  hidden.forEach((o) => { o.visible = false; });
+  const cloudShown = cloudPoints.visible;
+  cloudPoints.visible = true;
+  const markerScale = Math.max(1, halfW / 15);
+  reportMarkers.children.forEach((m) => m.scale.setScalar(markerScale));
+  const fog = scene.fog;
+  scene.fog = null;
+  renderer.setPixelRatio(1);
+  renderer.setSize(width, height, false);
+  cloudLod.all(pointCount); // the report shows every point, even if the view was moving
+  renderer.render(scene, ortho);
+  const url = renderer.domElement.toDataURL('image/jpeg', 0.85);
+  renderer.setPixelRatio(ratio);
+  renderer.setSize(size.x, size.y, false);
+  scene.fog = fog;
+  hidden.forEach((o) => { o.visible = true; });
+  cloudPoints.visible = cloudShown;
+  reportMarkers.children.forEach((m) => m.scale.setScalar(1));
+  return url;
+}
+function worldPoint(frame) {
+  world.updateMatrixWorld();
+  const f = Math.min(frame, poseCount - 1);
+  return new THREE.Vector3(trackPositions[f * 3], trackPositions[f * 3 + 1], trackPositions[f * 3 + 2]).applyMatrix4(world.matrixWorld);
+}
+function reportData() {
+  cloudGeometry.computeBoundingBox();
+  world.updateMatrixWorld();
+  let overview = null;
+  if (cloudGeometry.boundingBox && !cloudGeometry.boundingBox.isEmpty()) {
+    const box = cloudGeometry.boundingBox.clone().applyMatrix4(world.matrixWorld);
+    const c = box.getCenter(new THREE.Vector3());
+    const sz = box.getSize(new THREE.Vector3());
+    overview = captureTop(c.x, c.y, c.z, Math.max(sz.x, sz.y * 4 / 3) / 2 * 1.05, Math.max(sz.y, sz.x * 3 / 4) / 2 * 1.05);
+  }
+  const t0 = poseCount ? trackTimes[0] : 0;
+  const issues = (runIssues || []).slice(0, 8).map((issue) => {
+    const p = poseCount ? worldPoint(issue.frame) : null;
+    return {
+      text: t(`issue_${issue.kind}`, { t: (issue.start - t0).toFixed(1), s: (issue.end - issue.start).toFixed(1),
+        m: (issue.params.metres || 0).toFixed(1), deg: (issue.params.degrees || 0).toFixed(0), n: issue.params.count || 0 }),
+      next: t(`issue_${issue.kind}_next`),
+      image: p ? captureTop(p.x, p.y, p.z, 30, 22.5, 640) : null,
+    };
+  });
+  let settings = {};
+  try { settings = source === 'bag' && !loadedMap ? JSON.parse($('bag-params').value) : {}; } catch (e) { settings = {}; }
+  const sourceInfo = loadedMap ? { name: t('rep_opened_map', { n: loadedMap.files }) } :
+    source === 'demo' ? { name: t(DATASETS.find((d) => d.id === $('dataset').value).label) } :
+    lastDoctor ? { name: lastDoctor.name, topics: [settings.lidar_topic, settings.imu_topic].filter(Boolean).join(', ') } : null;
+  const g = georef();
+  let autoware = null;
+  if (poseCount > 1 && !keptLanelet()) {
+    const o = laneOptions();
+    autoware = { lanes: lanelet2Osm(trackPath(null), null, o).lanelets, width: o.laneWidth, speed: o.speedLimit };
+  }
+  return {
+    title: t('rep_title'),
+    created: new Date().toLocaleString(language() === 'ja' ? 'ja-JP' : 'en-US'),
+    source: sourceInfo,
+    sensor: source === 'bag' && !loadedMap ? $('bag-sensor').options[$('bag-sensor').selectedIndex].text : (loadedMap ? '–' : 'Livox MID-360'),
+    settings,
+    stats: {
+      scans: stats.scans, seconds: stats.time, distance, points: pointCount,
+      loops: stats.loops ? loopCount : null, drift: maxLoopCorrection,
+    },
+    quality: qualityReport ? { verdict: qualityVerdict(qualityReport), lines: [...$('quality-lines').querySelectorAll('li')].map((li) => li.textContent) } : null,
+    issues, overview, origin: g && g.valid ? g.origin : null, autoware,
+  };
+}
+$('report-save').onclick = () => {
+  const html = buildReportHtml(reportData(), t, language());
+  const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: 'lidarslam_report.html' });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+};
 
 // ------------------------------------------------------------------------------ map quality ---
 // graph_based_slam's map-quality metrics (map_quality_report, web/map_quality_web.cpp) on the map

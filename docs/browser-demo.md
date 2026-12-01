@@ -78,6 +78,18 @@ without it, a `Local` projector and the lanelets' `local_x`/`local_y`. Point
 Autoware's map loader at the unzipped folder. The tiling is
 the C++ one (`map_saver.hpp`), checked against it in `web-demo.yml`.
 
+## A report to share
+
+**Save a report to share (HTML)** writes one self-contained page for someone
+who was not there. It opens in any browser, with no scripts and nothing to
+install, and holds:
+- the map from above with the path;
+- the quality check (when it was run);
+- what may have gone wrong while mapping, with a close-up of each place;
+- the LiDAR model and the settings used;
+- the GNSS origin with a link to OpenStreetMap;
+- what the Autoware export holds.
+
 ## Lanes for Autoware
 
 When the Autoware map format is chosen, a **Lanes** panel sets the

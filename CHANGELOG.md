@@ -10,6 +10,12 @@
   least); all points are drawn again once the view stops (`docs/demo/lod.js`,
   `web/lod_check.mjs`). On a 2.8 M-point PCD under software WebGL, dragging went from 1.3 to 8.8
   frames per second.
+- Browser app: a result report to share. *Save a report to share (HTML)* writes one self-contained
+  page (inline styles, images as data URLs, no scripts) in the page's language
+  (`docs/demo/report.js`). It holds the map from above with the path, the quality check, the run
+  report with a top-view close-up of each place, the LiDAR model and settings, the GNSS origin
+  with an OpenStreetMap link, and the Autoware lanes. `web/report_check.mjs` checks both
+  languages, escaping of bag text and that only data-URL images get in.
 - Browser app: Ouster bags map without typing extrinsics. When a bag has the ouster-ros metadata
   topic (`/ouster/metadata`, the sensor's factory calibration), the doctor reads
   `lidar_to_sensor_transform` / `imu_to_sensor_transform` (both metadata layouts) and the page
