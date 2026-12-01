@@ -194,6 +194,8 @@ const UI = {
   lanes_show: { en: 'Show the lanes on the map', ja: '車線を地図に表示' },
   lanes_summary: { en: 'A {m} m lane in {n} lanelets.', ja: '長さ {m} m の車線、{n} 区間。' },
   lanes_none: { en: 'The chosen stretch is too short for a lane.', ja: '選んだ区間が短すぎて車線を作れません。' },
+  guide_link: { en: 'How to record a good bag ↗', ja: 'よい bag の録り方 ↗' },
+  guide_more: { en: 'How to avoid this when recording ↗', ja: '記録のときに防ぐには ↗' },
   opening_map: { en: 'Opening the map…', ja: '地図を開いています…' },
   map_opened: { en: 'Opened a map: {n} points from {files} file(s).', ja: '地図を開きました：{files} ファイル、{n} 点。' },
   map_thinned: { en: 'Every {k}th point is shown and used.', ja: '{k} 点に 1 点を表示・使用しています。' },

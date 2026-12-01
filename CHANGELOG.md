@@ -4,6 +4,17 @@
 
 ### Added
 
+- Docs and browser app: *Recording a Good Bag* (`docs/recording-guide.md`, Japanese
+  `recording-guide-ja.md`). It covers:
+  - storage;
+  - which topics to record for Livox MID-360, Ouster (with `/ouster/metadata`) and Velodyne,
+    with the record commands;
+  - per-point time, the IMU rate, LiDAR/IMU placement and clocks;
+  - how to move (start still, move smoothly, keep structure in view, come back to known places);
+  - GNSS.
+  The app links to it from the data step, and from each doctor finding and run-report issue to
+  the matching section, in the page's language. `web/guide_check.py` keeps the linked sections
+  present in both pages.
 - Browser app: Ouster bags map without typing extrinsics. When a bag has the ouster-ros metadata
   topic (`/ouster/metadata`, the sensor's factory calibration), the doctor reads
   `lidar_to_sensor_transform` / `imu_to_sensor_transform` (both metadata layouts) and the page
