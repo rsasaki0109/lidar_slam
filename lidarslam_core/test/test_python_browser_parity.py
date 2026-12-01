@@ -90,7 +90,8 @@ def _write_log(path: Path, kind: str) -> None:
         **get_types_from_msg('uint32 offset_time\nfloat32 x\nfloat32 y\nfloat32 z\nuint8 reflectivity\n'
                              'uint8 tag\nuint8 line\n', 'livox_ros_driver2/msg/CustomPoint'),
         **get_types_from_msg('std_msgs/Header header\nuint64 timebase\nuint32 point_num\nuint8 lidar_id\n'
-                             'uint8[3] rsvd\nlivox_ros_driver2/CustomPoint[] points\n', 'livox_ros_driver2/msg/CustomMsg'),
+                             'uint8[3] rsvd\nlivox_ros_driver2/CustomPoint[] points\n',
+                             'livox_ros_driver2/msg/CustomMsg'),
     })
     m = ts.types
     rng = np.random.default_rng(7)

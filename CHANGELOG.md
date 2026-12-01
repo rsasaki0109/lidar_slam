@@ -4,6 +4,13 @@
 
 ### Added
 
+- pip package (`lidarslam-map --engine core`, `lidarslam.odometry.run`): the browser app's run
+  report (`lidarslam/run_report.py`, the rules of `docs/demo/run_diagnostics.js`, written as
+  `<run>_run_report.json` and printed), Ouster extrinsics from `/ouster/metadata` when the
+  parameters give none (`lidarslam/ouster.py`), and Livox `CustomMsg` input (`lidarslam/io.py`).
+  `lidarslam_core/test/test_python_browser_parity.py` checks the rules, both metadata layouts, a
+  synthetic Ouster log mapping from its metadata alone (without it the run refuses for lack of
+  extrinsics) and a Livox `CustomMsg` log.
 - Browser app: a result report to share. *Save a report to share (HTML)* writes one self-contained
   page (inline styles, images as data URLs, no scripts) in the page's language
   (`docs/demo/report.js`). It holds the map from above with the path, the quality check, the run
