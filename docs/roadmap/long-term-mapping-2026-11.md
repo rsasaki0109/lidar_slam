@@ -3194,3 +3194,14 @@ stretch of a session overlaps the store's points tell where it is distorted?
   and (b) the AUC of (1 - score) for distorted against the rest is at least 0.80. Anything else
   does not hold. Reported too, as context: recall and false alarms when flagging below 0.5.
   The ground truth of these stretches was read in the second run; their window scores were not.
+
+**Result (2026-12-01): holds.** `lifelong/accuracy/drift_detect.json`. Of 52 windows, 10 are
+distorted ((a) holds) and the AUC is 0.895 ((b) holds). Flagging below 0.5 finds only 2 of the
+10 (no false alarms): the threshold set before the run was too low, as fine windows scored 0.81
+to 1.00. The overlap follows 2012-02-19's drift closely (0.89, 0.74, 0.58, 0.21, 0.24 as the
+error grows from 1.6 to 5.7 m) and the end of 2012-01-08 (0.90, 0.86 at 1.8 m). It misses most
+of the bulge in the middle of 2012-02-12: the window 8.5 m off still overlaps at 0.97. A shift
+along a street keeps the points on the store's surfaces, so the overlap cannot see it; and a fine
+window can score as low as 0.81 where the place has changed. The overlap is a usable
+ground-truth-free signal for drift across structure, not along it, and its threshold has to be
+set on other sessions before it is used.
