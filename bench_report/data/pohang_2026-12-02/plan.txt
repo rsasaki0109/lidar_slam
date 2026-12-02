@@ -50,3 +50,21 @@ Holdout (pohang04 daytime, pohang05 night), preregistered:
   On both sequences the odometry gives no pose after the blind time (estimate span 1317/2239 s and 1085/1994 s): it
   does not restart in port after the sea, as on pohang03. Recorded as a known limit of the driver.
   The height still wanders by 37..60 m over the scored part: horizontal use only.
+
+== Restart after the sea (2026-12-02) ==
+  Cause (pohang03, G22 + gravwin): at sea every scan fails ("Keypoints for ICP registration = N, too little", 6744
+  frames); back in port the pose has run on with the IMU and the local map is 15 min old, so the registration finds no
+  correspondences ("Number of correspondences are 0", 1598) and every later scan is dropped (re-anchored over the scan
+  gap, 910): the driver never comes back.
+  Development: gravwin_reset.yaml = gravwin + reset_on_registration_failure: true (rko_lio: a failed registration
+    starts a new local map at the current pose), md5 f30accd5cb4794d6a73228c33d361f57.
+    before the sea: ate2d 4.27 m, drift2d 0.402 % (G22 + gravwin: 4.27 m, 0.402 %; no change)
+    after the sea (p14_pohang_score.py --after-blind --settle 30; the first 60-s window back above 1000 points, plus
+    30 s): poses for 98.1 % of the scans (G22 + gravwin: 0 %), ate2d 0.96 m, drift2d 4.73 % (100-m segments only: the
+    part is 126 m long); speeds match the reference to 0.05 m/s from 2410 s on.
+    79 local resets, all during the sea and the sparse first scans after it.
+  Holdout check (pohang04, pohang05), preregistered: run G22 + gravwin_reset (p14_pohang_score.py md5 1a933f127a4a9283c97b6dece1e86156). Pass iff on BOTH:
+    (1) before the sea, ate2d and drift2d within 1.02 x those of the G22 + gravwin holdout runs (no harm);
+    (2) after the sea (--after-blind --settle 30), poses for >= 90 % of the scans;
+    (3) after the sea, drift2d <= 5 % (a loose bound: development has one 126-m part).
+    Pass: reset_on_registration_failure joins the boat profile. Fail: the restart stays a known limit.

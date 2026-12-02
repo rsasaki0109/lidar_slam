@@ -17,6 +17,10 @@ Matching: each RTK fix to the estimate interpolated at its time (fixes outside t
 --frames: only the fixes before the LiDAR goes blind (at sea the scans hold 0..400 points once the boat's own returns
   are dropped): the first 60-s window, in 10-s steps from the start, whose scans average < 1000 points (frame_stats.csv
   of the run, i.e. after the self box). Decided by the LiDAR alone.
+--after-blind (with --frames): the part after the sea instead: from the first 60-s window after the blind time that
+  averages >= 1000 points again to the last scan, aligned on its own (a reset may jump the position);
+  after_blind_pose_coverage = share of those scans with an estimated pose within 0.2 s. --settle S starts it S seconds
+  later (the first scans after the sea are sparse and may reset the local map again).
 """
 import argparse
 import io
@@ -58,6 +62,9 @@ def main():
     ap.add_argument('--json')
     ap.add_argument('--gps-cache', help='a local navigation/gps.txt instead of fetching it')
     ap.add_argument('--frames', help='frame_stats.csv of the run: score only up to the first LiDAR-blind minute')
+    ap.add_argument('--settle', type=float, default=0.0, help='with --after-blind: drop this many seconds after the LiDAR sees again')
+    ap.add_argument('--after-blind', action='store_true',
+                    help='with --frames: score the part after the LiDAR sees again instead (see the docstring)')
     a = ap.parse_args()
     if a.gps_cache:
         text = open(a.gps_cache).read()
@@ -87,14 +94,42 @@ def main():
             if f[m, 1].mean() < 1000:
                 blind_s = float(s0)
                 break
-        if blind_s is not None:
+        regain_s = None
+        if blind_s is not None:  # the first 60-s window after it averaging >= 1000 points again
+            for s0 in np.arange(blind_s, tf[-1] - 60, 10.0):
+                m = (tf >= s0) & (tf < s0 + 60)
+                if f[m, 1].mean() >= 1000:
+                    regain_s = float(s0)
+                    break
+        if a.after_blind:
+            if regain_s is None:
+                sys.exit('no LiDAR-blind part followed by a seeing part')
+            span = (t >= regain_s + a.settle) & (t <= tf[-1])
+            dense = tf >= regain_s + a.settle
+            has = np.zeros(dense.sum(), bool)
+            if len(e):
+                k = np.searchsorted(e[:, 0], tf[dense])
+                near = np.minimum(np.abs(e[np.clip(k, 0, len(e) - 1), 0] - tf[dense]),
+                                  np.abs(e[np.clip(k - 1, 0, len(e) - 1), 0] - tf[dense]))
+                has = near < 0.2
+            after_cov = float(has.mean()) if len(has) else 0.0
+            span &= (t >= e[0, 0]) & (t <= e[-1, 0])
+        elif blind_s is not None:
             span &= t < blind_s
     t, ref = t[span], ref[span]
     est = np.stack([np.interp(t, e[:, 0], ant[:, i]) for i in (0, 1)], 1)
     R, tt = fit2d(est, ref)
     err = est @ R.T + tt - ref
     dist = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(ref, axis=0), axis=1))])
-    out = {'est': a.est, 'seq': a.seq, 'blind_from_s': None if blind_s is None else blind_s - e[0, 0], 'fixes_used': int(len(t)), 'path_m': float(dist[-1]),
+    if len(t) < 10:
+        out = {'est': a.est, 'seq': a.seq, 'after_blind': a.after_blind, 'fixes_used': int(len(t)),
+               'after_blind_pose_coverage': after_cov if a.after_blind else None}
+        print(json.dumps(out, indent=1))
+        if a.json:
+            open(a.json, 'w').write(json.dumps(out, indent=1) + '\n')
+        return
+    out = {'est': a.est, 'seq': a.seq, 'blind_from_s': None if blind_s is None else blind_s - e[0, 0], 'fixes_used': int(len(t)),
+           'after_blind': a.after_blind, 'settle_s': a.settle, 'after_blind_pose_coverage': after_cov if a.after_blind else None, 'path_m': float(dist[-1]),
            'coverage': float((e[-1, 0] - e[0, 0]) / (t[-1] - t[0] + 1e-9)) if len(t) > 1 else 0.0,
            'ate2d_m': float(np.sqrt((err ** 2).sum(1).mean())), 'ate2d_max_m': float(np.linalg.norm(err, axis=1).max())}
     allp = []
