@@ -3327,3 +3327,17 @@ that analogy, before the run; no gate growth.
   (b) median horizontal RMSE at least 10% below the baseline's; (c) no session's horizontal RMSE
   rises by more than 0.10 m. Anything else does not hold. Context: accepted factors, and the
   comparison against `--track-store` alone.
+
+**Result (2026-12-02): does not hold, on (a), (b) and (c).** `lifelong/accuracy/holdout_confirm.json`
+and `holdout_confirm_vs_track.json`. Only two of the five were committed: the height check
+(`--max-height-drift`, 1.5 m) refused 2012-01-08, 2012-02-04 and 2012-02-12, whose tracked
+submaps differed in height from the store by 1.86 m, 2.28 m and 1.78 m at the 95th percentile
+(the tilt and height-profile corrections are off with tracking). The two committed got worse:
+2012-02-19 from 2.339 m to 3.623 m (82 factors) and 2013-04-05 from 0.610 m to 2.250 m (51).
+Two agreeing corrections in a row are not enough evidence here: consecutive keyframes of one
+place register to the same stored keyframes and can repeat the same wrong correction.
+
+Four ways of correcting a session's drift against the store have now failed on these hold-out
+sessions: a 3D profile fitted at the commit (halfway: −8.8%, short of −10%), store tracking as
+shipped (+27%), with a widened gate (+240%) and with confirmed far corrections (two of five
+committed). None is adopted; all stay off by default.
