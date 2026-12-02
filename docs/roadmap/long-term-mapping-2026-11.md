@@ -3484,7 +3484,7 @@ fixing before, and testing on, sessions not used here.
 
 ### Store tracking with an overlap gate, on new stretches (preregistered 2026-12-02, before the runs)
 
-`live --track-overlap-gate F` (with `--track-store`; experimental, off by default) keeps the
+`live --track-overlap-gate F` (with `--track-store`; experimental, off by default; removed after the result below) keeps the
 0.20 m / 2° gate and also accepts a match up to 2 m from its prediction (yaw still within 2°)
 when at least the fraction F of its window's points (0.2 m voxels), at the registered pose, lie
 within 0.3 m of the stored keyframe windows whose submaps are within 30 m
@@ -3505,3 +3505,23 @@ for `fresh_windows.json`; `second_passes.json`). Four sessions have one of at le
   committed in both B and O; (b) their median horizontal RMSE in O is at least 10% below B's;
   (c) no session's horizontal RMSE rises by more than 0.10 m from B to O. Anything else does not
   hold; the result is reported whatever it is and changes no default.
+
+**Result (2026-12-02): does not hold — the overlap gate makes the error about five times larger.**
+All four sessions are anchored and committed in B, T and O, so (a) is met. Horizontal RMSE
+(`second_O_vs_B.json`, `second_T_vs_B.json`):
+
+| Session | B | T (`--track-store`) | O (`+ --track-overlap-gate 0.997`) | O tracking observations |
+|---|---|---|---|---|
+| 2012-01-08 | 0.432 m | 0.714 m | 2.212 m | 97 |
+| 2012-02-04 | 0.528 m | 1.075 m | 2.366 m | 51 |
+| 2012-02-12 | 0.424 m | 0.338 m | 4.294 m | 71 |
+| 2012-02-19 | 0.449 m | 0.434 m | 1.609 m | 99 |
+| median | 0.441 m | 0.574 m (+30%) | 2.289 m (+419%) | |
+
+(b) fails (+419%, not −10%) and (c) fails in every session (largest rise 3.87 m). Plain
+`--track-store` also does not help on these stretches (+30%, largest rise 0.55 m), as on the
+hold-out ones. The exploratory finding — far matches that lie on the stored windows are mostly
+closer to the truth — does not carry over to accepting them as observations: on new stretches the
+accepted far matches pull the session far off. Why is not diagnosed here. The
+`--track-overlap-gate` option is removed again (its code stays in commit 69870d7d); no default
+changes. Baseline anchoring alone (B) stays at 0.42–0.53 m on these stretches.
