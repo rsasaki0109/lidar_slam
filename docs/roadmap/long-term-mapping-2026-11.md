@@ -3248,3 +3248,24 @@ two accepted matches, every later match is refused and the graph has nothing to 
 (exploratory; that it is the gate and not the registration that refuses them is not yet
 measured). The tracked poses also lose the tilt and height-profile corrections, and the vertical
 RMSE rose in four of the five sessions.
+
+#### Why store tracking lets go (diagnostic, 2026-12-02)
+
+Every tracking match after the anchor, logged by outcome on the five hold-out sessions
+(`lifelong/accuracy/track_diag/`; same runs, the accepted counts equal the result above less the
+anchor):
+
+| session | accepted | refused by the 0.20 m / 2° gate | registration failed | gate offsets p10 / p50 / p90 |
+|---|---|---|---|---|
+| 2012-01-08 | 56 | 97 | 125 | 0.24 / 0.39 / 0.98 m |
+| 2012-02-04 | 66 | 200 | 118 | 0.30 / 0.62 / 1.55 m |
+| 2012-02-12 | 7 | 155 | 133 | 0.35 / 0.55 / 1.79 m |
+| 2012-02-19 | 29 | 101 | 178 | 0.35 / 0.55 / 1.81 m |
+| 2013-04-05 | 72 | 83 | 78 | 0.22 / 0.35 / 0.53 m |
+
+Both refuse, in turn. On 2012-02-19 the last match is accepted at submap 50; from submap 60 to
+about 210 the registration still succeeds but lands a median 0.55 m from the prediction and the
+gate refuses it, while the drift grows; from submap 240 on, with the drift at 3-5 m, every
+registration fails. The gate lets go first, while the store could still have pulled the session
+back. Most refused offsets lie between 0.3 and 2 m. Whether those refused matches are right
+(closer to the truth than the prediction) is not measured here.
