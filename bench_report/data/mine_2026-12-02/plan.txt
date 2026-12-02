@@ -46,3 +46,19 @@ Holdout (03), preregistered:
     ATE(G22). Otherwise the docs say nothing beyond the numbers. Nothing changes in G22 (the global default) either way;
     that is the maintainer's decision.
   Reported in any case: all numbers of both runs, and a figure of the holdout map coloured by distance to the reference.
+
+== Holdout result (03_80m_other_sensor, 2026-12-02) ==
+  5613 scans each; reference path 62 m (the loop of the circular area, figure).
+  config  map mean  median   p95   within5cm  within10cm   ref scans kept   ATE (invalid)  ATE max  RPE 2 m
+  G22      0.186    0.113   0.940    0.28       0.46       843/1123 (75 %)     0.329        1.076    3.47 %
+  G22t     0.165    0.082   1.199    0.36       0.55       892/1123 (79 %)     0.279        1.026    2.53 %
+  Validity: the two reference trajectories agree to 10.5 mm RMS (<= 2 cm: passes), but neither run keeps >= 80 % of
+    its reference scans, so by the rule ATE/RPE are NOT valid for 03 and only the map numbers count (listed above for
+    the record only; they point the same way).
+  Rule: map mean(G22t) 0.165 <= map mean(G22) 0.186; the ATE part does not apply (invalid) -> G22t (the existing
+    tactical-gyro rig keys) is recommended for a tactical-IMU robot underground. G22 unchanged.
+  Note: the holdout is far worse than development (map median 8-11 cm against 2-4 cm; p95 about 1 m). The rejected
+    reference scans and the large distances sit at the junction and side drifts (figure), where the estimate has
+    drifted by tens of cm over the 62 m without loop closure (the odometry alone is scored).
+  Figure: figures/mine_holdout_plan.png (bench_report/scripts/p13_mine_fig.py): reference cloud slice 0.3..1.8 m above
+    its floor, and both maps coloured by distance to it.
