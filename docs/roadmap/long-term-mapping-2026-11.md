@@ -3362,3 +3362,14 @@ set on other sessions first.
   Anything else does not hold. Reported as context: recall and false alarms on the hold-out
   windows. The hold-out windows' scores were seen in the overlap check (their threshold was not
   set on them); E's leave-one-out scores have not been computed.
+
+**Result (2026-12-02): does not hold, on (c).** `lifelong/accuracy/exclusion_check.json`. Store E
+has 25 distorted windows of 244 ((a) holds) and the threshold came out at a score of 0.976
+(Youden's J 0.75). On the hold-out sessions, leaving out the windows below it lowered the pooled
+horizontal RMSE from 1.886 m to 0.793 m (−58%, (b) holds) but kept only 59% of the submaps
+((c) fails): it found 9 of the 10 distorted windows and also flagged 13 of the 42 fine ones
+(31%). Most false alarms score 0.81-0.97, where the place differs from the stored sessions
+(the start and end of 2012-02-12, 2012-02-04 and 2012-02-19) rather than the session drifting,
+and E's own sessions, compared with nineteen others that cover the same places, score higher
+than a new session does. The overlap separates drift from change only where the drift is large
+(2012-02-19 from submap 210: 0.74 to 0.21).
