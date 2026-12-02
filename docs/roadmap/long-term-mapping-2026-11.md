@@ -3373,3 +3373,8 @@ horizontal RMSE from 1.886 m to 0.793 m (−58%, (b) holds) but kept only 59% of
 and E's own sessions, compared with nineteen others that cover the same places, score higher
 than a new session does. The overlap separates drift from change only where the drift is large
 (2012-02-19 from submap 210: 0.74 to 0.21).
+
+The two experimental tracking options tried above, `--track-gate-growth` and
+`--track-confirm-far`, were removed again before merging, as neither is adopted; their code is in
+commits 778ee71e and 8d88c22d of the `claude/lifelong-reanchor` branch. The runs above can be
+repeated by restoring them into an overlay.

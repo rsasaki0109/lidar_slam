@@ -137,14 +137,6 @@ def main(argv: list[str] | None = None) -> int:
                               'session runs (experimental)')
     live.add_argument('--track-store', action='store_true',
                       help='after startup, try experimental loop factors against the stored map')
-    live.add_argument('--track-gate-growth', type=float, default=0.0, metavar='M_PER_M',
-                      help='with --track-store, widen the 0.20 m match gate by this many '
-                           'metres per metre of odometry since the last accepted match, up to 2 m '
-                           '(experimental; default 0)')
-    live.add_argument('--track-confirm-far', action='store_true',
-                      help='with --track-store, also accept a match up to 2 m from its prediction '
-                           'when the next registered match asks for the same correction '
-                           '(experimental)')
     live.add_argument('--track-shared-surfaces', action='store_true',
                       help='track against shared surfaces in two or more stored sessions')
     live.add_argument('--detect-changes', action='store_true',
@@ -305,9 +297,7 @@ def main(argv: list[str] | None = None) -> int:
                 detect_changes=args.detect_changes, filter_new_points=args.filter_new_points,
                 start_near_first_submap=args.start_near_first_submap,
                 refine_visibility=args.refine_visibility, max_height_drift=args.max_height_drift,
-                correct_tilt=args.correct_tilt, height_profile=args.height_profile,
-                track_gate_growth=args.track_gate_growth,
-                track_confirm_far=args.track_confirm_far)
+                correct_tilt=args.correct_tilt, height_profile=args.height_profile)
 
         if args.map_server:
             if not args.store:
