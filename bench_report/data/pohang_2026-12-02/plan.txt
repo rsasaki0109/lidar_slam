@@ -81,3 +81,12 @@ Holdout (pohang04 daytime, pohang05 night), preregistered:
   (speeds 0.5..2 m/s against 2..4.6 m/s). On pohang03 the sea part was shorter and the boat slower after it.
   A fix would re-level roll and pitch from the accelerometer window at a reset (a change in rko_lio). 03, 04 and 05
   have all been seen now; pohang02 (daytime, "unstable GPS", RTK-fixed fixes only) is the one left unseen to check it.
+
+== Re-level at a reset (development, 2026-12-02) ==
+  rko_lio 43803b7 (branch claude/intelligent-meitner-6b5xje): relevel_on_reset (default off). A body-frame window of the
+  bias-corrected accelerometer (gravity_window_sec) is kept whether or not scans register; at a local reset
+  (reset_on_registration_failure) the pose the new map starts from gets the roll/pitch that window implies (yaw kept).
+  With the option off the trajectory is byte-identical (pohang03 120-s slice, G22 without the self box).
+  Development runs: gravwin_reset_relevel.yaml on pohang03, 04, 05 (all three have been seen).
+  Unseen check left: pohang01 (night; RTK fixed 10338 of 11728 fixes, 88 %). pohang02 has no RTK fix at all
+  (quality 1 only), so it cannot be scored.
