@@ -95,3 +95,34 @@ Holdout (03), preregistered:
   walking profile's fixed information cannot pull against the odometry window); no change made. A fix (loop-edge
   information from the registration's own covariance, or a heavier constant) would need a development set with loops
   underground, which this dataset does not have.
+
+== Attitude (tilt) drift: diagnosis and a second preregistration (2026-12-02) ==
+  Re-tuning the loop-edge weights was set aside: they were fixed over 10 sequences (loop_constant/decision.txt), and a
+  heavier loop edge (400) worsened the garage by up to 11 %.
+  Diagnosis of the 1 m height error on 03:
+    - the odometry's height error fits a constant frame tilt plus a 1 %/m drift (residual 3.8 cm RMS); the alignment
+      of the maps to the reference needs a 5.4 deg tilt (G22t on 03) against 1.3 deg on 01;
+    - not the IMU-LiDAR rotation: the software-tool calibration (003_With_software_tools.txt, 5.5 deg from the bag's
+      /tf_static) read either way makes 01 worse (frame tilt 4.2 / 3.9 deg, height error 0.32 / 0.59 m vs 0.36 m);
+    - not the initialization (initial tilt 0.65 deg on 03);
+    - the attitude drifts while driving: in 20 s windows, the angle between the accelerometer's mean gravity and the
+      estimate's world down grows to 6.8 deg on 03 (0.2 deg in the first window) and to 1.9 deg on 01
+      (p13_mine_tilt.py). This is the degeneracy guide's "slow pitch/roll drift" row; its fix is gravity_window_alignment.
+  Development (01 only):
+    config                 map mean  median  within5cm   ATE    RPE 2m  frame tilt  height err end  tilt err mean/max
+    G22                     0.054    0.036    0.63     0.104   2.91 %    1.10        0.372 m        1.23 / 2.41 deg
+    G22 + gravwin           0.052    0.035    0.64     0.105   3.04 %    0.84        0.267 m        0.98 / 1.87 deg
+    G22t                    0.040    0.024    0.77     0.069   2.29 %    1.32        0.358 m        1.05 / 1.86 deg
+    G22t + gravwin          0.037    0.021    0.80     0.069   2.23 %    0.96        0.290 m        0.41 / 0.63 deg
+    gravwin = variants/gravwin.yaml (gravity_window_alignment: true, default window 20 s and gain 0.05; md5 88ad3ce1329318fffa804c03eef5eb0b).
+    Nothing else tried.
+  Check on 03 (preregistered; NOT a blind holdout: G22t's numbers on 03 have been seen and the diagnosis was made on
+    it; only G22t + gravwin is new): run G22t + gravwin (TAC=1, variants/gravwin.yaml), score as G22t.
+    Pass iff BOTH, against G22t on 03:
+      (a) |height error at the end| (odometry height change minus the reference's, last reference scan) <= 0.5 x G22t's
+          (0.997 m), and
+      (b) map mean <= G22t's (0.165 m).
+    Reported, not deciding: the accelerometer tilt error (the signal the method itself uses), frame tilt, ATE if valid.
+    If it passes: G22t + gravwin is written up as the opt-in profile for slow ground robots with a tactical IMU
+    underground (the guide already scopes gravwin to presets: it worsened HILTI exp07 handheld). G22 unchanged.
+    If it fails: recorded as a known limit.
