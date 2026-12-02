@@ -3011,3 +3011,197 @@ significant and count 0 (counting every displacement recovers some of it). Moves
 1.00 m, four to nine times it, are 5-16% short. So the volumes can be read, to about 15%, for
 changes several times the run's level of detection, and they are low for changes near it. The
 method is left as it is.
+
+### Does the store's accuracy hold as sessions are added? (preregistered 2026-11-30, before the run)
+
+The store's height consistency (0.11 m) has been measured, not how far the sessions are apart
+horizontally, nor whether that grows as sessions are added. `lifelong/accuracy/misalignment.py`
+measures it without ground truth: for each session k of store E (1 .. 19), the tile-wise ICP of
+`lidarslam.displacement.realign` (30 m tiles) fitted from k onto (i) session 0000, the first map,
+and (ii) sessions 0000 .. k-1, the store k was committed to. The translation each tile needs, at
+its centre, is k's misalignment there, horizontal and vertical.
+
+- **Rule:** the store's accuracy **degrades** as sessions are added when, against the first map,
+  the median horizontal misalignment of the last five sessions (0015-0019) is more than 1.5 times
+  that of the first five (0001-0005) and more than 0.05 m above it. Otherwise it holds. Either
+  way, the per-session numbers against both references are reported, and they set the baseline
+  for any correction.
+
+**Result (2026-11-30): holds by the rule, but the measure is in doubt.**
+`lifelong/accuracy/misalignment.jsonl`.
+
+- By the rule it does not degrade: against the first map, the median horizontal misalignment is
+  0.303 m for 0001-0005 and 0.379 m for 0015-0019 (1.25 times, 0.08 m more).
+- The numbers are large and do not behave like misalignment. Against the first map, the
+  sessions' median horizontal misalignment is 0.17-1.00 m (median 0.37 m), vertical 0.06-0.52 m
+  (median 0.11 m), rotation 0.2-2.4°. Against the store each session was committed to, they are
+  not smaller but larger (horizontal median 0.43 m, rotation 0.68°), although that is what the
+  session was aligned to. The 30 m tiles' surfaces may not fix the transform in every direction
+  (a street of parallel walls leaves the translation along it free), and the ICP's translation
+  then wanders; this was not examined. The vertical numbers (median 0.08-0.11 m) agree with the
+  height consistency (0.11 m).
+
+So the check cannot tell how accurate the store is horizontally. A measure that only counts
+directions the surfaces fix (displacements along the normals, as in M3C2), or the ground truth,
+is needed before any correction is judged.
+
+### Store accuracy against ground truth (preregistered 2026-11-30, before the ground truth is read)
+
+With the user's go-ahead, the NCLT ground truth is read for this check (until now it was used
+only to choose stretches of data). `lifelong/accuracy/store_ape.py`: every session's committed
+submaps in the store frame, as the export places them after the height corrections, stamped from
+the session's own optimized trajectory; the ground truth of that date interpolated at the stamps;
+one rigid transform (no scale) from the store frame to the ground truth fitted to all twenty
+sessions together, since the store is one map; each session's error after it (RMSE 3D,
+horizontal, vertical), and, as context, after fitting the session on its own.
+
+- **Rule:** the store's accuracy **degrades** as sessions are added when the median horizontal
+  RMSE of 0015-0019 is more than 1.5 times that of 0001-0005 and more than 0.10 m above it.
+  Otherwise it holds. The per-session numbers are reported whatever the result, and set the
+  baseline for any correction.
+
+**Result (2026-11-30): holds, narrowly.** `lifelong/accuracy/store_ape.json`. All 7,191 committed
+submaps of the twenty sessions were stamped and had ground truth.
+
+- The median horizontal RMSE is 0.491 m for 0001-0005 and 0.706 m for 0015-0019: 1.44 times and
+  0.21 m more. The rule needed more than 1.5 times, so it holds, but the later sessions are worse.
+- Over all twenty sessions, after the one store-to-truth transform: RMSE 3D median 0.61 m,
+  horizontal median 0.54 m (0.37-1.49 m), vertical median 0.30 m (0.22-0.46 m). The worst are
+  2012-03-31 (1.49 m horizontal, the session whose height drifted most), 2012-12-01 (1.03 m) and
+  2012-11-16 (0.95 m).
+- Fitting each session on its own leaves a median of 0.50 m (0.33-0.95 m): most of the error is
+  inside each session, the shape of its own trajectory, not where the store placed it. Where the
+  two differ most, the placement adds to it: 2012-03-31 0.85 -> 1.49 m, 2012-05-26 0.33 -> 0.57 m,
+  2012-11-16 0.71 -> 0.95 m.
+
+How much of the shape error is the ground truth's own (NCLT's is built from RTK GPS and LiDAR
+scan matching) was not examined. So the store does not lose accuracy quickly, but the map is good
+to about half a metre horizontally and a third of a metre vertically against the ground truth, and
+the error is mostly each session's own trajectory; aligning a session better to the store at
+commit could only remove the part between the per-session and the store fit.
+
+### A 3D translation profile at commit, against ground truth (preregistered 2026-11-30, before the run)
+
+Most of the error is inside each session. The height profile already bends a session in height
+along its path; `lifelong/accuracy/profile3d_eval.py` tries the same in 3D: a translation every 30
+submaps along the session, fitted from the session's surface points to the surfaces of the
+sessions committed before it (point-to-plane, translation only, Huber 0.03 m, minimum norm along
+directions the surfaces do not fix), linear between knots. It is applied offline to store E's
+committed placement in the chain's order (each session against the corrected ones before it),
+without running the sessions again, and scored with `store_ape.py` against the same ground truth.
+The store's first session is not moved, so the store can only become as accurate as its shape.
+
+- **Rule:** the 3D profile **improves** the store when both hold: (a) the median horizontal RMSE
+  of sessions 0001-0019 falls by at least 15% from `store_ape.json` (0.5364 m over all twenty;
+  the baseline is recomputed over 0001-0019); (b) no session's horizontal RMSE rises by more than
+  0.10 m. Anything else does not hold, and the result is reported whatever it is, with the
+  vertical and 3D RMSE and each session's shifts.
+
+**Result (2026-11-30): does not hold, on (b).** `lifelong/accuracy/profile3d.json`,
+`profile3d_ape.json`.
+
+- (a) holds: the median horizontal RMSE of 0001-0019 falls from 0.573 m to 0.449 m (-21.5%). The
+  3D median falls from 0.616 to 0.540 m; the vertical is unchanged (0.299 -> 0.300 m).
+- (b) fails: 2012-11-04 rises by 0.131 m (0.493 -> 0.625 m). Four more rise by less than 0.10 m
+  (2012-02-18, 2012-08-20, 2012-09-28, 2012-10-28; 0.02-0.04 m), and 2012-03-31 is still the
+  worst (1.49 -> 1.30 m).
+- The largest gains are the sessions the store had placed worst: 2012-02-02 0.65 -> 0.39 m,
+  2012-05-26 0.57 -> 0.37 m, 2012-11-16 0.95 -> 0.75 m, 2012-12-01 1.03 -> 0.78 m. The shifts'
+  median per session is 0.19-0.74 m.
+
+So bending a session onto the store pays off where the store placed it badly, and costs a few
+centimetres to a decimetre where it was already placed well, since the store's own error is then
+copied into it. Nothing was tuned after the run.
+
+### Shrunk 3D profile on hold-out sessions (preregistered 2026-11-30, before the run)
+
+The full 3D profile copies the store's own error into sessions it had placed well. Moving a
+session only halfway onto the store (a factor of 0.5) is the choice that minimizes the error if
+the store's and the session's errors are independent and alike, and was fixed on that ground, not
+on the results above. Since store E's ground truth has now been used, the check runs on NCLT
+sessions outside its chain whose ground truth has not been read: 2012-02-04, 2012-02-12,
+2012-02-19, 2012-04-29, 2013-01-10 and 2013-04-05 (their `_gatein` logs).
+
+- **Run:** `lifelong/accuracy/holdout_run.sh` appends each, live with the shipped defaults and
+  `--relocalize-anywhere --detect-changes`, to its own copy of store E;
+  `lifelong/accuracy/holdout_profile_eval.py` fits its 3D profile against E's twenty sessions and
+  scores its committed submaps moved by 0, 0.5 and 1 times the profile, after the store-to-truth
+  transform fitted on E as committed (the same for every factor).
+- **Rule:** the halfway profile **improves** the hold-out sessions when all hold: (a) at least 4 of
+  the 6 are committed; (b) their median horizontal RMSE with the factor 0.5 is at least 10% below
+  that with 0; (c) no session's horizontal RMSE rises by more than 0.10 m from 0 to 0.5. Anything
+  else does not hold, and the result is reported whatever it is, with the factor 1.
+
+**Result (2026-11-30): void.** `lifelong/accuracy/holdout_profile_void.json`. None of the six
+hold-out sessions anchored: all six were committed in their own frames, without a store
+transform, so their errors came out at about 400 m and say nothing about the profile. The
+`_gatein` logs record the gate area of the earlier Scan Context check, which store E does not
+cover; this was not checked before the run. The rule meant anchored sessions (the scoring did not
+check it). The ground truth of those six dates was read for this run, over those logs' stretches.
+A hold-out check needs sessions that overlap store E, such as the stretches the removal audit
+converted from NCLT's archives (`fresh_windows.json`), which have to be downloaded again.
+
+### Shrunk 3D profile on hold-out sessions, second run (preregistered 2026-11-30, before the run)
+
+The same check on sessions that overlap store E: the stretches the removal audit used
+(`fresh_windows.json`: 2012-01-08, 2012-02-04, 2012-02-12, 2012-02-19 and 2013-04-05, 5-9 minutes
+each), converted again from NCLT's archives (`lifelong/accuracy/holdout_run2.sh`). The ground
+truth of four of those dates was read in the void run, over other stretches (the gate area). A
+session committed without a store transform (never anchored) is now not scored.
+
+- **Rule:** as before, the halfway profile **improves** the hold-out sessions when all hold:
+  (a) at least 4 of the 5 are anchored and committed; (b) their median horizontal RMSE with the
+  factor 0.5 is at least 10% below that with 0; (c) no session's horizontal RMSE rises by more
+  than 0.10 m from 0 to 0.5. Anything else does not hold, and the result is reported whatever it
+  is, with the factor 1.
+
+**Result (2026-11-30): does not hold, on (b).** `lifelong/accuracy/holdout_profile2.json`. All
+five were anchored and committed ((a) holds) and no session got worse by more than 0.10 m ((c)
+holds: the largest rise is 0.021 m, 2012-02-12). The median horizontal RMSE fell from 0.838 m
+with no profile to 0.764 m with the halfway one, an 8.8% drop, short of the 10% asked for.
+
+| session | none (m) | halfway (m) | full (m) |
+|---|---|---|---|
+| 2012-01-08 | 0.838 | 0.764 | 0.807 |
+| 2012-02-04 | 0.586 | 0.544 | 0.701 |
+| 2012-02-12 | 3.307 | 3.328 | 3.369 |
+| 2012-02-19 | 2.339 | 2.205 | 2.101 |
+| 2013-04-05 | 0.610 | 0.576 | 0.610 |
+
+The halfway profile lowered the error of four sessions of five and was never worse than the full
+one by more than 0.10 m; the full profile raised 2012-02-04 by 0.116 m, as it raised 2012-11-04
+in the store. Two sessions (2012-02-12, 2012-02-19) stay at 2-3 m whatever the factor: they
+anchored, but at least part of them was placed metres off, which a profile fitted by small
+point-to-plane steps cannot pull back. The halfway profile is a consistent small gain, not the
+10% the rule asked for; it is not adopted on this result.
+
+### Finding distorted stretches without ground truth (preregistered 2026-12-01, before the run)
+
+The two hold-out sessions that stayed 2-3 m off (2012-02-12, 2012-02-19) were anchored correctly:
+fitted to the ground truth on their own, their error barely falls (3.00 m and 1.97 m), and the
+rotation left over after E's transform is about 0.5°. Their own trajectories bend within the run,
+by up to 8.5 m in the middle of 2012-02-12 and 5.3 m at the end of 2012-02-19, while the store is
+matched only once, at the anchor (exploratory, from the second hold-out run). A robot has no ground
+truth, so before correcting such stretches it has to find them. The question: does how well a
+stretch of a session overlaps the store's points tell where it is distorted?
+
+- **Run:** `lifelong/accuracy/drift_detect.py` on the five hold-out sessions of the second run,
+  as committed. Each is cut into windows of 30 submaps; a window's score is the fraction of its
+  points (0.2 m voxels) within 0.3 m of store E's twenty sessions' points, with no ground truth.
+  A window is distorted when the mean horizontal error of its submaps after E's store-to-truth
+  transform exceeds 1.0 m. Windows with fewer than 10 submaps with truth or 500 points are left out.
+- **Rule:** the overlap **finds** distorted stretches when (a) at least 5 windows are distorted
+  and (b) the AUC of (1 - score) for distorted against the rest is at least 0.80. Anything else
+  does not hold. Reported too, as context: recall and false alarms when flagging below 0.5.
+  The ground truth of these stretches was read in the second run; their window scores were not.
+
+**Result (2026-12-01): holds.** `lifelong/accuracy/drift_detect.json`. Of 52 windows, 10 are
+distorted ((a) holds) and the AUC is 0.895 ((b) holds). Flagging below 0.5 finds only 2 of the
+10 (no false alarms): the threshold set before the run was too low, as fine windows scored 0.81
+to 1.00. The overlap follows 2012-02-19's drift closely (0.89, 0.74, 0.58, 0.21, 0.24 as the
+error grows from 1.6 to 5.7 m) and the end of 2012-01-08 (0.90, 0.86 at 1.8 m). It misses most
+of the bulge in the middle of 2012-02-12: the window 8.5 m off still overlaps at 0.97. A shift
+along a street keeps the points on the store's surfaces, so the overlap cannot see it; and a fine
+window can score as low as 0.81 where the place has changed. The overlap is a usable
+ground-truth-free signal for drift across structure, not along it, and its threshold has to be
+set on other sessions before it is used.
