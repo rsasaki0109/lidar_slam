@@ -14,6 +14,9 @@ Matching: each RTK fix to the estimate interpolated at its time (fixes outside t
                    first 10 m to the reference's), / segment length; as KITTI's translation error, in the plane
   drift2d_<L>m_pct the same for one length
   path_m, fixes_used, coverage (estimate span / reference span)
+--frames: only the fixes before the LiDAR goes blind (at sea the scans hold 0..400 points once the boat's own returns
+  are dropped): the first 60-s window, in 10-s steps from the start, whose scans average < 1000 points (frame_stats.csv
+  of the run, i.e. after the self box). Decided by the LiDAR alone.
 """
 import argparse
 import io
@@ -54,6 +57,7 @@ def main():
     ap.add_argument('seq')
     ap.add_argument('--json')
     ap.add_argument('--gps-cache', help='a local navigation/gps.txt instead of fetching it')
+    ap.add_argument('--frames', help='frame_stats.csv of the run: score only up to the first LiDAR-blind minute')
     a = ap.parse_args()
     if a.gps_cache:
         text = open(a.gps_cache).read()
@@ -74,12 +78,23 @@ def main():
     t_lg = (np.linalg.inv(T_al) @ np.append(ex['gps']['translation'], 1.0))[:3]
     ant = e[:, 1:4] + Rotation.from_quat(e[:, 4:8]).apply(t_lg)
     span = (t >= e[0, 0]) & (t <= e[-1, 0])
+    blind_s = None
+    if a.frames:  # the LiDAR alone decides: the first 60-s window (from the start, 10-s steps) averaging < 1000 points
+        f = np.loadtxt(a.frames, delimiter=',', skiprows=1, ndmin=2)
+        tf = f[:, 0] * 1e-6
+        for s0 in np.arange(tf[0], tf[-1] - 60, 10.0):
+            m = (tf >= s0) & (tf < s0 + 60)
+            if f[m, 1].mean() < 1000:
+                blind_s = float(s0)
+                break
+        if blind_s is not None:
+            span &= t < blind_s
     t, ref = t[span], ref[span]
     est = np.stack([np.interp(t, e[:, 0], ant[:, i]) for i in (0, 1)], 1)
     R, tt = fit2d(est, ref)
     err = est @ R.T + tt - ref
     dist = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(ref, axis=0), axis=1))])
-    out = {'est': a.est, 'seq': a.seq, 'fixes_used': int(len(t)), 'path_m': float(dist[-1]),
+    out = {'est': a.est, 'seq': a.seq, 'blind_from_s': None if blind_s is None else blind_s - e[0, 0], 'fixes_used': int(len(t)), 'path_m': float(dist[-1]),
            'coverage': float((e[-1, 0] - e[0, 0]) / (t[-1] - t[0] + 1e-9)) if len(t) > 1 else 0.0,
            'ate2d_m': float(np.sqrt((err ** 2).sum(1).mean())), 'ate2d_max_m': float(np.linalg.norm(err, axis=1).max())}
     allp = []

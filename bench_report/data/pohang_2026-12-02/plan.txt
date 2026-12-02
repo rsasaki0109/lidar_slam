@@ -1,5 +1,5 @@
 Sea and canal: Pohang Canal Dataset (KAIST; registry.opendata.aws/pohang-canal-dataset, CC BY-NC 4.0: evaluation
-only, nothing redistributed). Started 2026-12-02. DEVELOPMENT IN PROGRESS; the holdout is not preregistered yet.
+only, nothing redistributed). Started 2026-12-02. Holdout preregistered 2026-12-02 (below), before pohang04/05 are run.
 
 Sequences: pohang03 DEVELOPMENT (daytime, 7.37 km, RTK fixed 96 %); pohang04 (daytime) and pohang05 (night) reserved
 as the holdout, not opened beyond their file listing. pohang00/01/02 have no or unstable RTK (paper, Table 1).
@@ -19,4 +19,21 @@ Development so far (pohang03):
       AHRS attitude changes < 0.01 rad); the registration does not hold the tilt on water.
   AHRS clock vs LiDAR clock: the AHRS stamps lag by 0.055..0.070 s (cross-correlation with the Ouster gyro per axis);
     --imu-offset-s -0.065 as a rig correction (being tried).
-  Runs in progress: G22 + self box; G22 + self box + gravwin.yaml (gravity_window_alignment); the same + imu offset.
+
+Development results (pohang03, all with the self box; scored up to the LiDAR-blind time, 1490 s, 3.47 km of reference):
+  config                         ate2d     max      drift2d (100 m / 800 m)   height at the end of the scored part
+  G22                            355 m    733 m     23.0 %  (21.6 / 24.9)    +1864 m (attitude runaway)
+  G22 + gravwin                  4.27 m   9.37 m    0.40 %  (0.31 / 0.50)    -67 m
+  G22 + gravwin + imu -0.065 s   4.59 m   84.6 m    0.44 %  (0.43 / 0.52)    -103 m   (offset dropped)
+  (G22 without the self box, whole run: 809 m, 52.8 %.)
+  At sea (1490..2380 s on pohang03) the scans hold 0..400 points: LiDAR-blind. The odometry stops giving poses there and
+  does not start again when the scans are dense again back in port (2380 s on: 42 k points per scan): a robustness
+  limit of the driver, recorded, not addressed here; the score covers the part before the blind time.
+
+Holdout (pohang04 daytime, pohang05 night), preregistered:
+  Runs: G22 and G22 + gravwin (bench_report/data/pohang_2026-12-02/gravwin.yaml, gravity_window_alignment: true, md5
+    88ad3ce1329318fffa804c03eef5eb0b), both with the self box and rig_pohang_keys.yaml (md5 9e2b413308c0e2bf0bdeb4c1fef16655), no IMU offset; p14_pohang_run.sh (md5 d8d64848e7349a3d9b9e6fbe96cf6590),
+    p14_pohang_stream.py (md5 5b727a03854f7f63bccb7316283be757), p14_pohang_score.py --frames (md5 f6a8ed722203a13fa4044a070a62f023).
+  Rule: G22 + gravwin is written up as the opt-in profile for a boat (AHRS-grade IMU, no ground in view) iff on BOTH
+    sequences drift2d(G22 + gravwin) <= 0.5 x drift2d(G22) AND ate2d(G22 + gravwin) < ate2d(G22). G22 unchanged either way.
+  Reported in any case: all numbers, the blind time of each sequence, and whether the odometry restarts after the sea.
