@@ -3472,3 +3472,12 @@ registration would keep 431 of 481, 83% of them closer to the truth (median gain
 harmful. These numbers were found on the same sessions; a test of such an acceptance needs
 sessions not used here. In the live session the overlap would be against the stored keyframes it
 registers to, not store E's exported points, which has not been checked.
+
+Against the stored keyframe windows, which a live session holds (`match_features.py ... windows`,
+`match_features_windows.json`), the overlap at the registration still ranks the harmful matches
+(AUC 0.872 over all five, 0.864 without 2012-02-12), but every value is close to 1: the harmful
+ones have a median of 0.995 against 0.999 for the rest, as the windows are dense where the
+registration was fitted. Without 2012-02-12, accepting refused matches at 0.997 or above would
+keep 411 of 481, 82% closer to the truth (median gain 0.26 m), with 3 harmful; at 0.998, 370 with
+2. A threshold that close to 1 depends on the windows' density and the 0.3 m radius, so it needs
+fixing before, and testing on, sessions not used here.
