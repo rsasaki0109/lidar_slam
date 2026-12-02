@@ -3378,3 +3378,71 @@ The two experimental tracking options tried above, `--track-gate-growth` and
 `--track-confirm-far`, were removed again before merging, as neither is adopted; their code is in
 commits 778ee71e and 8d88c22d of the `claude/lifelong-reanchor` branch. The runs above can be
 repeated by restoring them into an overlay.
+
+### Where the hold-out sessions' drift comes from (diagnostic, 2026-12-02)
+
+`lifelong/accuracy/session_drift.py` (exploratory): each hold-out stretch's frontend odometry and
+backend trajectory, each fitted to the ground truth on its own.
+
+| session | odometry RMSE | backend RMSE | end drift, odometry / backend | path | loop edges | self-revisits |
+|---|---|---|---|---|---|---|
+| 2012-01-08 | 1.26 m | 0.81 m | 3.14 / 2.10 m | 396 m | 2 | none |
+| 2012-02-04 | 0.52 m | 0.38 m | 0.95 / 0.15 m | 577 m | 3 | none |
+| 2012-02-12 | 2.76 m | 3.01 m | 0.56 / 0.64 m | 446 m | 0 | none |
+| 2012-02-19 | 1.78 m | 1.98 m | 6.01 / 5.95 m | 456 m | 0 | none |
+| 2013-04-05 | 0.53 m | 0.51 m | 1.12 / 1.08 m | 348 m | 0 | none |
+
+(End drift: the error at the end after a fit to the first fifth. Self-revisits: ground-truth
+positions within 3 m of the path more than 60 s earlier.)
+
+None of the five stretches passes the same place twice, so the backend has no loop to close and
+the session's shape is its odometry's. The odometry's scale is right (10 s chords within 2% of
+the truth, median 0.98-1.00); its heading is not: against the ground-truth yaw it wanders by
+1-3°, and on 2012-02-19 it grows to 3.3-3.6° over the last third, which over the last 150 m
+accounts for the 6 m. On 2012-02-12 the heading error stays within 3° and the end returns to
+0.56 m, so the 8.5 m in the middle is not explained by the odometry's heading; the ground truth
+there moves faster than the vehicle can (544 samples above 2.5 m/s between 285 and 341 s), so
+part of that error may be in the ground truth. Without revisits only the store can correct the
+heading, which is what store tracking does; whether the matches it refused (0.3-2 m from its
+prediction) were right is the open question that decides whether a better acceptance test can
+make it work.
+
+#### Were the refused tracking matches right? (preregistered 2026-12-02, before the run)
+
+- **Run:** the five hold-out bags with `--relocalize-anywhere --detect-changes --track-store` as in
+  "Store tracking against drift on hold-out sessions", with a diagnostic copy of
+  `relocalization.py` that logs, for every registered tracking match, the keyframe's odometry
+  position and the predicted and registered store-frame positions and yaws. Each match is
+  timed by the nearest odometry pose and its ground truth is taken into the store frame by the
+  inverse of store E's store-to-truth transform (fitted on its twenty sessions as committed).
+- **Measure:** for matches refused by the gate (registered more than 0.20 m from the
+  prediction), the horizontal distance of the prediction and of the registration to the
+  ground truth.
+- **Rule:** the refused matches are **mostly right** when, pooled over the five sessions, the
+  registration is closer to the truth than the prediction in at least 70% of them and the median
+  of (prediction error − registration error) is at least 0.20 m. If so, a better acceptance test
+  is worth building; if not, correcting a session against the store by its keyframe matches is
+  set aside. The store's own error (median 0.5 m against the truth) limits what a right match
+  can show.
+
+**Result (2026-12-02): holds, narrowly.** `lifelong/accuracy/match_truth.json`. Of 866 registered
+tracking matches, 556 were refused by the gate. The registration was closer to the truth than
+the prediction in 73.6% of those (rule: 70%), by a median of 0.216 m (rule: 0.20 m); their
+median error fell from 0.688 m (prediction) to 0.405 m (registration). The accepted matches
+change nothing (47.8% closer, median gain 0.000 m): within 0.20 m the prediction and the store
+are equally good.
+
+| session | refused | closer | median gain |
+|---|---|---|---|
+| 2012-01-08 | 97 | 78% | 0.16 m |
+| 2012-02-04 | 200 | 85% | 0.38 m |
+| 2012-02-12 | 155 | 52% | 0.04 m |
+| 2012-02-19 | 101 | 95% | 0.31 m |
+| 2013-04-05 | 83 | 57% | 0.16 m |
+
+By offset from the prediction (exploratory): 0.2-0.4 m, 62% closer; 0.4-0.7 m, 78%; 0.7-1.0 m,
+82%; 1.0-1.5 m, 70%, with 28% of them more than 0.5 m worse; beyond 1.5 m, 89%. So the gate threw
+away mostly right corrections, above all on 2012-02-19, where 95% were right while its drift
+grew. The widened gate still failed because a few wrong ones, among them one that turned
+2013-04-05 by 1.6°, did more harm than the right ones did good: a better acceptance test has to
+reject those few, by something other than the offset. Yaw against the truth was not checked here.
