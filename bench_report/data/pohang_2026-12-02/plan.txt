@@ -37,3 +37,16 @@ Holdout (pohang04 daytime, pohang05 night), preregistered:
   Rule: G22 + gravwin is written up as the opt-in profile for a boat (AHRS-grade IMU, no ground in view) iff on BOTH
     sequences drift2d(G22 + gravwin) <= 0.5 x drift2d(G22) AND ate2d(G22 + gravwin) < ate2d(G22). G22 unchanged either way.
   Reported in any case: all numbers, the blind time of each sequence, and whether the odometry restarts after the sea.
+
+== Holdout result (2026-12-02) ==
+  seq       config          blind from   ate2d (max)          drift2d (100 m / 800 m)    scored path   height range
+  pohang04  G22             1310 s      338.8 m (644.4)      24.73 % (22.19 / 26.97)    3426 m        1823 m
+  pohang04  G22 + gravwin   1310 s       17.6 m (52.5)        0.90 % (0.39 / 1.44)      3426 m          60 m
+  pohang05  G22             1060 s      271.3 m (567.4)      21.65 % (19.90 / 23.55)    3139 m        1666 m
+  pohang05  G22 + gravwin   1060 s        1.18 m (3.50)       0.39 % (0.33 / 0.42)      3139 m          37 m
+  Rule: pohang04 0.90 <= 0.5 x 24.73 and 17.6 < 338.8; pohang05 0.39 <= 0.5 x 21.65 and 1.18 < 271.3 -> PASS.
+  G22 + gravwin (gravity_window_alignment: true) is the opt-in profile for a boat with an AHRS-grade IMU (no ground in
+  view; with the boat's own returns cropped). G22 unchanged.
+  On both sequences the odometry gives no pose after the blind time (estimate span 1317/2239 s and 1085/1994 s): it
+  does not restart in port after the sea, as on pohang03. Recorded as a known limit of the driver.
+  The height still wanders by 37..60 m over the scored part: horizontal use only.
