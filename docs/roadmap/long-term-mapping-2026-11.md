@@ -3205,3 +3205,25 @@ along a street keeps the points on the store's surfaces, so the overlap cannot s
 window can score as low as 0.81 where the place has changed. The overlap is a usable
 ground-truth-free signal for drift across structure, not along it, and its threshold has to be
 set on other sessions before it is used.
+
+### Store tracking against drift on hold-out sessions (preregistered 2026-12-02, before the run)
+
+The overlap check found the drift of 2012-02-19 and the end of 2012-01-08, but nothing corrects
+it: a session is matched to the store once, at its anchor. `live --track-store` (experimental)
+keeps matching each keyframe against the store near its predicted place after the anchor and
+adds the accepted matches as factors to a pose graph of the session, whose poses the store then
+uses. It was tried on NCLT once, against vertical drift (2012-03-31, "Check of store tracking
+against vertical drift"), and failed there with 10 accepted factors where few stored submaps lay
+near the path. The hold-out stretches lie inside store E, so there it has the store to hold on to.
+
+- **Run:** `lifelong/accuracy/holdout_track_run.sh OVERLAY holdout_track --track-store`: the five
+  stretches of the second hold-out run, converted again from NCLT's archives, each appended live
+  as there plus `--track-store` to its own copy of store E. `lifelong/accuracy/holdout_compare.py`
+  scores each against the second run's session as committed (the baseline), with the same
+  store-to-truth transform fitted on E. With tracking the tilt and height-profile corrections are
+  off (as the shipped option does); the rule is on horizontal error.
+- **Rule:** store tracking **reduces the error** of the hold-out sessions when all hold: (a) at
+  least 4 of the 5 are anchored and committed in both; (b) their median horizontal RMSE is at
+  least 10% below the baseline's; (c) no session's horizontal RMSE rises by more than 0.10 m.
+  Anything else does not hold. Reported as context: accepted tracking factors per session. The
+  result is reported whatever it is; it does not by itself change any default.
