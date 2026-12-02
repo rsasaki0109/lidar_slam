@@ -140,3 +140,13 @@ Phase D (preregistered 2026-12-02): does leaving the falling snow out of each sc
     if none is above 1.05 x G22's KITTI t (no harm in rain, sun or light snow). Phase B's drives were seen with G22
     only; the candidate's rules were fixed without them. A single heavy-snowfall drive stays the only evidence of a
     gain, and that drive is where the rules were drawn up: stated with any result.
+  Result 2026-12-02, step 1 (boreas-2021-01-26-11-22, full drive, one run each; the two candidates ran side by side):
+                     ATE       KITTI t            KITTI r          Sim(3) scale  points dropped
+      G22 (phase A)  11.98 m   0.268 %            0.102 deg/100m   1.00042       -
+      dark           12.18 m   0.295 % (1.10 x)   0.110            0.99935       505 M of 2968 M (17.0 %)
+      dark_isolated  12.06 m   0.294 % (1.10 x)   0.109            0.99939       513 M (17.3 %)
+    Wall 54 / 65 min (G22 alone: 63 min), peak RSS 1.53 / 1.45 GB (G22 1.88 GB).
+  Reading (as fixed above): neither is <= 0.95 x G22 (both 1.10 x, i.e. slightly worse). Phase D stops: "the snow
+    filter does not improve G22 on the heavy-snowfall drive". It stays an illustration (snow map, montage GIF).
+    G22 already keeps falling snow from hurting it (the snow returns are near, sparse and inconsistent from scan to
+    scan, so they rarely match the local map); dropping them also drops dark real surfaces within 30 m.
