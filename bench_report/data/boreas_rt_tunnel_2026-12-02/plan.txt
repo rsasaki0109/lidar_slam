@@ -88,3 +88,23 @@ Candidate T1, preregistered 2026-12-02 (before any holdout drive is read)
   If it holds: T1 becomes an opt-in profile for tactical-gyro rigs in tunnels (the maintainer decides on G; that
   needs the global rules, e.g. GrandTour, where the tilt limit 0.05 and bias tracking were chosen). If not: the
   tunnel loss is recorded as a known limit of G22t on this rig.
+
+== T1 holdout result (2026-12-02) ==
+Tunnel drives, height_err_m / ATE m (G22t -> T1):
+  14-38  -9.74 / 1.681  ->   -0.57 / 1.116
+  14-44 -14.18 / 1.516  ->   -6.77 / 1.780
+  14-50  -9.82 / 1.824  ->  +17.78 / 0.794
+  14-59 -17.90 / 1.662  ->  -14.36 / 1.063
+  15-04 -10.58 / 1.834  ->  -12.09 / 1.075
+  15-10 -20.64 / 1.630  ->   -5.61 / 1.308
+  15-19  -6.84 / 1.816  -> +112.27 / 8.482   (T1 diverges in pitch inside the tunnel)
+  15-24 -18.97 / 1.769  ->   -2.78 / 0.901
+Rule 1: mean |height_err| G22t 13.58 m, T1 21.53 m (1.59x; need <= 0.5x)  -> FAIL
+        (without 15-19, 8.57 m = 0.63x: still fails; not a decision input, noted only)
+Rule 2: geometric mean ATE(T1)/ATE(G22t) = 0.838 < 1                       -> pass
+Rule 3: boreas-2025-02-22-12-26 KITTI t 0.209% vs 0.405% (0.52x <= 1.05x)    -> pass
+        (ATE there 16.33 m vs 11.47 m; recorded, not a decision input)
+Decision: T1 is NOT adopted, not even as an opt-in profile. The tunnel height loss of G22t (mean -13.6 m over a
+~830 m window, about 1.6% vertical) is recorded as a known limit. T1 removes the slow tilt drift on most drives but
+leaves pitch held by the gyro alone; on 14-50 it overshoots upward and on 15-19 it runs away (+112 m), so its
+outcome is not predictable. Figure: figures/tunnel_height_T1_holdout.png (bench_report/scripts/p12_tunnel_height_fig.py).
