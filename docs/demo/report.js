@@ -38,6 +38,7 @@ export function reportContent(data, t, lang = 'en') {
     [t('rep_duration'), s.seconds != null ? `${Number(s.seconds).toFixed(1)} s` : '–'],
     [t('rep_distance'), s.distance != null ? `${Number(s.distance).toFixed(1)} m` : '–'],
     [t('rep_points'), s.points != null ? Number(s.points).toLocaleString(lang === 'ja' ? 'ja-JP' : 'en-US') : '–'],
+    ...(s.voxel ? [[t('rep_detail'), t('rep_detail_value', { cm: (Number(s.voxel) * 100).toFixed(1) })]] : []),
     [t('rep_loops'), s.loops != null ? t('rep_loops_value', { n: s.loops, m: Number(s.drift || 0).toFixed(2) }) : t('off')],
   ] }] });
 

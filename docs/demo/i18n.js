@@ -206,6 +206,8 @@ const UI = {
   rep_scans: { en: 'Scans', ja: 'スキャン' },
   rep_duration: { en: 'Recording time', ja: '記録時間' },
   rep_distance: { en: 'Distance travelled', ja: '移動距離' },
+  rep_detail: { en: 'Point spacing', ja: '点の間隔' },
+  rep_detail_value: { en: 'one point per {cm} cm cube (repeats from consecutive scans merged)', ja: '{cm} cm 角に 1 点（連続するスキャンの重複はまとめています）' },
   rep_points: { en: 'Map points', ja: '地図の点数' },
   rep_loops: { en: 'Loop closure', ja: 'ループ閉じ込み' },
   rep_loops_value: { en: '{n} revisited place(s), up to {m} m of drift corrected', ja: '再訪 {n} か所、ずれを最大 {m} m 補正' },
@@ -226,7 +228,7 @@ const UI = {
   rep_footer: { en: 'lidar_slam — LiDAR SLAM in the browser', ja: 'lidar_slam — ブラウザで LiDAR SLAM' },
   opening_map: { en: 'Opening the map…', ja: '地図を開いています…' },
   map_opened: { en: 'Opened a map: {n} points from {files} file(s).', ja: '地図を開きました：{files} ファイル、{n} 点。' },
-  map_thinned: { en: 'Every {k}th point is shown and used.', ja: '{k} 点に 1 点を表示・使用しています。' },
+  map_thinned: { en: 'It is larger than this page holds, so one point per {cm} cm cube is shown and used ({n} points).', ja: 'このページで扱える量を超えるため、{cm} cm 角に 1 点（{n} 点）にまとめて表示・使用しています。' },
   map_has_lanelet: { en: 'Its lanelet2 map is kept for the Autoware export.', ja: '含まれていた lanelet2 地図を Autoware 用の書き出しに使います。' },
   geo_from_file: {
     en: 'Placed on the globe by its map_projector_info.yaml: origin {lat}, {lon}.',

@@ -58,7 +58,12 @@ VLS-128, told apart by the packets, decoded as `velodyne_pointcloud` does).
 3. **Save the map.** When the run ends, download the map as **PCD**, **PLY**,
    **LAS 1.2** or an **Autoware map** (optionally voxel-filtered, 0.2 m by
    default), or the trajectory as **TUM** text. The map is the points the page
-   draws (at most 3 million), in the optimized frame. With a GNSS topic
+   keeps, in the optimized frame: one point per 5 cm cube among the scans of
+   each few seconds (repeats of the same wall from consecutive scans are
+   merged; a place seen again later is kept, so loop closure can move it). A
+   long recording that would pass 3 million points is thinned again with a
+   larger cube, so the map still covers the whole recording; the report gives
+   the point spacing used. With a GNSS topic
    (`sensor_msgs/msg/NavSatFix`) the page fits the trajectory to the fixes and
    saves every file in the east-north-up frame of the first fix. **Show on
    OpenStreetMap** then lays the map on OpenStreetMap tiles of the area in the
