@@ -371,9 +371,12 @@ import { tilesForBounds } from './osm_tiles.js';
 import { isMapUpload, openMapFiles } from './map_import.js';
 import { LOD_IDLE_MS, PointLod } from './lod.js';
 import { buildReportHtml, reportContent } from './report.js';
+import { COMPACT_TO, GROW, LiveThinner, VoxelSet, thinRange, thinToFit } from './voxel_thin.js';
 import { reportPdf } from './report_pdf.js';
 
-const MAX_POINTS = 3_000_000;
+// The point budget of the view (?maxPoints= lowers it, for tests of a long recording). The map is
+// kept within it one point per voxel (voxel_thin.js), coarser only when a long recording fills it.
+const MAX_POINTS = Math.min(3_000_000, Number(new URLSearchParams(location.search).get('maxPoints')) || 3_000_000);
 const MAX_POSES = 40000;
 const MAX_SUBMAPS = 20000;
 const DATASETS = [
@@ -446,7 +449,6 @@ let pointCount = 0;
 let poseCount = 0;
 let distance = 0;
 let lastPose = null;
-let keepEvery = 0;
 let loopCount = 0;
 
 function matrixOf(p) {  // x y z qx qy qz qw -> row-major 3x4
@@ -489,15 +491,55 @@ const framePoints = new Int32Array(MAX_POSES + 1);
 const frameSubmap = new Int32Array(MAX_POSES).fill(PENDING);
 let frameCount = 0;
 const submapOfFrame = (f, s) => (s === PENDING && f < MAX_POSES ? frameSubmap[f] : s);
-let sampleCounter = 0;
+// One point per voxel among the frames of a block (voxel_thin.js); mapVoxel is the voxel in use.
+const thinner = new LiveThinner();
+let mapVoxel = thinner.voxel;
+let compactions = 0;
+
+// The budget is full: thin the stored points again, this time over the whole map in the frame
+// it is drawn in (after loop closure): one point per voxel, the voxel as small as gets the map to at
+// most COMPACT_TO of the budget (the same voxel first: a revisit drawn on top of the first visit
+// merges; then GROW times larger). Only points drawn in the same place merge, so a revisit loop
+// closure has not corrected yet is kept. Every frame keeps its points' order, so the backend's
+// later answers still find them, and new points carry on with the voxel used.
+function compactPoints() {
+  const kept = new Uint32Array(pointCount);
+  const set = new VoxelSet(20);
+  let voxel = thinner.voxel / GROW;
+  let count = 0;
+  do {
+    voxel *= GROW;
+    count = thinRange(positions, 0, pointCount, voxel, set, kept, 0);
+  } while (count > MAX_POINTS * COMPACT_TO);
+  for (let k = 0; k < count; k++) {  // kept[k] >= k: copying forward is safe
+    const i = kept[k];
+    for (const a of [rawPositions, positions, colors]) a.copyWithin(k * 3, i * 3, i * 3 + 3);
+    pointSubmap[k] = pointSubmap[i];
+  }
+  let k = 0;
+  for (let f = 0; f <= Math.min(frameCount, MAX_POSES); f++) {
+    while (k < count && kept[k] < framePoints[f]) k++;
+    framePoints[f] = k;
+  }
+  pointCount = count;
+  thinner.setVoxel(voxel);
+  mapVoxel = voxel;
+  compactions += 1;
+  cloudLod.reset();
+}
+
 function addPoints(points, pointCounts, submapIds) {
-  const start = pointCount;
+  let start = pointCount;
   let p = 0;
   for (let o = 0; o < pointCounts.length; o++) {
     const s = submapOfFrame(frameCount, submapIds[o]);
     if (frameCount < MAX_POSES) framePoints[frameCount] = pointCount;
     for (let i = 0; i < pointCounts[o]; i++, p += 3) {
-      if (sampleCounter++ % keepEvery !== 0 || pointCount >= MAX_POINTS) continue;
+      if (!thinner.keep(points[p], points[p + 1], points[p + 2], frameCount)) continue;
+      if (pointCount >= MAX_POINTS) {
+        compactPoints();
+        start = 0;
+      }
       rawPositions[pointCount * 3] = points[p];
       rawPositions[pointCount * 3 + 1] = points[p + 1];
       rawPositions[pointCount * 3 + 2] = points[p + 2];
@@ -669,8 +711,6 @@ worker.onmessage = (event) => {
     $('progress').max = m.nScans; $('progress').value = 0;
   } else if (m.type === 'progress') {
     // Thin what is drawn so the whole recording fits the point budget.
-    if (!keepEvery && m.scanPoints) keepEvery = Math.max(1, Math.ceil(m.scanPoints * m.nScans / MAX_POINTS));
-    if (!keepEvery) keepEvery = 1;
     const firstFrame = poseCount;
     addPoints(m.points, m.pointCounts, m.submapIds);
     addPoses(m.poses, m.submapIds);
@@ -1283,7 +1323,7 @@ function reportData() {
     settings,
     stats: {
       scans: stats.scans, seconds: stats.time, distance, points: pointCount,
-      loops: stats.loops ? loopCount : null, drift: maxLoopCorrection,
+      loops: stats.loops ? loopCount : null, drift: maxLoopCorrection, voxel: mapVoxel,
     },
     quality: qualityReport ? { verdict: qualityVerdict(qualityReport), lines: [...$('quality-lines').querySelectorAll('li')].map((li) => li.textContent) } : null,
     issues, overview, origin: g && g.valid ? g.origin : null, autoware,
@@ -1456,8 +1496,11 @@ async function openMap(files) {
     return;
   }
   const n = r.points.length / 3;
-  const stride = Math.ceil(n / MAX_POINTS);
-  for (let i = 0; i < n && pointCount < MAX_POINTS; i += stride) {
+  // A map larger than the budget: one point per voxel, the voxel as small as fits.
+  const fit = thinToFit(r.points, n, MAX_POINTS);
+  mapVoxel = fit.voxel;
+  for (let k = 0; k < fit.count; k++) {
+    const i = fit.indices ? fit.indices[k] : k;
     rawPositions.set(r.points.subarray(i * 3, i * 3 + 3), pointCount * 3);
     positions.set(r.points.subarray(i * 3, i * 3 + 3), pointCount * 3);
     pointSubmap[pointCount] = -1;
@@ -1480,7 +1523,7 @@ async function openMap(files) {
     trackGeometry.attributes.position.needsUpdate = true;
     trackGeometry.setDrawRange(0, poseCount);
   }
-  loadedMap = { origin: r.origin, lanelet2: r.lanelet2, files: r.sources.length, total: n, stride };
+  loadedMap = { origin: r.origin, lanelet2: r.lanelet2, files: r.sources.length, total: n, voxel: fit.voxel };
   Object.assign(stats, { scans: '–' });
   renderStats();
   $('map-info').hidden = false;
@@ -1496,7 +1539,7 @@ function renderMapInfo() {
   if (!loadedMap) return;
   const locale = language() === 'ja' ? 'ja-JP' : 'en-US';
   $('map-info').textContent = t('map_opened', { n: loadedMap.total.toLocaleString(locale), files: loadedMap.files }) +
-    (loadedMap.stride > 1 ? ' ' + t('map_thinned', { k: loadedMap.stride }) : '') +
+    (loadedMap.voxel ? ' ' + t('map_thinned', { cm: (loadedMap.voxel * 100).toFixed(1), n: pointCount.toLocaleString(locale) }) : '') +
     (loadedMap.lanelet2 ? ' ' + t('map_has_lanelet') : '');
 }
 
@@ -1694,6 +1737,10 @@ renderer.setAnimationLoop(() => {
   lastFrame = now;
   const drawn = cloudLod.frame(pointCount, moving, frameMs);
   if (container.dataset.drawn !== String(drawn)) container.dataset.drawn = String(drawn);
+  if (container.dataset.points !== String(pointCount)) {  // for tests: the stored map
+    container.dataset.points = String(pointCount);
+    container.dataset.voxel = mapVoxel.toFixed(4);
+  }
   renderer.render(scene, camera);
 });
 

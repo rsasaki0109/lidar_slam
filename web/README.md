@@ -28,6 +28,7 @@ holds what it is built from:
 | `make_map_files.py`, `map_import_check.mjs` | saved maps the page opens (`docs/demo/map_import.js`): PCD ascii / binary / binary_compressed (LZF), PLY ascii / binary LE / BE, LAS 1.2 / 1.4, TUM, an Autoware map zip, and the page's own exports, read back exactly |
 | `ouster_check.js` | an Ouster bag maps with the extrinsics read from its `/ouster/metadata` (and fails without them) |
 | `guide_check.py` | every recording-guide section the app links to exists in both `docs/recording-guide*.md` |
+| `voxel_thin_check.mjs` | the map's point budget (`docs/demo/voxel_thin.js`): the voxel set against a JS `Set`, one point per voxel within a block of frames and the revisit in the next block, a saved map thinned until it fits |
 | `report_pdf_check.mjs` | the report as PDF (`docs/demo/report_pdf.js`): layout in both languages (word / character wrapping, no line starting with 、。）, pages numbered, inside the margins), the OpenStreetMap link annotation, a valid PDF xref |
 | `report_check.mjs` | the shareable result report (`docs/demo/report.js`): all sections in both languages, bag text escaped, data-URL images only, no scripts |
 | `sensor_presets_check.js` | the sensor presets equal their `lidarslam/param/rko_lio_*.yaml` files; the sensor guess |

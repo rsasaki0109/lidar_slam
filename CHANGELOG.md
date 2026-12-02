@@ -13,6 +13,22 @@
 
 ### Added
 
+- Browser app: long recordings keep the whole map within the point budget, at the finest detail
+  that fits. Before, the page kept every n-th point of the whole recording, with n estimated from
+  the first scan. Now it keeps one point per voxel (`docs/demo/voxel_thin.js`):
+  - while mapping: 5 cm cubes among the scans of each 5 s block, in the odometry frame, so repeats
+    of the same wall merge and a revisit stays for loop closure;
+  - when the 3 M budget fills: the map is compacted over the whole map in the frame it is drawn in,
+    with the cube grown until it takes at most 80 % of the budget;
+  - a saved map larger than the budget is thinned the same way instead of by stride.
+  The report gives the point spacing.
+  - 4.6 min demo drive with a loop: 2.63 M points at 11.3 cm, where before it was 1.19 M (every
+    other point).
+  - With the budget cut to 150 k / 300 k (`?maxPoints=`, for tests): the map keeps the full
+    run's bounding box, with loop closure intact. Same-budget coverage of the full map's 1 m cells:
+    90.6 % against 54.1 % for every-n-th on the 60 s drive, and 75.4 % against 47.1 % on the loop.
+  `web/voxel_thin_check.mjs` checks the voxel set, the per-block thinning and the fit of a saved
+  map.
 - Browser app: the result report as PDF, for phones. **Save the report as PDF** writes the same
   report (`report.js` `reportContent`, now shared with the HTML page) as A4 pages drawn on a canvas
   with the device's fonts, so Japanese needs no embedded font, stored as JPEG in a PDF written
