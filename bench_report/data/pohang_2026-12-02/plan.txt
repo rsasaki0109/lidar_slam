@@ -1,0 +1,22 @@
+Sea and canal: Pohang Canal Dataset (KAIST; registry.opendata.aws/pohang-canal-dataset, CC BY-NC 4.0: evaluation
+only, nothing redistributed). Started 2026-12-02. DEVELOPMENT IN PROGRESS; the holdout is not preregistered yet.
+
+Sequences: pohang03 DEVELOPMENT (daytime, 7.37 km, RTK fixed 96 %); pohang04 (daytime) and pohang05 (night) reserved
+as the holdout, not opened beyond their file listing. pohang00/01/02 have no or unstable RTK (paper, Table 1).
+Pipeline: p14_pohang_stream.py (front Ouster 64 streamed from the S3 zip by range requests; AHRS 300 Hz as the IMU;
+extrinsic calibration/extrinsics.json, quaternion order x, y, z, w checked: AHRS gyro rotated into the LiDAR frame
+correlates positively with the Ouster's own gyro, 3 deg apart), p14_pohang_run.sh (G22 + rig + rig_pohang_keys.yaml:
+lidar_timestamps.force_relative), p14_pohang_score.py (RTK fixed fixes only, horizontal; ATE2D after a 2D rigid fit,
+drift over 100..800 m segments).
+
+Development so far (pohang03):
+  G22, no self filter: ate2d 809 m, drift2d 52.8 %. Two failures:
+    - at sea (from ~1500 s) the median range is 1.3 m: the scan is the boat itself and the odometry stalls (speed 7 %
+      of the reference). Self box: the 160 voxels of 0.2 m occupied in >= 80 % of 50 scans in the canal and at sea are
+      the same (x -3.3..0.1, y -3.7..4.1, z -0.3..1.1 m in the LiDAR frame) -> SELF_BOX +0.3 m in p14_pohang_stream.py.
+    - the attitude runs away: tilt error against the AHRS's own attitude 0.3 deg at 30 s, 7 deg at 300 s, 70 deg at
+      1200 s (height +1900 m). The AHRS gyro has a ~-0.0019 rad/s bias on x and y (60-s integral -0.11 rad while the
+      AHRS attitude changes < 0.01 rad); the registration does not hold the tilt on water.
+  AHRS clock vs LiDAR clock: the AHRS stamps lag by 0.055..0.070 s (cross-correlation with the Ouster gyro per axis);
+    --imu-offset-s -0.065 as a rig correction (being tried).
+  Runs in progress: G22 + self box; G22 + self box + gravwin.yaml (gravity_window_alignment); the same + imu offset.
