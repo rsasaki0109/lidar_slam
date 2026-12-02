@@ -62,3 +62,18 @@ Holdout (03), preregistered:
     drifted by tens of cm over the 62 m without loop closure (the odometry alone is scored).
   Figure: figures/mine_holdout_plan.png (bench_report/scripts/p13_mine_fig.py): reference cloud slice 0.3..1.8 m above
     its floor, and both maps coloured by distance to it.
+
+== Loop closure on the holdout loop (preregistered 2026-12-02, before the run) ==
+  Why: 03 is a loop (the G22t odometry ends 3.4 m from its start after ~93 m of estimated path) and its odometry
+    drifted 1.0-1.8 m in height; the scores above are odometry only.
+  Status: 03 has been scored already and there is no development bag with a loop, so this is ONE run with nothing
+    tuned: G22t (as the holdout run) + the default walking backend lidarslam/param/lidarslam_mid360_rko_graph_walking.yaml
+    unchanged (distance_loop_closure 60 m, range_of_searching_loop_closure 20 m), by `python -m lidarslam map` on the
+    converted bag (p13_mine_stream.py --bag-out; checked on 01: `lidarslam odometry` on the converted bag gives the
+    G22t odometry byte for byte).
+  Scored by p13_mine_score.py as before, on a dense trajectory: each odometry pose corrected by the backend's
+    correction T_opt * inv(T_raw) of its nodes (trajectory_optimized.tum against trajectory_raw.tum), interpolated in
+    time between nodes; the same for trajectory_refined.tum (reported, not the primary).
+  Reported: map mean / median / p95 / within 5 and 10 cm, reference scans kept, and ATE when valid by the rule above,
+    against the odometry-only G22t. No decision rides on it (no profile changes); it says whether the backend's loop
+    closure helps underground as shipped. If no loop edge is found, that is the result.

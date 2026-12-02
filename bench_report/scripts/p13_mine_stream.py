@@ -98,6 +98,7 @@ def main():
     ap.add_argument('--rig-yaml')
     ap.add_argument('--rig-only', action='store_true')
     ap.add_argument('--stamp', choices=('end', 'start'), default='end')
+    ap.add_argument('--bag-out', help='write the converted /points and /imu as a ROS 2 bag (MCAP) instead of running')
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -115,14 +116,38 @@ def main():
     if a.rig_only:
         return
 
-    import yaml
-    from lidarslam import io as lio
-    from lidarslam.odometry import make_driver
-    d = yaml.safe_load(open(a.params))
-    params = next(iter(d.values()))['ros__parameters'] if len(d) == 1 else d
-    params['lidar_topic'], params['imu_topic'] = LIDAR, IMU
-    driver = make_driver(params)
     st = get_typestore(Stores.ROS2_JAZZY)
+    if a.bag_out:
+        from rosbags.rosbag2 import StoragePlugin, Writer
+        writer = Writer(a.bag_out, version=9, storage_plugin=StoragePlugin.MCAP)
+        writer.open()
+        wconn = {'/points': writer.add_connection('/points', 'sensor_msgs/msg/PointCloud2', typestore=st),
+                 '/imu': writer.add_connection('/imu', 'sensor_msgs/msg/Imu', typestore=st)}
+
+        class _Bag:  # the driver's interface, writing instead (stamps in us; scan_points' rules unchanged)
+            pending_lidar_frames = 0
+
+            def add_imu(self, msg):
+                writer.write(wconn['/imu'], _ns(msg.header), st.serialize_cdr(msg, 'sensor_msgs/msg/Imu'))
+
+            def add_lidar(self, msg):
+                writer.write(wconn['/points'], _ns(msg.header), st.serialize_cdr(msg, 'sensor_msgs/msg/PointCloud2'))
+
+            def take_outputs(self):
+                return []
+
+        def _ns(h):
+            return int(h.stamp.sec) * 10**9 + int(h.stamp.nanosec)
+        driver = _Bag()
+        lio = type('L', (), {'to_imu_sample': staticmethod(lambda m: m), 'to_packed_cloud': staticmethod(lambda m: m)})
+    else:
+        import yaml
+        from lidarslam import io as lio
+        from lidarslam.odometry import make_driver
+        d = yaml.safe_load(open(a.params))
+        params = next(iter(d.values()))['ros__parameters'] if len(d) == 1 else d
+        params['lidar_topic'], params['imu_topic'] = LIDAR, IMU
+        driver = make_driver(params)
     T = st.types
     fields = [T['sensor_msgs/msg/PointField'](name=n, offset=POINT.fields[n][1], datatype=dt, count=1)
               for n, dt in (('x', 7), ('y', 7), ('z', 7), ('intensity', 7), ('ring', 4), ('t', 7))]
@@ -180,6 +205,10 @@ def main():
     fstats.close()
     for out_ in driver.take_outputs():
         rows.append([out_['time_ns'], *out_['pose']])
+    if a.bag_out:
+        writer.close()
+        print(json.dumps(stats))
+        return
     driver.write_tum(str(out / 'odometry_tum.txt'))
     with (out / 'odometry.csv').open('w', newline='') as h:
         w = csv.writer(h)
