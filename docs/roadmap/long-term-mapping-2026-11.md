@@ -3426,7 +3426,7 @@ make it work.
   can show.
 
 **Result (2026-12-02): holds, narrowly.** `lifelong/accuracy/match_truth.json`. Of 866 registered
-tracking matches, 556 were refused by the gate. The registration was closer to the truth than
+tracking matches, 636 were refused by the gate (corrected 2026-12-02 from 556, a miscount; the per-session table was right). The registration was closer to the truth than
 the prediction in 73.6% of those (rule: 70%), by a median of 0.216 m (rule: 0.20 m); their
 median error fell from 0.688 m (prediction) to 0.405 m (registration). The accepted matches
 change nothing (47.8% closer, median gain 0.000 m): within 0.20 m the prediction and the store
@@ -3446,3 +3446,29 @@ away mostly right corrections, above all on 2012-02-19, where 95% were right whi
 grew. The widened gate still failed because a few wrong ones, among them one that turned
 2013-04-05 by 1.6°, did more harm than the right ones did good: a better acceptance test has to
 reject those few, by something other than the offset. Yaw against the truth was not checked here.
+
+#### What tells a wrong tracking match (exploratory, 2026-12-02)
+
+`lifelong/accuracy/match_features.py` on a third run of the same five hold-out bags with
+`--track-store`, whose diagnostic copy of `relocalization.py` saves each registered match's thinned
+window points and poses (`match_features.json`; the 866 matches and their offsets are the same as
+in the run above). Per refused match: the correction's offset and yaw, and the fraction of the
+window's points within 0.3 m of store E's points placed at the prediction and at the
+registration. AUC for telling the matches that moved the session more than 0.5 m away from the
+truth (27 of 636) from the rest:
+
+| quantity | all five | without 2012-02-12 (8 of 481) |
+|---|---|---|
+| offset | 0.815 | 0.795 |
+| yaw of the correction | 0.508 | |
+| overlap at the registration (low = wrong) | 0.916 | 0.879 |
+| gain in overlap from prediction to registration | 0.472 | 0.971 |
+
+Nineteen of the 27 harmful matches are on 2012-02-12, whose ground truth is in doubt there, so
+the second column is the safer read; it rests on 8 cases. Wrong corrections overlap the store
+less at their registered pose (median 0.948 against 0.994). Without 2012-02-12, accepting a
+refused match only when at least 98% of its points lie within 0.3 m of the store at the
+registration would keep 431 of 481, 83% of them closer to the truth (median gain 0.26 m), with 2
+harmful. These numbers were found on the same sessions; a test of such an acceptance needs
+sessions not used here. In the live session the overlap would be against the stored keyframes it
+registers to, not store E's exported points, which has not been checked.
