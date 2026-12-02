@@ -3227,3 +3227,24 @@ near the path. The hold-out stretches lie inside store E, so there it has the st
   least 10% below the baseline's; (c) no session's horizontal RMSE rises by more than 0.10 m.
   Anything else does not hold. Reported as context: accepted tracking factors per session. The
   result is reported whatever it is; it does not by itself change any default.
+
+**Result (2026-12-02): does not hold, on (b) and (c).** `lifelong/accuracy/holdout_track.json`.
+All five were anchored and committed ((a) holds; 2012-02-12 was run again after its download was
+cut off by the server, a failure before the session started). The median horizontal RMSE rose
+from 0.838 m to 1.068 m (+27%), and 2012-01-08 and 2012-02-04 rose by 0.230 m and 0.180 m.
+
+| session | baseline (m) | `--track-store` (m) | tracking factors | accepted at submaps |
+|---|---|---|---|---|
+| 2012-01-08 | 0.838 | 1.068 | 57 | 4–154, then 216, 220, 230 (of 283) |
+| 2012-02-04 | 0.586 | 0.765 | 67 | 2–263 (of 388) |
+| 2012-02-12 | 3.307 | 3.354 | 8 | |
+| 2012-02-19 | 2.339 | 2.309 | 30 | 2–49 (of 312) |
+| 2013-04-05 | 0.610 | 0.580 | 73 | 6–188 (of 240) |
+
+Tracking holds on only while the session is still close to the store: 2012-02-19's factors stop
+at submap 49, before its drift begins, and its last tenth stays 5.3 m off. Each match must lie
+within 0.20 m and 2° of where the current transform predicts it; once drift outgrows that between
+two accepted matches, every later match is refused and the graph has nothing to pull with
+(exploratory; that it is the gate and not the registration that refuses them is not yet
+measured). The tracked poses also lose the tilt and height-profile corrections, and the vertical
+RMSE rose in four of the five sessions.
