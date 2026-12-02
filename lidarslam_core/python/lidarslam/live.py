@@ -54,6 +54,8 @@ class Session:
     resulting absolute submap poses with the session. ``track_gate_growth`` (metres per metre,
     default 0) widens the distance within which a tracking match is accepted with the odometry
     distance since the last accepted one (:func:`lidarslam.relocalization.tracking_gate`).
+    ``track_confirm_far`` also accepts a match up to 2 m beyond that gate when the next
+    registered match asks for the same correction.
     ``track_shared_surfaces`` enables tracking and uses geometry seen in multiple stored
     sessions when a shared registration target can be built.
     ``detect_changes`` accumulates removal evidence from anchored keyframe scans; with
@@ -92,7 +94,7 @@ class Session:
                  relocalize_anywhere: bool = False, background_search: bool = False,
                  max_height_drift: float | None = MAX_HEIGHT_DRIFT_M,
                  correct_tilt: bool = True, height_profile: bool = True,
-                 track_gate_growth: float = 0.0):
+                 track_gate_growth: float = 0.0, track_confirm_far: bool = False):
         filter_new_points = filter_new_points or refine_visibility
         detect_changes = detect_changes or filter_new_points
         if sum([initial_pose is not None, start_near_first_submap, relocalize_anywhere]) > 1:
@@ -134,7 +136,8 @@ class Session:
                                                    shared_surfaces=track_shared_surfaces,
                                                    anywhere=relocalize_anywhere,
                                                    background=background_search,
-                                                   gate_growth=track_gate_growth)
+                                                   gate_growth=track_gate_growth,
+                                                   confirm_far=track_confirm_far)
             if detect_changes:
                 from lidarslam.map_changes import MapChanges
                 self._changes = MapChanges([path for path, _ in aligned],
@@ -412,7 +415,8 @@ def replay(log_path: str | Path, odometry_params: dict[str, Any],
            relocalize_anywhere: bool = False,
            max_height_drift: float | None = MAX_HEIGHT_DRIFT_M,
            correct_tilt: bool = True, height_profile: bool = True,
-           track_gate_growth: float = 0.0) -> dict[str, Any]:
+           track_gate_growth: float = 0.0,
+           track_confirm_far: bool = False) -> dict[str, Any]:
     """Plays a sensor log into a :class:`Session` and writes its live trajectory and timing.
 
     With ``realtime`` each message is handed over no earlier than its log time after the first
@@ -446,7 +450,8 @@ def replay(log_path: str | Path, odometry_params: dict[str, Any],
                       refine_visibility=refine_visibility,
                       max_height_drift=max_height_drift, correct_tilt=correct_tilt,
                       height_profile=height_profile,
-                      track_gate_growth=track_gate_growth)
+                      track_gate_growth=track_gate_growth,
+                      track_confirm_far=track_confirm_far)
     topics = [session.lidar_topic, session.imu_topic]
     with SensorLog(log_path) as sensor_log:
         types = {t.name: t.msgtype for t in sensor_log.topics()}

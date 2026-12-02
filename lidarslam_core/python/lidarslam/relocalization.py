@@ -103,6 +103,18 @@ def tracking_gate(distance, growth):
     return min(widened, max(TRACK_GATE_M, TRACK_GATE_MAX_M))
 
 
+# Two corrections beyond the gate agree within this distance and yaw (--track-confirm-far).
+CONFIRM_M = 0.20
+CONFIRM_DEG = 1.0
+
+
+def _same_correction(a, b):
+    """Two (shift, yaw) corrections of consecutive tracking matches that agree."""
+    yaw = a[1] - b[1]
+    return (np.linalg.norm(a[0] - b[0]) <= CONFIRM_M and
+            abs(np.arctan2(np.sin(yaw), np.cos(yaw))) <= np.deg2rad(CONFIRM_DEG))
+
+
 def _agrees(a, b, meters, degrees):
     """Two rigid transforms within a distance and a yaw difference."""
     yaw = np.arctan2(a[1, 0], a[0, 0]) - np.arctan2(b[1, 0], b[0, 0])
@@ -120,11 +132,15 @@ class StartupRelocalization:
     """Verify an initial pose and optionally track it with fixed-reference loop factors."""
 
     def __init__(self, aligned_sessions, initial_pose, track=False, shared_surfaces=False,
-                 anywhere=False, background=False, gate_growth=0.0):
+                 anywhere=False, background=False, gate_growth=0.0, confirm_far=False):
         if gate_growth < 0 or not np.isfinite(gate_growth):
             raise ValueError('gate_growth must be a finite non-negative number')
         self.gate_growth = float(gate_growth)
         self._last_accepted = None  # odometry position of the last accepted tracking match
+        # With ``confirm_far`` a tracking match up to TRACK_GATE_MAX_M from its prediction is
+        # accepted when the next registered match agrees on the correction (CONFIRM_M/_DEG).
+        self.confirm_far = bool(confirm_far)
+        self._far = None
         self.prior = pose_matrix(initial_pose) if initial_pose is not None else None
         if anywhere and initial_pose is not None:
             raise ValueError('choose either an initial pose or a search anywhere')
@@ -218,10 +234,19 @@ class StartupRelocalization:
             distance = (0.0 if self._last_accepted is None
                         else np.linalg.norm(odometry[:3, 3] - self._last_accepted))
             yaw = np.arctan2(proposal[1, 0], proposal[0, 0]) - np.arctan2(prior[1, 0], prior[0, 0])
-            gate = tracking_gate(distance, self.gate_growth)
-            if (np.linalg.norm(prior[:3, 3] - proposal[:3, 3]) > gate or
-                    abs(np.arctan2(np.sin(yaw), np.cos(yaw))) > np.deg2rad(TRACK_GATE_DEG)):
+            yaw = np.arctan2(np.sin(yaw), np.cos(yaw))
+            shift = proposal[:3, 3] - prior[:3, 3]
+            if abs(yaw) > np.deg2rad(TRACK_GATE_DEG):
                 return
+            if np.linalg.norm(shift) > tracking_gate(distance, self.gate_growth):
+                if not self.confirm_far or np.linalg.norm(shift) > TRACK_GATE_MAX_M:
+                    return
+                # A correction beyond the gate is taken only when the next registered match
+                # asks for the same one; until then it is held, and a different one replaces it.
+                held, self._far = self._far, (shift, yaw)
+                if held is None or not _same_correction(held, self._far):
+                    return
+            self._far = None
         return reference, proposal @ np.linalg.inv(frame) @ odometry
 
     def observe(self, stamp, index, frame, odometry, local_map, points, body_points):

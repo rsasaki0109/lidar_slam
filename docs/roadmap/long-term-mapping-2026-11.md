@@ -3309,3 +3309,21 @@ after which nothing matched and its error grew to 4.5 m. On 2012-02-19 the middl
 held closer (0.37 m instead of 0.83 m in its fifth tenth), but the end drifted further, to 6.6 m.
 Only 2012-02-04 improved. A match far from the prediction needs evidence that it is right before
 the graph takes it, not just a wider gate.
+
+### Store tracking that confirms far corrections (preregistered 2026-12-02, before the run)
+
+The widened gate failed because a single wrong match was taken. `live --track-confirm-far` (with
+`--track-store`; experimental, off by default) keeps the 0.20 m / 2° gate, and a match between
+0.20 m and 2 m from its prediction (yaw still within 2°) is held, not taken: it is accepted only
+when the next registered match asks for the same correction, within 0.20 m and 1°
+(`relocalization.CONFIRM_M`, `CONFIRM_DEG`); a different correction replaces the held one. The
+anchor already waits for two agreeing keyframes in the same way. The limits are fixed here, on
+that analogy, before the run; no gate growth.
+
+- **Run:** `lifelong/accuracy/holdout_track_run.sh OVERLAY holdout_confirm --track-store
+  --track-confirm-far` on the five hold-out stretches (the kept conversions), scored by
+  `lifelong/accuracy/holdout_compare.py` against the second hold-out run as committed.
+- **Rule:** as for the two arms before: (a) at least 4 of the 5 anchored and committed in both;
+  (b) median horizontal RMSE at least 10% below the baseline's; (c) no session's horizontal RMSE
+  rises by more than 0.10 m. Anything else does not hold. Context: accepted factors, and the
+  comparison against `--track-store` alone.
