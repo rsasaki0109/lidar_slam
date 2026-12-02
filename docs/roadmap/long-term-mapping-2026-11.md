@@ -3481,3 +3481,27 @@ registration was fitted. Without 2012-02-12, accepting refused matches at 0.997 
 keep 411 of 481, 82% closer to the truth (median gain 0.26 m), with 3 harmful; at 0.998, 370 with
 2. A threshold that close to 1 depends on the windows' density and the 0.3 m radius, so it needs
 fixing before, and testing on, sessions not used here.
+
+### Store tracking with an overlap gate, on new stretches (preregistered 2026-12-02, before the runs)
+
+`live --track-overlap-gate F` (with `--track-store`; experimental, off by default) keeps the
+0.20 m / 2° gate and also accepts a match up to 2 m from its prediction (yaw still within 2°)
+when at least the fraction F of its window's points (0.2 m voxels), at the registered pose, lie
+within 0.3 m of the stored keyframe windows whose submaps are within 30 m
+(`relocalization.StartupRelocalization.overlap`). F = 0.997 is fixed here from the exploratory
+analysis above (without 2012-02-12: 411 of 481 refused matches kept, 3 harmful).
+
+That analysis used the five hold-out stretches, so the check runs on new ones: for each NCLT
+session outside store E's chain, its longest pass through the lifelong square other than the one
+already used (`lifelong/accuracy/second_passes.py`, from 1 Hz ground-truth positions only, as
+for `fresh_windows.json`; `second_passes.json`). Four sessions have one of at least 120 s:
+2012-01-08 (349 s), 2012-02-04 (219 s), 2012-02-12 (262 s) and 2012-02-19 (199 s).
+
+- **Run:** `lifelong/accuracy/second_run.sh OVERLAY NAME [options]` appends each to its own copy
+  of store E with `--relocalize-anywhere --detect-changes` and: B, nothing more (the baseline);
+  T, `--track-store`; O, `--track-store --track-overlap-gate 0.997`. `holdout_compare.py` scores O
+  against B (and T against B as context) with E's store-to-truth transform.
+- **Rule:** the overlap gate **reduces the error** when (a) at least 3 of the 4 are anchored and
+  committed in both B and O; (b) their median horizontal RMSE in O is at least 10% below B's;
+  (c) no session's horizontal RMSE rises by more than 0.10 m from B to O. Anything else does not
+  hold; the result is reported whatever it is and changes no default.

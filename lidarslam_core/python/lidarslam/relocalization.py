@@ -88,6 +88,14 @@ ANYWHERE_MAX_INTERVAL_SEC = 8.0
 ANYWHERE_DESCRIPTOR_GATE = 0.18
 
 
+# Store tracking with an overlap gate (--track-overlap-gate) also accepts a match up to this far
+# from its prediction when enough of its window lies on the stored keyframe windows within
+# OVERLAP_RADIUS_M of it, at the registered pose: within OVERLAP_INLIER_M, at 0.2 m voxels.
+OVERLAP_GATE_MAX_M = 2.0
+OVERLAP_RADIUS_M = 30.0
+OVERLAP_INLIER_M = 0.3
+
+
 def _agrees(a, b, meters, degrees):
     """Two rigid transforms within a distance and a yaw difference."""
     yaw = np.arctan2(a[1, 0], a[0, 0]) - np.arctan2(b[1, 0], b[0, 0])
@@ -105,7 +113,10 @@ class StartupRelocalization:
     """Verify an initial pose and optionally track it with fixed-reference loop factors."""
 
     def __init__(self, aligned_sessions, initial_pose, track=False, shared_surfaces=False,
-                 anywhere=False, background=False):
+                 anywhere=False, background=False, overlap_gate=None):
+        if overlap_gate is not None and not 0 < overlap_gate <= 1:
+            raise ValueError('overlap_gate must be a fraction in (0, 1]')
+        self.overlap_gate = overlap_gate
         self.prior = pose_matrix(initial_pose) if initial_pose is not None else None
         if anywhere and initial_pose is not None:
             raise ValueError('choose either an initial pose or a search anywhere')
@@ -133,6 +144,10 @@ class StartupRelocalization:
                 else:
                     windows.append({})
             self.matcher = _core.StoreRelocalizer(directories, transforms, windows, poses)
+            stored = [sorted(window) for window in windows]
+
+            def read_window(session, submap):
+                return windows[session][submap]
         else:
             # The stored keyframe windows are read when a keyframe is described or registered,
             # not held: a store of many sessions would otherwise need them all in memory.
@@ -144,6 +159,8 @@ class StartupRelocalization:
             def loader(session, submap):
                 return opened[session][str(submap)]
 
+            stored, read_window = on_demand, loader
+
             self.matcher = _core.StoreRelocalizer(directories, transforms, [{}] * len(opened),
                                                   poses, on_demand, loader)
             if anywhere:
@@ -151,6 +168,12 @@ class StartupRelocalization:
                 # search needs them all and should not spend its first search reading them.
                 self.matcher.describe_all()
             windows = []
+        self._read_window = read_window
+        session_poses = self.matcher.session_poses()
+        self._window_keys = [(session, submap) for session, submaps in enumerate(stored)
+                             for submap in submaps if submap < len(session_poses[session])]
+        self._window_poses = np.array(
+            [np.asarray(session_poses[s][k]) for s, k in self._window_keys]).reshape(-1, 4, 4)
         self._surfaces = None
         if shared_surfaces and sum(bool(window) for window in windows) >= 2:
             from lidarslam.shared_surfaces import SharedSurfaces
@@ -197,10 +220,34 @@ class StartupRelocalization:
         reference, proposal = result
         if self.transform is not None:
             yaw = np.arctan2(proposal[1, 0], proposal[0, 0]) - np.arctan2(prior[1, 0], prior[0, 0])
-            if (np.linalg.norm(prior[:3, 3] - proposal[:3, 3]) > .20 or
-                    abs(np.arctan2(np.sin(yaw), np.cos(yaw))) > np.deg2rad(2)):
+            if abs(np.arctan2(np.sin(yaw), np.cos(yaw))) > np.deg2rad(2):
+                return
+            offset = np.linalg.norm(prior[:3, 3] - proposal[:3, 3])
+            if offset > .20 and (self.overlap_gate is None or offset > OVERLAP_GATE_MAX_M or
+                                 self.overlap(points, proposal) < self.overlap_gate):
                 return
         return reference, proposal @ np.linalg.inv(frame) @ odometry
+
+    def overlap(self, points, pose):
+        """The fraction of ``points`` (0.2 m voxels), placed by ``pose``, within
+        OVERLAP_INLIER_M of the stored keyframe windows whose submaps lie within
+        OVERLAP_RADIUS_M of the pose."""
+        from scipy.spatial import cKDTree
+
+        query = _core.StoreRelocalizer.thin(np.ascontiguousarray(points, dtype='f4')).astype(float)
+        query = query @ pose[:3, :3].T + pose[:3, 3]
+        if not len(query) or not len(self._window_poses):
+            return 0.0
+        near = np.flatnonzero(np.linalg.norm(self._window_poses[:, :3, 3] - pose[:3, 3], axis=1)
+                              <= OVERLAP_RADIUS_M)
+        if not len(near):
+            return 0.0
+        placed = [np.asarray(self._read_window(*self._window_keys[i]), dtype=float)
+                  @ self._window_poses[i, :3, :3].T + self._window_poses[i, :3, 3] for i in near]
+        target = _core.StoreRelocalizer.thin(
+            np.ascontiguousarray(np.concatenate(placed), dtype='f4'))
+        distance, _ = cKDTree(target).query(query, distance_upper_bound=OVERLAP_INLIER_M)
+        return float(np.mean(np.isfinite(distance)))
 
     def observe(self, stamp, index, frame, odometry, local_map, points, body_points):
         shared = self._surfaces is not None and self.transform is not None
