@@ -3205,3 +3205,176 @@ along a street keeps the points on the store's surfaces, so the overlap cannot s
 window can score as low as 0.81 where the place has changed. The overlap is a usable
 ground-truth-free signal for drift across structure, not along it, and its threshold has to be
 set on other sessions before it is used.
+
+### Store tracking against drift on hold-out sessions (preregistered 2026-12-02, before the run)
+
+The overlap check found the drift of 2012-02-19 and the end of 2012-01-08, but nothing corrects
+it: a session is matched to the store once, at its anchor. `live --track-store` (experimental)
+keeps matching each keyframe against the store near its predicted place after the anchor and
+adds the accepted matches as factors to a pose graph of the session, whose poses the store then
+uses. It was tried on NCLT once, against vertical drift (2012-03-31, "Check of store tracking
+against vertical drift"), and failed there with 10 accepted factors where few stored submaps lay
+near the path. The hold-out stretches lie inside store E, so there it has the store to hold on to.
+
+- **Run:** `lifelong/accuracy/holdout_track_run.sh OVERLAY holdout_track --track-store`: the five
+  stretches of the second hold-out run, converted again from NCLT's archives, each appended live
+  as there plus `--track-store` to its own copy of store E. `lifelong/accuracy/holdout_compare.py`
+  scores each against the second run's session as committed (the baseline), with the same
+  store-to-truth transform fitted on E. With tracking the tilt and height-profile corrections are
+  off (as the shipped option does); the rule is on horizontal error.
+- **Rule:** store tracking **reduces the error** of the hold-out sessions when all hold: (a) at
+  least 4 of the 5 are anchored and committed in both; (b) their median horizontal RMSE is at
+  least 10% below the baseline's; (c) no session's horizontal RMSE rises by more than 0.10 m.
+  Anything else does not hold. Reported as context: accepted tracking factors per session. The
+  result is reported whatever it is; it does not by itself change any default.
+
+**Result (2026-12-02): does not hold, on (b) and (c).** `lifelong/accuracy/holdout_track.json`.
+All five were anchored and committed ((a) holds; 2012-02-12 was run again after its download was
+cut off by the server, a failure before the session started). The median horizontal RMSE rose
+from 0.838 m to 1.068 m (+27%), and 2012-01-08 and 2012-02-04 rose by 0.230 m and 0.180 m.
+
+| session | baseline (m) | `--track-store` (m) | tracking factors | accepted at submaps |
+|---|---|---|---|---|
+| 2012-01-08 | 0.838 | 1.068 | 57 | 4–154, then 216, 220, 230 (of 283) |
+| 2012-02-04 | 0.586 | 0.765 | 67 | 2–263 (of 388) |
+| 2012-02-12 | 3.307 | 3.354 | 8 | |
+| 2012-02-19 | 2.339 | 2.309 | 30 | 2–49 (of 312) |
+| 2013-04-05 | 0.610 | 0.580 | 73 | 6–188 (of 240) |
+
+Tracking holds on only while the session is still close to the store: 2012-02-19's factors stop
+at submap 49, before its drift begins, and its last tenth stays 5.3 m off. Each match must lie
+within 0.20 m and 2° of where the current transform predicts it; once drift outgrows that between
+two accepted matches, every later match is refused and the graph has nothing to pull with
+(exploratory; that it is the gate and not the registration that refuses them is not yet
+measured). The tracked poses also lose the tilt and height-profile corrections, and the vertical
+RMSE rose in four of the five sessions.
+
+#### Why store tracking lets go (diagnostic, 2026-12-02)
+
+Every tracking match after the anchor, logged by outcome on the five hold-out sessions
+(`lifelong/accuracy/track_diag/`; same runs, the accepted counts equal the result above less the
+anchor):
+
+| session | accepted | refused by the 0.20 m / 2° gate | registration failed | gate offsets p10 / p50 / p90 |
+|---|---|---|---|---|
+| 2012-01-08 | 56 | 97 | 125 | 0.24 / 0.39 / 0.98 m |
+| 2012-02-04 | 66 | 200 | 118 | 0.30 / 0.62 / 1.55 m |
+| 2012-02-12 | 7 | 155 | 133 | 0.35 / 0.55 / 1.79 m |
+| 2012-02-19 | 29 | 101 | 178 | 0.35 / 0.55 / 1.81 m |
+| 2013-04-05 | 72 | 83 | 78 | 0.22 / 0.35 / 0.53 m |
+
+Both refuse, in turn. On 2012-02-19 the last match is accepted at submap 50; from submap 60 to
+about 210 the registration still succeeds but lands a median 0.55 m from the prediction and the
+gate refuses it, while the drift grows; from submap 240 on, with the drift at 3-5 m, every
+registration fails. The gate lets go first, while the store could still have pulled the session
+back. Most refused offsets lie between 0.3 and 2 m. Whether those refused matches are right
+(closer to the truth than the prediction) is not measured here.
+
+### Store tracking with a gate that widens with distance (preregistered 2026-12-02, before the run)
+
+`live --track-gate-growth G` (with `--track-store`; experimental, default 0, which is the
+tracking above unchanged) widens the distance within which a tracking match is accepted from
+0.20 m by G metres per metre of odometry (straight line) since the last accepted match, up to
+2 m (`relocalization.tracking_gate`). The 2° yaw gate stays: it refused almost none of the
+matches in the diagnostic. G = 0.02 is fixed here, as the order of a LiDAR odometry's drift per
+distance; it was chosen after the diagnostic's refused offsets were seen, but not on their
+distances, which were not logged.
+
+- **Run:** `lifelong/accuracy/holdout_track_run.sh OVERLAY holdout_gate --track-store
+  --track-gate-growth 0.02` on the five hold-out stretches (the kept conversions), scored by
+  `lifelong/accuracy/holdout_compare.py` against the second hold-out run as committed (no
+  tracking), as before.
+- **Rule:** the same as for store tracking: the widened gate **reduces the error** when (a) at
+  least 4 of the 5 are anchored and committed in both; (b) their median horizontal RMSE is at
+  least 10% below the baseline's; (c) no session's horizontal RMSE rises by more than 0.10 m.
+  Anything else does not hold. Reported as context: accepted tracking factors, and the same
+  comparison against `--track-store` alone.
+
+**Result (2026-12-02): does not hold, on (b) and (c).** `lifelong/accuracy/holdout_gate.json`
+(against no tracking) and `holdout_gate_vs_track.json` (against `--track-store` alone). All five
+were anchored and committed; the median horizontal RMSE rose from 0.838 m to 2.848 m and
+2013-04-05 rose by 2.92 m.
+
+| session | no tracking (m) | `--track-store` (m, factors) | widened gate (m, factors) |
+|---|---|---|---|
+| 2012-01-08 | 0.838 | 1.068 (57) | 1.526 (86) |
+| 2012-02-04 | 0.586 | 0.765 (67) | 0.488 (150) |
+| 2012-02-12 | 3.307 | 3.354 (8) | 3.506 (168) |
+| 2012-02-19 | 2.339 | 2.309 (30) | 2.848 (81) |
+| 2013-04-05 | 0.610 | 0.580 (73) | 3.533 (7) |
+
+The wider gate lets wrong matches in as well as right ones. 2013-04-05 kept only 7 factors: an
+early one turned the whole session by about 1.6° (its own shape still fits the truth to 0.71 m),
+after which nothing matched and its error grew to 4.5 m. On 2012-02-19 the middle of the session
+held closer (0.37 m instead of 0.83 m in its fifth tenth), but the end drifted further, to 6.6 m.
+Only 2012-02-04 improved. A match far from the prediction needs evidence that it is right before
+the graph takes it, not just a wider gate.
+
+### Store tracking that confirms far corrections (preregistered 2026-12-02, before the run)
+
+The widened gate failed because a single wrong match was taken. `live --track-confirm-far` (with
+`--track-store`; experimental, off by default) keeps the 0.20 m / 2° gate, and a match between
+0.20 m and 2 m from its prediction (yaw still within 2°) is held, not taken: it is accepted only
+when the next registered match asks for the same correction, within 0.20 m and 1°
+(`relocalization.CONFIRM_M`, `CONFIRM_DEG`); a different correction replaces the held one. The
+anchor already waits for two agreeing keyframes in the same way. The limits are fixed here, on
+that analogy, before the run; no gate growth.
+
+- **Run:** `lifelong/accuracy/holdout_track_run.sh OVERLAY holdout_confirm --track-store
+  --track-confirm-far` on the five hold-out stretches (the kept conversions), scored by
+  `lifelong/accuracy/holdout_compare.py` against the second hold-out run as committed.
+- **Rule:** as for the two arms before: (a) at least 4 of the 5 anchored and committed in both;
+  (b) median horizontal RMSE at least 10% below the baseline's; (c) no session's horizontal RMSE
+  rises by more than 0.10 m. Anything else does not hold. Context: accepted factors, and the
+  comparison against `--track-store` alone.
+
+**Result (2026-12-02): does not hold, on (a), (b) and (c).** `lifelong/accuracy/holdout_confirm.json`
+and `holdout_confirm_vs_track.json`. Only two of the five were committed: the height check
+(`--max-height-drift`, 1.5 m) refused 2012-01-08, 2012-02-04 and 2012-02-12, whose tracked
+submaps differed in height from the store by 1.86 m, 2.28 m and 1.78 m at the 95th percentile
+(the tilt and height-profile corrections are off with tracking). The two committed got worse:
+2012-02-19 from 2.339 m to 3.623 m (82 factors) and 2013-04-05 from 0.610 m to 2.250 m (51).
+Two agreeing corrections in a row are not enough evidence here: consecutive keyframes of one
+place register to the same stored keyframes and can repeat the same wrong correction.
+
+Four ways of correcting a session's drift against the store have now failed on these hold-out
+sessions: a 3D profile fitted at the commit (halfway: −8.8%, short of −10%), store tracking as
+shipped (+27%), with a widened gate (+240%) and with confirmed far corrections (two of five
+committed). None is adopted; all stay off by default.
+
+### Keeping distorted stretches out of the store (preregistered 2026-12-02, before the run)
+
+Correcting a session's drift against the store has failed four ways; the overlap with the store
+found distorted stretches (AUC 0.895). Instead of correcting them, a session's distorted stretches
+could be kept out of the store. The threshold set before that check (0.5) was too low; here it is
+set on other sessions first.
+
+- **Run:** `lifelong/accuracy/exclusion_check.py`. (1) Threshold, on store E: each of its twenty
+  sessions in windows of 30 submaps, scored by the fraction of a window's points (0.2 m voxels)
+  within 0.3 m of the other nineteen sessions' points; distorted when the window's mean
+  horizontal error after E's store-to-truth transform exceeds 1.0 m. The threshold maximizes
+  recall minus false alarms (Youden's J) over E's windows. (2) Test, on the five hold-out
+  sessions of the second run as committed, scored against all twenty sessions as in the overlap
+  check: the submaps of windows scoring below the threshold are left out.
+- **Rule:** leaving the flagged stretches out **keeps the map more accurate** when (a) store E
+  has at least 5 distorted windows; (b) the pooled horizontal RMSE of the hold-out submaps kept
+  is at least 20% below that of all of them; (c) at least 80% of the hold-out submaps are kept.
+  Anything else does not hold. Reported as context: recall and false alarms on the hold-out
+  windows. The hold-out windows' scores were seen in the overlap check (their threshold was not
+  set on them); E's leave-one-out scores have not been computed.
+
+**Result (2026-12-02): does not hold, on (c).** `lifelong/accuracy/exclusion_check.json`. Store E
+has 25 distorted windows of 244 ((a) holds) and the threshold came out at a score of 0.976
+(Youden's J 0.75). On the hold-out sessions, leaving out the windows below it lowered the pooled
+horizontal RMSE from 1.886 m to 0.793 m (−58%, (b) holds) but kept only 59% of the submaps
+((c) fails): it found 9 of the 10 distorted windows and also flagged 13 of the 42 fine ones
+(31%). Most false alarms score 0.81-0.97, where the place differs from the stored sessions
+(the start and end of 2012-02-12, 2012-02-04 and 2012-02-19) rather than the session drifting,
+and E's own sessions, compared with nineteen others that cover the same places, score higher
+than a new session does. The overlap separates drift from change only where the drift is large
+(2012-02-19 from submap 210: 0.74 to 0.21).
+
+The two experimental tracking options tried above, `--track-gate-growth` and
+`--track-confirm-far`, were removed again before merging, as neither is adopted; their code is in
+commits 778ee71e and 8d88c22d of the `claude/lifelong-reanchor` branch. The runs above can be
+repeated by restoring them into an overlay.
