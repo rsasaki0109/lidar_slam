@@ -88,6 +88,21 @@ ANYWHERE_MAX_INTERVAL_SEC = 8.0
 ANYWHERE_DESCRIPTOR_GATE = 0.18
 
 
+# Store tracking accepts a match within this distance and yaw of the predicted pose.
+TRACK_GATE_M = 0.20
+TRACK_GATE_DEG = 2.0
+# With a gate growth the distance limit widens with the odometry distance since the last
+# accepted match, up to this, so tracking can catch up with drift it has not yet corrected.
+TRACK_GATE_MAX_M = 2.0
+
+
+def tracking_gate(distance, growth):
+    """The distance (m) within which a tracking match is accepted, ``distance`` metres of
+    odometry after the last accepted match, widened by ``growth`` metres per metre."""
+    widened = TRACK_GATE_M + growth * max(float(distance), 0.0)
+    return min(widened, max(TRACK_GATE_M, TRACK_GATE_MAX_M))
+
+
 def _agrees(a, b, meters, degrees):
     """Two rigid transforms within a distance and a yaw difference."""
     yaw = np.arctan2(a[1, 0], a[0, 0]) - np.arctan2(b[1, 0], b[0, 0])
@@ -105,7 +120,11 @@ class StartupRelocalization:
     """Verify an initial pose and optionally track it with fixed-reference loop factors."""
 
     def __init__(self, aligned_sessions, initial_pose, track=False, shared_surfaces=False,
-                 anywhere=False, background=False):
+                 anywhere=False, background=False, gate_growth=0.0):
+        if gate_growth < 0 or not np.isfinite(gate_growth):
+            raise ValueError('gate_growth must be a finite non-negative number')
+        self.gate_growth = float(gate_growth)
+        self._last_accepted = None  # odometry position of the last accepted tracking match
         self.prior = pose_matrix(initial_pose) if initial_pose is not None else None
         if anywhere and initial_pose is not None:
             raise ValueError('choose either an initial pose or a search anywhere')
@@ -196,9 +215,12 @@ class StartupRelocalization:
             return
         reference, proposal = result
         if self.transform is not None:
+            distance = (0.0 if self._last_accepted is None
+                        else np.linalg.norm(odometry[:3, 3] - self._last_accepted))
             yaw = np.arctan2(proposal[1, 0], proposal[0, 0]) - np.arctan2(prior[1, 0], prior[0, 0])
-            if (np.linalg.norm(prior[:3, 3] - proposal[:3, 3]) > .20 or
-                    abs(np.arctan2(np.sin(yaw), np.cos(yaw))) > np.deg2rad(2)):
+            gate = tracking_gate(distance, self.gate_growth)
+            if (np.linalg.norm(prior[:3, 3] - proposal[:3, 3]) > gate or
+                    abs(np.arctan2(np.sin(yaw), np.cos(yaw))) > np.deg2rad(TRACK_GATE_DEG)):
                 return
         return reference, proposal @ np.linalg.inv(frame) @ odometry
 
@@ -296,6 +318,7 @@ class StartupRelocalization:
             self._initial_odometry = observed @ np.linalg.inv(odometry)
             self.anchor_stamp = stamp
         if self.track:
+            self._last_accepted = odometry[:3, 3].copy()
             self._observations.append((index, reference, observed))
             poses, _ = self._solve(index + 1)
             corrected = poses[-1]

@@ -3269,3 +3269,23 @@ gate refuses it, while the drift grows; from submap 240 on, with the drift at 3-
 registration fails. The gate lets go first, while the store could still have pulled the session
 back. Most refused offsets lie between 0.3 and 2 m. Whether those refused matches are right
 (closer to the truth than the prediction) is not measured here.
+
+### Store tracking with a gate that widens with distance (preregistered 2026-12-02, before the run)
+
+`live --track-gate-growth G` (with `--track-store`; experimental, default 0, which is the
+tracking above unchanged) widens the distance within which a tracking match is accepted from
+0.20 m by G metres per metre of odometry (straight line) since the last accepted match, up to
+2 m (`relocalization.tracking_gate`). The 2° yaw gate stays: it refused almost none of the
+matches in the diagnostic. G = 0.02 is fixed here, as the order of a LiDAR odometry's drift per
+distance; it was chosen after the diagnostic's refused offsets were seen, but not on their
+distances, which were not logged.
+
+- **Run:** `lifelong/accuracy/holdout_track_run.sh OVERLAY holdout_gate --track-store
+  --track-gate-growth 0.02` on the five hold-out stretches (the kept conversions), scored by
+  `lifelong/accuracy/holdout_compare.py` against the second hold-out run as committed (no
+  tracking), as before.
+- **Rule:** the same as for store tracking: the widened gate **reduces the error** when (a) at
+  least 4 of the 5 are anchored and committed in both; (b) their median horizontal RMSE is at
+  least 10% below the baseline's; (c) no session's horizontal RMSE rises by more than 0.10 m.
+  Anything else does not hold. Reported as context: accepted tracking factors, and the same
+  comparison against `--track-store` alone.

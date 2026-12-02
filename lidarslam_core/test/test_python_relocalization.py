@@ -47,7 +47,7 @@ def searcher() -> tuple[StartupRelocalization, FakeMatcher]:
         _search_interval=relocalization.ANYWHERE_INTERVAL_SEC, matcher=matcher,
         _surfaces=None, first_stamp=0.0, expired=False, transform=None, anchor_stamp=None,
         track=False, _odometry=[], _observations=[], _initial_odometry=None, _executor=None,
-        _pending=None)
+        _pending=None, gate_growth=0.0, _last_accepted=None)
     return search, matcher
 
 
@@ -121,3 +121,49 @@ def test_a_background_search_does_not_stall_keyframes() -> None:
     finally:
         search.close()
     assert search._executor is None
+
+
+def test_the_tracking_gate_widens_with_distance_up_to_its_cap() -> None:
+    assert relocalization.tracking_gate(0.0, 0.02) == pytest.approx(0.20)
+    assert relocalization.tracking_gate(40.0, 0.02) == pytest.approx(1.00)
+    cap = relocalization.TRACK_GATE_MAX_M
+    assert relocalization.tracking_gate(1e4, 0.02) == pytest.approx(cap)
+    assert relocalization.tracking_gate(1e4, 0.0) == pytest.approx(0.20)
+
+
+class ReferenceMatcher:
+    """match_with_reference proposes the prior moved ``offset`` metres sideways."""
+
+    def __init__(self, offset):
+        self.offset = offset
+
+    def match_with_reference(self, points, prior):
+        proposal = prior.copy()
+        proposal[1, 3] += self.offset
+        return 3, proposal
+
+
+def tracker(growth: float) -> StartupRelocalization:
+    track = StartupRelocalization.__new__(StartupRelocalization)
+    track.__dict__.update(
+        prior=None, anywhere=True, expired=False, transform=np.eye(4), track=True,
+        matcher=ReferenceMatcher(0.5), gate_growth=growth, _last_accepted=np.zeros(3))
+    return track
+
+
+@pytest.mark.parametrize('growth, travelled, accepted', [
+    (0.0, 30.0, False),   # the fixed 0.20 m gate refuses a 0.5 m correction
+    (0.02, 5.0, False),   # 0.30 m after 5 m
+    (0.02, 30.0, True),   # 0.80 m after 30 m
+])
+def test_a_tracking_match_far_from_the_prediction_needs_distance_travelled(
+        growth: float, travelled: float, accepted: bool) -> None:
+    odometry = np.eye(4)
+    odometry[0, 3] = travelled
+    result = tracker(growth)._match(odometry, odometry, odometry, np.zeros((10, 3)))
+    assert (result is not None) == accepted
+
+
+def test_a_negative_gate_growth_is_refused() -> None:
+    with pytest.raises(ValueError):
+        StartupRelocalization([('unused', np.eye(4))], None, gate_growth=-0.1)
