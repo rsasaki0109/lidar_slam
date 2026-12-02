@@ -126,3 +126,14 @@ Holdout (03), preregistered:
     If it passes: G22t + gravwin is written up as the opt-in profile for slow ground robots with a tactical IMU
     underground (the guide already scopes gravwin to presets: it worsened HILTI exp07 handheld). G22 unchanged.
     If it fails: recorded as a known limit.
+
+== Check on 03: result (2026-12-02) ==
+  config          map mean  median   p95   within5/10cm  kept       ATE    frame tilt  height err end  max|height err|  tilt err mean/max
+  G22t             0.165    0.082   1.199   0.36/0.55   892/1123   0.279     5.42       -0.997 m          1.795 m        4.30 / 6.84 deg
+  G22t + gravwin   0.174    0.077   1.015   0.38/0.56   916/1123   0.316     0.95       +0.735 m          0.758 m        0.46 / 1.11 deg
+  (a) |0.735| <= 0.5 x 0.997 = 0.499: FAIL.  (b) 0.174 <= 0.165: FAIL.  -> not adopted; recorded as a known limit.
+  What it did: the attitude drift is gone (tilt error 4.3 -> 0.46 deg mean, frame tilt 5.4 -> 0.95 deg, the largest
+  height error 1.8 -> 0.76 m), but the height now creeps upward by 0.7 m over the loop with a level attitude, i.e. a
+  vertical drift of the registered position itself, which the gravity window cannot see; and the map mean is 5 %
+  worse (the median and p95 better). Underground on this robot the remaining error is in the translation, not the
+  attitude.
