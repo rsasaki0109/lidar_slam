@@ -3424,3 +3424,25 @@ make it work.
   is worth building; if not, correcting a session against the store by its keyframe matches is
   set aside. The store's own error (median 0.5 m against the truth) limits what a right match
   can show.
+
+**Result (2026-12-02): holds, narrowly.** `lifelong/accuracy/match_truth.json`. Of 866 registered
+tracking matches, 556 were refused by the gate. The registration was closer to the truth than
+the prediction in 73.6% of those (rule: 70%), by a median of 0.216 m (rule: 0.20 m); their
+median error fell from 0.688 m (prediction) to 0.405 m (registration). The accepted matches
+change nothing (47.8% closer, median gain 0.000 m): within 0.20 m the prediction and the store
+are equally good.
+
+| session | refused | closer | median gain |
+|---|---|---|---|
+| 2012-01-08 | 97 | 78% | 0.16 m |
+| 2012-02-04 | 200 | 85% | 0.38 m |
+| 2012-02-12 | 155 | 52% | 0.04 m |
+| 2012-02-19 | 101 | 95% | 0.31 m |
+| 2013-04-05 | 83 | 57% | 0.16 m |
+
+By offset from the prediction (exploratory): 0.2-0.4 m, 62% closer; 0.4-0.7 m, 78%; 0.7-1.0 m,
+82%; 1.0-1.5 m, 70%, with 28% of them more than 0.5 m worse; beyond 1.5 m, 89%. So the gate threw
+away mostly right corrections, above all on 2012-02-19, where 95% were right while its drift
+grew. The widened gate still failed because a few wrong ones, among them one that turned
+2013-04-05 by 1.6°, did more harm than the right ones did good: a better acceptance test has to
+reject those few, by something other than the offset. Yaw against the truth was not checked here.
