@@ -10,6 +10,9 @@ reference is good. Over a window from pose i to pose j:
   drift_pct   |translation of inv(dEst) dRef| / reference path length, x 100 (one KITTI segment)
   along_pct   that error along the reference's direction of travel over the window (signed: + = the estimate came
               out short), cross_pct horizontal across it, vertical_pct
+  height_err_m  world-frame height change across the window, estimate minus reference (the estimate's frame is
+              gravity-aligned); horiz_err_m  horizontal end-point error after a yaw-only alignment over the 30 m of
+              reference path before the window (added 2026-12-02 after the development drives; plan.txt)
 Open windows: every 10th pose as a start, the same reference path length as the tunnel window, wholly outside it.
 Reported: the tunnel window's numbers, the open windows' median drift, the ratio, and the tunnel's length.
 """
@@ -83,6 +86,11 @@ def main():
                 float(dvec[2]) / Lw * 100)
 
     tun = window(i, j)
+    a0 = np.searchsorted(dist, dist[i] - 30) if dist[i] > 30 else 0
+    vr, ve = P[i] - P[a0], Te[i][:3, 3] - Te[a0][:3, 3]
+    yaw = np.arctan2(vr[1], vr[0]) - np.arctan2(ve[1], ve[0])
+    de = Rotation.from_euler('z', yaw).as_matrix() @ (Te[j][:3, 3] - Te[i][:3, 3])
+    dr = P[j] - P[i]
     opens = []
     for s in range(0, n, 10):
         k = np.searchsorted(dist, dist[s] + L)
@@ -94,7 +102,8 @@ def main():
     out = {'est': a.est, 'tunnel_scans': int(best[0]), 'tunnel_length_m': float(dist[k_out] - dist[k_in]),
            'tunnel_time_s': [float(t_in - gt[0]), float(t_out - gt[0])], 'window_m': float(L),
            'tunnel_drift_pct': tun[0], 'tunnel_along_pct': tun[1], 'tunnel_cross_pct': tun[2],
-           'tunnel_vertical_pct': tun[3], 'open_windows': len(opens), 'open_median_drift_pct': med,
+           'tunnel_vertical_pct': tun[3], 'height_err_m': float(de[2] - dr[2]),
+           'horiz_err_m': float(np.linalg.norm((de - dr)[:2])), 'open_windows': len(opens), 'open_median_drift_pct': med,
            'ratio': tun[0] / med if med else None}
     text = json.dumps(out, indent=1)
     print(text)

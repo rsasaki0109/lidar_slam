@@ -50,3 +50,16 @@ Record
     Next (development only): diagnose (G22 without the tactical-gyro keys on both drives; then the scan-to-map
     residuals through the tunnel), and preregister any candidate and an amended holdout reading (vertical error
     across the tunnel window, in metres) before any holdout drive is read.
+  2026-12-02, diagnosis (development only):
+    G22 without the tactical-gyro keys: height error -14.9 m (14-28), -21.2 m (14-34): the same. Not the gyro keys.
+    Height error is mostly a world-frame tilt: a plane in the reference's x, y explains it to 1.4 / 2.3 m RMS
+      (tilt 1.85 / 2.13 deg), but the tilt is acquired in the tunnel: the angle between the estimate's and the
+      reference's up (LiDAR frame) is 1.1 / 0.9 deg before the tunnel, 1.9 / 2.2 deg at its exit, 2.35 / 2.75 deg at
+      the drive's end; nothing pulls it back in the open. Height error keeps growing after the exit (end of drive:
+      -27.3 / -38.5 m).
+    Initial tilt: at standstill the DMU's mean specific force (LiDAR frame) is 0.75 / 0.64 deg from the reference's
+      up on these December drives (0.12 deg on boreas-2025-09-22-13-16): a mount calibration offset that the gravity
+      window would pull towards, so the gravity window is not tried.
+    G22t already limits the registration's roll/pitch correction of the gyro prediction to 0.05 deg per scan
+      (0.5 deg/s); the DMU41's bias instability is 0.1 deg/h. Next: tighter limits, 0.01 and 0.002 deg per scan
+      (variants/tilt0p01.yaml, tilt0p002.yaml), on both development drives.
