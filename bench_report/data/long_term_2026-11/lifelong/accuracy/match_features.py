@@ -3,6 +3,10 @@ roadmap "What tells a wrong tracking match").
 
   match_features.py STORE BENCH POINTS_DIR OUT.json MATCH_DIR DAY ...
 
+With POINTS_DIR "windows" the overlap is measured against the stored sessions' keyframe windows
+(keyframe_windows.npz, placed by their store-frame submap poses), which a live session holds,
+instead of store E's exported points.
+
 Reads BENCH/accuracy/MATCH_DIR/<day>/matches/*.npz (one per registered tracking match, from a
 diagnostic copy of relocalization.py: the keyframe window's thinned points in its level frame,
 the predicted and registered store-frame poses of that frame, the keyframe odometry pose and the
@@ -48,8 +52,24 @@ def main() -> int:
     base = store_ape.collect(Store.open(store_dir), bench)
     rotation, translation = store_ape.umeyama(np.concatenate([v['store'] for v in base.values()]),
                                               np.concatenate([v['truth'] for v in base.values()]))
-    target = cKDTree(d._voxel(np.concatenate([np.load(points_dir / f'{k:04d}.npz')['xyz'].astype(np.float64)
-                                              for k in range(20)]), LEAF_M))
+    if str(points_dir) == 'windows':
+        from lidarslam.height_check import submap_poses
+        store = Store.open(store_dir)
+        sessions = store.sessions
+        placed = submap_poses([store.session_dir(e['id']) for e in sessions],
+                              [np.asarray(e.get('store_from_session', np.eye(4))) for e in sessions])
+        merged = np.zeros((0, 3))
+        for entry, poses in zip(sessions, placed):  # thinned in chunks: the windows are large
+            with np.load(store.session_dir(entry['id']) / 'keyframe_windows.npz') as windows:
+                names = windows.files
+                for start in range(0, len(names), 50):
+                    chunk = [windows[n].astype(np.float32) @ poses[int(n)][:3, :3].T.astype(np.float32)
+                             + poses[int(n)][:3, 3].astype(np.float32) for n in names[start:start + 50]]
+                    merged = d._voxel(np.concatenate([merged, d._voxel(np.concatenate(chunk).astype(np.float64), LEAF_M)]), LEAF_M)
+        target = cKDTree(merged)
+    else:
+        target = cKDTree(d._voxel(np.concatenate([np.load(points_dir / f'{k:04d}.npz')['xyz'].astype(np.float64)
+                                                  for k in range(20)]), LEAF_M))
 
     def overlap(points, pose):
         placed = points @ pose[:3, :3].T + pose[:3, 3]
