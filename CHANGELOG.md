@@ -13,6 +13,36 @@
 
 ### Added
 
+- pip package: `python -m lidarslam share-report OUT_DIR [--lang en|ja]` writes the browser app's
+  shareable report for a map run (`lidarslam/share_report.py`), as `report.html` (self-contained,
+  no scripts) and `report.pdf` (A4, for phones).
+  - It reads `map.pcd` (also binary_compressed), the trajectories, `loop_edges.csv`,
+    `map_projector_info.yaml` and, when present, `*_run_report.json` / `lanelet2_map.osm`.
+  - The report holds a height-coloured top view with the path, the run report's gaps and jumps with
+    close-ups, loop closure with the drift corrected, and the GNSS origin with a tappable
+    OpenStreetMap link.
+  - The PDF pages are drawn with Pillow and a font of the computer (a Japanese report falls back
+    to English without a Japanese font), stored as JPEG in a PDF written without a library.
+  - On the RTK GNSS test bag mapped with `python -m lidarslam map`, it gives a 2-page Japanese PDF
+    that pypdf and pdftoppm read; the report holds no local paths.
+  `lidarslam_core/test/test_python_share_report.py` checks both languages, the issues, the link and
+  the PDF structure.
+- Browser app: long recordings keep the whole map within the point budget, at the finest detail
+  that fits. Before, the page kept every n-th point of the whole recording, with n estimated from
+  the first scan. Now it keeps one point per voxel (`docs/demo/voxel_thin.js`):
+  - while mapping: 5 cm cubes among the scans of each 5 s block, in the odometry frame, so repeats
+    of the same wall merge and a revisit stays for loop closure;
+  - when the 3 M budget fills: the map is compacted over the whole map in the frame it is drawn in,
+    with the cube grown until it takes at most 80 % of the budget;
+  - a saved map larger than the budget is thinned the same way instead of by stride.
+  The report gives the point spacing.
+  - 4.6 min demo drive with a loop: 2.63 M points at 11.3 cm, where before it was 1.19 M (every
+    other point).
+  - With the budget cut to 150 k / 300 k (`?maxPoints=`, for tests): the map keeps the full
+    run's bounding box, with loop closure intact. Same-budget coverage of the full map's 1 m cells:
+    90.6 % against 54.1 % for every-n-th on the 60 s drive, and 75.4 % against 47.1 % on the loop.
+  `web/voxel_thin_check.mjs` checks the voxel set, the per-block thinning and the fit of a saved
+  map.
 - Browser app: the result report as PDF, for phones. **Save the report as PDF** writes the same
   report (`report.js` `reportContent`, now shared with the HTML page) as A4 pages drawn on a canvas
   with the device's fonts, so Japanese needs no embedded font, stored as JPEG in a PDF written

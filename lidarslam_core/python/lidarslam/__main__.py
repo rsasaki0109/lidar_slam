@@ -21,6 +21,10 @@
                                         initial points, --depth-lidar-topic for a LiDAR
                                         depth per image (lidarslam.gsplat_export; needs
                                         pip install "lidarslam[gsplat]")
+  share-report OUT_DIR [--lang en|ja] [--html F] [--pdf F]
+                                        report.html and report.pdf of a map run to share, as the
+                                        browser app's (lidarslam.share_report; the images and the
+                                        PDF need Pillow: pip install "lidarslam[gsplat]")
   mcp STORE [--propose-only] [--author agent:NAME]
                                         an MCP server (stdio) for an agent to review the
                                         store's changes (lidarslam.mcp_server; needs
@@ -204,6 +208,12 @@ def main(argv: list[str] | None = None) -> int:
                        help='displacement: the later session')
     store.add_argument('--force', action='store_true',
                        help='apply-edit: apply an edit made on an older state of the store')
+    share = sub.add_parser(
+        'share-report', help='report.html and report.pdf of a map run, to share (a phone opens the PDF)')
+    share.add_argument('out_dir', help='output of lidarslam-map run --engine core, or of map/live')
+    share.add_argument('--lang', choices=['en', 'ja'], default='en', help='language of the report')
+    share.add_argument('--html', help='where to write the HTML report (default OUT_DIR/report.html)')
+    share.add_argument('--pdf', help='where to write the PDF report (default OUT_DIR/report.pdf)')
     colmap = sub.add_parser(
         'colmap', help='COLMAP scene for 3D Gaussian Splatting from a camera log and a run')
     colmap.add_argument('log', help='rosbag2 directory or ROS 1 .bag file with the camera')
@@ -307,6 +317,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             summary = run(args.store)
         print(json.dumps(summary, indent=2))
+    elif args.command == 'share-report':
+        from lidarslam.share_report import main_args
+        return main_args(args)
     elif args.command == 'colmap':
         from lidarslam.gsplat_export import export
         summary = export(args.log, args.run, args.out, args.image_topic,
