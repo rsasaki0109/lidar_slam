@@ -125,3 +125,18 @@ phase A's reading hold on the second drive of each weather?
     left out, Rain 2021-04-29 2290-2389, Sun 2021-04-08 1570-1669. Share of returns within 30 m drawn as snow (dark
     or isolated), median: 42.4 / 3.5 / 1.8 %. In the rain and sun panels the few white points are dark car bodies
     and windows and spray, not precipitation: the dark rule also takes those.
+
+Phase D (preregistered 2026-12-02): does leaving the falling snow out of each scan change G22's odometry?
+  Candidates fixed now, no parameter tuned (p11_boreas_stream.py --drop; the rules of the 2026-11-29 snow map):
+    dark           zero intensity, > 0.4 m above the road, within 30 m
+    dark_isolated  dark, or isolated in its scan (2.5..15 m, <= 2 points in a 0.5 m voxel)
+  Seen before this was written (development data): a 300-file slice of boreas-2021-01-26-11-22 (files 3250-3549,
+    263 m, the heaviest snowfall stretch): 25 % of points dropped; ATE 0.037 m (none) / 0.049 (dark) / 0.049
+    (dark_isolated), KITTI t 0.114 / 0.112 / 0.114 %. No sign of a gain on a slice this short.
+  Step 1 (development): both candidates on the full snowfall drive boreas-2021-01-26-11-22. A candidate goes on only
+    if its KITTI translational error is <= 0.95 x G22's there (0.268 % -> <= 0.2546 %). If neither does, phase D
+    stops: "the snow filter does not improve G22 on the heavy-snowfall drive", and the filter stays an illustration.
+  Step 2 (only if one goes on): that candidate on the other five Boreas drives; it is kept as a Boreas snow option
+    if none is above 1.05 x G22's KITTI t (no harm in rain, sun or light snow). Phase B's drives were seen with G22
+    only; the candidate's rules were fixed without them. A single heavy-snowfall drive stays the only evidence of a
+    gain, and that drive is where the rules were drawn up: stated with any result.

@@ -24,6 +24,10 @@ Rig (base_frame = the LiDAR, so the odometry is the LiDAR's pose, as applanix/li
 --imu dmu (Boreas-RT): imu/dmu_imu.csv instead (Silicon Sensing DMU41 as recorded, 200 Hz, time in ns, wx, wy, wz
   [rad/s], ax, ay, az [m/s^2] in the DMU frame), extrinsic from calib/T_applanix_dmu.txt (rotation and lever arm).
   Boreas-RT's applanix/imu.csv feeds its reference and is not used (DATA_RT_REFERENCE.md).
+--drop dark | dark_isolated (snow filter, phase D of bench_report/data/boreas_2026-11-29/plan.txt): returns taken for
+  falling snow are left out of each scan before the odometry sees it. dark: zero intensity, more than 0.4 m above the
+  road (sensor z > -1.8) and within 30 m. dark_isolated: those, and the returns at 2.5..15 m alone or with one other
+  point in their 0.5 m voxel within the scan (p11_boreas_snow_map.py's rules, per scan).
 Writes OUT_DIR/odometry_tum.txt and odometry.csv (as python -m lidarslam odometry), summary.json.
 """
 import argparse
@@ -99,6 +103,7 @@ def main():
     ap.add_argument('--rig-yaml')
     ap.add_argument('--rig-only', action='store_true', help='write --rig-yaml and stop')
     ap.add_argument('--jobs', type=int, default=16)
+    ap.add_argument('--drop', choices=('none', 'dark', 'dark_isolated'), default='none')
     ap.add_argument('--imu', choices=('applanix_raw', 'dmu'), default='applanix_raw')
     a = ap.parse_args()
     seq = a.sequence.strip('/')
@@ -214,6 +219,17 @@ def main():
                 stats['bad_size'] += 1
                 data = data[:len(data) - len(data) % 24]
             p = np.frombuffer(data, np.float32).reshape(-1, 6)
+            if a.drop != 'none' and len(p):
+                xyz = p[:, :3].astype(np.float64)
+                r = np.linalg.norm(xyz, axis=1)
+                snow = (p[:, 3] == 0) & (p[:, 2] > -1.8) & (r < 30.0)
+                if a.drop == 'dark_isolated':
+                    band = (r >= 2.5) & (r < 15.0)
+                    vox = np.floor(xyz[band] / 0.5).astype(np.int64)
+                    _, inv, cnt = np.unique(vox, axis=0, return_inverse=True, return_counts=True)
+                    snow[np.flatnonzero(band)] |= cnt[inv.ravel()] <= 2
+                stats['dropped'] = stats.get('dropped', 0) + int(snow.sum())
+                p = p[~snow]
             name_us = int(key.rsplit('/', 1)[1][:-4])
             shift_us = int(np.floor(float(p[:, 5].min()) * 1e6)) if len(p) else 0
             us = name_us + shift_us

@@ -2,7 +2,7 @@
 # One Boreas sequence through G22 (+ an optional variant) by streaming (p11_boreas_stream.py; no bag), then the score
 # (p11_boreas_score.py) against applanix/lidar_poses.csv, fetched only after the run (bench_report/data/boreas_2026-11-29/plan.txt).
 # usage: p11_boreas_run.sh SEQUENCE [VARIANT_YAML]     e.g. boreas-2021-01-26-11-22
-# Env: IMU=dmu (Boreas-RT: DMU41, adds rig_tactical_gyro; the tag becomes G22t), W (default /home/user/boreas_work), R, PY, NO_SCORE=1 (do not fetch the reference: holdout runs before their scoring)
+# Env: DROP=dark|dark_isolated (snow filter in the stream; tag suffix _drop<DROP>), IMU=dmu (Boreas-RT: DMU41, adds rig_tactical_gyro; the tag becomes G22t), W (default /home/user/boreas_work), R, PY, NO_SCORE=1 (do not fetch the reference: holdout runs before their scoring)
 set -euo pipefail
 SEQ=$1; VAR=${2:-}
 W=${W:-/home/user/boreas_work}; R=${R:-/home/user/lidar_slam}
@@ -10,7 +10,7 @@ PY=${PY:-/tmp/claude-0/-home-user-lidar-slam/4b11ccc8-557f-56c0-a590-ad3546c8657
 S=$R/bench_report/scripts
 IMU=${IMU:-applanix_raw}
 G=G22; [ "$IMU" = dmu ] && G=G22t
-TAG=$G${VAR:+_$(basename "${VAR%.*}")}
+TAG=$G${VAR:+_$(basename "${VAR%.*}")}${DROP:+_drop$DROP}
 OUT=$W/runs/$SEQ/$TAG
 mkdir -p "$OUT" "$W/meta"
 [ -s "$W/meta/rig_$SEQ.yaml" ] || (cd /tmp && "$PY" -I "$S/p11_boreas_stream.py" "$SEQ" "$W/meta/rigprobe" --imu "$IMU" --rig-only --rig-yaml "$W/meta/rig_$SEQ.yaml")
@@ -28,7 +28,7 @@ merged.update({'odom_frame': 'odom', 'lidar_frame': '', 'imu_frame': '', 'publis
 yaml.safe_dump({'/**': {'ros__parameters': merged}}, sys.stdout, sort_keys=True)
 PYEOF
 cd "$OUT"
-/usr/bin/time -v "$PY" -I "$S/p11_boreas_stream.py" "$SEQ" front --imu "$IMU" --params params.yaml ${MAXL:+--max-lidar $MAXL} ${START:+--start $START} > stream.log 2> time_stream.txt \
+/usr/bin/time -v "$PY" -I "$S/p11_boreas_stream.py" "$SEQ" front --imu "$IMU" ${DROP:+--drop $DROP} --params params.yaml ${MAXL:+--max-lidar $MAXL} ${START:+--start $START} > stream.log 2> time_stream.txt \
   || echo "stream exit $?" >> stream.log
 if [ -z "${NO_SCORE:-}" ]; then
   mkdir -p "$W/gt/$SEQ"
