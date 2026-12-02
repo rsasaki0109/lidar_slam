@@ -3341,3 +3341,24 @@ Four ways of correcting a session's drift against the store have now failed on t
 sessions: a 3D profile fitted at the commit (halfway: −8.8%, short of −10%), store tracking as
 shipped (+27%), with a widened gate (+240%) and with confirmed far corrections (two of five
 committed). None is adopted; all stay off by default.
+
+### Keeping distorted stretches out of the store (preregistered 2026-12-02, before the run)
+
+Correcting a session's drift against the store has failed four ways; the overlap with the store
+found distorted stretches (AUC 0.895). Instead of correcting them, a session's distorted stretches
+could be kept out of the store. The threshold set before that check (0.5) was too low; here it is
+set on other sessions first.
+
+- **Run:** `lifelong/accuracy/exclusion_check.py`. (1) Threshold, on store E: each of its twenty
+  sessions in windows of 30 submaps, scored by the fraction of a window's points (0.2 m voxels)
+  within 0.3 m of the other nineteen sessions' points; distorted when the window's mean
+  horizontal error after E's store-to-truth transform exceeds 1.0 m. The threshold maximizes
+  recall minus false alarms (Youden's J) over E's windows. (2) Test, on the five hold-out
+  sessions of the second run as committed, scored against all twenty sessions as in the overlap
+  check: the submaps of windows scoring below the threshold are left out.
+- **Rule:** leaving the flagged stretches out **keeps the map more accurate** when (a) store E
+  has at least 5 distorted windows; (b) the pooled horizontal RMSE of the hold-out submaps kept
+  is at least 20% below that of all of them; (c) at least 80% of the hold-out submaps are kept.
+  Anything else does not hold. Reported as context: recall and false alarms on the hold-out
+  windows. The hold-out windows' scores were seen in the overlap check (their threshold was not
+  set on them); E's leave-one-out scores have not been computed.
