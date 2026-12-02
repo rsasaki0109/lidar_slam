@@ -13,6 +13,20 @@
 
 ### Added
 
+- pip package: `python -m lidarslam share-report OUT_DIR [--lang en|ja]` writes the browser app's
+  shareable report for a map run (`lidarslam/share_report.py`), as `report.html` (self-contained,
+  no scripts) and `report.pdf` (A4, for phones).
+  - It reads `map.pcd` (also binary_compressed), the trajectories, `loop_edges.csv`,
+    `map_projector_info.yaml` and, when present, `*_run_report.json` / `lanelet2_map.osm`.
+  - The report holds a height-coloured top view with the path, the run report's gaps and jumps with
+    close-ups, loop closure with the drift corrected, and the GNSS origin with a tappable
+    OpenStreetMap link.
+  - The PDF pages are drawn with Pillow and a font of the computer (a Japanese report falls back
+    to English without a Japanese font), stored as JPEG in a PDF written without a library.
+  - On the RTK GNSS test bag mapped with `python -m lidarslam map`, it gives a 2-page Japanese PDF
+    that pypdf and pdftoppm read; the report holds no local paths.
+  `lidarslam_core/test/test_python_share_report.py` checks both languages, the issues, the link and
+  the PDF structure.
 - Browser app: long recordings keep the whole map within the point budget, at the finest detail
   that fits. Before, the page kept every n-th point of the whole recording, with n estimated from
   the first scan. Now it keeps one point per voxel (`docs/demo/voxel_thin.js`):
