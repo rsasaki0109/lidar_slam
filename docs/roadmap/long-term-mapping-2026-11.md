@@ -3289,3 +3289,23 @@ distances, which were not logged.
   least 10% below the baseline's; (c) no session's horizontal RMSE rises by more than 0.10 m.
   Anything else does not hold. Reported as context: accepted tracking factors, and the same
   comparison against `--track-store` alone.
+
+**Result (2026-12-02): does not hold, on (b) and (c).** `lifelong/accuracy/holdout_gate.json`
+(against no tracking) and `holdout_gate_vs_track.json` (against `--track-store` alone). All five
+were anchored and committed; the median horizontal RMSE rose from 0.838 m to 2.848 m and
+2013-04-05 rose by 2.92 m.
+
+| session | no tracking (m) | `--track-store` (m, factors) | widened gate (m, factors) |
+|---|---|---|---|
+| 2012-01-08 | 0.838 | 1.068 (57) | 1.526 (86) |
+| 2012-02-04 | 0.586 | 0.765 (67) | 0.488 (150) |
+| 2012-02-12 | 3.307 | 3.354 (8) | 3.506 (168) |
+| 2012-02-19 | 2.339 | 2.309 (30) | 2.848 (81) |
+| 2013-04-05 | 0.610 | 0.580 (73) | 3.533 (7) |
+
+The wider gate lets wrong matches in as well as right ones. 2013-04-05 kept only 7 factors: an
+early one turned the whole session by about 1.6° (its own shape still fits the truth to 0.71 m),
+after which nothing matched and its error grew to 4.5 m. On 2012-02-19 the middle of the session
+held closer (0.37 m instead of 0.83 m in its fifth tenth), but the end drifted further, to 6.6 m.
+Only 2012-02-04 improved. A match far from the prediction needs evidence that it is right before
+the graph takes it, not just a wider gate.
