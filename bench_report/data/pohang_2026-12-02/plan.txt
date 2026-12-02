@@ -68,3 +68,16 @@ Holdout (pohang04 daytime, pohang05 night), preregistered:
     (2) after the sea (--after-blind --settle 30), poses for >= 90 % of the scans;
     (3) after the sea, drift2d <= 5 % (a loose bound: development has one 126-m part).
     Pass: reset_on_registration_failure joins the boat profile. Fail: the restart stays a known limit.
+
+== Restart check: result (2026-12-02) ==
+  seq       before the sea (gravwin -> gravwin_reset)        after the sea (--after-blind --settle 30)
+  pohang04  ate2d 17.570 -> 17.570, drift 0.895 -> 0.895 %   poses 100 %, ate2d 3.31 m, drift2d 10.57 % (108 m)
+  pohang05  ate2d 1.181 -> 1.181,   drift 0.392 -> 0.392 %   poses 73.8 %, ate2d 286 m, drift2d 96.0 % (1002 m)
+  (1) pass on both; (2) pohang05 fails (73.8 % < 90 %); (3) fails on both (10.6 %, 96.0 % > 5 %) -> FAIL.
+  reset_on_registration_failure does not join the boat profile; the restart after the sea stays a known limit.
+  Why (pohang05): after the sea the estimate's tilt is 75..84 deg. While the LiDAR is blind no registration succeeds,
+  so the gravity window (applied after a registration) never corrects the attitude, and the AHRS gyro bias tilts it
+  over; a local reset keeps the attitude, so the scans after the sea are registered in a frame lying on its side
+  (speeds 0.5..2 m/s against 2..4.6 m/s). On pohang03 the sea part was shorter and the boat slower after it.
+  A fix would re-level roll and pitch from the accelerometer window at a reset (a change in rko_lio). 03, 04 and 05
+  have all been seen now; pohang02 (daytime, "unstable GPS", RTK-fixed fixes only) is the one left unseen to check it.
