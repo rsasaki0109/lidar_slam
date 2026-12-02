@@ -137,3 +137,10 @@ Holdout (03), preregistered:
   vertical drift of the registered position itself, which the gravity window cannot see; and the map mean is 5 %
   worse (the median and p95 better). Underground on this robot the remaining error is in the translation, not the
   attitude.
+
+== Fly-through GIF (2026-12-02) ==
+  figures/mine_flythrough.gif (bench_report/scripts/p13_mine_flythrough_gif.py): 103 frames, one every 0.6 m of
+  the reference trajectory of 03 (G22t), 10 fps, 13.3 MB. Left: the Riegl reference (3 cm voxel cache) lit by a lamp
+  at the camera (Lambert on its normals); right: the G22t odometry map (one rigid alignment, as scored) coloured by its
+  distance to the reference, 0..30 cm. Chase camera 1.8 m behind and 0.35 m above the path, pitch 8 deg, FOV 95 deg.
+  Illustration only; no number comes from it.
