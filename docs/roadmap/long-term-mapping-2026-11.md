@@ -3406,3 +3406,21 @@ part of that error may be in the ground truth. Without revisits only the store c
 heading, which is what store tracking does; whether the matches it refused (0.3-2 m from its
 prediction) were right is the open question that decides whether a better acceptance test can
 make it work.
+
+#### Were the refused tracking matches right? (preregistered 2026-12-02, before the run)
+
+- **Run:** the five hold-out bags with `--relocalize-anywhere --detect-changes --track-store` as in
+  "Store tracking against drift on hold-out sessions", with a diagnostic copy of
+  `relocalization.py` that logs, for every registered tracking match, the keyframe's odometry
+  position and the predicted and registered store-frame positions and yaws. Each match is
+  timed by the nearest odometry pose and its ground truth is taken into the store frame by the
+  inverse of store E's store-to-truth transform (fitted on its twenty sessions as committed).
+- **Measure:** for matches refused by the gate (registered more than 0.20 m from the
+  prediction), the horizontal distance of the prediction and of the registration to the
+  ground truth.
+- **Rule:** the refused matches are **mostly right** when, pooled over the five sessions, the
+  registration is closer to the truth than the prediction in at least 70% of them and the median
+  of (prediction error − registration error) is at least 0.20 m. If so, a better acceptance test
+  is worth building; if not, correcting a session against the store by its keyframe matches is
+  set aside. The store's own error (median 0.5 m against the truth) limits what a right match
+  can show.
