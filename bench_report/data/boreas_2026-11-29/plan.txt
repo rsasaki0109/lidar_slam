@@ -119,3 +119,9 @@ phase A's reading hold on the second drive of each weather?
     So the second "Snowing" drive had little falling snow in the LiDAR (close to the Sun floor), much less than the
     phase A snowfall drive. Phase B therefore tests heavy snowfall only weakly; the heavy-snowfall evidence is still
     the one phase A drive. Boreas's weather tag is per drive and does not say how hard it snowed.
+  2026-12-02, montage GIF (illustration, nothing scored; p11_boreas_montage_gif.py; figures/montage_snow_rain_sun.gif):
+    single scans at the same place, 100 files each at step 2 (50 frames, 10 fps, i.e. 2x real time), chase camera
+    along each drive's own G22 travel direction: Snowfall 2021-01-26 files 3250-3349, the same with the snow returns
+    left out, Rain 2021-04-29 2290-2389, Sun 2021-04-08 1570-1669. Share of returns within 30 m drawn as snow (dark
+    or isolated), median: 42.4 / 3.5 / 1.8 %. In the rain and sun panels the few white points are dark car bodies
+    and windows and spray, not precipitation: the dark rule also takes those.
