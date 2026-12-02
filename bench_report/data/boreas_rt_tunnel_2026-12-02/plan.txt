@@ -28,3 +28,25 @@ Reading (fixed now)
   dip) to propose a candidate, screened on development and judged on the holdout under its own preregistration.
   If neither development drive shows it, the eight holdout drives are run as they are, read by the same rule:
   "no tunnel effect on N drives" if none shows it.
+
+Record
+  2026-12-02, development (G22t, one run each):
+    boreas-2024-12-04-14-28: ATE 1.47 m over 1981 m, KITTI 0.297 % / 0.118 deg/100m, wall 7.5 min. Tunnel 728 m
+      (304 scans, t = 86..117 s); window 827 m: drift 0.95 % (along 0.08, cross -0.10, vertical 0.95 %).
+    boreas-2024-12-04-14-34: ATE 3.07 m over 1853 m, KITTI 0.521 % / 0.132, wall 4.5 min. Tunnel 727 m (403 scans);
+      window 825 m: drift 1.26 % (along 0.58, cross -0.13, vertical 1.14 %).
+    The rule's ratio cannot be computed: the drives are ~1.9 km and the window ~830 m, so no open window of the same
+      length lies outside it (open_windows 0). This is a flaw of the plan, recorded as such.
+    Looked at after this (development only): the height change across the window, world frame (the estimate's frame
+      is gravity-aligned), yaw-aligned over the 30 m before the window:
+      14-28: reference -6.18 m, estimate -19.98 m: vertical error -13.8 m; horizontal error 2.0 m (0.25 %).
+      14-34: reference +6.43 m, estimate -14.75 m: vertical error -21.2 m; horizontal error 5.0 m (0.61 %).
+      The estimate follows the ramp down, then does not climb back out: it stays 14-21 m low. Both window ends are
+      in the open (GNSS), so the reference's height change there is good to centimetres.
+    DMU axes checked against the reference's rotation rates on 14-34 (lidar frame): correlation 0.95 / 0.96 / 1.00,
+      residual 0.007 / 0.007 / 0.002 rad/s; mean specific force 9.78 m/s^2 along +z. The adapter is right; the
+      vertical loss is G22t's.
+  A tunnel effect is named (vertical), on the amended measure above; the original rule could not be applied.
+    Next (development only): diagnose (G22 without the tactical-gyro keys on both drives; then the scan-to-map
+    residuals through the tunnel), and preregister any candidate and an amended holdout reading (vertical error
+    across the tunnel window, in metres) before any holdout drive is read.

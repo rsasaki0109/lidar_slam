@@ -9,12 +9,12 @@ W=${W:-/home/user/boreas_work}; R=${R:-/home/user/lidar_slam}
 PY=${PY:-/tmp/claude-0/-home-user-lidar-slam/4b11ccc8-557f-56c0-a590-ad3546c86573/scratchpad/venv/bin/python}
 S=$R/bench_report/scripts
 IMU=${IMU:-applanix_raw}
-G=G22; [ "$IMU" = dmu ] && G=G22t
+G=G22; [ "$IMU" = dmu ] && [ -z "${NOTAC:-}" ] && G=G22t
 TAG=$G${VAR:+_$(basename "${VAR%.*}")}${DROP:+_drop$DROP}
 OUT=$W/runs/$SEQ/$TAG
 mkdir -p "$OUT" "$W/meta"
 [ -s "$W/meta/rig_$SEQ.yaml" ] || (cd /tmp && "$PY" -I "$S/p11_boreas_stream.py" "$SEQ" "$W/meta/rigprobe" --imu "$IMU" --rig-only --rig-yaml "$W/meta/rig_$SEQ.yaml")
-"$PY" -I - "$R/configs/sota_v7/rko_lio_global_G22_2026-11-10.yaml" "$W/meta/rig_$SEQ.yaml" $([ "$IMU" = dmu ] && echo "$R/configs/sota_v7/rig_tactical_gyro_2026-11-09.yaml") ${VAR:+"$VAR"} > "$OUT/params.yaml" <<'PYEOF'
+"$PY" -I - "$R/configs/sota_v7/rko_lio_global_G22_2026-11-10.yaml" "$W/meta/rig_$SEQ.yaml" $([ "$G" = G22t ] && echo "$R/configs/sota_v7/rig_tactical_gyro_2026-11-09.yaml") ${VAR:+"$VAR"} > "$OUT/params.yaml" <<'PYEOF'
 import sys, yaml
 merged = {}
 for p in sys.argv[1:]:
