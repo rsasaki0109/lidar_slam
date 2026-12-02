@@ -113,7 +113,12 @@ Like the browser app, the pip package also:
   such as a corridor or open field (`lidarslam/run_report.py`);
 - takes an Ouster bag's extrinsics from its own `/ouster/metadata` when the parameter file gives
   neither extrinsic (`lidarslam/ouster.py`);
-- reads Livox `livox_ros_driver2/msg/CustomMsg` clouds, with their per-point `offset_time`.
+- reads Livox `livox_ros_driver2/msg/CustomMsg` clouds, with their per-point `offset_time`;
+- writes a report to share from a run's output directory:
+  `python -m lidarslam share-report OUT_DIR [--lang ja]` gives `report.html` and `report.pdf`, which
+  hold the map from above, gaps and jumps with close-ups, and the GNSS origin. A phone opens the PDF
+  in any mail or chat app. The images and the PDF need Pillow (`pip install "lidarslam[gsplat]"`),
+  and a Japanese PDF needs a Japanese font on the computer (`lidarslam/share_report.py`).
 
 `backend` runs `graph_slam_offline_runner` without ROS 2 on a backend input (the frontend's odometry and deskewed clouds, `/rko_lio/odometry` and `/rko_lio/frame`): it reads the `graph_based_slam` section of the parameter files, takes `-p name:=value` overrides like ROS 2, and writes the same files as the ROS 2 runner, byte for byte on the MapsHD checks. Registration plugins loaded through pluginlib still need ROS 2; the built-in NDT, GICP and SMALL_GICP do not.
 
