@@ -28,6 +28,8 @@ Rig (base_frame = the LiDAR, so the odometry is the LiDAR's pose, as applanix/li
   falling snow are left out of each scan before the odometry sees it. dark: zero intensity, more than 0.4 m above the
   road (sensor z > -1.8) and within 30 m. dark_isolated: those, and the returns at 2.5..15 m alone or with one other
   point in their 0.5 m voxel within the scan (p11_boreas_snow_map.py's rules, per scan).
+Also writes OUT_DIR/frame_stats.csv: per scan, its stamp (us), point count and median range (an enclosure measure:
+  p12_tunnel_score.py finds the tunnel by it, without the reference).
 Writes OUT_DIR/odometry_tum.txt and odometry.csv (as python -m lidarslam odometry), summary.json.
 """
 import argparse
@@ -205,6 +207,8 @@ def main():
             stats['imu'] += 1
             imu_i += 1
 
+    fstats = open(out / 'frame_stats.csv', 'w')
+    fstats.write('stamp_us,points,median_range_m\n')
     t0 = time.time()
     with cf.ThreadPoolExecutor(a.jobs) as pool:
         window = a.jobs * 4
@@ -240,6 +244,7 @@ def main():
             if len(p):
                 stats['min_t_s'] = min(stats['min_t_s'], float(p[:, 5].min()))
                 stats['max_t_s'] = max(stats['max_t_s'], float(p[:, 5].max()))
+            fstats.write(f'{us},{len(p)},{float(np.median(np.linalg.norm(p[:, :3], axis=1))) if len(p) else 0:.3f}\n')
             flush_imu(us)
             emit(LIDAR, us, T['sensor_msgs/msg/PointCloud2'](
                 header=header(us, 'lidar'), height=1, width=len(o), fields=fields, is_bigendian=False,
@@ -249,6 +254,7 @@ def main():
             stats['points'] += len(o)
             if n % 500 == 0:
                 print(f'{n}/{len(keys)} {time.time() - t0:.0f} s', file=sys.stderr, flush=True)
+    fstats.close()
     flush_imu(int(keys[-1].rsplit('/', 1)[1][:-4]) + 10**6 if keys else 0)
     if a.bag:
         writer.close()

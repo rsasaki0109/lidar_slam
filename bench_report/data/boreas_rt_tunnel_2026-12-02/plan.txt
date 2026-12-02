@@ -1,0 +1,30 @@
+Boreas-RT tunnel: does G22 drift through a road tunnel? Preregistered 2026-12-02
+
+Why
+  Weather did not move G22 (bench_report/data/boreas_2026-11-29/plan.txt, phases A-D). A road tunnel is the
+  textbook LiDAR-degenerate place: smooth walls, nothing along the direction of travel, and here no GNSS either.
+  Boreas-RT (CC BY 4.0) has ten drives on 2024-12-04 14:28-15:24 on one short route near Thorold, Ontario that
+  dips 18 m under the Welland Canal; each drive passes the tunnel once.
+
+Read so far
+  The ten drives' route.html (grouping; a ~750 m GPS gap in each drawn route at lon -79.195..-79.204), and for
+  boreas-2024-12-04-14-28 only (a development drive): applanix/lidar_poses.csv (285 s, z dips from -484 to -502 m
+  at t = 90..125 s) and six LiDAR files (scans 900-1100: median range 6.8 m, 1 % of returns beyond 50 m; in the
+  open 20-30 m and 7-19 %). That is the tunnel.
+
+Drives
+  Development: boreas-2024-12-04-14-28, boreas-2024-12-04-14-34 (consecutive drives; the route alternates).
+  Holdout (nothing read but route.html): -14-38, -14-44, -14-50, -14-59, -15-04, -15-10, -15-19, -15-24.
+Configuration: G22t (G22 + rig keys + rig_tactical_gyro, DMU41 IMU), as Boreas-RT phase C
+  (bench_report/data/boreas_rt_2026-12-01/plan.txt); p11_boreas_run.sh with IMU=dmu; frontend only; one run each.
+Scores (p12_tunnel_score.py; the tunnel is found from the LiDAR alone, median range < 10 m)
+  Tunnel window: 50 m before the tunnel's first scan to 50 m after its last (both ends in the open). Its drift
+  (KITTI-style relative translation error over the window, %), split along-track / cross-track / vertical; the
+  median drift of open windows of the same length on the same drive; their ratio. Also ATE, the full-drive KITTI
+  measure where the drive is long enough, coverage, wall time.
+Reading (fixed now)
+  Development first. A tunnel effect is named if, on a development drive, the tunnel window's drift is above 2 x the
+  open windows' median AND above 1 %. Then the worst stretch is looked at (along-track: degeneracy; vertical: the
+  dip) to propose a candidate, screened on development and judged on the holdout under its own preregistration.
+  If neither development drive shows it, the eight holdout drives are run as they are, read by the same rule:
+  "no tunnel effect on N drives" if none shows it.
