@@ -3525,3 +3525,22 @@ closer to the truth — does not carry over to accepting them as observations: o
 accepted far matches pull the session far off. Why is not diagnosed here. The
 `--track-overlap-gate` option is removed again (its code stays in commit 69870d7d); no default
 changes. Baseline anchoring alone (B) stays at 0.42–0.53 m on these stretches.
+
+### Does the store's error build up across sessions, or is it each session's own? (diagnostic, 2026-12-03)
+
+Not preregistered: a split of numbers already measured in `store_ape.json` (2026-11-30), made
+after it. `lifelong/accuracy/placement_split.py` takes each session's 3D RMSE after the one
+store-to-truth transform, subtracts the RMSE after fitting the session on its own (its shape),
+and calls the rest the placement — the part the store's placement of the session adds
+(`placement_split.json`).
+
+| Sessions | after store fit | own shape | placement |
+|---|---|---|---|
+| 0001-0005 (median) | 0.555 m | 0.490 m | 0.126 m |
+| 0015-0019 (median) | 0.779 m | 0.673 m | 0.146 m |
+
+The placement hardly grows (+0.02 m over 15 sessions); the later sessions are worse because their
+own trajectories are (+0.18 m), most of all 2012-12-01 (own fit 0.95 m) and 2012-11-16 (0.71 m).
+So the store does not build up error as sessions are added; the accuracy left to gain is in each
+session's own trajectory (or the ground truth's), which store tracking at run time did not
+improve (the checks above).
