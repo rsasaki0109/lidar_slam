@@ -3638,3 +3638,12 @@ store-to-truth transform), before and after.
   30 kept observations; (b) their median horizontal RMSE after is at least 10% below before (B:
   0.441 m); (c) no session's horizontal RMSE rises by more than 0.10 m. Anything else does not
   hold; the result is reported whatever it is.
+
+**Result (2026-12-03): does not hold — no harm, but too little gain.** `reopt_new.json`. All four
+get enough observations (411-823). Horizontal RMSE: 2012-01-08 0.432 -> 0.392 m, 2012-02-04
+0.528 -> 0.529 m, 2012-02-12 0.424 -> 0.332 m, 2012-02-19 0.449 -> 0.447 m; median 0.441 ->
+0.419 m (−4.8%, (b) needed −10%); largest rise 0.001 m. These four were already near the floor
+the sessions share (0.33-0.44 m at the ceiling above), where E's own sessions also hardly moved
+(2012-02-18, 2012-09-28, 2012-10-28); E's gains came from sessions at 0.57-0.95 m. So it is not
+confirmed on new data: on sessions that start near half a metre it neither helps nor harms, and
+whether it helps a new session that starts far off has not been tested on data not seen before.
