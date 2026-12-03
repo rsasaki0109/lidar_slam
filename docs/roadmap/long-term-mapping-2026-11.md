@@ -3681,3 +3681,21 @@ for only three of the six: christ-church-02, 03 and 05 (01, 04 and 06 have none;
 file's first line was seen, to check the download). So: all six are still re-optimized as above
 (each against the other five), but only 02, 03 and 05 are scored, with the store-to-truth
 transform fitted on those three; (a)-(c) apply to them. Nothing else changes.
+
+**Result (2026-12-03): cannot be made — no session is far off.** `oxford/christ_church*/spires_reopt.json`.
+The three scored sessions are already within 0.08 m of the ground truth horizontally:
+
+| Session | kept observations | before | after |
+|---|---|---|---|
+| christ-church-02 | 372 | 0.077 m | 0.075 m |
+| christ-church-03 | 167 | 0.025 m | 0.055 m |
+| christ-church-05 | 391 | 0.072 m | 0.075 m |
+
+No session reaches 0.50 m, so (a) fails for want of a far-off session and the rule cannot decide.
+On these accurate sessions the re-optimization changes little (largest rise 0.03 m, 03; the
+median registration offset to the other sessions is 0.08-0.13 m). Two things follow, neither
+measured beyond this: at this site the store is an order of magnitude more accurate than store
+E on NCLT (0.03-0.08 m against 0.37-1.49 m), with the same pipeline and defaults; and NCLT's floor
+of 0.33-0.44 m that no session goes below may be as much the NCLT ground truth's (RTK GPS and
+LiDAR scan matching) or the Segway rig's as the store's. Whether re-optimizing helps a far-off
+new session is still not confirmed on data not seen before.
