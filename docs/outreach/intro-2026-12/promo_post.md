@@ -1,0 +1,89 @@
+# lidar_slam 宣伝ポスト案（LiDAR SLAM を知らない人向け）
+
+運用：本ポストはリンクなし＋GIF。リンクは自分のリプに張る。
+
+添付 GIF: `promo_stairs_ja.gif`（日本語）/ `promo_stairs_en.gif`（英語）
+
+---
+
+## 日本語
+
+### 案A：体験フック（メイン推奨）
+**本ポスト**
+センサーを持って建物を歩くだけで、3Dの地図ができていく。
+
+自動運転やロボットが「自分がどこにいるか」を知るための技術（LiDAR SLAM）を、オープンソースで作っています。
+インストール不要で、ブラウザでも試せます👇（リンクはリプに）
+
+**リプ**
+ブラウザで試す（データはアップロードされません）
+https://rsasaki0109.github.io/lidar_slam/
+
+コードはこちら。⭐もらえると励みになります
+https://github.com/rsasaki0109/lidar_slam
+
+（データ：GEODE dataset）
+
+### 案B：「知らない人」向けの説明
+**本ポスト**
+「SLAM（スラム）」って知ってますか？
+ロボット掃除機や自動運転車が、走りながら周りの地図を作り、同時に自分の位置を把握する技術です。
+
+レーザーで周囲を測るセンサー（LiDAR）を持って階段を下りて上っただけで、この3D地図ができます。
+誰でも使えるように、オープンソースで公開しています。
+
+**リプ**
+GitHub（⭐歓迎です）
+https://github.com/rsasaki0109/lidar_slam
+インストールなしでブラウザでも試せます
+https://rsasaki0109.github.io/lidar_slam/
+
+### 案C：ブラウザ体験訴求
+**本ポスト**
+ロボット用の3D地図作り、ブラウザだけでできます。
+データはどこにもアップロードされず、手元のPCで計算されます。
+・デモデータでワンクリック
+・できた地図はダウンロード可能
+
+**リプ**
+ここから試せます
+https://rsasaki0109.github.io/lidar_slam/
+コード（⭐歓迎）
+https://github.com/rsasaki0109/lidar_slam
+
+---
+
+## English
+
+### Draft A: hook (main)
+**Post**
+Walk through a building holding a 3D laser sensor, and a 3D map builds itself.
+
+This is LiDAR SLAM: how robots and self-driving cars map the world and work out where they are in it.
+Open source, and you can try it in your browser with nothing to install. Links below 👇
+
+**Reply**
+Try it in your browser (nothing is uploaded):
+https://rsasaki0109.github.io/lidar_slam/
+Code, ⭐ if you like it:
+https://github.com/rsasaki0109/lidar_slam
+(Data: GEODE dataset)
+
+### Draft B: explainer
+**Post**
+Ever wondered how a robot knows where it is?
+It builds a map while it moves and locates itself in that same map. That's SLAM.
+
+Here someone carries a LiDAR down a stairwell and back up, and the building appears in 3D.
+Open source (BSD-2), and it runs in your browser too.
+
+**Reply**
+GitHub: https://github.com/rsasaki0109/lidar_slam
+Browser demo: https://rsasaki0109.github.io/lidar_slam/
+
+---
+
+## 投稿のコツ
+- 本ポストの末尾で「リンクはリプに👇」と一言誘導すると、リプまで見てもらいやすい。
+- 専門用語は本ポストに出さない。技術的な詳細はリプのスレッドに続ける。
+- スレッドの続き候補：Oxford の3回の散歩が1枚の地図に繋がる GIF、3DGS ドライブシミュレータ GIF。
