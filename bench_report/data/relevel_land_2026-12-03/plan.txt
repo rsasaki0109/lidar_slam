@@ -26,3 +26,15 @@ Result:
     small and relevel_on_reset changes nothing here (it neither helps nor harms).
   Next candidate fix (not done): start the new local map with the velocity of the IMU propagation, or measure it from
   the first two scans after the reset, instead of zero.
+
+== Restart speed (development, 2026-12-03) ==
+  rko_lio a3491e4 reset_correspondence_distance (coarse with a wide correspondence distance for reset_wide_scans scans
+  after a reset): off = byte-identical (14-28 blank, G22t + reset_relevel); on at 3.0 m: no effect (ate 106.38 vs
+  106.25 m, kitti_t 60.47 vs 60.46 %; registered 0.0..0.6 m/s at 90..110 s against 21..25 m/s). Why: after the blank
+  the registration does not fail, it converges to standing still (the road constrains the travel direction weakly and
+  the prediction is standing), so no reset comes and the wide window never opens.
+  Real cause: a dropped scan restarts the IMU propagation from the last registered state, and the re-anchor after the
+  gap keeps the IMU's pose but not its velocity; a reset sets the velocity to zero.
+  rko_lio (next commit): dead_reckon_dropped_scans (default off): dropped scans keep the IMU propagation (pose and
+  velocity, the body-frame velocity rotated with the body), the gap re-anchor keeps the IMU's velocity, and a reset
+  keeps it. Being built; development on 14-28 with the 40..100 s blank.
