@@ -3,7 +3,8 @@ sessions at the second site, against ground truth").
 
   spires_ape.py STORE GT_DIR SEQUENCE ... > OUT.json
 
-One SEQUENCE per store session in order; GT_DIR/<sequence>/gt-tum.txt is its ground truth.
+One SEQUENCE per store session in order; GT_DIR/<sequence>/gt-tum.txt is its ground truth
+(a session without one is not scored).
 """
 import json
 from pathlib import Path
@@ -58,6 +59,8 @@ def collect(store, gt_dir, sequences):
     placed = submap_poses(dirs, [np.asarray(e.get('store_from_session', np.eye(4))) for e in entries])
     data = {}
     for entry, directory, poses, sequence in zip(entries, dirs, placed, sequences):
+        if not (Path(gt_dir) / sequence / 'gt-tum.txt').is_file():
+            continue  # no published ground truth: not scored
         stamps = submap_stamps(directory)
         if len(stamps) != len(poses):
             raise ValueError(f'{directory}: {len(stamps)} stamps for {len(poses)} poses')

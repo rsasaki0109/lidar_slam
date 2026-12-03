@@ -34,7 +34,9 @@ def main(store_path, gt_dir, out, work, *sequences):
     data = spires_ape.collect(store, gt_dir, sequences)
     rotation, translation = spires_ape.transform(data)
     rows = []
-    for stat, (sid, v) in zip(stats, data.items()):
+    by_id = {s['session']: s for s in stats}
+    for sid, v in data.items():
+        stat = by_id[sid]
         new = np.load(Path(work) / f'{sid}.npy')[v['index'], :3, 3]
         rows.append({**stat, 'sequence': v['sequence'], 'with_truth': v['with_truth'],
                      'horizontal_rmse_before_m': spires_ape.horizontal_rmse(v['store'], v['truth'],

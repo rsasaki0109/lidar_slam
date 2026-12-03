@@ -3675,3 +3675,9 @@ per site).
   horizontal RMSE after is at least 10% below before; (c) no session (far off or not) rises by
   more than 0.10 m. If no session is far off, the check cannot be made and is reported as such.
   Anything else does not hold; the result is reported whatever it is.
+
+**Amendment (2026-12-03, before any session is scored).** Oxford Spires publishes `gt-tum.txt`
+for only three of the six: christ-church-02, 03 and 05 (01, 04 and 06 have none; only each
+file's first line was seen, to check the download). So: all six are still re-optimized as above
+(each against the other five), but only 02, 03 and 05 are scored, with the store-to-truth
+transform fitted on those three; (a)-(c) apply to them. Nothing else changes.
