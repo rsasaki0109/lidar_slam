@@ -3623,3 +3623,18 @@ the fewest kept observations: their errors exceed the 1.0 m acceptance in places
 measured on store E, the store its ceiling was measured on (nothing was tuned after the ceiling);
 each session was re-optimized against the others' original placements, so the twenty results are
 not one consistent store; and the run is offline (about 70 min on 4 cores for twenty sessions).
+
+### Re-optimizing a new session against the store, on new stretches (preregistered 2026-12-03, before the run)
+
+The check above re-optimized store E's own sessions. Here the same method (`reopt_loo.py`'s
+per-session step, unchanged: every third submap, each stored session on its own, kept within
+1.0 m and 3°, `optimize_tracking`) re-optimizes a new session against E's twenty: the four second
+stretches (2012-01-08, 2012-02-04, 2012-02-12, 2012-02-19) as committed by the baseline arm B of
+"Store tracking with an overlap gate, on new stretches" (`accuracy/second_B/<day>/E`, session
+0020). `lifelong/accuracy/reopt_new.py` scores them as `holdout_compare.py` does (E's one
+store-to-truth transform), before and after.
+
+- **Rule:** re-optimizing a new session **improves it** when (a) at least 3 of the 4 get at least
+  30 kept observations; (b) their median horizontal RMSE after is at least 10% below before (B:
+  0.441 m); (c) no session's horizontal RMSE rises by more than 0.10 m. Anything else does not
+  hold; the result is reported whatever it is.
