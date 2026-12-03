@@ -3544,3 +3544,22 @@ own trajectories are (+0.18 m), most of all 2012-12-01 (own fit 0.95 m) and 2012
 So the store does not build up error as sessions are added; the accuracy left to gain is in each
 session's own trajectory (or the ground truth's), which store tracking at run time did not
 improve (the checks above).
+
+### How much could re-optimizing the sessions together gain? (preregistered 2026-12-03, before the run)
+
+Re-optimizing a finished session together with the store (its own pose graph plus edges to the
+other sessions' submaps) can only pull it toward where the other sessions put the same place. If
+the sessions' errors at a place are shared (a common distortion, or the ground truth's own), it
+cannot help; if they are independent, it can, up to their average. Before building it, its
+ceiling is measured from numbers already collected (`store_ape.collect`, E's one store-to-truth
+transform). `lifelong/accuracy/consensus_ceiling.py`: for each committed submap, its horizontal
+error vector (store, aligned, minus ground truth); its place is every submap of the other sessions
+whose ground-truth position is within 3 m. Where at least 3 other sessions are there, the
+submap's error is replaced by the mean error over itself and one submap per other session (the
+nearest); elsewhere it is kept. Each session's horizontal RMSE after that is its ceiling. Also
+reported: the correlation of the error vectors between sessions at a place.
+
+- **Rule:** re-optimizing the sessions together is **worth building** when the median horizontal
+  RMSE of the twenty sessions at their ceiling is at least 25% below the current one (0.54 m), and
+  at least 60% of the submaps have a place with 3 other sessions. Otherwise it is not built: the
+  error a joint optimization could remove is too small to be worth it.
