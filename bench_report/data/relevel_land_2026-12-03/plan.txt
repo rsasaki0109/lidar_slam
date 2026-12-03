@@ -1,0 +1,11 @@
+relevel_on_reset on land (rko_lio 43803b7; started 2026-12-03). IN PROGRESS.
+Why: on the Pohang boat, reset_on_registration_failure + relevel_on_reset let the odometry go on levelled after a
+LiDAR-blind sea (bench_report/data/pohang_2026-12-02/plan.txt). Does it do harm on land, and does it help there?
+Finding first: no land run kept here has a single dropped frame (Boreas, FoMo, SubSurfaceGeoRobo time_stream logs), so
+the reset never triggers; the land fog/tunnel bags of earlier work are no longer on this machine.
+Runs:
+  1 no harm: boreas-2024-12-04-14-28 G22t + reset_relevel.yaml against G22t; SubSurfaceGeoRobo 03 G22t + reset_relevel
+    against G22t (expected byte-identical: no failure, no reset).
+  2 an artificial blind stretch: p11_boreas_stream.py --blank 40 60 (scans 40..100 s after the first sent without
+    points) on boreas-2024-12-04-14-28 (DMU41, tactical gyro): G22t, G22t + reset.yaml, G22t + reset_relevel.yaml.
+    Caveat stated before the result: a tactical gyro barely tilts in 60 s, so this may not show the effect.

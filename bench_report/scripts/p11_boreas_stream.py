@@ -106,6 +106,8 @@ def main():
     ap.add_argument('--rig-only', action='store_true', help='write --rig-yaml and stop')
     ap.add_argument('--jobs', type=int, default=16)
     ap.add_argument('--drop', choices=('none', 'dark', 'dark_isolated'), default='none')
+    ap.add_argument('--blank', nargs=2, type=float, metavar=('START_S', 'DUR_S'),
+                    help='an artificial LiDAR-blind stretch: scans from START_S s after the first for DUR_S s are\n                    sent without points (bench_report/data/pohang_2026-12-02/plan.txt, land check)')
     ap.add_argument('--imu', choices=('applanix_raw', 'dmu'), default='applanix_raw')
     a = ap.parse_args()
     seq = a.sequence.strip('/')
@@ -223,6 +225,11 @@ def main():
                 stats['bad_size'] += 1
                 data = data[:len(data) - len(data) % 24]
             p = np.frombuffer(data, np.float32).reshape(-1, 6)
+            if a.blank and len(p):
+                t_rel = (int(key.rsplit('/', 1)[1][:-4]) - int(keys[0].rsplit('/', 1)[1][:-4])) * 1e-6
+                if a.blank[0] <= t_rel < a.blank[0] + a.blank[1]:
+                    stats['blanked'] = stats.get('blanked', 0) + 1
+                    p = p[:0]
             if a.drop != 'none' and len(p):
                 xyz = p[:, :3].astype(np.float64)
                 r = np.linalg.norm(xyz, axis=1)
