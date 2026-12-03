@@ -3596,3 +3596,30 @@ submaps are scored as in `store_ape.py`, with E's one store-to-truth transform f
   current 0.536 m; (c) no session's horizontal RMSE rises by more than 0.10 m. Anything else does
   not hold; the result is reported whatever it is and changes no default. As context: the ceiling
   above (0.396 m) and the error after refitting the store-to-truth transform.
+
+**Result (2026-12-03): holds.** `lifelong/accuracy/reopt_loo.json`. Every session got at least
+534 kept observations (2012-03-31; 712-1694 for the others), (a) is met. The median horizontal
+RMSE of the twenty sessions goes from 0.536 m to 0.437 m (−18.5%, (b) needed −10%); the largest
+rise is 0.066 m (2012-09-28, 0.374 -> 0.440 m; also 2012-02-18 0.395 -> 0.456 m), within (c)'s
+0.10 m. With the store-to-truth transform refitted after, the median is 0.417 m; the ceiling was
+0.396 m.
+
+| Session | before | after | Session | before | after |
+|---|---|---|---|---|---|
+| 2012-01-15 | 0.475 | 0.416 | 2012-05-26 | 0.573 | 0.311 |
+| 2012-01-22 | 0.426 | 0.351 | 2012-06-15 | 0.457 | 0.377 |
+| 2012-02-02 | 0.646 | 0.458 | 2012-08-04 | 0.594 | 0.436 |
+| 2012-02-05 | 0.491 | 0.361 | 2012-08-20 | 0.500 | 0.466 |
+| 2012-02-18 | 0.395 | 0.456 | 2012-09-28 | 0.374 | 0.440 |
+| 2012-03-17 | 0.617 | 0.438 | 2012-10-28 | 0.385 | 0.378 |
+| 2012-03-25 | 0.761 | 0.458 | 2012-11-04 | 0.493 | 0.415 |
+| 2012-03-31 | 1.492 | 1.362 | 2012-11-16 | 0.946 | 0.640 |
+| 2012-05-11 | 0.459 | 0.393 | 2012-11-17 | 0.600 | 0.381 |
+| | | | 2012-12-01 | 1.026 | 0.865 |
+| | | | 2013-02-23 | 0.706 | 0.510 |
+
+Seventeen of twenty improve. The two worst sessions improve least (2012-03-31 and 2012-12-01,
+the fewest kept observations: their errors exceed the 1.0 m acceptance in places). Limits: it was
+measured on store E, the store its ceiling was measured on (nothing was tuned after the ceiling);
+each session was re-optimized against the others' original placements, so the twenty results are
+not one consistent store; and the run is offline (about 70 min on 4 cores for twenty sessions).
