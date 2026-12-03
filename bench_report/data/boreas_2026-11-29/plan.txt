@@ -153,5 +153,6 @@ Phase D (preregistered 2026-12-02): does leaving the falling snow out of each sc
   2026-12-03, SLAM montage GIF (illustration, nothing scored; p11_boreas_slam_montage_gif.py;
     figures/slam_montage_snow_rain_sun.gif): the same three drives and start files as the montage above (Snowfall
     2021-01-26 file 3250, Rain 2021-04-29 2290, Sun 2021-04-08 1570), 60 s each, every 2nd scan placed at the drive's
-    own G22 odometry poses (0.3-m voxels shown from the time first seen), chase camera 30 m behind and 22 m up, track
-    white, car red; colour = height above the car. 80 frames (0.75 s of drive each), 10 fps, 12.6 MB. Boreas, CC BY 4.0.
+    own G22 odometry poses (0.3-m voxels shown from the time first seen), camera 130 m behind and 120 m up (48 deg
+    down; --camera 130,120,48,420, zoomed out on 2026-12-03 from 30,22,32,150), track
+    white, car red; colour = height above the car. 80 frames (0.75 s of drive each), 10 fps, 8.1 MB. Boreas, CC BY 4.0.

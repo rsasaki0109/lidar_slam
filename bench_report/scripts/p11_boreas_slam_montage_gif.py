@@ -25,7 +25,8 @@ from scipy.spatial.transform import Rotation, Slerp
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from p11_boreas_stream import get, list_keys  # noqa: E402
 
-BACK, UP, PITCH, FOV, NEAR, FAR = 30.0, 22.0, np.radians(32), np.radians(70), 2.0, 150.0
+BACK, UP, PITCH, FOV, NEAR, FAR = 30.0, 22.0, np.radians(32), np.radians(70), 2.0, 150.0  # defaults; see --camera
+CAM = (BACK, UP, PITCH, FAR)
 
 
 def build(seq, first, tum, seconds, every):
@@ -67,6 +68,7 @@ def build(seq, first, tum, seconds, every):
 
 
 def render(P, col, T, e, t0, tt, W, H):
+    BACK, UP, PITCH, FAR = CAM
     te = e[:, 0] - t0
     i = min(int(np.searchsorted(te, tt)), len(e) - 1)
     # direction of travel: over +-3 s, or, standing, the last 3 m actually driven (never the sensor's own axes)
@@ -99,7 +101,7 @@ def render(P, col, T, e, t0, tt, W, H):
     img[:] = (0.03, 0.035, 0.05)
     shade = np.clip(1.1 - z / FAR, 0.3, 1.0)[:, None]
     for du, dv in ((0, 0), (1, 0), (0, 1), (1, 1)):
-        s = z < (FAR if (du, dv) == (0, 0) else 45.0)
+        s = z < (FAR if (du, dv) == (0, 0) else 1.5 * BACK + UP)
         img[v[s] + dv, u[s] + du] = c[s] * shade[s]
     im = Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8))
     d = ImageDraw.Draw(im)
@@ -127,8 +129,12 @@ def main():
     ap.add_argument('--step-s', type=float, default=0.5)
     ap.add_argument('--png', help='write only the frame at --png-t seconds')
     ap.add_argument('--png-t', type=float, default=40.0)
+    ap.add_argument('--camera', default='30,22,32,150', help='BACK,UP,PITCH_DEG,FAR (m, m, deg, m)')
     ap.add_argument('--cache-dir', help='keep each panel\'s map here (npz) between runs')
     a = ap.parse_args()
+    global CAM
+    b, u, pd, fr = (float(x) for x in a.camera.split(','))
+    CAM = (b, u, np.radians(pd), fr)
     W, H = (int(x) for x in a.size.split('x'))
     font = ImageFont.load_default()
     panels = []
