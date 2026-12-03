@@ -60,3 +60,22 @@ p11_boreas_stream.py md5 0e5a4688d7f377413480ba5b2a4557e6):
   Reading: (a)+(b) pass -> dead_reckon_dropped_scans is recommended with reset_on_registration_failure for a good IMU
     (documented; nothing default). (c)+(d) pass as well -> it joins the boat profile; if they fail, the boat profile
     stays without it (dead reckoning through 15 min with an AHRS is expected to be the risk).
+
+== Unseen check: result (2026-12-03) ==
+  boreas-2024-12-04-14-44 (169 s, 1.85 km):
+    G22t, no blank                      ate 1.516 m, kitti_t 0.352 %;  after 105 s: 0.025 m, 0.110 % (204 m)
+    G22t + reset_relevel, blank         ate 86.71 m, 65.90 %;          after 105 s: 0.025 m, 0.109 %
+    G22t + reset_relevel_dr, blank      ate 70.22 m, 29.78 %;          after 105 s: 0.025 m, 0.110 %
+    G22t + reset_relevel_dr, no blank   ate 1.516 m, 0.352 %
+    (a) 0.110 <= 1.5 x 0.110: yes; 0.110 < 0.109: NO -> (a) fails. (b) pass.
+    Why it says nothing: the car was at 5.5 m/s when the blank ended (true 5.47, 5.58 m/s at 95..105 s) and stopped
+    at 120 s; at that speed the zero-velocity restart already registers at once (5.51 m/s), so there was nothing
+    for the dead reckoning to fix. The drive is 169 s long, so only 204 m follow the blank.
+  pohang01: (c) before the sea identical (1.397 m, 0.297 %): pass. (d) after the sea: poses 97.2 % (97.7 %), ate2d
+    110.9 m (1.01 m), drift2d 210 % (13.0 %): FAIL. Fifteen minutes on an AHRS alone carries a velocity far off;
+    the reset then starts from it.
+  -> FAIL as preregistered: dead_reckon_dropped_scans is not recommended and does not join the boat profile.
+  What stands: on 14-28 (22 m/s at the end of the blank) it brings the registration back at once (after the blank
+  0.176 % against 7.70 %), and it changes nothing without dropped scans (14-28, 14-44: equal to G22t). A fair unseen
+  check needs a blank that ends at speed, on a drive long enough after it; that is the next step if it is pursued,
+  with a cap on how long the IMU alone may carry the velocity (the boat).
