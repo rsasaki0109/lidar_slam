@@ -3682,7 +3682,7 @@ file's first line was seen, to check the download). So: all six are still re-opt
 (each against the other five), but only 02, 03 and 05 are scored, with the store-to-truth
 transform fitted on those three; (a)-(c) apply to them. Nothing else changes.
 
-**Result (2026-12-03): cannot be made — no session is far off.** `oxford/christ_church*/spires_reopt.json`.
+**Result (2026-12-03): cannot be made — no session is far off.** `oxford/christ_church/spires_reopt.json`.
 The three scored sessions are already within 0.08 m of the ground truth horizontally:
 
 | Session | kept observations | before | after |
