@@ -150,3 +150,8 @@ Phase D (preregistered 2026-12-02): does leaving the falling snow out of each sc
     filter does not improve G22 on the heavy-snowfall drive". It stays an illustration (snow map, montage GIF).
     G22 already keeps falling snow from hurting it (the snow returns are near, sparse and inconsistent from scan to
     scan, so they rarely match the local map); dropping them also drops dark real surfaces within 30 m.
+  2026-12-03, SLAM montage GIF (illustration, nothing scored; p11_boreas_slam_montage_gif.py;
+    figures/slam_montage_snow_rain_sun.gif): the same three drives and start files as the montage above (Snowfall
+    2021-01-26 file 3250, Rain 2021-04-29 2290, Sun 2021-04-08 1570), 60 s each, every 2nd scan placed at the drive's
+    own G22 odometry poses (0.3-m voxels shown from the time first seen), chase camera 30 m behind and 22 m up, track
+    white, car red; colour = height above the car. 80 frames (0.75 s of drive each), 10 fps, 12.6 MB. Boreas, CC BY 4.0.
