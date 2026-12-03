@@ -3426,7 +3426,7 @@ make it work.
   can show.
 
 **Result (2026-12-02): holds, narrowly.** `lifelong/accuracy/match_truth.json`. Of 866 registered
-tracking matches, 556 were refused by the gate. The registration was closer to the truth than
+tracking matches, 636 were refused by the gate (corrected 2026-12-02 from 556, a miscount; the per-session table was right). The registration was closer to the truth than
 the prediction in 73.6% of those (rule: 70%), by a median of 0.216 m (rule: 0.20 m); their
 median error fell from 0.688 m (prediction) to 0.405 m (registration). The accepted matches
 change nothing (47.8% closer, median gain 0.000 m): within 0.20 m the prediction and the store
@@ -3446,3 +3446,82 @@ away mostly right corrections, above all on 2012-02-19, where 95% were right whi
 grew. The widened gate still failed because a few wrong ones, among them one that turned
 2013-04-05 by 1.6°, did more harm than the right ones did good: a better acceptance test has to
 reject those few, by something other than the offset. Yaw against the truth was not checked here.
+
+#### What tells a wrong tracking match (exploratory, 2026-12-02)
+
+`lifelong/accuracy/match_features.py` on a third run of the same five hold-out bags with
+`--track-store`, whose diagnostic copy of `relocalization.py` saves each registered match's thinned
+window points and poses (`match_features.json`; the 866 matches and their offsets are the same as
+in the run above). Per refused match: the correction's offset and yaw, and the fraction of the
+window's points within 0.3 m of store E's points placed at the prediction and at the
+registration. AUC for telling the matches that moved the session more than 0.5 m away from the
+truth (27 of 636) from the rest:
+
+| quantity | all five | without 2012-02-12 (8 of 481) |
+|---|---|---|
+| offset | 0.815 | 0.795 |
+| yaw of the correction | 0.508 | |
+| overlap at the registration (low = wrong) | 0.916 | 0.879 |
+| gain in overlap from prediction to registration | 0.472 | 0.971 |
+
+Nineteen of the 27 harmful matches are on 2012-02-12, whose ground truth is in doubt there, so
+the second column is the safer read; it rests on 8 cases. Wrong corrections overlap the store
+less at their registered pose (median 0.948 against 0.994). Without 2012-02-12, accepting a
+refused match only when at least 98% of its points lie within 0.3 m of the store at the
+registration would keep 431 of 481, 83% of them closer to the truth (median gain 0.26 m), with 2
+harmful. These numbers were found on the same sessions; a test of such an acceptance needs
+sessions not used here. In the live session the overlap would be against the stored keyframes it
+registers to, not store E's exported points, which has not been checked.
+
+Against the stored keyframe windows, which a live session holds (`match_features.py ... windows`,
+`match_features_windows.json`), the overlap at the registration still ranks the harmful matches
+(AUC 0.872 over all five, 0.864 without 2012-02-12), but every value is close to 1: the harmful
+ones have a median of 0.995 against 0.999 for the rest, as the windows are dense where the
+registration was fitted. Without 2012-02-12, accepting refused matches at 0.997 or above would
+keep 411 of 481, 82% closer to the truth (median gain 0.26 m), with 3 harmful; at 0.998, 370 with
+2. A threshold that close to 1 depends on the windows' density and the 0.3 m radius, so it needs
+fixing before, and testing on, sessions not used here.
+
+### Store tracking with an overlap gate, on new stretches (preregistered 2026-12-02, before the runs)
+
+`live --track-overlap-gate F` (with `--track-store`; experimental, off by default; removed after the result below) keeps the
+0.20 m / 2° gate and also accepts a match up to 2 m from its prediction (yaw still within 2°)
+when at least the fraction F of its window's points (0.2 m voxels), at the registered pose, lie
+within 0.3 m of the stored keyframe windows whose submaps are within 30 m
+(`relocalization.StartupRelocalization.overlap`). F = 0.997 is fixed here from the exploratory
+analysis above (without 2012-02-12: 411 of 481 refused matches kept, 3 harmful).
+
+That analysis used the five hold-out stretches, so the check runs on new ones: for each NCLT
+session outside store E's chain, its longest pass through the lifelong square other than the one
+already used (`lifelong/accuracy/second_passes.py`, from 1 Hz ground-truth positions only, as
+for `fresh_windows.json`; `second_passes.json`). Four sessions have one of at least 120 s:
+2012-01-08 (349 s), 2012-02-04 (219 s), 2012-02-12 (262 s) and 2012-02-19 (199 s).
+
+- **Run:** `lifelong/accuracy/second_run.sh OVERLAY NAME [options]` appends each to its own copy
+  of store E with `--relocalize-anywhere --detect-changes` and: B, nothing more (the baseline);
+  T, `--track-store`; O, `--track-store --track-overlap-gate 0.997`. `holdout_compare.py` scores O
+  against B (and T against B as context) with E's store-to-truth transform.
+- **Rule:** the overlap gate **reduces the error** when (a) at least 3 of the 4 are anchored and
+  committed in both B and O; (b) their median horizontal RMSE in O is at least 10% below B's;
+  (c) no session's horizontal RMSE rises by more than 0.10 m from B to O. Anything else does not
+  hold; the result is reported whatever it is and changes no default.
+
+**Result (2026-12-02): does not hold — the overlap gate makes the error about five times larger.**
+All four sessions are anchored and committed in B, T and O, so (a) is met. Horizontal RMSE
+(`second_O_vs_B.json`, `second_T_vs_B.json`):
+
+| Session | B | T (`--track-store`) | O (`+ --track-overlap-gate 0.997`) | O tracking observations |
+|---|---|---|---|---|
+| 2012-01-08 | 0.432 m | 0.714 m | 2.212 m | 97 |
+| 2012-02-04 | 0.528 m | 1.075 m | 2.366 m | 51 |
+| 2012-02-12 | 0.424 m | 0.338 m | 4.294 m | 71 |
+| 2012-02-19 | 0.449 m | 0.434 m | 1.609 m | 99 |
+| median | 0.441 m | 0.574 m (+30%) | 2.289 m (+419%) | |
+
+(b) fails (+419%, not −10%) and (c) fails in every session (largest rise 3.87 m). Plain
+`--track-store` also does not help on these stretches (+30%, largest rise 0.55 m), as on the
+hold-out ones. The exploratory finding — far matches that lie on the stored windows are mostly
+closer to the truth — does not carry over to accepting them as observations: on new stretches the
+accepted far matches pull the session far off. Why is not diagnosed here. The
+`--track-overlap-gate` option is removed again (its code stays in commit 69870d7d); no default
+changes. Baseline anchoring alone (B) stays at 0.42–0.53 m on these stretches.

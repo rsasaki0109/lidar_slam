@@ -51,7 +51,7 @@ def main() -> int:
                          'proposal_error_m': round(float(np.linalg.norm((proposal - truth)[:2])), 4)})
     refused = [r for r in rows if r['offset_m'] > GATE_M]
     gain = np.array([r['prior_error_m'] - r['proposal_error_m'] for r in refused])
-    summary = {'matches': len(rows), 'refused': len(refused)}
+    summary = {'matches': len(rows), 'refused_count': len(refused)}
     for name, subset in (('refused', refused), ('accepted', [r for r in rows if r['offset_m'] <= GATE_M])):
         g = np.array([r['prior_error_m'] - r['proposal_error_m'] for r in subset])
         if len(g):
