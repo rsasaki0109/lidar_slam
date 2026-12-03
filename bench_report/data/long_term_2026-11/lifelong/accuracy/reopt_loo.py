@@ -7,7 +7,7 @@ Writes OUT.json (per session: kept observations, horizontal RMSE before and afte
 store-to-truth transform) and, in WORK_DIR, each session's re-optimized poses (<id>.npy).
 """
 import json
-from multiprocessing import Pool
+import multiprocessing
 from pathlib import Path
 import sys
 
@@ -35,6 +35,10 @@ def _matcher(directory, transform):
     return _core.StoreRelocalizer([directory], [transform], [{}], [tracked_poses(directory)],
                                   [sorted(int(k) for k in data.files)],
                                   lambda session, submap: data[str(submap)])
+
+
+def _init(shared):
+    _SHARED.update(shared)
 
 
 def _session(k):
@@ -83,8 +87,9 @@ def main(store_path, bench, out, work=None):
     placed = submap_poses(dirs, transforms)
     work = Path(work or Path(out).with_suffix('.d'))
     work.mkdir(parents=True, exist_ok=True)
-    _SHARED.update(dirs=dirs, transforms=transforms, placed=placed, work=str(work))
-    with Pool(4) as pool:
+    shared = dict(dirs=dirs, transforms=transforms, placed=placed, work=str(work))
+    # spawn, not fork: the parent's native threads (submap_poses) deadlock forked workers.
+    with multiprocessing.get_context('spawn').Pool(4, initializer=_init, initargs=(shared,)) as pool:
         stats = pool.map(_session, range(len(dirs)), chunksize=1)
 
     data = collect(store, Path(bench))
