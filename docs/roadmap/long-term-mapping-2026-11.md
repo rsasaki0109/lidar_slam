@@ -3699,3 +3699,25 @@ E on NCLT (0.03-0.08 m against 0.37-1.49 m), with the same pipeline and defaults
 of 0.33-0.44 m that no session goes below may be as much the NCLT ground truth's (RTK GPS and
 LiDAR scan matching) or the Segway rig's as the store's. Whether re-optimizing helps a far-off
 new session is still not confirmed on data not seen before.
+
+### Re-optimizing far-off new sessions (preregistered 2026-12-03, before the run)
+
+Re-optimizing against the other sessions has helped only store E's own far-off sessions; new
+sessions far off have not been available. The tracking arms of "Store tracking with an overlap
+gate, on new stretches" left eight: the four second stretches as committed with `--track-store`
+(arm T, `accuracy/second_T/<day>/E`, session 0020: 0.714, 1.075, 0.338, 0.434 m horizontal RMSE)
+and with `--track-store --track-overlap-gate 0.997` (arm O, `second_O`: 2.212, 2.366, 4.294,
+1.609 m). They are far off because a tracking option pulled them off, not by their own drift, so
+they test recovery from a wrong placement, not from odometry drift. The method is unchanged
+(`reopt_new.py`, the per-session step of `reopt_loo.py`: every third submap against each of E's
+twenty sessions on its own, kept within 1.0 m and 3° of the placed pose, `optimize_tracking`), as
+is the scoring (E's one store-to-truth transform). `lifelong/accuracy/reopt_far.py` runs both arms
+and applies the rule.
+
+- **Rule** (as at the second site): a session is **far off** when its horizontal RMSE before is at
+  least 0.50 m (here: T 2012-01-08 and 2012-02-04, all four of O; six). Re-optimizing **recovers
+  far-off new sessions** when (a) every far-off session gets at least 30 kept observations; (b)
+  their median horizontal RMSE after is at least 10% below before; (c) no session of the eight
+  rises by more than 0.10 m. Anything else does not hold; the result is reported whatever it is.
+  Expected limit, stated before the run: the 1.0 m acceptance may keep few registrations where a
+  session is metres off (arm O).
