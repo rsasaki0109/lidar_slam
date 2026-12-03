@@ -3576,3 +3576,23 @@ twenty sessions is 0.536 m now and 0.396 m at the ceiling (−26%, the rule need
   distortion every session has, or the ground truth's own) and no joint optimization removes it.
 - It is a ceiling: a joint optimization sees the other sessions through registration, not through
   their ground truth, and moves a session as a whole pose graph, not submap by submap.
+
+### Re-optimizing each session against the others, after the fact (preregistered 2026-12-03, before the run)
+
+`lifelong/accuracy/reopt_loo.py`, offline, on store E as committed. For each session s, leave
+one out: every third of its submaps (the stored keyframe window, the session's body frame) is
+registered from its placed store pose against each of the other 19 sessions on its own (one
+`_core.StoreRelocalizer` per session; the same registration as startup relocalization and
+tracking). A registration is kept when it lands within 1.0 m and 3° of the placed pose. Each kept
+one is an absolute pose observation of that submap (Huber, information 2000, the tracking
+graph's); `optimize_tracking` then re-optimizes all of s's submap poses (its placed poses as the
+chain, 3 adjacent constraints each) with the other sessions held where they are. Every session is
+re-optimized against the original placements of the others (no iteration). The re-optimized
+submaps are scored as in `store_ape.py`, with E's one store-to-truth transform fitted before
+(unchanged).
+
+- **Rule:** re-optimizing **improves the store** when (a) every session gets at least 30 kept
+  observations; (b) the median horizontal RMSE of the twenty sessions is at least 10% below the
+  current 0.536 m; (c) no session's horizontal RMSE rises by more than 0.10 m. Anything else does
+  not hold; the result is reported whatever it is and changes no default. As context: the ceiling
+  above (0.396 m) and the error after refitting the store-to-truth transform.
