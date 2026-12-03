@@ -3647,3 +3647,55 @@ the sessions share (0.33-0.44 m at the ceiling above), where E's own sessions al
 (2012-02-18, 2012-09-28, 2012-10-28); E's gains came from sessions at 0.57-0.95 m. So it is not
 confirmed on new data: on sessions that start near half a metre it neither helps nor harms, and
 whether it helps a new session that starts far off has not been tested on data not seen before.
+
+### Re-optimizing sessions at the second site, against ground truth (preregistered 2026-12-03, before the ground truth is read)
+
+On NCLT, re-optimizing a session against the others (`reopt_loo.py`) lowered store E's median
+horizontal RMSE by 18.5%, its gains all from sessions far off (0.57-0.95 m), and on four new
+NCLT sessions that started near 0.44 m it neither helped nor harmed. Sessions far off on data not
+seen before are needed. The Christ Church store of "Height comparison that keeps stacked levels
+apart" (`spires/christ_church_levels/store`, six sessions: 2024-03-18-christ-church-01 to 04,
+2024-03-20-christ-church-05 and 06, Oxford Spires, CC BY-NC-SA 4.0) was built with no ground
+truth read, and the method has not seen it. Oxford Spires gives each sequence a ground-truth
+trajectory (`processed/trajectory/gt-tum.txt`, from the site's terrestrial laser scan, one frame
+per site).
+
+- **Scoring** (`oxford/spires_ape.py`): each committed submap's stamp from the session's
+  `submaps.bin`, its store-frame position as export places it (`height_check.submap_poses`), the
+  ground truth interpolated at the stamp (submaps outside it are left out); one rigid transform
+  from the store frame to the ground truth fitted to all six sessions; each session's horizontal
+  RMSE after it.
+- **Method** (`oxford/spires_reopt.py`): `reopt_loo.py`'s per-session step, unchanged (every
+  third submap against each other session on its own, kept within 1.0 m and 3°,
+  `optimize_tracking`), for each of the six against the other five; scored before and after with
+  the transform fitted before.
+- **Rule:** a session is **far off** when its horizontal RMSE before is at least 0.50 m.
+  Re-optimizing **helps sessions far off on new data** when (a) at least one session is far off
+  and every far-off session gets at least 30 kept observations; (b) the far-off sessions' median
+  horizontal RMSE after is at least 10% below before; (c) no session (far off or not) rises by
+  more than 0.10 m. If no session is far off, the check cannot be made and is reported as such.
+  Anything else does not hold; the result is reported whatever it is.
+
+**Amendment (2026-12-03, before any session is scored).** Oxford Spires publishes `gt-tum.txt`
+for only three of the six: christ-church-02, 03 and 05 (01, 04 and 06 have none; only each
+file's first line was seen, to check the download). So: all six are still re-optimized as above
+(each against the other five), but only 02, 03 and 05 are scored, with the store-to-truth
+transform fitted on those three; (a)-(c) apply to them. Nothing else changes.
+
+**Result (2026-12-03): cannot be made — no session is far off.** `oxford/christ_church/spires_reopt.json`.
+The three scored sessions are already within 0.08 m of the ground truth horizontally:
+
+| Session | kept observations | before | after |
+|---|---|---|---|
+| christ-church-02 | 372 | 0.077 m | 0.075 m |
+| christ-church-03 | 167 | 0.025 m | 0.055 m |
+| christ-church-05 | 391 | 0.072 m | 0.075 m |
+
+No session reaches 0.50 m, so (a) fails for want of a far-off session and the rule cannot decide.
+On these accurate sessions the re-optimization changes little (largest rise 0.03 m, 03; the
+median registration offset to the other sessions is 0.08-0.13 m). Two things follow, neither
+measured beyond this: at this site the store is an order of magnitude more accurate than store
+E on NCLT (0.03-0.08 m against 0.37-1.49 m), with the same pipeline and defaults; and NCLT's floor
+of 0.33-0.44 m that no session goes below may be as much the NCLT ground truth's (RTK GPS and
+LiDAR scan matching) or the Segway rig's as the store's. Whether re-optimizing helps a far-off
+new session is still not confirmed on data not seen before.
