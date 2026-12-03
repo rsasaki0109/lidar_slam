@@ -47,15 +47,17 @@ def _session(k):
     stats = Path(work) / f'{k:04d}.json'
     if out.is_file() and stats.is_file():
         return json.loads(stats.read_text())
-    matchers = [_matcher(dirs[o], transforms[o]) for o in range(len(dirs)) if o != k]
     windows = np.load(Path(dirs[k]) / 'keyframe_windows.npz', allow_pickle=False)
     poses = placed[k]
+    queries = [(i, windows[str(i)]) for i in range(0, len(poses), STRIDE) if str(i) in windows.files]
     observations, tried, offsets = [], 0, []
-    for i in range(0, len(poses), STRIDE):
-        if str(i) not in windows.files:
+    # One other session at a time, released after: a matcher keeps every keyframe it has read,
+    # and all nineteen at once do not fit in memory.
+    for o in range(len(dirs)):
+        if o == k:
             continue
-        points = windows[str(i)]
-        for matcher in matchers:
+        matcher = _matcher(dirs[o], transforms[o])
+        for i, points in queries:
             tried += 1
             result = matcher.match_with_reference(points, poses[i])
             if result is None:
@@ -65,10 +67,12 @@ def _session(k):
             if offset <= MAX_OFFSET_M and _yaw(proposal, poses[i]) <= MAX_YAW_DEG:
                 observations.append((i, None, proposal))
                 offsets.append(offset)
+        del matcher
     result = {'session': f'{k:04d}', 'tried': tried, 'kept': len(observations),
               'median_offset_m': round(float(np.median(offsets)), 4) if offsets else None}
     if observations:
-        optimized, _ = matchers[0].optimize_tracking(list(poses), np.eye(4), observations)
+        solver = _matcher(dirs[k], transforms[k])
+        optimized, _ = solver.optimize_tracking(list(poses), np.eye(4), observations)
         np.save(out, np.array([np.asarray(p) for p in optimized]), allow_pickle=False)
     else:
         np.save(out, poses, allow_pickle=False)
