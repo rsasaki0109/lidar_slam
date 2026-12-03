@@ -122,3 +122,13 @@ Unseen check (pohang01, night), preregistered: runs G22 + gravwin, G22 + gravwin
   0.30..0.90 % horizontal drift on the four RTK-scored runs; after a LiDAR-blind sea the odometry now goes on and
   levels itself, but its numbers depend on what the LiDAR sees on the way back: 0.79 % (04, 108 m), 2.7 % (03, 126 m),
   13.0 % (01, 141 m), 80 % (05, an outer port with 150..1000 points per scan). G22 unchanged.
+
+== Fly-through GIF (2026-12-03) ==
+  figures/pohang_canal_flythrough.gif (bench_report/scripts/p14_pohang_flythrough_gif.py): pohang05 (night), G22 +
+  gravwin, the canal and the ports up to the LiDAR-blind time (1060 s, 3.1 km). Map: every 5th front-LiDAR scan (self
+  box) placed at the run's own poses (no GNSS), 0.3-m voxels (3.92 M), each shown from the time it was first seen;
+  coloured by height above the boat at that time (the run's height drifts 37 m, which an absolute colour would show).
+  Chase camera 40 m behind, 22 m up. 208 frames, one per 5 s of the run, 12 fps, 7.7 MB. Illustration only.
+  Licence: the GIF is made from the Pohang Canal Dataset (Chung et al., IJRR 2023; CC BY-NC 4.0), so it carries the
+  dataset's licence (CC BY-NC 4.0, non-commercial, attribution), not the repository's BSD-2 (as docs/readme-media.md
+  does for the Oxford Spires and KITTI media).
