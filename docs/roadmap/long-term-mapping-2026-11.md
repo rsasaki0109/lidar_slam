@@ -3525,3 +3525,125 @@ closer to the truth — does not carry over to accepting them as observations: o
 accepted far matches pull the session far off. Why is not diagnosed here. The
 `--track-overlap-gate` option is removed again (its code stays in commit 69870d7d); no default
 changes. Baseline anchoring alone (B) stays at 0.42–0.53 m on these stretches.
+
+### Does the store's error build up across sessions, or is it each session's own? (diagnostic, 2026-12-03)
+
+Not preregistered: a split of numbers already measured in `store_ape.json` (2026-11-30), made
+after it. `lifelong/accuracy/placement_split.py` takes each session's 3D RMSE after the one
+store-to-truth transform, subtracts the RMSE after fitting the session on its own (its shape),
+and calls the rest the placement — the part the store's placement of the session adds
+(`placement_split.json`).
+
+| Sessions | after store fit | own shape | placement |
+|---|---|---|---|
+| 0001-0005 (median) | 0.555 m | 0.490 m | 0.126 m |
+| 0015-0019 (median) | 0.779 m | 0.673 m | 0.146 m |
+
+The placement hardly grows (+0.02 m over 15 sessions); the later sessions are worse because their
+own trajectories are (+0.18 m), most of all 2012-12-01 (own fit 0.95 m) and 2012-11-16 (0.71 m).
+So the store does not build up error as sessions are added; the accuracy left to gain is in each
+session's own trajectory (or the ground truth's), which store tracking at run time did not
+improve (the checks above).
+
+### How much could re-optimizing the sessions together gain? (preregistered 2026-12-03, before the run)
+
+Re-optimizing a finished session together with the store (its own pose graph plus edges to the
+other sessions' submaps) can only pull it toward where the other sessions put the same place. If
+the sessions' errors at a place are shared (a common distortion, or the ground truth's own), it
+cannot help; if they are independent, it can, up to their average. Before building it, its
+ceiling is measured from numbers already collected (`store_ape.collect`, E's one store-to-truth
+transform). `lifelong/accuracy/consensus_ceiling.py`: for each committed submap, its horizontal
+error vector (store, aligned, minus ground truth); its place is every submap of the other sessions
+whose ground-truth position is within 3 m. Where at least 3 other sessions are there, the
+submap's error is replaced by the mean error over itself and one submap per other session (the
+nearest); elsewhere it is kept. Each session's horizontal RMSE after that is its ceiling. Also
+reported: the correlation of the error vectors between sessions at a place.
+
+- **Rule:** re-optimizing the sessions together is **worth building** when the median horizontal
+  RMSE of the twenty sessions at their ceiling is at least 25% below the current one (0.54 m), and
+  at least 60% of the submaps have a place with 3 other sessions. Otherwise it is not built: the
+  error a joint optimization could remove is too small to be worth it.
+
+**Result (2026-12-03): worth building, narrowly.** `lifelong/accuracy/consensus_ceiling.json`.
+97% of the submaps have a place with at least 3 other sessions. The median horizontal RMSE of the
+twenty sessions is 0.536 m now and 0.396 m at the ceiling (−26%, the rule needed −25%).
+
+- The worst sessions gain most: 2012-03-31 1.49 -> 0.66 m, 2012-12-01 1.03 -> 0.50 m,
+  2012-11-16 0.95 -> 0.43 m, 2012-03-25 0.76 -> 0.36 m. Sessions already near 0.4 m hardly move
+  (2012-02-18 0.39 -> 0.39 m, 2012-09-28 0.37 -> 0.37 m).
+- The error vectors of different sessions at a place are partly shared (correlation 0.32 in x,
+  0.42 in y), and the ceiling bottoms out at 0.33-0.44 m: that part is common to all sessions (a
+  distortion every session has, or the ground truth's own) and no joint optimization removes it.
+- It is a ceiling: a joint optimization sees the other sessions through registration, not through
+  their ground truth, and moves a session as a whole pose graph, not submap by submap.
+
+### Re-optimizing each session against the others, after the fact (preregistered 2026-12-03, before the run)
+
+`lifelong/accuracy/reopt_loo.py`, offline, on store E as committed. For each session s, leave
+one out: every third of its submaps (the stored keyframe window, the session's body frame) is
+registered from its placed store pose against each of the other 19 sessions on its own (one
+`_core.StoreRelocalizer` per session; the same registration as startup relocalization and
+tracking). A registration is kept when it lands within 1.0 m and 3° of the placed pose. Each kept
+one is an absolute pose observation of that submap (Huber, information 2000, the tracking
+graph's); `optimize_tracking` then re-optimizes all of s's submap poses (its placed poses as the
+chain, 3 adjacent constraints each) with the other sessions held where they are. Every session is
+re-optimized against the original placements of the others (no iteration). The re-optimized
+submaps are scored as in `store_ape.py`, with E's one store-to-truth transform fitted before
+(unchanged).
+
+- **Rule:** re-optimizing **improves the store** when (a) every session gets at least 30 kept
+  observations; (b) the median horizontal RMSE of the twenty sessions is at least 10% below the
+  current 0.536 m; (c) no session's horizontal RMSE rises by more than 0.10 m. Anything else does
+  not hold; the result is reported whatever it is and changes no default. As context: the ceiling
+  above (0.396 m) and the error after refitting the store-to-truth transform.
+
+**Result (2026-12-03): holds.** `lifelong/accuracy/reopt_loo.json`. Every session got at least
+534 kept observations (2012-03-31; 712-1694 for the others), (a) is met. The median horizontal
+RMSE of the twenty sessions goes from 0.536 m to 0.437 m (−18.5%, (b) needed −10%); the largest
+rise is 0.066 m (2012-09-28, 0.374 -> 0.440 m; also 2012-02-18 0.395 -> 0.456 m), within (c)'s
+0.10 m. With the store-to-truth transform refitted after, the median is 0.417 m; the ceiling was
+0.396 m.
+
+| Session | before | after | Session | before | after |
+|---|---|---|---|---|---|
+| 2012-01-15 | 0.475 | 0.416 | 2012-05-26 | 0.573 | 0.311 |
+| 2012-01-22 | 0.426 | 0.351 | 2012-06-15 | 0.457 | 0.377 |
+| 2012-02-02 | 0.646 | 0.458 | 2012-08-04 | 0.594 | 0.436 |
+| 2012-02-05 | 0.491 | 0.361 | 2012-08-20 | 0.500 | 0.466 |
+| 2012-02-18 | 0.395 | 0.456 | 2012-09-28 | 0.374 | 0.440 |
+| 2012-03-17 | 0.617 | 0.438 | 2012-10-28 | 0.385 | 0.378 |
+| 2012-03-25 | 0.761 | 0.458 | 2012-11-04 | 0.493 | 0.415 |
+| 2012-03-31 | 1.492 | 1.362 | 2012-11-16 | 0.946 | 0.640 |
+| 2012-05-11 | 0.459 | 0.393 | 2012-11-17 | 0.600 | 0.381 |
+| | | | 2012-12-01 | 1.026 | 0.865 |
+| | | | 2013-02-23 | 0.706 | 0.510 |
+
+Seventeen of twenty improve. The two worst sessions improve least (2012-03-31 and 2012-12-01,
+the fewest kept observations: their errors exceed the 1.0 m acceptance in places). Limits: it was
+measured on store E, the store its ceiling was measured on (nothing was tuned after the ceiling);
+each session was re-optimized against the others' original placements, so the twenty results are
+not one consistent store; and the run is offline (about 70 min on 4 cores for twenty sessions).
+
+### Re-optimizing a new session against the store, on new stretches (preregistered 2026-12-03, before the run)
+
+The check above re-optimized store E's own sessions. Here the same method (`reopt_loo.py`'s
+per-session step, unchanged: every third submap, each stored session on its own, kept within
+1.0 m and 3°, `optimize_tracking`) re-optimizes a new session against E's twenty: the four second
+stretches (2012-01-08, 2012-02-04, 2012-02-12, 2012-02-19) as committed by the baseline arm B of
+"Store tracking with an overlap gate, on new stretches" (`accuracy/second_B/<day>/E`, session
+0020). `lifelong/accuracy/reopt_new.py` scores them as `holdout_compare.py` does (E's one
+store-to-truth transform), before and after.
+
+- **Rule:** re-optimizing a new session **improves it** when (a) at least 3 of the 4 get at least
+  30 kept observations; (b) their median horizontal RMSE after is at least 10% below before (B:
+  0.441 m); (c) no session's horizontal RMSE rises by more than 0.10 m. Anything else does not
+  hold; the result is reported whatever it is.
+
+**Result (2026-12-03): does not hold — no harm, but too little gain.** `reopt_new.json`. All four
+get enough observations (411-823). Horizontal RMSE: 2012-01-08 0.432 -> 0.392 m, 2012-02-04
+0.528 -> 0.529 m, 2012-02-12 0.424 -> 0.332 m, 2012-02-19 0.449 -> 0.447 m; median 0.441 ->
+0.419 m (−4.8%, (b) needed −10%); largest rise 0.001 m. These four were already near the floor
+the sessions share (0.33-0.44 m at the ceiling above), where E's own sessions also hardly moved
+(2012-02-18, 2012-09-28, 2012-10-28); E's gains came from sessions at 0.57-0.95 m. So it is not
+confirmed on new data: on sessions that start near half a metre it neither helps nor harms, and
+whether it helps a new session that starts far off has not been tested on data not seen before.
