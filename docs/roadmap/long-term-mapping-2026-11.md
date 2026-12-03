@@ -3563,3 +3563,16 @@ reported: the correlation of the error vectors between sessions at a place.
   RMSE of the twenty sessions at their ceiling is at least 25% below the current one (0.54 m), and
   at least 60% of the submaps have a place with 3 other sessions. Otherwise it is not built: the
   error a joint optimization could remove is too small to be worth it.
+
+**Result (2026-12-03): worth building, narrowly.** `lifelong/accuracy/consensus_ceiling.json`.
+97% of the submaps have a place with at least 3 other sessions. The median horizontal RMSE of the
+twenty sessions is 0.536 m now and 0.396 m at the ceiling (−26%, the rule needed −25%).
+
+- The worst sessions gain most: 2012-03-31 1.49 -> 0.66 m, 2012-12-01 1.03 -> 0.50 m,
+  2012-11-16 0.95 -> 0.43 m, 2012-03-25 0.76 -> 0.36 m. Sessions already near 0.4 m hardly move
+  (2012-02-18 0.39 -> 0.39 m, 2012-09-28 0.37 -> 0.37 m).
+- The error vectors of different sessions at a place are partly shared (correlation 0.32 in x,
+  0.42 in y), and the ceiling bottoms out at 0.33-0.44 m: that part is common to all sessions (a
+  distortion every session has, or the ground truth's own) and no joint optimization removes it.
+- It is a ceiling: a joint optimization sees the other sessions through registration, not through
+  their ground truth, and moves a session as a whole pose graph, not submap by submap.
