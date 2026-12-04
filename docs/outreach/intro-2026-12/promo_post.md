@@ -87,3 +87,24 @@ Browser demo: https://rsasaki0109.github.io/lidar_slam/
 - 本ポストの末尾で「リンクはリプに👇」と一言誘導すると、リプまで見てもらいやすい。
 - 専門用語は本ポストに出さない。技術的な詳細はリプのスレッドに続ける。
 - スレッドの続き候補：Oxford の3回の散歩が1枚の地図に繋がる GIF、3DGS ドライブシミュレータ GIF。
+
+---
+
+## FPV 版 GIF（`promo_fpv_ja.gif` / `promo_fpv_en.gif`）
+
+地図ができていく上空視点（約11秒）→ できた地図の中を一人称で歩く視点（約9秒）。約21秒、約11MB。
+データ: Koide et al. Hard Point Cloud Localization Dataset `outdoor_hard_02a`（CC BY 4.0、Livox MID-360 手持ち）。
+CC BY のためクレジットを GIF 下部に記載済み。
+
+再現:
+```bash
+python3 tools/readme_media/scale_imu_bag.py outdoor_hard_02a scaled
+# rko_lio_mid360_handheld_outdoor.yaml に base_frame: livox_frame / imu_topic: /livox/imu / lidar_topic: /livox/points を追記して rko.yaml
+python -m lidarslam map scaled --odometry-params rko.yaml --backend-params lidarslam/param/lidarslam.yaml --out run
+python3 tools/readme_media/render_lidar_demo.py --mode slam --overview --bag scaled \
+  --estimate run/odometry_tum.txt --out build/x.gif --frames 150 --width 640 --height 360 --zcut 4.0
+python3 tools/readme_media/render_fpv_flythrough.py --bag scaled --estimate run/odometry_tum.txt \
+  --out-dir fpv --start 180 --end 245 --frames 120 --eye-up 0.5
+python3 docs/outreach/intro-2026-12/make_promo_fpv_gif.py build fpv promo_fpv_ja.gif ja
+```
+SLAM 実行は pip wheel（lidarslam 0.13.0）で 48 秒、ループクロージャ 0 件のため dense な `odometry_tum.txt` を使用。

@@ -74,6 +74,8 @@ def main():
     ap.add_argument('--smooth-sec', type=float, default=2.0)
     ap.add_argument('--max-depth', type=float, default=45.0)
     ap.add_argument('--zcut', type=float, default=6.0, help='hide points this far above the path')
+    ap.add_argument('--ground-below', type=float, default=1.2, help='ground depth below the sensor path')
+    ap.add_argument('--color-span', type=float, default=8.0, help='metres of height across the colour map')
     ap.add_argument('--map-cache', help='.npy cache for the rebuilt map')
     ap.add_argument('--lidar-to-base', type=float, nargs=7, metavar='V')
     args = ap.parse_args()
@@ -97,8 +99,6 @@ def main():
     def at(s):
         return np.stack([np.interp(s, seg, pos[:, d]) for d in range(3)])
 
-    z_lo, z_hi = np.percentile(cloud[:, 2], [2, 98])
-    base_col = turbo((cloud[:, 2] - z_lo) / (z_hi - z_lo)).astype(np.float64)
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     cam = Camera(args.width, args.height, args.fov)
@@ -116,13 +116,16 @@ def main():
         d = np.linalg.norm(cloud - eye, axis=1)
         keep = (d < args.max_depth) & (cloud[:, 2] < here[2] + args.zcut)
         pts, dist = cloud[keep], d[keep]
-        fog = np.clip(1.0 - dist / args.max_depth, 0.0, 1.0)[:, None] ** 0.8
-        col = (base_col[keep] * fog + bg * (1 - fog)).astype(np.uint8)
+        # colour by height above the walker: ground blue, walls up through green to red
+        rel = (pts[:, 2] - (here[2] - args.ground_below)) / args.color_span
+        base = turbo(0.12 + 0.83 * np.clip(rel, 0.0, 1.0)).astype(np.float64)
+        fog = np.clip(1.0 - dist / args.max_depth, 0.0, 1.0)[:, None] ** 0.5
+        col = (base * fog + bg * (1 - fog)).astype(np.uint8)
         img = np.zeros((args.height, args.width, 3), dtype=np.uint8)
         img[:] = bg.astype(np.uint8)
         depth = np.full((args.height, args.width), np.inf)
         # bigger dots up close; nearest group last
-        for lo, hi, size in ((15.0, 1e9, 1), (6.0, 15.0, 2), (0.0, 6.0, 3)):
+        for lo, hi, size in ((10.0, 1e9, 1), (0.0, 10.0, 2)):
             m = (dist >= lo) & (dist < hi)
             splat(img, depth, cam, pts[m], col[m], size=size)
         Image.fromarray(img).save(out / f'frame_{f:04d}.png')
