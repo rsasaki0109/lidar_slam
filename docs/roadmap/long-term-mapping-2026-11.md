@@ -3699,3 +3699,48 @@ E on NCLT (0.03-0.08 m against 0.37-1.49 m), with the same pipeline and defaults
 of 0.33-0.44 m that no session goes below may be as much the NCLT ground truth's (RTK GPS and
 LiDAR scan matching) or the Segway rig's as the store's. Whether re-optimizing helps a far-off
 new session is still not confirmed on data not seen before.
+
+### Re-optimizing far-off new sessions (preregistered 2026-12-03, before the run)
+
+Re-optimizing against the other sessions has helped only store E's own far-off sessions; new
+sessions far off have not been available. The tracking arms of "Store tracking with an overlap
+gate, on new stretches" left eight: the four second stretches as committed with `--track-store`
+(arm T, `accuracy/second_T/<day>/E`, session 0020: 0.714, 1.075, 0.338, 0.434 m horizontal RMSE)
+and with `--track-store --track-overlap-gate 0.997` (arm O, `second_O`: 2.212, 2.366, 4.294,
+1.609 m). They are far off because a tracking option pulled them off, not by their own drift, so
+they test recovery from a wrong placement, not from odometry drift. The method is unchanged
+(`reopt_new.py`, the per-session step of `reopt_loo.py`: every third submap against each of E's
+twenty sessions on its own, kept within 1.0 m and 3° of the placed pose, `optimize_tracking`), as
+is the scoring (E's one store-to-truth transform). `lifelong/accuracy/reopt_far.py` runs both arms
+and applies the rule.
+
+- **Rule** (as at the second site): a session is **far off** when its horizontal RMSE before is at
+  least 0.50 m (here: T 2012-01-08 and 2012-02-04, all four of O; six). Re-optimizing **recovers
+  far-off new sessions** when (a) every far-off session gets at least 30 kept observations; (b)
+  their median horizontal RMSE after is at least 10% below before; (c) no session of the eight
+  rises by more than 0.10 m. Anything else does not hold; the result is reported whatever it is.
+  Expected limit, stated before the run: the 1.0 m acceptance may keep few registrations where a
+  session is metres off (arm O).
+
+**Result (2026-12-04): does not hold — four far-off sessions recover, two get worse.**
+`reopt_far.json` (and `reopt_far_second_T.json`, `reopt_far_second_O.json`). (a) is met (at
+least 247 kept observations each). Horizontal RMSE before -> after:
+
+| Arm | Session | kept | before | after |
+|---|---|---|---|---|
+| T | 2012-01-08 | 683 | 0.714 m | 0.715 m |
+| T | 2012-02-04 | 295 | 1.075 m | 0.582 m |
+| T | 2012-02-12 | 747 | 0.338 m | 0.342 m |
+| T | 2012-02-19 | 586 | 0.434 m | 0.412 m |
+| O | 2012-01-08 | 425 | 2.212 m | 0.603 m |
+| O | 2012-02-04 | 247 | 2.366 m | 0.735 m |
+| O | 2012-02-12 | 292 | 4.294 m | 4.996 m |
+| O | 2012-02-19 | 430 | 1.609 m | 1.957 m |
+
+The six far-off sessions' median goes from 1.910 to 0.725 m (−62%, (b) is met), but (c) fails:
+O 2012-02-12 rises by 0.70 m and O 2012-02-19 by 0.35 m. Where a session is metres off, the
+registrations kept within 1.0 m of its wrong placement agree with that placement (median offset
+0.12-0.15 m) and can hold it there or pull it further off; where it is off by a smooth amount, they
+pull it back (O 2012-01-08 and 2012-02-04 to 0.60-0.74 m, near the NCLT floor). Not examined
+further; nothing was tuned. So re-optimizing can recover a far-off new session, but not safely:
+it also made two worse, and it stays an analysis script.
