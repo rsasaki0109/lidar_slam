@@ -108,3 +108,35 @@ python3 tools/readme_media/render_fpv_flythrough.py --bag scaled --estimate run/
 python3 docs/outreach/intro-2026-12/make_promo_fpv_gif.py build fpv promo_fpv_ja.gif ja
 ```
 SLAM 実行は pip wheel（lidarslam 0.13.0）で 48 秒、ループクロージャ 0 件のため dense な `odometry_tum.txt` を使用。
+
+---
+
+## ブラウザ版 GIF（`promo_browser_ja.gif` / `promo_browser_en.gif`）— WebAssembly 訴求
+
+公開サイトのブラウザアプリ（https://rsasaki0109.github.io/lidar_slam/）を Playwright（ヘッドレス Chromium）で録画。
+トップ画面 →「デモで試す」→「一周して戻る 4 分の走行」を 4 倍速で開始 → 地図が育つ → ループ閉じ込み → 保存パネル → 地図を回転。
+約21秒、約12〜13MB。データ：Livox MID-360 公開走行データ（Zenodo 14841855、CC BY 4.0）、GIF 下部に記載。
+
+### 本ポスト
+LiDAR SLAM、ブラウザだけで動きます。
+
+歩きながら撮ったセンサーデータを放り込むと、3Dの地図ができあがる。インストールは不要で、データもどこにもアップロードされず、全部あなたのPCの中で計算されます。
+
+センサーがなくても、サンプルデータでワンクリックで試せます👇（リンクはリプに）
+
+### リプ
+ブラウザで試す
+https://rsasaki0109.github.io/lidar_slam/
+
+仕組み：ロボット用の地図作りの処理を丸ごとWebAssemblyにして、ブラウザの中で動かしています。できた地図はPCD / PLY / LASで保存できます。
+
+コード（⭐もらえると励みになります）
+https://github.com/rsasaki0109/lidar_slam
+
+（GIFのデータ：Livox MID-360 公開走行データ, Zenodo 14841855, CC BY 4.0）
+
+### 再現
+```bash
+node docs/outreach/intro-2026-12/record_browser_demo.js OUTDIR ja   # MARK 行の start/framed/done/orbit を控える
+python3 docs/outreach/intro-2026-12/make_browser_demo_gif.py OUTDIR/page@*.webm promo_browser_ja.gif ja WORK START,FRAMED,DONE,ORBIT
+```
