@@ -3721,3 +3721,26 @@ and applies the rule.
   rises by more than 0.10 m. Anything else does not hold; the result is reported whatever it is.
   Expected limit, stated before the run: the 1.0 m acceptance may keep few registrations where a
   session is metres off (arm O).
+
+**Result (2026-12-04): does not hold — four far-off sessions recover, two get worse.**
+`reopt_far.json` (and `reopt_far_second_T.json`, `reopt_far_second_O.json`). (a) is met (at
+least 247 kept observations each). Horizontal RMSE before -> after:
+
+| Arm | Session | kept | before | after |
+|---|---|---|---|---|
+| T | 2012-01-08 | 683 | 0.714 m | 0.715 m |
+| T | 2012-02-04 | 295 | 1.075 m | 0.582 m |
+| T | 2012-02-12 | 747 | 0.338 m | 0.342 m |
+| T | 2012-02-19 | 586 | 0.434 m | 0.412 m |
+| O | 2012-01-08 | 425 | 2.212 m | 0.603 m |
+| O | 2012-02-04 | 247 | 2.366 m | 0.735 m |
+| O | 2012-02-12 | 292 | 4.294 m | 4.996 m |
+| O | 2012-02-19 | 430 | 1.609 m | 1.957 m |
+
+The six far-off sessions' median goes from 1.910 to 0.725 m (−62%, (b) is met), but (c) fails:
+O 2012-02-12 rises by 0.70 m and O 2012-02-19 by 0.35 m. Where a session is metres off, the
+registrations kept within 1.0 m of its wrong placement agree with that placement (median offset
+0.12-0.15 m) and can hold it there or pull it further off; where it is off by a smooth amount, they
+pull it back (O 2012-01-08 and 2012-02-04 to 0.60-0.74 m, near the NCLT floor). Not examined
+further; nothing was tuned. So re-optimizing can recover a far-off new session, but not safely:
+it also made two worse, and it stays an analysis script.
