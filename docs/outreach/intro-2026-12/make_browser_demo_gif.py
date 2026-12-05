@@ -1,6 +1,6 @@
 """Cut a Playwright screen recording of the browser app into a captioned promo GIF.
 
-usage: make_browser_demo_gif.py RECORDING.webm OUT.gif ja|en WORKDIR START,FRAMED,DONE,ORBIT
+usage: [PROMO_FPS=30 PROMO_SCALE=1.6] make_browser_demo_gif.py RECORDING.webm OUT.gif|OUT.mp4 ja|en WORKDIR START,FRAMED,DONE,ORBIT
 
 The recording is made by record_browser_demo.js (1280x720). Segment times below are
 recording seconds: the four MARK times that script logs (start, framed, done, orbit).
@@ -12,13 +12,15 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 video, out, lang, work = sys.argv[1], sys.argv[2], sys.argv[3], Path(sys.argv[4])
-FPS = 12
-W, H = 800, 450
-TOP, BOT = 52, 24
+import os
+FPS = int(os.environ.get('PROMO_FPS', 12))
+K = float(os.environ.get('PROMO_SCALE', 1.0))  # 1.6 gives 1280x720 video
+W, H = int(800 * K) // 2 * 2, int(450 * K) // 2 * 2
+TOP, BOT = int(52 * K) // 2 * 2, int(24 * K) // 2 * 2
 JA = '/usr/share/fonts/opentype/ipafont-gothic/ipagp.ttf'
 BOLD = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
-big = ImageFont.truetype(JA if lang == 'ja' else BOLD, 28 if lang == 'ja' else 24)
-small = ImageFont.truetype(BOLD, 13)
+big = ImageFont.truetype(JA if lang == 'ja' else BOLD, int((28 if lang == 'ja' else 24) * K))
+small = ImageFont.truetype(BOLD, int(13 * K))
 CAP = {
     'ja': {
         'open': 'インストール不要。ブラウザで開くだけ',
@@ -77,6 +79,12 @@ for _ in range(int(1.5 * FPS)):
     Image.open(last).save(frames_dir / f'o_{n:05d}.png')
     n += 1
 
+if out.endswith('.mp4'):
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-framerate', str(FPS), '-i', str(frames_dir / 'o_%05d.png'),
+                    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '20', '-preset', 'slow',
+                    '-movflags', '+faststart', out], check=True)
+    print(out, n, 'frames', n / FPS, 's')
+    sys.exit(0)
 subprocess.run(['ffmpeg', '-v', 'error', '-y', '-framerate', str(FPS), '-i', str(frames_dir / 'o_%05d.png'),
                 '-vf', 'split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];'
                        '[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle',
