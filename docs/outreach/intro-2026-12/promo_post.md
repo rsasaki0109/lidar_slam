@@ -140,3 +140,53 @@ https://github.com/rsasaki0109/lidar_slam
 node docs/outreach/intro-2026-12/record_browser_demo.js OUTDIR ja   # MARK 行の start/framed/done/orbit を控える
 python3 docs/outreach/intro-2026-12/make_browser_demo_gif.py OUTDIR/page@*.webm promo_browser_ja.gif ja WORK START,FRAMED,DONE,ORBIT
 ```
+
+---
+
+## LinkedIn（添付：`promo_browser_en.mp4` / `promo_browser_ja.mp4`、リンクは最初のコメントに）
+
+### English
+I made LiDAR SLAM run entirely in a web browser.
+
+LiDAR SLAM is how robots and self-driving cars build a 3D map while working out where they are in it. It usually means installing ROS, building C++ code and tuning parameters before you see a single map.
+
+With lidar_slam, you open a web page instead:
+• Drop in a ROS 2 / ROS 1 bag, or try the built-in demo drive
+• Odometry, loop closure and pose-graph optimization run on your own machine as WebAssembly
+• Nothing is uploaded, which matters when the data belongs to a client or a site
+• Save the map as PCD, PLY, LAS or an Autoware point cloud map
+
+The same pipeline also runs as ROS 2 packages (Humble, Jazzy) or from pip without ROS 2. It is open source under BSD-2.
+
+It's for anyone who works with 3D scans: surveying, construction, digital twins, robotics, or students who want to see how SLAM works without a day of setup.
+
+Try it and tell me what breaks. Links in the first comment.
+
+#LiDAR #SLAM #WebAssembly #Robotics #PointCloud #DigitalTwin #OpenSource
+
+**First comment**
+Try it in your browser: https://rsasaki0109.github.io/lidar_slam/
+Code (a ⭐ helps): https://github.com/rsasaki0109/lidar_slam
+Video data: Livox MID-360 public drive, Zenodo 14841855 (CC BY 4.0). The mapping part of the video is sped up.
+
+### 日本語
+LiDAR SLAM を、Webブラウザだけで動くようにしました。
+
+LiDAR SLAM は、ロボットや自動運転車が「周りの3D地図を作りながら、自分の位置を求める」技術です。普通は ROS のインストール、C++ のビルド、パラメータ調整を済ませて、ようやく最初の地図が見られます。
+
+lidar_slam なら、Webページを開くだけです。
+• ROS 2 / ROS 1 の bag を置くか、内蔵のデモデータで試せる
+• オドメトリ、ループ閉じ込み、ポーズグラフ最適化まで WebAssembly で手元のPCの中で実行
+• データはどこにもアップロードされないので、お客様や現場のデータでも安心
+• 地図は PCD / PLY / LAS / Autoware 用点群地図で保存
+
+同じ処理は ROS 2 パッケージ（Humble / Jazzy）や、ROS 2 なしの pip でも動きます。BSD-2 のオープンソースです。
+
+測量、建設、デジタルツイン、ロボット開発の方、SLAM を手軽に触ってみたい学生の方にも使ってほしいです。動かなかった点などのフィードバック大歓迎です。リンクは最初のコメントに。
+
+#LiDAR #SLAM #WebAssembly #ロボティクス #点群 #デジタルツイン #オープンソース
+
+**最初のコメント**
+ブラウザで試す：https://rsasaki0109.github.io/lidar_slam/
+コード（⭐いただけると励みになります）：https://github.com/rsasaki0109/lidar_slam
+動画のデータ：Livox MID-360 公開走行データ（Zenodo 14841855、CC BY 4.0）。地図ができる部分は早送りです。
