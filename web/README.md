@@ -9,7 +9,7 @@ holds what it is built from:
 | `slam_web.cpp` | `rko_lio::driver::OfflineDriver` behind a small C API for the page; built natively, `main()` replays a clip and writes a TUM trajectory |
 | `tbb_shim/tbb/` | single-threaded stand-in for the oneTBB headers RKO-LIO uses; splitting follows oneTBB, so deterministic sums keep their order |
 | `build_wasm.sh` | builds the odometry module with Emscripten (`--target web` for the page, `--target node` for the check below) |
-| `slam_backend_web.cpp` | `graphslam::GraphSlamApplication` behind a small C API: a submap every 1.5 m of odometry, loop search per submap, pose-graph optimization when a loop edge is added |
+| `slam_backend_web.cpp` | `graphslam::GraphSlamApplication` behind a small C API: a submap every 1.5 m of odometry, loop search per submap, pose-graph optimization when a loop edge is added; the page's loop edits (reject a loop edge, register and add one between two submaps) |
 | `omp_shim/omp.h` | serial stand-in for OpenMP (NDT-OMP, small_gicp) |
 | `wasm_config/` | the generated `g2o/config.h` and `pcl/pcl_config.h` for the WebAssembly build (static, no OpenGL, PCL from headers with `PCL_NO_PRECOMPILE`) |
 | `build_wasm_backend.sh` | builds the backend module (`slam_backend.js/.wasm`, or `slam_backend_node.js`) from the repository, g2o, PCL's headers and lz4 |
