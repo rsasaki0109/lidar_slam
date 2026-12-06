@@ -142,10 +142,6 @@
   .report-head .badge { margin-left: auto; }
   .report li.issue { cursor: pointer; }
   .report li.issue:hover { color: #fff; }
-  .edit { border: 1px solid var(--line, rgba(255,255,255,0.08)); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
-  .edit-head { font-weight: 600; font-size: 12.5px; margin-bottom: 2px; }
-  #edit-box.on { border-color: #f87171; color: #fecaca; background: rgba(248, 113, 113, 0.12); }
-  #select-rect { position: fixed; z-index: 4; pointer-events: none; border: 1.5px dashed #f87171; background: rgba(248, 113, 113, 0.12); border-radius: 2px; }
   .lanes { border: 1px solid var(--line, rgba(255,255,255,0.08)); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
   .lanes-head { font-weight: 600; font-size: 13px; margin-bottom: 8px; }
   .lanes input[type=number] { width: 100%; box-sizing: border-box; background: var(--surface-2); color: inherit; font: inherit;
@@ -295,13 +291,6 @@
 
     <section class="step" id="export" hidden>
       <div class="step-head"><span class="step-num" id="step-save-num">3</span><span class="step-title" data-i18n="save_map">Save the map</span></div>
-      <div class="edit" id="edit-panel">
-        <div class="edit-head" data-i18n="edit_title">Clean up the map</div>
-        <div class="muted geo-note" id="edit-hint" data-i18n="edit_hint">Drag a box on the map: every point inside it is deleted.</div>
-        <div class="row"><button id="edit-box" data-i18n="edit_box">Delete points in a box</button>
-          <button id="edit-undo" data-i18n="edit_undo" disabled>Undo</button></div>
-        <div id="edit-note" class="muted geo-note"></div>
-      </div>
       <div class="row">
         <label class="field"><span data-i18n="format">Format</span><select id="export-format"></select></label>
         <label class="field" style="flex:0 1 120px;min-width:110px"><span data-i18n="voxel">Voxel filter</span><select id="export-voxel">
@@ -366,7 +355,6 @@
   <div class="stat glass"><span class="label" data-i18n="stat_time">Data time</span><span class="value" id="s-time">–</span></div>
   <div class="stat glass"><span class="label" data-i18n="stat_speed">Odometry speed</span><span class="value" id="s-speed">–</span></div>
 </div>
-<div id="select-rect" hidden></div>
 <div class="legend"><span id="osm-credit" hidden data-i18n-html="osm_credit">Map tiles <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>. </span><span id="credit-data" data-i18n-html="credit_data">Data: Livox MID-360 public driving recording (<a href="https://zenodo.org/records/14841855">Zenodo 14841855</a>, CC BY 4.0), thinned. </span><span data-i18n="credit">Yellow: trajectory, green: loop closures. Drag to orbit, scroll to zoom.</span></div>
 <div id="drop-overlay" data-i18n="drop_overlay">Drop the rosbag2 to map it</div>
 
@@ -385,7 +373,6 @@ import { LOD_IDLE_MS, PointLod } from './lod.js';
 import { buildReportHtml, reportContent } from './report.js';
 import { COMPACT_TO, GROW, LiveThinner, VoxelSet, thinRange, thinToFit } from './voxel_thin.js';
 import { reportPdf } from './report_pdf.js';
-import { remapOffsets, removeIndices, restoreIndices, selectInRect } from './map_edit.js';
 
 // The point budget of the view (?maxPoints= lowers it, for tests of a long recording). The map is
 // kept within it one point per voxel (voxel_thin.js), coarser only when a long recording fills it.
@@ -1377,7 +1364,6 @@ const QUALITY_PROFILE = {
 let qualityYaml = '';
 let qualityReport = null;
 let qualityCloud = null;
-let qualityAsked = 0;  // the edit generation (map editing) the running check was asked on
 function qualityWorker() {
   if (!backendWorker) {
     backendWorker = new Worker('backend_worker.js');
@@ -1390,7 +1376,6 @@ $('quality-run').onclick = () => {
   $('quality-run').disabled = true;
   $('quality-run').textContent = t('quality_running');
   const points = positions.slice(0, pointCount * 3);
-  qualityAsked = editGeneration;
   qualityWorker().postMessage({ type: 'quality', points, downsample: 0.1 }, [points.buffer]);
 };
 function parseQualityYaml(yaml) {
@@ -1423,11 +1408,6 @@ function qualityColor(v, out, i) {
   out[i] = rampColor.r; out[i + 1] = rampColor.g; out[i + 2] = rampColor.b;
 }
 function showQuality(m) {
-  $('quality-run').disabled = false;
-  if (qualityAsked !== editGeneration) {  // the map was edited while it was checked
-    renderQuality();
-    return;
-  }
   qualityYaml = m.yaml;
   qualityReport = parseQualityYaml(m.yaml);
   const colors = new Float32Array(m.values.length * 3);
@@ -1487,115 +1467,6 @@ $('quality-yaml').onclick = (e) => {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 };
-
-// ------------------------------------------------------------------------------ map editing ---
-// Delete the points inside a box drawn on the screen (map_edit.js), with undo. Only once the run
-// has ended (or a saved map was opened): the stored points are then final, and the download saves
-// them as edited. A deletion also moves the frames' first points (framePoints) so they stay valid.
-const editArrays = [
-  { array: rawPositions, width: 3 }, { array: positions, width: 3 },
-  { array: colors, width: 3 }, { array: pointSubmap, width: 1 },
-];
-const editHistory = [];
-let removedTotal = 0;
-let editGeneration = 0;  // counts deletions and undos, so a quality check of an older map is dropped
-let boxMode = false;
-let boxStart = null;
-const formatCount = (n) => n.toLocaleString(language() === 'ja' ? 'ja-JP' : 'en-US');
-function setBoxMode(on) {
-  boxMode = on && phase === 'done';
-  controls.enabled = !boxMode;
-  $('edit-box').classList.toggle('on', boxMode);
-  $('edit-box').textContent = t(boxMode ? 'edit_box_on' : 'edit_box');
-  $('edit-box').dataset.i18n = boxMode ? 'edit_box_on' : 'edit_box';
-  renderer.domElement.style.cursor = boxMode ? 'crosshair' : '';
-  if (boxMode) $('edit-note').textContent = t('edit_drag');
-  boxStart = null;
-  $('select-rect').hidden = true;
-}
-// The map changed: redraw it, and drop a quality check made on the old points.
-function afterEdit() {
-  editGeneration += 1;
-  cloudLod.reset();
-  markDirty(0, pointCount);
-  cloudGeometry.setDrawRange(0, pointCount);
-  $('edit-undo').disabled = !editHistory.length;
-  renderStats();
-  if (qualityReport || qualityCloud) {
-    qualityReport = null;
-    qualityYaml = '';
-    if (qualityCloud) world.remove(qualityCloud);
-    qualityCloud = null;
-    $('quality-summary').hidden = true;
-    $('quality-badge').hidden = true;
-    $('quality-color').checked = false;
-    applyQualityColor();
-    renderQuality();
-  }
-}
-function deleteInBox(x0, y0, x1, y1) {
-  camera.updateMatrixWorld();
-  world.updateMatrixWorld();
-  const m = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(world.matrixWorld);
-  const indices = selectInRect(positions, pointCount, m.elements, { x0, y0, x1, y1 });
-  if (!indices.length) {
-    $('edit-note').textContent = t('edit_none');
-    return;
-  }
-  const frames = Math.min(frameCount, MAX_POSES) + 1;
-  const before = framePoints.slice(0, frames);
-  const result = removeIndices(editArrays, pointCount, indices);
-  remapOffsets(framePoints, frames, indices);
-  editHistory.push({ removed: result.removed, frames: before });
-  pointCount = result.count;
-  removedTotal += indices.length;
-  $('edit-note').textContent = t('edit_removed', { n: formatCount(indices.length), total: formatCount(removedTotal) });
-  afterEdit();
-}
-function undoEdit() {
-  const step = editHistory.pop();
-  if (!step) return;
-  pointCount = restoreIndices(editArrays, pointCount, step.removed);
-  framePoints.set(step.frames);
-  removedTotal -= step.removed.indices.length;
-  $('edit-note').textContent = t('edit_restored', { n: formatCount(step.removed.indices.length), total: formatCount(removedTotal) });
-  afterEdit();
-}
-$('edit-box').onclick = () => setBoxMode(!boxMode);
-$('edit-undo').onclick = undoEdit;
-window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && boxMode) setBoxMode(false);
-  if ((e.ctrlKey || e.metaKey) && e.key === 'z' && editHistory.length && phase === 'done' &&
-    !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
-    e.preventDefault();
-    undoEdit();
-  }
-});
-function drawBox(e) {
-  const r = $('select-rect');
-  Object.assign(r.style, {
-    left: `${Math.min(boxStart.x, e.clientX)}px`, top: `${Math.min(boxStart.y, e.clientY)}px`,
-    width: `${Math.abs(e.clientX - boxStart.x)}px`, height: `${Math.abs(e.clientY - boxStart.y)}px`,
-  });
-  r.hidden = false;
-}
-renderer.domElement.addEventListener('pointerdown', (e) => {
-  if (!boxMode || e.button !== 0) return;
-  boxStart = { x: e.clientX, y: e.clientY };
-  renderer.domElement.setPointerCapture(e.pointerId);
-});
-renderer.domElement.addEventListener('pointermove', (e) => { if (boxMode && boxStart) drawBox(e); });
-renderer.domElement.addEventListener('pointerup', (e) => {
-  if (!boxMode || !boxStart) return;
-  const start = boxStart;
-  boxStart = null;
-  $('select-rect').hidden = true;
-  if (Math.abs(e.clientX - start.x) < 4 || Math.abs(e.clientY - start.y) < 4) return;
-  const b = renderer.domElement.getBoundingClientRect();
-  const nx = (x) => ((x - b.left) / b.width) * 2 - 1;
-  const ny = (y) => 1 - ((y - b.top) / b.height) * 2;
-  deleteInBox(nx(start.x), ny(start.y), nx(e.clientX), ny(e.clientY));
-});
 
 // ------------------------------------------------------------------------ opening a saved map ---
 // A map made earlier or elsewhere (map_import.js: PCD / PLY / LAS, a TUM trajectory, an Autoware

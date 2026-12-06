@@ -71,16 +71,6 @@ VLS-128, told apart by the packets, decoded as `velodyne_pointcloud` does).
    another site (openstreetmap.org), and the bag itself never leaves the
    device.
 
-**Clean up the map** (above the save buttons, once the run has ended or a saved
-map is open) deletes points before saving: press **Delete points in a box**,
-then drag a box on the map. Every point whose place on the screen falls in the
-box is deleted, however far back it lies, so orbit first to see what should go
-(a parked car, people, noise above the roof) from a side where nothing else is
-behind it. **Undo** (or Ctrl+Z) puts the last deletion back; Esc or the button
-again goes back to orbiting. The download, the report and the quality check use
-the map as edited (a quality check made before a deletion is cleared). The
-logic is in `docs/demo/map_edit.js`, checked by `node web/map_edit_check.mjs`.
-
 The **Autoware map** is a zip with the layout `graph_based_slam` writes on
 `/map_save`: `pointcloud_map/` split into 20 m tiles named by their lower-left
 corner (`<x>_<y>.pcd`), `pointcloud_map/pointcloud_map_metadata.yaml`,
