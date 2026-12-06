@@ -1,5 +1,6 @@
-// Editing the finished map in the page: the points inside a box drawn on the screen are deleted,
-// and each deletion can be undone. The page keeps its map in flat typed arrays (positions as
+// Editing the finished map in the page: the points inside a box drawn on the screen are deleted
+// (or all but them are), so are the points above or below a height range, and each deletion can be
+// undone. Also picking a point under the pointer and measuring through picked points. The page keeps its map in flat typed arrays (positions as
 // drawn, odometry-frame positions, colours, submap ids), and the download saves the points as
 // drawn, so deleting from those arrays removes the points from the saved map too.
 // No three.js here, so web/map_edit_check.mjs runs it in Node.
@@ -81,4 +82,72 @@ export function remapOffsets(offsets, length, indices) {
     }
     offsets[f] = o - lo;
   }
+}
+
+// The indices below count that are not in `indices` (ascending, unique): for keeping only the points
+// inside a box, delete its complement.
+export function complementIndices(indices, count) {
+  const out = new Uint32Array(count - indices.length);
+  let n = 0;
+  let k = 0;
+  for (let i = 0; i < count; i++) {
+    if (k < indices.length && indices[k] === i) { k++; continue; }
+    out[n++] = i;
+  }
+  return out;
+}
+
+// Indices (ascending) of the points whose height (z) lies outside [zMin, zMax].
+export function selectOutsideHeight(positions, count, zMin, zMax) {
+  const out = new Uint32Array(count);
+  let n = 0;
+  for (let i = 0; i < count; i++) {
+    const z = positions[i * 3 + 2];
+    if (z < zMin || z > zMax) out[n++] = i;
+  }
+  return out.slice(0, n);
+}
+
+// The point a click at (x, y) (normalized device coordinates) lands on: of the points whose
+// projection lies within rx, ry of it (an ellipse, a few pixels), the one nearest the camera.
+// m as for selectInRect. Returns -1 when no point is that close.
+export function pickPoint(positions, count, m, x, y, rx, ry) {
+  let best = -1;
+  let bestW = Infinity;
+  for (let i = 0; i < count; i++) {
+    const px = positions[i * 3], py = positions[i * 3 + 1], pz = positions[i * 3 + 2];
+    const w = m[3] * px + m[7] * py + m[11] * pz + m[15];
+    if (!(w > 0) || w >= bestW) continue;
+    const du = ((m[0] * px + m[4] * py + m[8] * pz + m[12]) / w - x) / rx;
+    if (du > 1 || du < -1) continue;
+    const dv = ((m[1] * px + m[5] * py + m[9] * pz + m[13]) / w - y) / ry;
+    if (du * du + dv * dv > 1) continue;
+    best = i;
+    bestW = w;
+  }
+  return best;
+}
+
+// A measurement through points [[x, y, z], ...] (metres): each segment's length, the total, the
+// height from the first point to the last, and, from three points on, the area the points enclose
+// seen from above (the polygon closed back to the first point, projected on the ground).
+export function measure(points) {
+  const segments = [];
+  for (let k = 1; k < points.length; k++) {
+    const [a, b] = [points[k - 1], points[k]];
+    segments.push(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]));
+  }
+  let area = null;
+  if (points.length >= 3) {
+    let twice = 0;
+    for (let k = 0; k < points.length; k++) {
+      const [a, b] = [points[k], points[(k + 1) % points.length]];
+      twice += a[0] * b[1] - b[0] * a[1];
+    }
+    area = Math.abs(twice) / 2;
+  }
+  return {
+    segments, total: segments.reduce((s, v) => s + v, 0),
+    rise: points.length >= 2 ? points[points.length - 1][2] - points[0][2] : 0, area,
+  };
 }
