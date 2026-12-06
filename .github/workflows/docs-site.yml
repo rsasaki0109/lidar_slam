@@ -84,7 +84,7 @@ jobs:
             docs/demo/clip_mid360_loop.lswc2.gz docs/demo/params.json "${RUNNER_TEMP}/loop.tum" \
             --backend "${RUNNER_TEMP}/wasm-node/slam_backend_node.js" \
             --backend-params docs/demo/backend_params.json \
-            --backend-out "${RUNNER_TEMP}/loop_submaps.tum" --expect-loops 1
+            --backend-out "${RUNNER_TEMP}/loop_submaps.tum" --expect-loops 1 --loop-edits
 
       - name: Build site
         shell: bash

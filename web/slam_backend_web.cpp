@@ -8,12 +8,22 @@
 // pose graph is optimized whenever a loop edge is added. The page then moves each submap's points
 // by its correction (optimized pose x odometry pose^-1).
 //
+// The page can also edit the loop edges once it sees them: a loop edge the user rejects is dropped
+// from the graph, and so is any later one the search finds between the same places (within
+// loop_edge_dedup_index_window submaps of both ends); a loop the user asks for between two submaps
+// is registered (the same registration as the loop search, from the submaps' current optimized
+// poses) and added. Each edit optimizes the graph again. Without edits the graph is the one
+// GraphSlamApplication::optimize builds.
+//
 // web/slam_pipeline_main.cpp replays a clip through odometry and this backend natively, so a
 // WebAssembly run can be compared with a native one (web/README.md).
 #include <pcl/filters/voxel_grid.h>
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
 
+#include <pcl/common/transforms.h>
+
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -26,6 +36,7 @@
 #include <nlohmann/json.hpp>
 
 #include "graph_based_slam/graph_slam_application.hpp"
+#include "graph_based_slam/registration_factory.hpp"
 #include "graph_based_slam/submap_creation.hpp"
 #include "graph_based_slam/target_cloud_cache.hpp"
 
@@ -39,6 +50,13 @@
 namespace {
 
 using Cloud = pcl::PointCloud<pcl::PointXYZI>;
+using LoopEdge = graphslam::GraphSlamApplication::LoopEdge;
+
+// A loop edge as the graph uses it: the search's or the user's.
+struct GraphLoop {
+  LoopEdge edge;
+  bool manual = false;
+};
 
 template <typename T>
 T value(const nlohmann::json& j, const char* name, const T& fallback) {
@@ -169,10 +187,71 @@ public:
         for (const auto& line : event.search_output.logs) std::cerr << line.text << "\n";
       }
     }
-    if (!changed) return 1;
+    // A new edge between places the user rejected leaves the graph as it was.
+    if (!changed || !graphChanged()) return 1;
     optimize();
     return 2;
   }
+
+  // The loop edges of the graph: the search's, less those the user rejected, then the user's.
+  std::vector<GraphLoop> loops() const {
+    std::vector<GraphLoop> out;
+    for (const auto& edge : app_->stateSnapshot().loop_edges) {
+      if (!rejected(edge.pair_id)) out.push_back({edge, false});
+    }
+    for (const auto& edge : manual_) out.push_back({edge, true});
+    return out;
+  }
+
+  // Drops loop edge i (as loops() lists them) and optimizes again. A search edge stays rejected,
+  // with any later one between the same places.
+  bool rejectLoop(int i) {
+    const auto all = loops();
+    if (i < 0 || i >= int(all.size())) return false;
+    if (all[std::size_t(i)].manual) {
+      manual_.erase(manual_.begin() + (i - (int(all.size()) - int(manual_.size()))));
+    } else {
+      rejected_.push_back(all[std::size_t(i)].edge.pair_id);
+    }
+    graphChanged();
+    optimize();
+    return true;
+  }
+
+  // Registers submap b (with the submaps before it) to submap a (with its neighbours), both placed
+  // by their current optimized poses, and adds the loop edge if the registration converged.
+  // Returns 1 (added), 0 (did not converge) or -1 (not a valid pair).
+  int addLoop(int a, int b) {
+    if (a > b) std::swap(a, b);
+    const int count = int(submaps_.size());
+    if (a < 0 || b >= count || b - a <= params_.adjacent.num_adjacent_pose_constraints) return -1;
+    const int span = std::max(1, params_.app.loop_search.search_submap_num);
+    Cloud::Ptr source = aggregate(b - span + 1, b);
+    Cloud::Ptr target = aggregate(a - span, a + span);
+    if (source->empty() || target->empty()) return 0;
+    auto registration = graphslam::backend_core::makeLoopRegistration(
+        params_.app.registration_method, params_.app.ndt_resolution, 0,
+        params_.app.gicp_max_correspondence_distance, params_.app.gicp_transformation_epsilon);
+    if (!registration) return -1;
+    registration->setInputTarget(target);
+    registration->setInputSource(source);
+    Cloud aligned;
+    registration->align(aligned, Eigen::Matrix4f::Identity());
+    if (!registration->hasConverged()) return 0;
+    const Eigen::Isometry3d correction(registration->getFinalTransformation().cast<double>());
+    LoopEdge edge;
+    edge.pair_id = {a, b};
+    edge.relative_pose = optimized_[std::size_t(a)].inverse() * correction * optimized_[std::size_t(b)];
+    edge.fitness_score = registration->getFitnessScore();
+    manual_.push_back(edge);
+    last_fitness_ = edge.fitness_score;
+    last_correction_m_ = correction.translation().norm();
+    graphChanged();
+    optimize();
+    return 1;
+  }
+  double lastFitness() const { return last_fitness_; }
+  double lastCorrection() const { return last_correction_m_; }
 
   // The latest submap's optimized pose x its odometry pose^-1: maps odometry to the map frame.
   Eigen::Isometry3d correction() const {
@@ -186,26 +265,81 @@ public:
   }
   const Eigen::Isometry3d& optimizedPose(std::size_t i) const { return optimized_[i]; }
   double time(std::size_t i) const { return times_[i]; }
-  std::vector<graphslam::GraphSlamApplication::LoopEdge> loopEdges() const {
-    return app_->stateSnapshot().loop_edges;
-  }
   int optimizations() const { return optimizations_; }
 
 private:
+  // As GraphSlamApplication::optimize, with the graph's loop edges (loops()).
   void optimize() {
-    graphslam::PoseGraphRequest request;
-    request.submaps.resize(submaps_.size());
+    std::vector<graphslam::pose_graph::SubmapNode> nodes(submaps_.size());
     for (std::size_t i = 0; i < submaps_.size(); ++i) {
-      request.submaps[i].pose = Eigen::Isometry3d(submaps_[i].pose.matrix());
+      nodes[i].pose = Eigen::Isometry3d(submaps_[i].pose.matrix());
     }
-    request.adjacent_config = params_.adjacent;
-    request.loop_config = params_.loop;
-    request.iterations = params_.iterations;
-    const auto result = app_->optimize(request);
+    std::vector<graphslam::pose_graph::LoopConstraint> constraints;
+    for (const auto& loop : loops()) {
+      const auto& edge = loop.edge;
+      if (edge.pair_id.first < 0 || edge.pair_id.second < 0 || edge.pair_id.first >= int(nodes.size()) ||
+          edge.pair_id.second >= int(nodes.size())) {
+        continue;
+      }
+      graphslam::pose_graph::LoopConstraint c;
+      c.from = edge.pair_id.first;
+      c.to = edge.pair_id.second;
+      c.relative_pose = edge.relative_pose;
+      c.fitness_score = edge.fitness_score;
+      c.registration_information_valid = edge.registration_information_valid;
+      c.registration_information = edge.registration_information;
+      constraints.push_back(c);
+    }
+    const auto result = graphslam::pose_graph::optimizePoseGraph(
+        nodes, constraints, {}, {}, params_.adjacent, params_.loop, graphslam::pose_graph::ImuEdgeConfig(),
+        graphslam::pose_graph::Chi2Collection::NONE, true, params_.iterations);
     if (result.poses.size() == submaps_.size()) {
       optimized_ = result.poses;
       ++optimizations_;
     }
+  }
+
+  // Whether a rejected pair covers this one (both ends within the dedup window).
+  bool rejected(const std::pair<int, int>& pair) const {
+    const int window = params_.app.loop_edge_dedup_index_window;
+    for (const auto& r : rejected_) {
+      if (std::abs(pair.first - r.first) <= window && std::abs(pair.second - r.second) <= window) return true;
+    }
+    return false;
+  }
+
+  // Whether the graph's loop edges differ from those of the last call; remembers them.
+  bool graphChanged() {
+    std::vector<double> key;
+    for (const auto& loop : loops()) {
+      key.push_back(loop.edge.pair_id.first);
+      key.push_back(loop.edge.pair_id.second);
+      key.push_back(loop.edge.fitness_score);
+      const Eigen::Matrix4d m = loop.edge.relative_pose.matrix();
+      key.insert(key.end(), m.data(), m.data() + 16);
+    }
+    if (key == graph_key_) return false;
+    graph_key_ = key;
+    return true;
+  }
+
+  // Submaps first..last (clamped), each placed by its optimized pose, voxel-filtered as the loop
+  // search filters its clouds.
+  Cloud::Ptr aggregate(int first, int last) const {
+    Cloud::Ptr all(new Cloud);
+    for (int i = std::max(0, first); i <= std::min(last, int(submaps_.size()) - 1); ++i) {
+      Cloud moved;
+      pcl::transformPointCloud(*clouds_[std::size_t(i)], moved, optimized_[std::size_t(i)].matrix().cast<float>());
+      *all += moved;
+    }
+    Cloud::Ptr out(new Cloud);
+    if (all->empty()) return out;
+    pcl::VoxelGrid<pcl::PointXYZI> voxel;
+    const float leaf = float(params_.app.voxel_leaf_size);
+    voxel.setLeafSize(leaf, leaf, leaf);
+    voxel.setInputCloud(all);
+    voxel.filter(*out);
+    return out;
   }
 
   BackendParams params_;
@@ -217,6 +351,11 @@ private:
   Eigen::Vector3d last_position_ = Eigen::Vector3d::Zero();
   double travel_ = 0.0;
   int optimizations_ = 0;
+  std::vector<std::pair<int, int>> rejected_;
+  std::vector<LoopEdge> manual_;
+  std::vector<double> graph_key_;
+  double last_fitness_ = 0.0;
+  double last_correction_m_ = 0.0;
 };
 
 std::unique_ptr<Backend> g_backend;
@@ -256,12 +395,40 @@ API const double* backend_correction() {
   toPose7(g_backend->correction(), g_pose_buffer);
   return g_pose_buffer;
 }
-API int backend_loop_count() { return int(g_backend->loopEdges().size()); }
+// The graph's loop edges: the search's (less those rejected), then those the user added.
+API int backend_loop_count() { return int(g_backend->loops().size()); }
 API const int* backend_loop_pair(int i) {
-  const auto edges = g_backend->loopEdges();
-  g_pair_buffer[0] = edges[std::size_t(i)].pair_id.first;
-  g_pair_buffer[1] = edges[std::size_t(i)].pair_id.second;
+  const auto loops = g_backend->loops();
+  g_pair_buffer[0] = loops[std::size_t(i)].edge.pair_id.first;
+  g_pair_buffer[1] = loops[std::size_t(i)].edge.pair_id.second;
   return g_pair_buffer;
+}
+API double backend_loop_fitness(int i) { return g_backend->loops()[std::size_t(i)].edge.fitness_score; }
+API int backend_loop_manual(int i) { return g_backend->loops()[std::size_t(i)].manual ? 1 : 0; }
+// Drops loop edge i and optimizes again: 1, or 0 for no such edge.
+API int backend_reject_loop(int i) {
+  try {
+    return g_backend->rejectLoop(i) ? 1 : 0;
+  } catch (const std::exception& e) {
+    std::cerr << "backend_reject_loop: " << e.what() << "\n";
+    return -2;
+  }
+}
+// Registers submaps a and b and adds the loop edge: 1 (added), 0 (did not converge), -1 (not a
+// valid pair: an end out of range, or the two within num_adjacent_pose_constraints), -2 (error).
+// backend_last_registration then gives { fitness, correction (m) } of the added edge.
+API int backend_add_loop(int a, int b) {
+  try {
+    return g_backend->addLoop(a, b);
+  } catch (const std::exception& e) {
+    std::cerr << "backend_add_loop: " << e.what() << "\n";
+    return -2;
+  }
+}
+API const double* backend_last_registration() {
+  g_pose_buffer[0] = g_backend->lastFitness();
+  g_pose_buffer[1] = g_backend->lastCorrection();
+  return g_pose_buffer;
 }
 API int backend_optimization_count() { return g_backend->optimizations(); }
 // The optimized submap poses as TUM lines (time x y z qx qy qz qw).

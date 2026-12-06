@@ -83,6 +83,34 @@ without it, a `Local` projector and the lanelets' `local_x`/`local_y`. Point
 Autoware's map loader at the unzipped folder. The tiling is
 the C++ one (`map_saver.hpp`), checked against it in `web-demo.yml`.
 
+## Fixing loop closures
+
+**Loop search settings** (under the loop closure switch, before a run) change
+the backend's search for the next run, starting from `backend_params.json`:
+how often a submap is made, how far the trajectory must have gone before a
+place counts as a revisit, the search radius, the highest registration
+fitness accepted and the largest correction. A wider search finds more loops,
+and more wrong ones.
+
+When a run with loop closure ends, **Loop closures** lists the loops the
+search found (the two submaps and the registration fitness). Click one to fly
+the view over it. **Delete** drops a wrong loop, one that bent or doubled the
+map, and optimizes the graph again; a loop the search finds later between the
+same places stays out. **Add a loop** closes one the search missed: click the
+trajectory where a place was first passed, then where it was passed again.
+The backend registers the two places as the loop search does (NDT, each place
+with its neighbouring submaps, from where the map has them now) and, if the
+registration converges, adds the loop and optimizes again; the note gives the
+fitness and how far apart the two places were. Delete it the same way if the
+map got worse. The map, the trajectory, the report and the downloads follow
+each edit; a quality check made before it is cleared.
+
+`node web/replay_node.js ... --expect-loops 1 --loop-edits` checks this on
+the loop clip when the docs site is built: deleting the clip's loop moves the
+graph (5.3 m), and adding it back between the same two submaps, from where
+the map has them without it, brings every submap back to within 0.5 m
+(5 cm) of the graph the search made.
+
 ## A report to share
 
 **Save a report to share (HTML)** writes one self-contained page for someone

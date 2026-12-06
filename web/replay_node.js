@@ -14,6 +14,11 @@
 // --expect-loops exits 1 unless the backend accepted at least N loop edges and optimized the graph
 // (the loop clip's check: its odometry is not bit-identical to the native build's, so the loop
 // closure itself is checked rather than every pose).
+//
+// --loop-edits (with --expect-loops) then edits the loops as the page lets the user: rejecting the
+// first loop edge drops it and optimizes again; adding a loop between the same two submaps
+// registers them and brings the graph back to within --loop-edit-tolerance metres (default 0.5) of
+// where it was; a pair of neighbouring submaps is refused; the added loop can be rejected again.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -31,6 +36,8 @@ const backendOut = option('--backend-out');
 const backendReference = option('--backend-reference');
 const backendTolerance = Number(option('--backend-tolerance') || '1e-6');
 const expectLoops = Number(option('--expect-loops') || '0');
+const loopEditTolerance = Number(option('--loop-edit-tolerance') || '0.5');
+const loopEdits = args.includes('--loop-edits') ? args.splice(args.indexOf('--loop-edits'), 1) : null;
 if (backendPath && !(backendParamsPath && backendOut)) {
   console.error('--backend needs --backend-params and --backend-out');
   process.exit(2);
@@ -172,5 +179,52 @@ Promise.all([require(path.resolve(modulePath))(), loadBackend]).then(([M, B]) =>
       console.error(`largest submap pose difference from the backend reference: ${worst}`);
       if (worst > backendTolerance) process.exit(1);
     }
+    if (loopEdits) checkLoopEdits(B);
   }
 });
+
+// The page's loop edits (web/slam_backend_web.cpp backend_reject_loop / backend_add_loop).
+function checkLoopEdits(B) {
+  const failures = [];
+  const positions = () => {
+    const out = [];
+    for (let i = 0; i < B._backend_submap_count(); i++) {
+      const p = B._backend_submap_optimized_pose(i) / 8;
+      out.push(Array.from(B.HEAPF64.subarray(p, p + 3)));
+    }
+    return out;
+  };
+  const worst = (a, b) => Math.max(...a.map((p, i) => Math.hypot(p[0] - b[i][0], p[1] - b[i][1], p[2] - b[i][2])));
+  const pair = (i) => { const p = B._backend_loop_pair(i) / 4; return [B.HEAP32[p], B.HEAP32[p + 1]]; };
+  const loops = B._backend_loop_count();
+  if (loops < 1) { console.error('--loop-edits needs a loop edge'); process.exit(1); }
+  const closed = positions();
+  const [a, b] = pair(0);
+  const optimizations = B._backend_optimization_count();
+
+  if (B._backend_reject_loop(0) !== 1) failures.push('reject: refused');
+  if (B._backend_loop_count() !== loops - 1) failures.push(`reject: ${B._backend_loop_count()} loop edges left of ${loops}`);
+  if (B._backend_optimization_count() !== optimizations + 1) failures.push('reject: not optimized again');
+  const open = positions();
+  const opened = worst(open, closed);
+  if (loops === 1 && !(opened > loopEditTolerance)) failures.push(`reject: the graph moved only ${opened.toFixed(3)} m`);
+
+  const added = B._backend_add_loop(a, b);
+  if (added !== 1) failures.push(`add ${a} -> ${b}: ${added}`);
+  const r = B._backend_last_registration() / 8;
+  const [fitness, correction] = [B.HEAPF64[r], B.HEAPF64[r + 1]];
+  if (B._backend_loop_count() !== loops || !B._backend_loop_manual(loops - 1)) failures.push('add: not listed as the user\'s');
+  const back = worst(positions(), closed);
+  if (!(back <= loopEditTolerance)) failures.push(`add: the graph is ${back.toFixed(3)} m from the search's`);
+  if (B._backend_add_loop(a, a + 1) !== -1) failures.push('add: neighbouring submaps accepted');
+
+  if (B._backend_reject_loop(loops - 1) !== 1 || B._backend_loop_count() !== loops - 1) failures.push('reject the added loop');
+  const reopened = worst(positions(), open);
+  if (!(reopened < 1e-6)) failures.push(`reject the added loop: ${reopened} m from the graph without it`);
+  console.error(`loop edits: rejecting ${a} -> ${b} moved the graph ${opened.toFixed(2)} m; adding it back ` +
+    `(fitness ${fitness.toFixed(3)}, correction ${correction.toFixed(2)} m) left it ${back.toFixed(3)} m from the search's`);
+  if (failures.length) {
+    console.error(failures.join('\n'));
+    process.exit(1);
+  }
+}

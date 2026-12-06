@@ -150,6 +150,13 @@
   .guide-link { display: inline-block; font-size: 12px; color: var(--muted); margin: 4px 0 8px; }
   a.guide { display: inline-block; margin-top: 3px; font-size: 12px; color: var(--muted); }
   .geo-note { font-size: 12px; margin: 2px 0 10px; }
+  .loop-list { list-style: none; margin: 0 0 8px; padding: 0; max-height: 180px; overflow-y: auto; font-size: 12px; }
+  .loop-list li { display: flex; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px solid var(--line, rgba(255,255,255,0.06)); }
+  .loop-list li span { flex: 1; cursor: pointer; }
+  .loop-list li.selected span { color: #f472b6; }
+  .loop-list button { padding: 2px 8px; font-size: 11px; }
+  #loop-param-fields input[type=number] { width: 100%; box-sizing: border-box; background: var(--surface-2); color: inherit; font: inherit;
+    border: 1px solid var(--line-2); border-radius: 8px; padding: 4px 6px; }
   .sensor-why { font-size: 11px; color: var(--faint); font-weight: 400; min-height: 1em; }
   .hero .hint a { color: var(--muted); }
   .hero-drop { margin: 0 auto 22px; width: 84px; height: 84px; border-radius: 22px; display: grid; place-items: center; background: rgba(56, 209, 255, 0.08); border: 1.5px dashed rgba(56, 209, 255, 0.45); }
@@ -270,6 +277,21 @@
     <section class="step" id="step-map">
       <div class="step-head"><span class="step-num" id="step-map-num">2</span><span class="step-title" data-i18n="step_map">Make the map</span></div>
       <label class="switch"><input type="checkbox" id="loops" checked> <span data-i18n="loops">Loop closure (graph SLAM)</span></label>
+      <details id="loop-params"><summary data-i18n="loop_params">Loop search settings</summary>
+        <div id="loop-param-fields">
+          <div class="row">
+            <label class="field"><span data-i18n="loop_p_submap">Submap every (m)</span><input type="number" id="lp-submap_distance_threshold" min="0.2" step="0.1"></label>
+            <label class="field"><span data-i18n="loop_p_travel">Look back after travelling (m)</span><input type="number" id="lp-distance_loop_closure" min="0" step="5"></label>
+          </div>
+          <div class="row">
+            <label class="field"><span data-i18n="loop_p_range">Search radius (m)</span><input type="number" id="lp-range_of_searching_loop_closure" min="1" step="5"></label>
+            <label class="field"><span data-i18n="loop_p_score">Accept fitness below</span><input type="number" id="lp-threshold_loop_closure_score" min="0.01" step="0.5"></label>
+            <label class="field"><span data-i18n="loop_p_shift">Largest correction (m)</span><input type="number" id="lp-loop_max_translation_delta" min="0.5" step="1"></label>
+          </div>
+        </div>
+        <div class="muted geo-note" data-i18n="loop_p_note">Applied at the next start. A larger radius and fitness find more loops, and more wrong ones.</div>
+        <button id="loop-params-reset" data-i18n="loop_p_reset">Back to the defaults</button>
+      </details>
       <div class="row" style="margin-top:12px">
         <button id="start" class="primary wide" data-i18n="start">Start</button>
         <button id="pause" disabled data-i18n="pause">Pause</button>
@@ -286,6 +308,12 @@
       <div id="report" class="report" hidden>
         <div class="report-head"><span data-i18n="report_title">What happened while mapping</span><span id="report-badge" class="badge"></span></div>
         <ul id="report-list" class="doctor"></ul>
+      </div>
+      <div id="loop-panel" class="lanes" hidden>
+        <div class="lanes-head" data-i18n="loops_title">Loop closures</div>
+        <ul id="loop-list" class="loop-list"></ul>
+        <div class="row"><button id="loop-add" data-i18n="loop_add">Add a loop</button></div>
+        <div id="loop-note" class="muted geo-note"></div>
       </div>
     </section>
 
@@ -626,8 +654,9 @@ function assignFrame(f, s) {
 // A pose-graph optimization moved every submap: redraw the map, the trajectory and the loops.
 function applyGraph(m) {
   const count = m.odometry.length / 7;
-  // How far this optimization moved the submaps it already had (the drift a loop closure fixed).
-  for (let i = 0; i < count - 1 && i < MAX_SUBMAPS; i++) {
+  // How far this optimization moved the submaps it already had (the drift a loop closure fixed;
+  // not counted for the user's edits).
+  for (let i = 0; i < count - 1 && i < MAX_SUBMAPS && !m.edit; i++) {
     const o = optimizedSubmaps.subarray(i * 3, i * 3 + 3);
     maxLoopCorrection = Math.max(maxLoopCorrection, Math.hypot(m.optimized[i * 7] - o[0], m.optimized[i * 7 + 1] - o[1], m.optimized[i * 7 + 2] - o[2]));
   }
@@ -644,8 +673,15 @@ function applyGraph(m) {
   loopGeometry.setAttribute('position', new THREE.BufferAttribute(segments, 3));
   loopGeometry.computeBoundingSphere();
   loopCount = m.loops.length / 2;
+  loopGraph = { pairs: m.loops, fitness: m.fitness, manual: m.manual };
   stats.loops = { loops: loopCount, n: m.optimizations };
   renderStats();
+  if (m.edit) {
+    selectedLoop = -1;
+    clearQuality();
+    buildReport();
+  }
+  renderLoops();
 }
 
 const $ = (id) => document.getElementById(id);
@@ -687,6 +723,7 @@ function applyLanguage(lang) {
   if (phase === 'done') renderGeo();
   renderQuality();
   renderReport();
+  renderLoops();
   renderMapInfo();
   $('guide-link').href = guideUrl();
   if (phase === 'done') updateLanes();
@@ -763,6 +800,8 @@ function onBackendMessage(event) {
     applyGraph(m);
   } else if (m.type === 'quality') {
     showQuality(m);
+  } else if (m.type === 'loop-edit') {
+    onLoopEdit(m);
   } else if (m.type === 'backend-done') {
     backendDone = true;
     if (odometryDone) finishRun();
@@ -779,6 +818,7 @@ function finishRun() {
   updateStart();
   $('export').hidden = false;
   renderGeo();
+  renderLoops();
   $('export').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 function onWorkerMessage(m) {
@@ -1096,7 +1136,8 @@ $('start').onclick = () => {
     const channel = new MessageChannel();
     backendWorker = new Worker('backend_worker.js');
     backendWorker.onmessage = onBackendMessage;
-    backendWorker.postMessage({ type: 'start', port: channel.port2, backendParamsUrl: 'backend_params.json' }, [channel.port2]);
+    backendWorker.postMessage({ type: 'start', port: channel.port2, backendParams: JSON.stringify(loopSearchParams()) }, [channel.port2]);
+    graphRun = true;
     worker.postMessage({ ...start, backendPort: channel.port1 }, [channel.port1]);
   } else {
     worker.postMessage(start);
@@ -1243,6 +1284,162 @@ function focusFrame(frame, marker) {
     marker.scale.setScalar(2.5);
     setTimeout(() => marker.scale.setScalar(1), 900);
   }
+}
+
+// ---------------------------------------------------------------------------- loop editing ---
+// The loop search's settings (backend_params.json, a few of them editable before a run) and, once
+// a run with loop closure has ended, its loops: each can be looked at or deleted (a wrong loop bends
+// the map), and a loop can be added between two places of the trajectory the search missed. The
+// backend worker edits the graph (web/slam_backend_web.cpp) and sends it again; the map follows.
+const LOOP_PARAMS = ['submap_distance_threshold', 'distance_loop_closure', 'range_of_searching_loop_closure',
+  'threshold_loop_closure_score', 'loop_max_translation_delta'];
+let loopDefaults = null;
+let graphRun = false;  // the run has a backend graph to edit
+let loopGraph = null;  // { pairs (Int32Array, 2 per loop), fitness, manual }
+let selectedLoop = -1;
+let loopBusy = false;
+let loopPick = null;  // submaps picked for a new loop, while picking
+fetch('backend_params.json').then((r) => r.json()).then((p) => {
+  loopDefaults = p;
+  for (const key of LOOP_PARAMS) $(`lp-${key}`).value = p[key];
+}).catch(() => {});
+$('loop-params-reset').onclick = () => {
+  if (loopDefaults) for (const key of LOOP_PARAMS) $(`lp-${key}`).value = loopDefaults[key];
+};
+// backend_params.json with the settings' values (a blank or invalid field keeps the default).
+function loopSearchParams() {
+  const params = { ...(loopDefaults || {}) };
+  for (const key of LOOP_PARAMS) {
+    const v = Number($(`lp-${key}`).value);
+    if ($(`lp-${key}`).value !== '' && Number.isFinite(v) && v >= 0) params[key] = v;
+  }
+  return params;
+}
+
+const loopHighlight = new THREE.BufferGeometry();
+const loopHighlightLine = new THREE.LineSegments(loopHighlight, new THREE.LineBasicMaterial({ color: 0xf472b6, depthTest: false }));
+loopHighlightLine.renderOrder = 3;
+world.add(loopHighlightLine);
+const loopPickGeometry = new THREE.BufferGeometry();
+const loopPickPoints = new THREE.Points(loopPickGeometry, new THREE.PointsMaterial({ color: 0xf472b6, size: 16, sizeAttenuation: false, depthTest: false }));
+loopPickPoints.renderOrder = 3;
+world.add(loopPickPoints);
+const submapAt = (s) => new THREE.Vector3(optimizedSubmaps[s * 3], optimizedSubmaps[s * 3 + 1], optimizedSubmaps[s * 3 + 2]);
+
+function renderLoops() {
+  const show = phase === 'done' && graphRun && !!stats.loops;
+  $('loop-panel').hidden = !show;
+  if (!show) return;
+  const items = [];
+  const n = loopGraph ? loopGraph.fitness.length : 0;
+  for (let k = 0; k < n; k++) {
+    const li = document.createElement('li');
+    li.className = k === selectedLoop ? 'selected' : '';
+    const label = document.createElement('span');
+    label.textContent = t(loopGraph.manual[k] ? 'loop_item_manual' : 'loop_item', {
+      k: k + 1, a: loopGraph.pairs[k * 2], b: loopGraph.pairs[k * 2 + 1], f: loopGraph.fitness[k].toFixed(2) });
+    label.onclick = () => showLoop(k);
+    const del = document.createElement('button');
+    del.textContent = t('loop_delete');
+    del.disabled = loopBusy;
+    del.onclick = () => editLoop({ type: 'reject-loop', index: k });
+    li.append(label, del);
+    items.push(li);
+  }
+  if (!n) {
+    const li = document.createElement('li');
+    li.textContent = t('loop_none');
+    items.push(li);
+  }
+  $('loop-list').replaceChildren(...items);
+  $('loop-add').disabled = loopBusy;
+  $('loop-add').textContent = t(loopPick ? 'loop_add_cancel' : 'loop_add');
+  const pairs = selectedLoop >= 0 ? [selectedLoop] : [];
+  loopHighlight.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(pairs.flatMap((k) =>
+    [...submapAt(loopGraph.pairs[k * 2]).toArray(), ...submapAt(loopGraph.pairs[k * 2 + 1]).toArray()])), 3));
+  loopPickGeometry.setAttribute('position', new THREE.BufferAttribute(Float32Array.from((loopPick || []).flatMap((s) => submapAt(s).toArray())), 3));
+}
+// Flies the view over a loop, its two ends in sight, and marks it.
+function showLoop(k) {
+  selectedLoop = k;
+  const a = submapAt(loopGraph.pairs[k * 2]), b = submapAt(loopGraph.pairs[k * 2 + 1]);
+  world.updateMatrixWorld();
+  const target = a.clone().add(b).multiplyScalar(0.5).applyMatrix4(world.matrixWorld);
+  // As focusFrame, farther back when the two ends lie far apart.
+  const far = Math.max(1, a.distanceTo(b) / 20);
+  $('follow').checked = false;
+  controls.target.copy(target);
+  camera.position.set(target.x - 12 * far, target.y - 20 * far, target.z + 25 * far);
+  controls.update();
+  renderLoops();
+}
+function editLoop(msg) {
+  if (loopBusy || !backendWorker) return;
+  loopBusy = true;
+  $('loop-note').textContent = t(msg.type === 'add-loop' ? 'loop_registering' : 'loop_optimizing');
+  backendWorker.postMessage(msg);
+  renderLoops();
+}
+function onLoopEdit(m) {
+  loopBusy = false;
+  const key = m.action === 'reject-loop' ? 'loop_removed' :
+    m.result === 1 ? 'loop_added' : m.result === 0 ? 'loop_not_converged' : 'loop_too_close';
+  $('loop-note').textContent = t(key, { f: m.fitness.toFixed(2), m: m.correction.toFixed(2) });
+  renderLoops();
+}
+$('loop-add').onclick = () => {
+  loopPick = loopPick ? null : [];
+  $('loop-note').textContent = loopPick ? t('loop_pick_first') : '';
+  renderLoops();
+};
+// While picking, a click (not a drag) on the map takes the submap whose place on the screen is
+// nearest the pointer, within 40 px.
+let pickDown = null;
+renderer.domElement.addEventListener('pointerdown', (e) => { pickDown = loopPick ? [e.clientX, e.clientY] : null; });
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!loopPick || !pickDown || Math.hypot(e.clientX - pickDown[0], e.clientY - pickDown[1]) > 5) return;
+  const rect = renderer.domElement.getBoundingClientRect();
+  world.updateMatrixWorld();
+  let best = -1, bestD = 40;
+  const v = new THREE.Vector3();
+  for (let s = 0; s <= latestSubmap; s++) {
+    v.copy(submapAt(s)).applyMatrix4(world.matrixWorld).project(camera);
+    if (v.z > 1) continue;
+    const d = Math.hypot((v.x + 1) / 2 * rect.width - (e.clientX - rect.left), (1 - v.y) / 2 * rect.height - (e.clientY - rect.top));
+    if (d < bestD) { bestD = d; best = s; }
+  }
+  if (best < 0) {
+    $('loop-note').textContent = t('loop_pick_miss');
+    return;
+  }
+  loopPick.push(best);
+  if (loopPick.length === 2) {
+    const [a, b] = loopPick;
+    loopPick = null;
+    editLoop({ type: 'add-loop', a, b });
+  } else {
+    $('loop-note').textContent = t('loop_pick_second');
+    renderLoops();
+  }
+});
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && loopPick) {
+    loopPick = null;
+    $('loop-note').textContent = '';
+    renderLoops();
+  }
+});
+// The quality check is of the map before an edit: it goes.
+function clearQuality() {
+  if (!qualityReport) return;
+  qualityReport = null;
+  qualityYaml = '';
+  if (qualityCloud) world.remove(qualityCloud);
+  qualityCloud = null;
+  $('quality-badge').hidden = true;
+  $('quality-summary').hidden = true;
+  applyQualityColor();
+  renderQuality();
 }
 
 // --------------------------------------------------------------------------- result report ---

@@ -13,6 +13,14 @@
 //   page <- { type: 'frames', first, submapIds, newSubmaps, submaps, time, backendMs },
 //           { type: 'graph', ... }, { type: 'backend-done', backendMs }, { type: 'error', message }
 //
+// Once the graph exists (during the run or after it), the page can edit its loops: reject one (by
+// its index in the graph's list) or ask for one between two submaps (registered and added if the
+// registration converges). Each edit that changes the graph sends the graph again, marked edit.
+//   page -> { type: 'reject-loop', index } | { type: 'add-loop', a, b }
+//   page <- { type: 'graph', ..., edit: true }, then
+//           { type: 'loop-edit', action, result (1 done, 0 did not converge, -1 not a valid pair),
+//             fitness, correction (m) }
+//
 // It also runs the map-quality check (web/map_quality_web.cpp: graph_based_slam's
 // map_quality_metrics.hpp, as map_quality_report) on the page's map, with or without a run:
 //   page -> { type: 'quality', points (Float32Array), downsample }
@@ -30,7 +38,19 @@ const backendModule = () => modulePromise || (modulePromise = createBackendModul
 self.onmessage = (event) => {
   if (event.data.type === 'start') start(event.data).catch(fail);
   if (event.data.type === 'quality') quality(event.data).catch(fail);
+  if (event.data.type === 'reject-loop' || event.data.type === 'add-loop') editLoops(event.data).catch(fail);
 };
+
+async function editLoops(msg) {
+  const B = await backendModule();
+  const result = msg.type === 'reject-loop' ? B._backend_reject_loop(msg.index) : B._backend_add_loop(msg.a, msg.b);
+  if (result < -1) throw new Error(`${msg.type} failed`);
+  // Read before postGraph, which reuses the backend's pose buffer.
+  const r = B._backend_last_registration() / 8;
+  const [fitness, correction] = [B.HEAPF64[r], B.HEAPF64[r + 1]];
+  if (result === 1) postGraph(B, true);
+  self.postMessage({ type: 'loop-edit', action: msg.type, result, fitness, correction });
+}
 
 async function quality(msg) {
   const B = await backendModule();
@@ -110,8 +130,9 @@ async function start(msg) {
   };
 }
 
-// Every submap's odometry and optimized pose and the loop edges, after an optimization.
-function postGraph(B) {
+// Every submap's odometry and optimized pose and the loop edges (pairs, fitness, whether the user
+// added it), after an optimization.
+function postGraph(B, edit = false) {
   const count = B._backend_submap_count();
   const odometry = new Float64Array(count * 7);
   const optimized = new Float64Array(count * 7);
@@ -125,7 +146,13 @@ function postGraph(B) {
     loops[i * 2] = B.HEAP32[pair];
     loops[i * 2 + 1] = B.HEAP32[pair + 1];
   }
+  const fitness = new Float64Array(loops.length / 2);
+  const manual = new Uint8Array(loops.length / 2);
+  for (let i = 0; i < fitness.length; i++) {
+    fitness[i] = B._backend_loop_fitness(i);
+    manual[i] = B._backend_loop_manual(i);
+  }
   self.postMessage({
-    type: 'graph', odometry, optimized, loops, optimizations: B._backend_optimization_count(),
-  }, [odometry.buffer, optimized.buffer, loops.buffer]);
+    type: 'graph', odometry, optimized, loops, fitness, manual, edit, optimizations: B._backend_optimization_count(),
+  }, [odometry.buffer, optimized.buffer, loops.buffer, fitness.buffer, manual.buffer]);
 }
