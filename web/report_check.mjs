@@ -13,7 +13,7 @@ const data = {
   sensor: 'Livox MID-360',
   settings: { voxel_size: 0.5, base_frame: '"><img src=x onerror=alert(1)>', extrinsic_lidar2base_quat_xyzw_xyz: [0, 0, 0, 1, 0, 0, 0] },
   stats: { scans: '600 / 600', seconds: 59.9, distance: 177.9, points: 1682312, loops: 1, drift: 4.09 },
-  quality: { verdict: 'ready', lines: ['Walls and floors are 4.6 cm thick on average.'] },
+  quality: { verdict: 'ready', profile: 'indoor_construction', lines: ['Walls and floors are 4.6 cm thick on average.'] },
   issues: [
     { text: 'Data is missing for 1.2 s at 6.9 s.', next: 'Check the recording.', image },
     { text: 'Second', next: 'x', image: 'javascript:alert(1)' },
@@ -28,7 +28,8 @@ for (const lang of ['en', 'ja']) {
   const html = buildReportHtml(data, t, lang);
   const must = [t('rep_summary'), t('rep_overview'), t('rep_quality'), t('report_title'), t('rep_location'), t('rep_autoware'),
     t('rep_settings'), '1,682,312', '177.9 m', '59.9 s', '35.6812360', 'openstreetmap.org/?mlat=35.6812360&amp;mlon=139.7671250',
-    '&lt;script&gt;alert(1)&lt;/script&gt;.bag', '&quot;&gt;&lt;img src=x onerror=alert(1)&gt;', 'Data is missing for 1.2 s'];
+    '&lt;script&gt;alert(1)&lt;/script&gt;.bag', '&quot;&gt;&lt;img src=x onerror=alert(1)&gt;', 'Data is missing for 1.2 s',
+    t('quality_badge', { verdict: t('quality_ready'), profile: 'indoor_construction' })];
   for (const text of must) if (!html.includes(text)) failures.push(`${lang}: missing ${text}`);
   if (/<script/i.test(html)) failures.push(`${lang}: a <script> tag`);
   if (html.includes('javascript:')) failures.push(`${lang}: a non-data image URL was embedded`);

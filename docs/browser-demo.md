@@ -142,7 +142,9 @@ page. It reports, in plain words:
 - the mean map entropy;
 
 and judges them by the `indoor_construction` profile
-(`configs/map_quality_profiles/`). Maps with too few flat surfaces, such as
+(`configs/map_quality_profiles/`); the badge names the profile with the
+verdict ("sharp · indoor_construction"), and so does the shared report, so a
+verdict read later says which thresholds it passed. Maps with too few flat surfaces, such as
 vegetation, are flagged as not judgeable instead. **Colour the map by
 sharpness** paints each point by the thickness of its flat patch (green sharp,
 red blurred, grey not flat), which shows where the map is doubled or smeared.
