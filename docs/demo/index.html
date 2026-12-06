@@ -1420,6 +1420,7 @@ function onLoopEdit(m) {
 }
 $('loop-add').onclick = () => {
   loopPick = loopPick ? null : [];
+  if (loopPick && boxMode) setBoxMode(false);
   $('loop-note').textContent = loopPick ? t('loop_pick_first') : '';
   renderLoops();
 };
@@ -1460,15 +1461,18 @@ window.addEventListener('keydown', (e) => {
     renderLoops();
   }
 });
-// The quality check is of the map before an edit: it goes.
+// The map changed (a deletion, an undo, a loop edit): a quality check of the old map goes, and
+// one still running is dropped when it comes back (editGeneration).
 function clearQuality() {
-  if (!qualityReport) return;
+  editGeneration += 1;
+  if (!qualityReport && !qualityCloud) return;
   qualityReport = null;
   qualityYaml = '';
   if (qualityCloud) world.remove(qualityCloud);
   qualityCloud = null;
-  $('quality-badge').hidden = true;
   $('quality-summary').hidden = true;
+  $('quality-badge').hidden = true;
+  $('quality-color').checked = false;
   applyQualityColor();
   renderQuality();
 }
@@ -1721,6 +1725,11 @@ let boxStart = null;
 const formatCount = (n) => n.toLocaleString(language() === 'ja' ? 'ja-JP' : 'en-US');
 function setBoxMode(on) {
   boxMode = on && phase === 'done';
+  if (boxMode && loopPick) {  // one way of clicking on the map at a time
+    loopPick = null;
+    $('loop-note').textContent = '';
+    renderLoops();
+  }
   controls.enabled = !boxMode;
   $('edit-box').classList.toggle('on', boxMode);
   $('edit-box').textContent = t(boxMode ? 'edit_box_on' : 'edit_box');
@@ -1732,24 +1741,13 @@ function setBoxMode(on) {
 }
 // The map changed: redraw it, and drop a quality check made on the old points.
 function afterEdit() {
-  editGeneration += 1;
+  clearQuality();
   cloudLod.reset();
   markDirty(0, pointCount);
   cloudGeometry.setDrawRange(0, pointCount);
   $('edit-undo').disabled = !editHistory.length;
   renderStats();
   renderDynamic();
-  if (qualityReport || qualityCloud) {
-    qualityReport = null;
-    qualityYaml = '';
-    if (qualityCloud) world.remove(qualityCloud);
-    qualityCloud = null;
-    $('quality-summary').hidden = true;
-    $('quality-badge').hidden = true;
-    $('quality-color').checked = false;
-    applyQualityColor();
-    renderQuality();
-  }
 }
 function deleteInBox(x0, y0, x1, y1) {
   camera.updateMatrixWorld();
@@ -1777,6 +1775,8 @@ function undoEdit() {
   const step = editHistory.pop();
   if (!step) return;
   pointCount = restoreIndices(editArrays, pointCount, step.removed);
+  // A loop edit since the deletion moved the map: place the restored points as it is now.
+  for (const i of step.removed.indices) correct(rawPositions, i * 3, pointSubmap[i], positions, i * 3);
   framePoints.set(step.frames);
   removedTotal -= step.removed.indices.length;
   $('edit-note').textContent = t('edit_restored', { n: formatCount(step.removed.indices.length), total: formatCount(removedTotal) });
