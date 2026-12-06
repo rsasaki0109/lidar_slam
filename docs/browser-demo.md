@@ -71,6 +71,29 @@ VLS-128, told apart by the packets, decoded as `velodyne_pointcloud` does).
    another site (openstreetmap.org), and the bag itself never leaves the
    device.
 
+**Clean up the map** (above the save buttons, once the run has ended or a saved
+map is open) deletes points before saving: press **Delete points in a box**,
+then drag a box on the map. Every point whose place on the screen falls in the
+box is deleted, however far back it lies, so orbit first to see what should go
+(a parked car, people, noise above the roof) from a side where nothing else is
+behind it. **Undo** (or Ctrl+Z) puts the last deletion back; Esc or the button
+again goes back to orbiting. The download, the report and the quality check use
+the map as edited (a quality check made before a deletion is cleared). The
+logic is in `docs/demo/map_edit.js`, checked by `node web/map_edit_check.mjs`.
+
+**Delete moving objects** appears in the same place when the run found points
+that look like things that moved (people, passing cars). The page judges each
+scan, as it comes, against the 10 scans before and after it: a point is
+suspect where at least 3 of those scans saw through it to something farther
+away. Suspect points that are close together count only as a group of 15 or
+more, so stray points on the ground or at edges stay. **Show** paints them red;
+look before deleting, as the check has no labelled data behind it and is tuned
+to keep static parts of the map, so it finds little. Undo works the same as for
+the box. It is a port of the visibility check in
+[CloudAnalyzer](https://github.com/rsasaki0109/CloudAnalyzer) (`dynamic.rs`,
+MIT): `docs/demo/dynamic_points.js`, checked by
+`node web/dynamic_points_check.mjs`.
+
 The **Autoware map** is a zip with the layout `graph_based_slam` writes on
 `/map_save`: `pointcloud_map/` split into 20 m tiles named by their lower-left
 corner (`<x>_<y>.pcd`), `pointcloud_map/pointcloud_map_metadata.yaml`,
