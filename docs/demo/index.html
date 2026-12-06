@@ -1325,7 +1325,7 @@ function reportData() {
       scans: stats.scans, seconds: stats.time, distance, points: pointCount,
       loops: stats.loops ? loopCount : null, drift: maxLoopCorrection, voxel: mapVoxel,
     },
-    quality: qualityReport ? { verdict: qualityVerdict(qualityReport), lines: [...$('quality-lines').querySelectorAll('li')].map((li) => li.textContent) } : null,
+    quality: qualityReport ? { verdict: qualityVerdict(qualityReport), profile: QUALITY_PROFILE.name, lines: [...$('quality-lines').querySelectorAll('li')].map((li) => li.textContent) } : null,
     issues, overview, origin: g && g.valid ? g.origin : null, autoware,
   };
 }
@@ -1438,7 +1438,9 @@ function renderQuality() {
   const verdict = qualityVerdict(r);
   $('quality-badge').hidden = false;
   $('quality-badge').className = `badge ${verdict}`;
-  $('quality-badge').textContent = t(`quality_${verdict}`);
+  // The badge names the profile the verdict was judged by, so a 'sharp' on a drive record says
+  // which thresholds (here the indoor ones) it passed.
+  $('quality-badge').textContent = t('quality_badge', { verdict: t(`quality_${verdict}`), profile: QUALITY_PROFILE.name });
   const p = QUALITY_PROFILE;
   const lines = [];
   if (r.meaningful) {

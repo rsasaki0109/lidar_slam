@@ -124,6 +124,7 @@ const UI = {
   quality_ready: { en: 'sharp', ja: 'くっきり' },
   quality_ready_with_warnings: { en: 'check the notes', ja: '注意あり' },
   quality_action_required: { en: 'blurred', ja: 'ぼやけ' },
+  quality_badge: { en: '{verdict} · {profile}', ja: '{verdict} · {profile}' },
   quality_thickness: {
     en: 'Walls and floors are {cm} cm thick on average (95% of them under {p95} cm); under 8.5 cm counts as sharp.',
     ja: '壁や床の厚みは平均 {cm} cm（95% が {p95} cm 以下）です。8.5 cm 以下ならくっきりしています。',

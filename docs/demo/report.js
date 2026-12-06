@@ -11,7 +11,7 @@
 //
 //   buildReportHtml(data, t, lang) -> HTML string
 //     data: { title, created (ISO), source: { kind, name, topics }, sensor, settings: {key: value},
-//       stats: { scans, seconds, distance, points, submaps, loops, drift }, quality: { verdict, lines[] } | null,
+//       stats: { scans, seconds, distance, points, submaps, loops, drift }, quality: { verdict, profile?, lines[] } | null,
 //       issues: [{ text, next, image }], overview (data URL) | null, origin: { latitude, longitude } | null,
 //       autoware: { lanes, width, speed } | null }
 //     t(key, params): the page's translations (i18n.js)
@@ -49,7 +49,8 @@ export function reportContent(data, t, lang = 'en') {
 
   const q = data.quality;
   sections.push({ heading: t('rep_quality'), blocks: q ?
-    [{ kind: 'badge', verdict: q.verdict, text: t(`quality_${q.verdict}`) }, { kind: 'list', items: q.lines.map(String) }] :
+    [{ kind: 'badge', verdict: q.verdict, text: q.profile ?
+      t('quality_badge', { verdict: t(`quality_${q.verdict}`), profile: String(q.profile) }) : t(`quality_${q.verdict}`) }, { kind: 'list', items: q.lines.map(String) }] :
     [{ kind: 'note', text: t('rep_quality_none') }] });
 
   const issues = data.issues || [];

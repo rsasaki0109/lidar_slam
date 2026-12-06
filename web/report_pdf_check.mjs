@@ -42,7 +42,7 @@ const data = {
   sensor: 'Livox MID-360',
   settings: { voxel_size: 0.5, extrinsic_lidar2base_quat_xyzw_xyz: [0, 0, 0, 1, 0, 0, 0] },
   stats: { scans: '600 / 600', seconds: 59.9, distance: 177.9, points: 1682312, loops: 1, drift: 4.09 },
-  quality: { verdict: 'ready_with_warnings', lines: ['Walls and floors are 4.6 cm thick on average.', 'Coverage 92 %.'] },
+  quality: { verdict: 'ready_with_warnings', profile: 'indoor_construction', lines: ['Walls and floors are 4.6 cm thick on average.', 'Coverage 92 %.'] },
   issues: Array.from({ length: 6 }, (_, k) => ({ text: `Issue ${k + 1}: data is missing for 1.2 s.`, next: 'Check the recording.', image })),
   overview: image,
   origin: { latitude: 35.681236, longitude: 139.767125 },
@@ -55,7 +55,7 @@ for (const lang of ['en', 'ja']) {
   const pages = layoutReport(content, measure, imageSize);
   const texts = pages.flatMap((p) => p.ops.filter((o) => o.t === 'text').map((o) => o.text)).join('\n');
   for (const s of content.sections) assert.ok(texts.includes(s.heading), `${lang}: heading ${s.heading}`);
-  for (const must of ['1,682,312', '177.9 m', 'Issue 6', t(`quality_${data.quality.verdict}`), 'OpenStreetMap']) {
+  for (const must of ['1,682,312', '177.9 m', 'Issue 6', t('quality_badge', { verdict: t(`quality_${data.quality.verdict}`), profile: 'indoor_construction' }), 'OpenStreetMap']) {
     assert.ok(texts.includes(must), `${lang}: ${must}`);
   }
   assert.ok(pages.length >= 2, `${lang}: 6 issues with images take more than one page`);
