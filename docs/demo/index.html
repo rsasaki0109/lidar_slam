@@ -749,8 +749,10 @@ function renderStats() {
   if (stats.scans) $('s-scans').textContent = stats.scans;
   if (stats.time !== undefined) $('s-time').textContent = `${stats.time.toFixed(1)} s`;
   if (stats.speed !== undefined) {
-    $('s-speed').textContent = stats.backendThreads > 1
-      ? t('realtime_threads', { x: stats.speed.toFixed(1), n: stats.backendThreads })
+    // Odometry and backend each run on a pool of the same size when the page is isolated.
+    const threads = Math.max(stats.odometryThreads || 1, stats.backendThreads || 1);
+    $('s-speed').textContent = threads > 1
+      ? t('realtime_threads', { x: stats.speed.toFixed(1), n: threads })
       : t('realtime', { x: stats.speed.toFixed(1) });
   }
   if (stats.scans) $('s-dist').textContent = `${distance.toFixed(1)} m`;
@@ -802,6 +804,8 @@ worker.onmessage = (event) => {
   const m = event.data;
   if (m.type === 'download') {
     $('progress').max = m.total || 1; $('progress').value = m.received;
+  } else if (m.type === 'odometry-info') {
+    stats.odometryThreads = m.threads;
   } else if (m.type === 'header') {
     $('progress').max = m.nScans; $('progress').value = 0;
   } else if (m.type === 'progress') {
@@ -1200,6 +1204,7 @@ $('start').onclick = () => {
   $('doctor-details').open = false;
   stats.loops = $('loops').checked ? { loops: 0, n: 0 } : null;
   stats.backendThreads = 1;
+  stats.odometryThreads = 1;
   renderStats();
   worker.postMessage({ type: 'speed', speed: Number($('speed').value) });
   // Loop closure: the backend runs in a worker of its own, fed by the odometry worker.

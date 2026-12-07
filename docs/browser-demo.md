@@ -241,9 +241,12 @@ the technical text (topic, field and type names) is under *Technical details*.
 
 - The odometry is `rko_lio::driver::OfflineDriver` with the RKO-LIO core, the
   same C++ the ROS 2 node and the `lidarslam` Python package run, compiled with
-  Emscripten. It is single-threaded: a serial stand-in for oneTBB
-  (`web/tbb_shim`) keeps oneTBB's splitting, so deterministic sums are formed in
-  the same order.
+  Emscripten. A stand-in for oneTBB (`web/tbb_shim`) keeps oneTBB's splitting,
+  so deterministic sums are formed in the same order. Where the browser allows
+  threads (see the backend below) its loops and sums run on up to 8 threads,
+  split and combined so the poses and points are byte for byte those of one
+  thread; on 4 threads the loop clip's odometry takes 6.3 s instead of 10.9 s
+  in Node.js.
 - On the clip, the WebAssembly build gives the native build's trajectory: all
   599 poses agree to the 9 printed decimals (`web/replay_node.js` checks this
   against `web/demo_reference.tum`, written by the native build).
@@ -254,7 +257,7 @@ the technical text (topic, field and type names) is under *Technical details*.
   with one reload) NDT's per-point loop, most of the backend's time, runs on up
   to 8 threads, summed in a fixed order so the result is the same as with one;
   elsewhere it runs single-threaded (`web/omp_shim` stands in for OpenMP). The
-  speed tile shows the number of backend threads. On 4 threads the loop clip
+  speed tile shows the number of threads. On 4 threads the loop clip
   maps in 33 s instead of 48 s. As the offline runner does, a submap is
   made every 1.5 m of travel, each new submap runs the loop search, and the
   graph is optimized when a loop edge is added. The parameters
