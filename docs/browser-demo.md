@@ -191,6 +191,12 @@ With a `LocalCartesian` projector, the map can be shown on OpenStreetMap and
 its Autoware export keeps that origin; an opened `lanelet2_map.osm` is kept in
 the export.
 
+A map of more than 3 million points is shown and edited thinned (one point per
+small cube), but the page keeps all of its points: the box deletions, kept
+boxes and height cuts are applied to every point of the file when it is saved,
+so the saved map keeps the file's resolution (choose the voxel filter "None").
+Deleting moving objects and editing loops need a run, not a saved map.
+
 Large maps stay smooth to move around: while the view is dragged, zoomed or
 follows the sensor, it draws an even sample of the points (every few points,
 as many as the device draws at about 25 frames per second or more), and all of
