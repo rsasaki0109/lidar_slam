@@ -323,7 +323,10 @@ const UI = {
   rep_footer: { en: 'lidar_slam — LiDAR SLAM in the browser', ja: 'lidar_slam — ブラウザで LiDAR SLAM' },
   opening_map: { en: 'Opening the map…', ja: '地図を開いています…' },
   map_opened: { en: 'Opened a map: {n} points from {files} file(s).', ja: '地図を開きました：{files} ファイル、{n} 点。' },
-  map_thinned: { en: 'It is larger than this page holds, so one point per {cm} cm cube is shown and used ({n} points).', ja: 'このページで扱える量を超えるため、{cm} cm 角に 1 点（{n} 点）にまとめて表示・使用しています。' },
+  map_thinned: {
+    en: 'It is larger than this page holds, so one point per {cm} cm cube is shown and used ({n} points); the edits are applied to all its points when you save it.',
+    ja: 'このページで扱える量を超えるため、{cm} cm 角に 1 点（{n} 点）にまとめて表示・使用しています。編集は保存するときに元の全点へ反映されます。',
+  },
   map_has_lanelet: { en: 'Its lanelet2 map is kept for the Autoware export.', ja: '含まれていた lanelet2 地図を Autoware 用の書き出しに使います。' },
   geo_from_file: {
     en: 'Placed on the globe by its map_projector_info.yaml: origin {lat}, {lon}.',

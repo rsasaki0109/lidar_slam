@@ -1,11 +1,12 @@
 // Checks the page's map editing (docs/demo/map_edit.js): the box selection picks exactly the points
 // whose projection lies in the box and never one behind the camera; deleting keeps every other
-// point, in order, in every array; undo puts the arrays back byte for byte, also after several
+// point, in order, in every array; replaying the edits on a full copy (applyEdits) leaves the same
+// points as editing it step by step; undo puts the arrays back byte for byte, also after several
 // deletions undone in reverse order; and frame offsets move past a deletion as counted by hand.
 //
 //   node web/map_edit_check.mjs
 import {
-  complementIndices, measure, pickPoint, remapOffsets, removeIndices, restoreIndices, selectInRect, selectOutsideHeight,
+  applyEdits, complementIndices, measure, pickPoint, remapOffsets, removeIndices, restoreIndices, selectInRect, selectOutsideHeight,
 } from '../docs/demo/map_edit.js';
 
 const failures = [];
@@ -143,6 +144,28 @@ check(want.every((v, k) => offsets[k] === v), `offsets ${Array.from(offsets)} ex
 // 9. Nothing selected: nothing changes.
 const none = removeIndices(arrays(), N, new Uint32Array(0));
 check(none.count === N, 'empty deletion changed the count');
+
+// 7. Edits replayed on another copy of the map: the same points, in order, as deleting step by
+// step with the page's own selections (a box, a height cut, keeping a box).
+{
+  const full = positions.slice(0, N * 3);
+  const ops = [
+    { type: 'rect', m: I, rect: { x0: -0.5, y0: -0.5, x1: 0.3, y1: 0.4 }, keep: false },
+    { type: 'height', lo: -1.5, hi: 1.2 },
+    { type: 'rect', m: I, rect: { x0: -1.2, y0: -1.0, x1: 1.1, y1: 0.9 }, keep: true },
+  ];
+  let cur = full.slice();
+  let count = N;
+  for (const op of ops) {
+    let idx = op.type === 'height' ? selectOutsideHeight(cur, count, op.lo, op.hi) : selectInRect(cur, count, op.m, op.rect);
+    if (op.keep) idx = complementIndices(idx, count);
+    count = removeIndices([{ array: cur, width: 3 }], count, idx).count;
+  }
+  const replayed = applyEdits(full, N, ops);
+  check(replayed.length === count * 3 && replayed.every((v, k) => v === cur[k]),
+    `applyEdits left ${replayed.length / 3} points, step by step ${count}`);
+  check(count > 0 && count < N, `edit replay test removed ${N - count} of ${N}`);
+}
 
 if (failures.length) {
   console.error(failures.join('\n'));

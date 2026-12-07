@@ -7,7 +7,7 @@ holds what it is built from:
 | File | Purpose |
 | --- | --- |
 | `slam_web.cpp` | `rko_lio::driver::OfflineDriver` behind a small C API for the page; built natively, `main()` replays a clip and writes a TUM trajectory |
-| `tbb_shim/tbb/` | single-threaded stand-in for the oneTBB headers RKO-LIO uses; splitting follows oneTBB, so deterministic sums keep their order |
+| `tbb_shim/tbb/` | stand-in for the oneTBB headers RKO-LIO uses; splitting follows oneTBB, so deterministic sums keep their order. Serial, or with `build_wasm.sh --threads` the top of each split tree runs on `threads/web_parallel.h` (`tbb_shim/tbb/threads.h`) and the pieces are combined in the same order |
 | `build_wasm.sh` | builds the odometry module with Emscripten (`--target web` for the page, `--target node` for the check below) |
 | `slam_backend_web.cpp` | `graphslam::GraphSlamApplication` behind a small C API: a submap every 1.5 m of odometry, loop search per submap, pose-graph optimization when a loop edge is added; the page's loop edits (reject a loop edge, register and add one between two submaps) |
 | `omp_shim/omp.h` | serial stand-in for OpenMP (NDT-OMP, small_gicp) |
@@ -83,6 +83,7 @@ g2o 20230806, lz4 1.9.4 and a sparse checkout of PCL 1.14.0 cloned at fixed tags
 ```bash
 web/install_wasm_toolchain.sh /tmp/wasm-include
 web/build_wasm.sh --include-dir /tmp/wasm-include --out-dir docs/demo
+web/build_wasm.sh --include-dir /tmp/wasm-include --out-dir docs/demo --threads  # optional
 web/build_wasm_backend.sh --include-dir /tmp/wasm-include --out-dir docs/demo
 web/build_wasm_backend.sh --include-dir /tmp/wasm-include --out-dir docs/demo --threads  # optional
 web/make_loop_clip.sh /tmp/demo-bag   # optional: the 4-minute loop clip (517 MB download)
@@ -118,9 +119,20 @@ reference on the 60 s clip and the single-threaded module's on the loop clip. ND
 most of the backend's time, runs on `threads/web_parallel.h`: 32 fixed chunks, each summed on one
 thread and the chunks added in order, so the result does not depend on the number of threads. The
 page loads it when it is cross-origin isolated: `docs/demo/coi-sw.js`, a service worker, adds the
-COOP/COEP headers a static host cannot send (one reload on the first visit). On the loop clip in
-Node.js with 4 threads, odometry and backend take 29 s instead of 49 s; in headless Chromium the
-whole run takes 33 s instead of 48 s.
+COOP/COEP headers a static host cannot send (one reload on the first visit).
+
+The odometry has a multi-threaded build too (`build_wasm.sh --threads`, `slam_web_mt.*`, or
+`slam_web_mt_node.js` with `--target node`), loaded under the same condition. `tbb_shim` cuts the
+top of each loop's and deterministic reduction's split tree (the one the serial shim walks) into up
+to 64 pieces that run on the same pool, runs each piece as the serial shim would and combines them
+in the tree's order, so its poses and points are byte for byte the single-threaded module's (the
+web-demo workflow compares the two on the 60 s clip). The pool's threads spin for 100 µs before
+they sleep: RKO-LIO starts a loop per ICP iteration, a fraction of a millisecond apart. On the loop
+clip in Node.js with 4 threads the odometry alone takes 6.3 s instead of 10.9 s, and odometry and
+backend together 26 s instead of 49 s. In headless Chromium the odometry's own time drops from
+10.6 s to 8.0 s; the page's whole run hardly changes on the MID-360 clips, where reading the clip,
+drawing and (with loop closure) the backend take longer than the odometry, so the gain is for
+denser scans.
 
 `--drift-yaw D` adds a heading drift of D degrees per 100 m to the odometry the backend gets. On the
 loop clip at 2 the revisit is 64 m from where the drifted odometry puts it, out of the distance

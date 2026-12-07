@@ -451,7 +451,7 @@ import { buildReportHtml, reportContent } from './report.js';
 import { COMPACT_TO, GROW, LiveThinner, VoxelSet, thinRange, thinToFit } from './voxel_thin.js';
 import { reportPdf } from './report_pdf.js';
 import {
-  complementIndices, measure, pickPoint, remapOffsets, removeIndices, restoreIndices, selectInRect, selectOutsideHeight,
+  applyEdits, complementIndices, measure, pickPoint, remapOffsets, removeIndices, restoreIndices, selectInRect, selectOutsideHeight,
 } from './map_edit.js';
 import { VISIBILITY_DEFAULTS, VisibilityStream } from './dynamic_points.js';
 
@@ -751,8 +751,10 @@ function renderStats() {
   if (stats.scans) $('s-scans').textContent = stats.scans;
   if (stats.time !== undefined) $('s-time').textContent = `${stats.time.toFixed(1)} s`;
   if (stats.speed !== undefined) {
-    $('s-speed').textContent = stats.backendThreads > 1
-      ? t('realtime_threads', { x: stats.speed.toFixed(1), n: stats.backendThreads })
+    // Odometry and backend each run on a pool of the same size when the page is isolated.
+    const threads = Math.max(stats.odometryThreads || 1, stats.backendThreads || 1);
+    $('s-speed').textContent = threads > 1
+      ? t('realtime_threads', { x: stats.speed.toFixed(1), n: threads })
       : t('realtime', { x: stats.speed.toFixed(1) });
   }
   if (stats.scans) $('s-dist').textContent = `${distance.toFixed(1)} m`;
@@ -804,6 +806,8 @@ worker.onmessage = (event) => {
   const m = event.data;
   if (m.type === 'download') {
     $('progress').max = m.total || 1; $('progress').value = m.received;
+  } else if (m.type === 'odometry-info') {
+    stats.odometryThreads = m.threads;
   } else if (m.type === 'header') {
     $('progress').max = m.nScans; $('progress').value = 0;
   } else if (m.type === 'progress') {
@@ -1202,6 +1206,7 @@ $('start').onclick = () => {
   $('doctor-details').open = false;
   stats.loops = $('loops').checked ? { loops: 0, n: 0 } : null;
   stats.backendThreads = 1;
+  stats.odometryThreads = 1;
   renderStats();
   worker.postMessage({ type: 'speed', speed: Number($('speed').value) });
   // Loop closure: the backend runs in a worker of its own, fed by the odometry worker.
@@ -1823,16 +1828,17 @@ function deleteInBox(x0, y0, x1, y1) {
     return;
   }
   const indices = boxKeep ? complementIndices(inside, pointCount) : inside;
-  if (indices.length) deleteIndices(indices);
+  if (indices.length) deleteIndices(indices, { type: 'rect', m: m.elements.slice(), rect: { x0, y0, x1, y1 }, keep: boxKeep });
   // Keeping is done once: back to orbiting the part that is left.
   if (boxKeep) setBoxMode(false);
 }
-function deleteIndices(indices) {
+// op: the deletion as a selection (applyEdits), for an opened map saved from all its points.
+function deleteIndices(indices, op) {
   const frames = Math.min(frameCount, MAX_POSES) + 1;
   const before = framePoints.slice(0, frames);
   const result = removeIndices(editArrays, pointCount, indices);
   remapOffsets(framePoints, frames, indices);
-  editHistory.push({ removed: result.removed, frames: before });
+  editHistory.push({ removed: result.removed, frames: before, op });
   pointCount = result.count;
   removedTotal += indices.length;
   $('edit-note').textContent = t('edit_removed', { n: formatCount(indices.length), total: formatCount(removedTotal) });
@@ -1929,7 +1935,7 @@ $('height-cut').onclick = () => {
     $('edit-note').textContent = t('height_none');
     return;
   }
-  deleteIndices(indices);
+  deleteIndices(indices, { type: 'height', lo: range[0], hi: range[1] });
 };
 
 // Measuring: each click on the map (not a drag) picks the point under the pointer (within 8 px,
@@ -2077,7 +2083,11 @@ $('dynamic-delete').onclick = () => {
 // map folder or zip): drawn like a finished run, so the quality check, the OpenStreetMap view (with
 // a LocalCartesian map_projector_info.yaml) and the exports work on it.
 let loadedMap = null;
+// An opened map thinned to fit (thinToFit): all its points, to which the edits are applied when it
+// is saved, so the saved map keeps the file's resolution.
+let fullMap = null;
 async function openMap(files) {
+  const first = pointCount === 0;
   closeHero();
   selectTab('bag');
   phase = 'inspecting';
@@ -2103,6 +2113,8 @@ async function openMap(files) {
   // A map larger than the budget: one point per voxel, the voxel as small as fits.
   const fit = thinToFit(r.points, n, MAX_POINTS);
   mapVoxel = fit.voxel;
+  // A second map opened on top of the first is saved as shown.
+  fullMap = first && fit.indices ? { points: r.points, count: n } : null;
   for (let k = 0; k < fit.count; k++) {
     const i = fit.indices ? fit.indices[k] : k;
     rawPositions.set(r.points.subarray(i * 3, i * 3 + 3), pointCount * 3);
@@ -2255,7 +2267,9 @@ $('export-save').onclick = () => {
     }
     bytes = encodeTum(trackTimes.subarray(0, poseCount), poses);
   } else {
-    const drawn = positions.subarray(0, pointCount * 3);
+    // An opened map that was thinned to fit: every point of the file, with the edits made since.
+    const drawn = fullMap ? applyEdits(fullMap.points, fullMap.count, editHistory.map((s) => s.op))
+      : positions.subarray(0, pointCount * 3);
     const points = voxelDownsample(placed ? transformPoints(drawn, placed) : drawn, Number($('export-voxel').value));
     const n = (points.length / 3).toLocaleString(language() === 'ja' ? 'ja-JP' : 'en-US');
     try {
