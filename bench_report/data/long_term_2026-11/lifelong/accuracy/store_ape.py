@@ -70,6 +70,7 @@ def collect(store, bench, days=None, runs=None, shifts=None):
         if shifts.get(sid) is not None:
             positions = positions + shifts[sid]
         data[sid] = {'day': day, 'store': positions[matched][inside], 'truth': truth,
+                     'stamps': stamps[inside], 'rotations': poses[matched][inside][:, :3, :3],
                      'index': np.arange(len(own))[matched][inside],
                      'submaps': int(len(own)), 'matched': int(matched.sum()),
                      'with_truth': int(inside.sum())}
