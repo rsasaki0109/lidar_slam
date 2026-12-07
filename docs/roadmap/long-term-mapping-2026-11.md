@@ -3775,3 +3775,13 @@ altitude, as in the NCLT development kit — and `gps_rtk_err.csv` — utime, er
 coordinates are north-east, the store's are x-y: in 2D one is the other's mirror image. Every 2D
 fit above therefore also tries the mirrored reference and keeps the better fit (`rtk_floor.fit`);
 (c) uses the same fit without an antenna offset. Nothing else changes.
+
+**Result (2026-12-07): does not decide — NCLT's RTK GPS is too coarse to be a reference.**
+`rtk_floor.json`. (A first run stopped on a session where no RTK sample passed the filter; that
+empty case was fixed, nothing else.) Of 9,033-16,828 RTK samples per session, 0-127 have an
+estimated error of at most 0.10; the median estimated error is 1.1-3.1 (0.35-1.3 at the 10th
+percentile) where the file has finite values, and seven sessions have none. The modes are 2 and 3
+(no value marks a fixed RTK solution). No session has 100 submaps with a kept RTK position (at
+most 4), so no comparison was made. Whether the 0.4 m floor is the ground truth's or the store's
+cannot be told from NCLT's own sensors: its RTK GPS is a metre-level reference, coarser than the
+floor it would have to resolve.

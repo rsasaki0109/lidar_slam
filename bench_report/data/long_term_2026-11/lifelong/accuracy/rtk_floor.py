@@ -24,6 +24,8 @@ RE, RP = 6378135.0, 6356750.0
 
 
 def local_xy(lat, lng):
+    if len(lat) == 0:
+        return np.zeros((0, 2))
     if np.max(np.abs(lat)) > 2 * np.pi:
         lat, lng = np.radians(lat), np.radians(lng)
     r_ns = (RE * RP) ** 2 / ((RE * np.cos(LAT0)) ** 2 + (RP * np.sin(LAT0)) ** 2) ** 1.5
