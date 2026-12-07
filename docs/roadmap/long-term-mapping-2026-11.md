@@ -3770,3 +3770,8 @@ altitude, as in the NCLT development kit — and `gps_rtk_err.csv` — utime, er
   truth's** when (b) ≥ 0.25 m and (a) ≤ (c) − 0.10 m; it is **the store's** when (b) ≤ 0.15 m and
   (a) ≥ (c) − 0.05 m; otherwise the check does not decide. With too few sessions it does not
   decide either. The result is reported whatever it is, with the RTK error and mode distributions.
+
+**Amendment (2026-12-07, before the RTK data is read).** NCLT's ground truth and the RTK local
+coordinates are north-east, the store's are x-y: in 2D one is the other's mirror image. Every 2D
+fit above therefore also tries the mirrored reference and keeps the better fit (`rtk_floor.fit`);
+(c) uses the same fit without an antenna offset. Nothing else changes.

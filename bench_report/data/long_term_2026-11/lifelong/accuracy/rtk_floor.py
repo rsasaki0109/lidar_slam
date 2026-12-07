@@ -54,7 +54,28 @@ def interpolate(stamps, t, xy):
 
 
 def fit(positions, headings, reference, iterations=20):
-    """One 2D rigid transform plus one body-frame offset: reference ≈ R (p + H l) + t."""
+    """One 2D rigid transform (a mirror allowed: NCLT's frames are north-east, the store's x-y)
+    plus one body-frame offset: reference ≈ R (p + H l) + t. Returns the better of the two."""
+    flip = np.diag([1.0, -1.0])
+    best = None
+    for mirror in (False, True):
+        target = reference @ flip if mirror else reference
+        placed, offset = _fit(positions, headings, target, iterations)
+        if mirror:
+            placed = placed @ flip
+        residual = float(np.mean(np.sum((placed - reference) ** 2, 1)))
+        if best is None or residual < best[0]:
+            best = (residual, placed, offset)
+    return best[1], best[2]
+
+
+def plain(positions, reference):
+    """One 2D rigid transform, a mirror allowed."""
+    zero = np.zeros((len(positions), 2, 2))
+    return fit(positions, zero, reference)[0]
+
+
+def _fit(positions, headings, reference, iterations):
     offset = np.zeros(2)
     for _ in range(iterations):
         moved = positions + np.einsum('nij,j->ni', headings, offset)
@@ -94,8 +115,7 @@ def main(store_path, bench, rtk_dir, out):
         cat = {k: np.concatenate(v) for k, v in parts.items()}
         a, offset_a = fit(cat['store'], cat['hs'], cat['rtk'])
         b, offset_b = fit(cat['truth'], cat['ht'], cat['rtk'])
-        r3, t3 = umeyama(np.c_[cat['store'], np.zeros(len(a))], np.c_[cat['truth'], np.zeros(len(a))])
-        c = cat['store'] @ r3[:2, :2].T + t3[:2]
+        c = plain(cat['store'], cat['truth'])
         per = {'a_store_vs_rtk': (a, cat['rtk']), 'b_truth_vs_rtk': (b, cat['rtk']),
                'c_store_vs_truth': (c, cat['truth'])}
         medians = {}
