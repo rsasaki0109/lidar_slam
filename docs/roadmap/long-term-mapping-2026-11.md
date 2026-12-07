@@ -3841,3 +3841,29 @@ the rest of the session, away from the overlap, that put it a metre and a half o
 overlap the tilt fit can do much more harm than the offset it removes; the 20-submap minimum does
 not prevent it. This was found on these data, so any guard (a larger minimum, a bound on the
 angle, or an offset only for short overlaps) needs a check on data not used here.
+
+### Only a height offset when the overlap is short (preregistered 2026-12-07, before the runs)
+
+From the diagnostic above: a tilt fitted on a short overlap can put a session far off (Blenheim
+02, 20 submaps, 3.25° roll, 0.16 -> 1.57 m vertical), while on long overlaps the corrections helped
+(64-154 submaps). Candidate guard: with fewer than **50** compared submaps (at the anchor transform,
+before any correction), fit no tilt and no height profile; shift the session by minus the median
+height difference only (from 10 compared submaps; fewer: nothing). With 50 or more, the current
+corrections stay. The 50 and the guard came from the five updates above, so it is checked on site
+chains not run before: **Christ Church** 02 -> 03 -> 05 (2024-03-18-christ-church-02, 03,
+2024-03-20-christ-church-05), **Keble** 03 -> 02 -> 05, **Blenheim** 05 -> 01 -> 02,
+**Observatory** 02 -> 01 — every session with ground truth, the first of each chain as the
+reference. The Keble, Blenheim and Observatory sequences were seen in the diagnostic in other
+orders; Christ Church's heights were not.
+
+- **Runs:** `short_overlap_chain.sh` with the sites `christ_church2`, `keble2`, `blenheim2`,
+  `observatory2` (as before; the current corrections run, unchanged).
+- **Scoring** (`oxford/guard_eval.py`): the store-to-truth transform fitted on each chain's first
+  session; for each update, its positions at the anchor transform (`store_from_session_uncorrected`,
+  without `store_submap_poses.npy`) compared with the stored sessions as committed before it
+  (`height_check.height_differences`): the number compared and their median. The guard's variant
+  is computed offline from these; the current variant is the session as committed.
+- **Rule:** the guard **helps** when, over the updates with 10-49 compared submaps, (a) there are
+  at least 2; (b) their median vertical RMSE with the guard is at least 20% below the current one;
+  (c) none rises by more than 0.05 m. Fewer than 2: the check does not decide. Anything else does
+  not hold. Every update is reported.

@@ -50,5 +50,14 @@ case "${1:-all}" in
   observatory|all) run_site observatory 2024-03-13-observatory-quarter-01 \
     2024-03-13-observatory-quarter-02 ;;&
   blenheim|all) run_site blenheim 2024-03-14-blenheim-palace-01 2024-03-14-blenheim-palace-02 \
-    2024-03-14-blenheim-palace-05 ;;
+    2024-03-14-blenheim-palace-05 ;;&
+  # The guard check (roadmap, "Only a height offset when the overlap is short"): other orders.
+  christ_church2|all2) run_site christ_church2 2024-03-18-christ-church-02 \
+    2024-03-18-christ-church-03 2024-03-20-christ-church-05 ;;&
+  keble2|all2) run_site keble2 2024-03-12-keble-college-03 2024-03-12-keble-college-02 \
+    2024-03-12-keble-college-05 ;;&
+  blenheim2|all2) run_site blenheim2 2024-03-14-blenheim-palace-05 2024-03-14-blenheim-palace-01 \
+    2024-03-14-blenheim-palace-02 ;;&
+  observatory2|all2) run_site observatory2 2024-03-13-observatory-quarter-02 \
+    2024-03-13-observatory-quarter-01 ;;
 esac
