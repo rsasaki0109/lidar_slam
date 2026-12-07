@@ -3772,3 +3772,31 @@ difference (`store_height_check.median_dz_m`).
   vertical RMSE after the shift is at least 20% below before; (c) none of them rises by more than
   0.05 m. With fewer than 2 in the band the check does not decide. Anything else does not hold.
   Every update's numbers are reported whatever the result.
+
+**Result (2026-12-07): does not decide — no update fell in the band.** `oxford/short_overlap/`.
+All eight updates ran; seven anchored and were committed, and the first sessions fit their ground
+truth within 0.05 m horizontally and 0.03 m vertically (the store-to-truth transform). Compared
+submaps: Keble 03 38, 05 154; Observatory 02 88; Blenheim 02 16, 05 64. Blenheim 02 is the only
+one with 10-19, but its tilt fit had already run (on exactly 20 submaps before its outlier trim),
+so it is not in the band as defined. Keble 04 never anchored; it was kept in its own frame (21.98 m
+horizontal RMSE against the site's truth), and `store export` then stops ("sessions mapped in their
+own frames; pass stack_sessions=True").
+
+| Update | compared | horizontal | vertical |
+|---|---|---|---|
+| Keble 03 | 38 | 0.051 m | 0.138 m |
+| Keble 05 | 154 | 0.037 m | 0.095 m |
+| Observatory 02 | 88 | 0.051 m | 0.250 m |
+| Blenheim 02 | 16 (20 for the tilt) | 0.305 m | 1.572 m |
+| Blenheim 05 | 64 | 0.231 m | 0.946 m |
+
+**Diagnostic (after the result, not preregistered): the height corrections themselves.**
+`oxford/short_overlap_uncorrected.py` scores each update at its anchor transform before the tilt
+and the height profile (`store_from_session_uncorrected`, without `store_submap_poses.npy`).
+Vertical RMSE without -> with the corrections: Keble 03 0.065 -> 0.138 m, Keble 05 0.205 ->
+0.095 m, Observatory 02 0.302 -> 0.250 m, Blenheim 02 **0.158 -> 1.572 m**, Blenheim 05 1.536 ->
+0.946 m. Blenheim 02's tilt was fitted on 20 submaps and turned the session by 3.25° in roll; over
+the rest of the session, away from the overlap, that put it a metre and a half off. With a short
+overlap the tilt fit can do much more harm than the offset it removes; the 20-submap minimum does
+not prevent it. This was found on these data, so any guard (a larger minimum, a bound on the
+angle, or an offset only for short overlaps) needs a check on data not used here.
