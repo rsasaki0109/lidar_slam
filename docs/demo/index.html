@@ -453,7 +453,7 @@ import { reportPdf } from './report_pdf.js';
 import {
   applyEdits, complementIndices, measure, pickPoint, remapOffsets, removeIndices, restoreIndices, selectInRect, selectOutsideHeight,
 } from './map_edit.js';
-import { VISIBILITY_DEFAULTS, VisibilityStream } from './dynamic_points.js';
+import { VISIBILITY_DEFAULTS, nearObjects } from './dynamic_points.js';
 
 // The point budget of the view (?maxPoints= lowers it, for tests of a long recording). The map is
 // kept within it one point per voxel (voxel_thin.js), coarser only when a long recording fills it.
@@ -628,6 +628,8 @@ function addPoints(points, pointCounts, submapIds) {
       rawPositions[pointCount * 3 + 1] = points[p + 1];
       rawPositions[pointCount * 3 + 2] = points[p + 2];
       pointSubmap[pointCount] = s;
+      // Thinning (compactPoints) leaves flags behind past the points it keeps.
+      pointDynamic[pointCount] = 0;
       correct(rawPositions, pointCount * 3, s, positions, pointCount * 3);
       heightColor(points[p + 2], colors, pointCount * 3);
       pointCount += 1;
@@ -829,7 +831,7 @@ worker.onmessage = (event) => {
     applyGraph(m);
   } else if (m.type === 'done') {
     odometryDone = true;
-    judgeDynamic(Infinity);
+    endDynamic();
     if (m.backend && !backendDone) {
       $('start').textContent = t('finishing_loops');
       return;
@@ -1197,7 +1199,7 @@ $('start').onclick = () => {
   try {
     if (start.params) lidarToBase = JSON.parse(start.params).extrinsic_lidar2base_quat_xyzw_xyz || null;
   } catch (e) { /* checked above */ }
-  dynamicStream = new VisibilityStream(VISIBILITY_DEFAULTS, lidarToBase);
+  startDynamic(lidarToBase);
   for (const id of ['start', 'dataset', 'loops', 'tab-demo', 'tab-bag', 'bag-pick', 'bag-pick-dir', 'bag-lidar', 'bag-imu', 'bag-keep', 'bag-sensor']) $(id).disabled = true;
   phase = 'running';
   updateStart();
@@ -2020,32 +2022,55 @@ function clipToRange([lo, hi]) {
 }
 
 // ------------------------------------------------------------------------- dynamic points ---
-// While the map is made, each scan's stored points are judged against the scans `window` before
-// and after it (dynamic_points.js): seen through by them, they belonged to a passing car or person.
+// While the map is made, each scan's points are judged against the scans `window` before and after
+// it (dynamic_points.js): seen through by them, they belonged to a passing car or person. That runs
+// in dynamic_worker.js, off this thread (it took most of it); the worker sends back each judged
+// scan's moving objects and the scan's points stored here within objectLink of them are flagged.
 // A scan is judged once the scans after it have come, and the last ones at the end of the run.
 // "Delete moving objects" then deletes the flagged points like a box deletion (undo restores them).
-let dynamicStream = null;
-let dynamicJudged = 0;  // the next frame to judge
+let dynamicWorker = null;
+let dynamicDone = false;
+function startDynamic(lidarToBase) {
+  if (!dynamicWorker) {
+    dynamicWorker = new Worker('dynamic_worker.js', { type: 'module' });
+    dynamicWorker.onmessage = onDynamicMessage;
+  }
+  dynamicDone = false;
+  dynamicWorker.postMessage({ type: 'start', params: VISIBILITY_DEFAULTS, lidarToBase });
+}
 function feedDynamic(firstFrame, m) {
-  if (!dynamicStream) return;
+  if (!dynamicWorker) return;
+  const scans = [];
+  const transfer = [];
   let offset = 0;
   for (let k = 0; k < m.pointCounts.length; k++) {
     const f = firstFrame + k;
-    if (f < MAX_POSES) dynamicStream.add(f, m.points, offset, m.pointCounts[k], m.poses.subarray(k * 8 + 1, k * 8 + 8));
+    if (f < MAX_POSES) {
+      const points = m.points.slice(offset * 3, (offset + m.pointCounts[k]) * 3);
+      scans.push({ f, points, pose: Array.from(m.poses.subarray(k * 8 + 1, k * 8 + 8)) });
+      transfer.push(points.buffer);
+    }
     offset += m.pointCounts[k];
   }
-  judgeDynamic(firstFrame + m.pointCounts.length - 1 - VISIBILITY_DEFAULTS.window);
+  const last = firstFrame + m.pointCounts.length - 1 - VISIBILITY_DEFAULTS.window;
+  dynamicWorker.postMessage({ type: 'scans', scans, last }, transfer);
 }
-// Judges the frames up to `last` (Infinity: all there are).
-function judgeDynamic(last) {
-  if (!dynamicStream) return;
-  const end = Math.min(last + 1, frameCount, MAX_POSES);
-  for (; dynamicJudged < end; dynamicJudged++) {
-    const f = dynamicJudged;
-    const start = framePoints[f];
-    const stop = f + 1 < frameCount ? framePoints[f + 1] : pointCount;
-    if (stop <= start) continue;
-    pointDynamic.set(dynamicStream.judge(f, rawPositions, start, stop), start);
+// The odometry is done: the worker judges the last scans.
+function endDynamic() {
+  if (dynamicWorker) dynamicWorker.postMessage({ type: 'end' });
+}
+function onDynamicMessage(event) {
+  const m = event.data;
+  if (m.type === 'objects') {
+    for (const { f, points } of m.frames) {
+      if (f >= frameCount) continue;
+      const start = framePoints[f];
+      const stop = f + 1 < frameCount ? framePoints[f + 1] : pointCount;
+      if (stop > start) pointDynamic.set(nearObjects(points, rawPositions, start, stop, VISIBILITY_DEFAULTS.objectLink), start);
+    }
+  } else if (m.type === 'done') {
+    dynamicDone = true;
+    renderDynamic();
   }
 }
 function dynamicCount() {
@@ -2054,7 +2079,7 @@ function dynamicCount() {
   return n;
 }
 function renderDynamic() {
-  const on = !!dynamicStream && phase === 'done';
+  const on = !!dynamicWorker && dynamicDone && phase === 'done';
   $('dynamic-row').hidden = !on;
   if (!on) return;
   const n = dynamicCount();
