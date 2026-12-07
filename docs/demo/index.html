@@ -174,6 +174,8 @@
   .loop-list li { display: flex; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px solid var(--line, rgba(255,255,255,0.06)); }
   .loop-list li span { flex: 1; cursor: pointer; }
   .loop-list li.selected span { color: #f472b6; }
+  .loop-list li small { color: var(--muted, #9aa3ac); font-size: 11px; }
+  .loop-list li small.big { color: #fbbf24; }
   .loop-list button { padding: 2px 8px; font-size: 11px; }
   #loop-param-fields input[type=number] { width: 100%; box-sizing: border-box; background: var(--surface-2); color: inherit; font: inherit;
     border: 1px solid var(--line-2); border-radius: 8px; padding: 4px 6px; }
@@ -727,7 +729,7 @@ function applyGraph(m) {
   loopGeometry.setAttribute('position', new THREE.BufferAttribute(segments, 3));
   loopGeometry.computeBoundingSphere();
   loopCount = m.loops.length / 2;
-  loopGraph = { pairs: m.loops, fitness: m.fitness, manual: m.manual };
+  loopGraph = { pairs: m.loops, fitness: m.fitness, manual: m.manual, source: m.source, correction: m.correction };
   stats.loops = { loops: loopCount, n: m.optimizations };
   renderStats();
   if (m.edit) {
@@ -1401,6 +1403,7 @@ loopPickPoints.renderOrder = 3;
 world.add(loopPickPoints);
 const submapAt = (s) => new THREE.Vector3(optimizedSubmaps[s * 3], optimizedSubmaps[s * 3 + 1], optimizedSubmaps[s * 3 + 2]);
 
+const LOOP_BIG_CORRECTION = 10;  // m
 function renderLoops() {
   const show = phase === 'done' && graphRun && !!stats.loops;
   $('loop-panel').hidden = !show;
@@ -1411,8 +1414,17 @@ function renderLoops() {
     const li = document.createElement('li');
     li.className = k === selectedLoop ? 'selected' : '';
     const label = document.createElement('span');
-    label.textContent = t(loopGraph.manual[k] ? 'loop_item_manual' : 'loop_item', {
-      k: k + 1, a: loopGraph.pairs[k * 2], b: loopGraph.pairs[k * 2 + 1], f: loopGraph.fitness[k].toFixed(2) });
+    label.textContent = t('loop_item', { k: k + 1, a: loopGraph.pairs[k * 2], b: loopGraph.pairs[k * 2 + 1] });
+    // How it was found, its fitness and how far it bends the map: a loop that moves its submaps
+    // far from the odometry is worth a look before keeping it.
+    const meters = loopGraph.correction[k * 2];
+    const detail = document.createElement('small');
+    const source = loopGraph.manual[k] ? 'loop_src_manual' : loopGraph.source[k] === 1 ? 'loop_src_place' : 'loop_src_distance';
+    detail.textContent = t('loop_detail', {
+      src: t(source), f: loopGraph.fitness[k].toFixed(2), m: meters.toFixed(1), d: loopGraph.correction[k * 2 + 1].toFixed(1) });
+    detail.className = meters > LOOP_BIG_CORRECTION ? 'big' : '';
+    if (meters > LOOP_BIG_CORRECTION) detail.title = t('loop_big');
+    label.append(document.createElement('br'), detail);
     label.onclick = () => showLoop(k);
     const del = document.createElement('button');
     del.textContent = t('loop_delete');

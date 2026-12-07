@@ -204,6 +204,12 @@ Promise.all([require(path.resolve(modulePath))(), loadBackend]).then(([M, B]) =>
     }
     console.error(`submaps ${B._backend_submap_count()}, loop edges ${loops.length}` +
       ` (${loops.join(', ')}), optimizations ${B._backend_optimization_count()}`);
+    // How the search found each loop and how far it moves its submaps (the page's loop list).
+    for (let i = 0; i < loops.length; i++) {
+      const c = B._backend_loop_correction(i) / 8;
+      const source = ['distance', 'scan_context', 'bev', 'solid', 'triangle'][B._backend_loop_source(i)] || 'manual';
+      console.error(`  loop ${loops[i]}: ${source}, correction ${B.HEAPF64[c].toFixed(2)} m / ${B.HEAPF64[c + 1].toFixed(2)} deg`);
+    }
     if (loops.length < expectLoops || (expectLoops > 0 && B._backend_optimization_count() === 0)) {
       console.error(`expected at least ${expectLoops} loop edges and an optimization`);
       process.exit(1);

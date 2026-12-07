@@ -132,7 +132,10 @@ fitness accepted and the largest correction. A wider search finds more loops,
 and more wrong ones.
 
 When a run with loop closure ends, **Loop closures** lists the loops the
-search found (the two submaps and the registration fitness). Click one to fly
+search found: the two submaps, how the search found them (nearby, or by place
+recognition), the registration fitness and how far the loop moves the two
+submaps from where the odometry had them (in amber above 10 m: the odometry
+had drifted, or the loop is wrong). Click one to fly
 the view over it. **Delete** drops a wrong loop, one that bent or doubled the
 map, and optimizes the graph again; a loop the search finds later between the
 same places stays out. **Add a loop** closes one the search missed: click the

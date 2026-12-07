@@ -121,6 +121,8 @@ struct LoopEdgeProposal
   std::pair<int, int> pair_id{-1, -1};
   Eigen::Isometry3d relative_pose{Eigen::Isometry3d::Identity()};
   double fitness_score{0.0};
+  // Which candidate source proposed it (for display; the graph does not use it).
+  loop_verifier::LoopCandidate::Source source{loop_verifier::LoopCandidate::Source::DISTANCE};
   // Information of relative_pose exp([w; v]) from the registration's
   // Hessian, when the registration reports a covariance.
   bool registration_information_valid{false};
@@ -1016,6 +1018,7 @@ public:
     output.proposal.relative_pose = loop_verifier::composeLoopRelativePose(
       submaps[best_candidate.index].pose, latest_affine, best_candidate.final_transformation);
     output.proposal.fitness_score = best_candidate.fitness_score;
+    output.proposal.source = best_candidate.source;
     loop_information::Matrix6d registration_hessian;
     if (best_candidate.registration_covariance_valid &&
       loop_information::invertPositiveDefinite(
