@@ -3744,3 +3744,31 @@ registrations kept within 1.0 m of its wrong placement agree with that placement
 pull it back (O 2012-01-08 and 2012-02-04 to 0.60-0.74 m, near the NCLT floor). Not examined
 further; nothing was tuned. So re-optimizing can recover a far-off new session, but not safely:
 it also made two worse, and it stays an analysis script.
+
+### A height offset for updates that overlap the store briefly (preregistered 2026-12-07, before the runs)
+
+At the second site, Bodleian 02 anchored 27 s before its end, overlapped the store at 15 submaps
+(the tilt and height-profile fits need 20) and went in 0.43 m above the store (median height
+difference). Bodleian has no ground truth for its first session, so how far off it is cannot be
+measured. Candidate: when an anchored update has 10-19 compared submaps, shift it by minus their
+median height difference (a constant offset only). It came from Bodleian, so it is checked on
+other Oxford Spires sites, with ground truth for the first session and the updates, not used by
+the live store before:
+
+- **Keble College:** 2024-03-12-keble-college-02 starts the store, then 03, 04, 05.
+- **Observatory Quarter:** 2024-03-13-observatory-quarter-01, then 02 (02 was the converter's
+  smoke run).
+- **Blenheim Palace:** 2024-03-14-blenheim-palace-01, then 02, 05.
+
+Runs: `oxford/short_overlap_chain.sh`, as `oxford_chain.sh` (every second point, `live` defaults,
+updates with `--relocalize-anywhere --detect-changes`) with the repository's modules
+(`with_module.py`). Scoring: `oxford/short_overlap_eval.py` — `spires_ape.collect`, one rigid
+transform from the store frame to the ground truth fitted on each site's first session only, and
+each update's horizontal and vertical RMSE; for an update in the band (10-19 compared submaps, no
+height fit applied), its vertical RMSE again after the shift by minus its median height
+difference (`store_height_check.median_dz_m`).
+
+- **Rule:** the offset **helps** when (a) at least 2 updates fall in the band; (b) their median
+  vertical RMSE after the shift is at least 20% below before; (c) none of them rises by more than
+  0.05 m. With fewer than 2 in the band the check does not decide. Anything else does not hold.
+  Every update's numbers are reported whatever the result.
