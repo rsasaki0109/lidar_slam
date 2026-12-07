@@ -24,6 +24,7 @@
 #include <pcl/common/transforms.h>
 
 #include <algorithm>
+#include <map>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -194,6 +195,9 @@ public:
     bool changed = false;
     for (const auto& event : events) {
       changed = changed || event.graph_changed;
+      if (event.search_output.proposal.found) {
+        sources_[event.search_output.proposal.pair_id] = int(event.search_output.proposal.source);
+      }
       if (params_.debug) {
         for (const auto& line : event.search_output.logs) std::cerr << line.text << "\n";
       }
@@ -212,6 +216,26 @@ public:
     }
     for (const auto& edge : manual_) out.push_back({edge, true});
     return out;
+  }
+
+  // Loop i's candidate source (loop_verifier::LoopCandidate::Source: 0 distance, 1 ScanContext, ...),
+  // -1 for the user's.
+  int loopSource(int i) const {
+    const auto all = loops();
+    if (i < 0 || i >= int(all.size()) || all[std::size_t(i)].manual) return -1;
+    const auto it = sources_.find(all[std::size_t(i)].edge.pair_id);
+    return it == sources_.end() ? 0 : it->second;
+  }
+  // How far loop i moves its two submaps from where the odometry has them, relative to each other:
+  // the translation (m) and rotation (deg) of (odometry a^-1 b)^-1 x the loop's a^-1 b.
+  std::pair<double, double> loopCorrection(int i) const {
+    const auto all = loops();
+    if (i < 0 || i >= int(all.size())) return {0.0, 0.0};
+    const auto& edge = all[std::size_t(i)].edge;
+    const Eigen::Isometry3d odom =
+        odometryPose(std::size_t(edge.pair_id.first)).inverse() * odometryPose(std::size_t(edge.pair_id.second));
+    const Eigen::Isometry3d delta = odom.inverse() * edge.relative_pose;
+    return {delta.translation().norm(), Eigen::AngleAxisd(delta.rotation()).angle() * 180.0 / M_PI};
   }
 
   // Drops loop edge i (as loops() lists them) and optimizes again. A search edge stays rejected,
@@ -364,6 +388,7 @@ private:
   int optimizations_ = 0;
   std::vector<std::pair<int, int>> rejected_;
   std::vector<LoopEdge> manual_;
+  std::map<std::pair<int, int>, int> sources_;  // the candidate source of each search edge
   std::vector<double> graph_key_;
   double last_fitness_ = 0.0;
   double last_correction_m_ = 0.0;
@@ -415,6 +440,15 @@ API const int* backend_loop_pair(int i) {
   return g_pair_buffer;
 }
 API double backend_loop_fitness(int i) { return g_backend->loops()[std::size_t(i)].edge.fitness_score; }
+// Loop i's candidate source (Backend::loopSource).
+API int backend_loop_source(int i) { return g_backend->loopSource(i); }
+// Loop i's correction: [translation m, rotation deg] in the shared pose buffer.
+API double* backend_loop_correction(int i) {
+  const auto c = g_backend->loopCorrection(i);
+  g_pose_buffer[0] = c.first;
+  g_pose_buffer[1] = c.second;
+  return g_pose_buffer;
+}
 API int backend_loop_manual(int i) { return g_backend->loops()[std::size_t(i)].manual ? 1 : 0; }
 // Drops loop edge i and optimizes again: 1, or 0 for no such edge.
 API int backend_reject_loop(int i) {
