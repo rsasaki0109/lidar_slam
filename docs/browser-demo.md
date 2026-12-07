@@ -270,17 +270,27 @@ the technical text (topic, field and type names) is under *Technical details*.
   besides the submaps within the search radius of where the odometry puts the
   new one, ScanContext looks up every earlier submap by its descriptor and
   registers from the descriptor's heading. A drift gate (the correction may
-  be at most 15% of the distance travelled between the two) keeps descriptor
-  look-alikes out, and the pose graph runs to 100 iterations so a large
+  be at most 25% of the distance travelled between the two, and at most
+  300 m) keeps descriptor look-alikes out, and the pose graph runs to 100 iterations so a large
   correction is applied in full. On the loop clip with a heading drift added
   to the odometry (`web/replay_node.js --drift-yaw`), the distance search no
   longer closes the loop; with place recognition the trajectory error against
-  the undrifted result is 0.72 m instead of 7.63 m at 1°/100 m, and 2.48 m
-  instead of 16.75 m at 2°/100 m (the revisit 64 m away). Without drift the
+  the undrifted result is 0.72 m instead of 7.63 m at 1°/100 m, 2.80 m
+  instead of 16.75 m at 2°/100 m (the revisit 64 m away), 3.55 m at
+  4°/100 m and 5.81 m instead of 53.96 m at 6°/100 m (a 214 m correction,
+  21% of the 1029 m travelled; at 8°/100 m it would be 28%, and the loop
+  stays open). The look-alikes this clip offers (submaps 139 -> 199 and
+  149 -> 209, fitness within the threshold at 8°/100 m) would need
+  corrections of over 400% of their travel. Without drift the
   same loop closes as before. The submaps found by distance also register
   from their ScanContext heading in the submaps' own frames rather than from
   the drifted poses (`scan_context_yaw_for_distance_candidates`), which takes
-  the 1°/100 m case from 1.95 m to 0.72 m.
+  the 1°/100 m case from 1.95 m to 0.72 m. The descriptor's heading is the
+  new submap's relative to the earlier one, + the column shift that matches
+  their descriptors (until December 2026 the loop search took it with the
+  opposite sign: near a 180° revisit that is off by only twice the distance
+  from 180°, so loops still closed, but the 2°/100 m loop's registration
+  turned 38.9° where the drift is 20.6°; it now turns 17.7°).
 - On the 60 s clip the backend's submap trajectory equals the native build's
   (`web/demo_backend_reference.tum`). On the loop clip the WebAssembly odometry
   is not bit-identical to the native one (the math libraries round differently
