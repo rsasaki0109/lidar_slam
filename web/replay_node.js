@@ -211,7 +211,7 @@ Promise.all([require(path.resolve(modulePath))(), loadBackend]).then(([M, B]) =>
     for (let i = 0; i < loops.length; i++) {
       const c = B._backend_loop_correction(i) / 8;
       const source = ['distance', 'scan_context', 'bev', 'solid', 'triangle'][B._backend_loop_source(i)] || 'manual';
-      console.error(`  loop ${loops[i]}: ${source}, correction ${B.HEAPF64[c].toFixed(2)} m / ${B.HEAPF64[c + 1].toFixed(2)} deg`);
+      console.error(`  loop ${loops[i]}: ${source}, correction ${heap(B, Float64Array)[c].toFixed(2)} m / ${heap(B, Float64Array)[c + 1].toFixed(2)} deg`);
     }
     if (loops.length < expectLoops || (expectLoops > 0 && B._backend_optimization_count() === 0)) {
       console.error(`expected at least ${expectLoops} loop edges and an optimization`);
