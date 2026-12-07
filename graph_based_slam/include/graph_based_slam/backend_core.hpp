@@ -504,7 +504,8 @@ public:
         }
         const auto alignment = ScanContext::distanceWithAlignment(
           latest_descriptor, scan_context_db_.descriptors[candidate.index]);
-        double yaw = -static_cast<double>(alignment.shift) * 2.0 * M_PI / ScanContext::NUM_SECTORS;
+        // As for ScanContext candidates (candidate_aggregator): + shift sectors.
+        double yaw = static_cast<double>(alignment.shift) * 2.0 * M_PI / ScanContext::NUM_SECTORS;
         while (yaw > M_PI) {
           yaw -= 2.0 * M_PI;
         }
