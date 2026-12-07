@@ -3745,6 +3745,47 @@ pull it back (O 2012-01-08 and 2012-02-04 to 0.60-0.74 m, near the NCLT floor). 
 further; nothing was tuned. So re-optimizing can recover a far-off new session, but not safely:
 it also made two worse, and it stays an analysis script.
 
+### Is NCLT's 0.4 m floor the ground truth's? (preregistered 2026-12-07, before the RTK data is read)
+
+Store E's sessions do not get below 0.33-0.44 m horizontal RMSE against the NCLT ground truth,
+even at the consensus ceiling, while the same pipeline is within 0.03-0.08 m of Oxford Spires'
+ground truth. NCLT's ground truth is itself an estimate (a SLAM solution with RTK GPS). This
+measures the store, and the ground truth, against a third reference: NCLT's own RTK GPS
+(`sensor_data/<day>_sen.tar.gz`: `gps_rtk.csv` — utime, mode, satellites, latitude, longitude,
+altitude, as in the NCLT development kit — and `gps_rtk_err.csv` — utime, error).
+
+`lifelong/accuracy/rtk_floor.py`:
+
+- RTK samples are kept when `gps_rtk_err.csv`'s error at that utime is at most 0.10 and the mode
+  is not 0; latitude and longitude become local metres as in the development kit (radians if
+  their magnitude is below 2π, else degrees). A submap gets an RTK position interpolated between
+  two kept samples at most 1.1 s apart around its stamp.
+- For store E's twenty sessions (`store_ape.collect`, plus each submap's stamp and heading), on
+  the submaps with an RTK position, three comparisons, each with one rigid transform fitted over
+  all sessions plus one antenna offset in the body frame (alternating least squares, both
+  fitted the same way for the store and for the ground truth): (a) store against RTK; (b) ground
+  truth against RTK; (c) store against ground truth (the earlier measure, on the same submaps).
+  Per session horizontal RMSE; medians over the sessions.
+- **Rule:** with at least 10 sessions of at least 100 submaps with RTK: the floor is **the ground
+  truth's** when (b) ≥ 0.25 m and (a) ≤ (c) − 0.10 m; it is **the store's** when (b) ≤ 0.15 m and
+  (a) ≥ (c) − 0.05 m; otherwise the check does not decide. With too few sessions it does not
+  decide either. The result is reported whatever it is, with the RTK error and mode distributions.
+
+**Amendment (2026-12-07, before the RTK data is read).** NCLT's ground truth and the RTK local
+coordinates are north-east, the store's are x-y: in 2D one is the other's mirror image. Every 2D
+fit above therefore also tries the mirrored reference and keeps the better fit (`rtk_floor.fit`);
+(c) uses the same fit without an antenna offset. Nothing else changes.
+
+**Result (2026-12-07): does not decide — NCLT's RTK GPS is too coarse to be a reference.**
+`rtk_floor.json`. (A first run stopped on a session where no RTK sample passed the filter; that
+empty case was fixed, nothing else.) Of 9,033-16,828 RTK samples per session, 0-127 have an
+estimated error of at most 0.10; the median estimated error is 1.1-3.1 (0.35-1.3 at the 10th
+percentile) where the file has finite values, and seven sessions have none. The modes are 2 and 3
+(no value marks a fixed RTK solution). No session has 100 submaps with a kept RTK position (at
+most 4), so no comparison was made. Whether the 0.4 m floor is the ground truth's or the store's
+cannot be told from NCLT's own sensors: its RTK GPS is a metre-level reference, coarser than the
+floor it would have to resolve.
+
 ### A height offset for updates that overlap the store briefly (preregistered 2026-12-07, before the runs)
 
 At the second site, Bodleian 02 anchored 27 s before its end, overlapped the store at 15 submaps
