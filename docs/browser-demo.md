@@ -81,6 +81,22 @@ again goes back to orbiting. The download, the report and the quality check use
 the map as edited (a quality check made before a deletion is cleared). The
 logic is in `docs/demo/map_edit.js`, checked by `node web/map_edit_check.mjs`.
 
+**Keep only a box** does the opposite once: drag a box and every point
+outside it is deleted, to save just one building or yard. **Lowest/Highest
+height** start at the map's lowest and highest point; **Show only this range**
+hides what lies above and below (the ceiling of a building, to see the rooms
+from above, or the ground), and **Delete above and below** deletes those
+points from the map. Undo puts back each of these deletions too.
+
+**Measure** picks the point under each click (the nearest to the camera,
+within 8 px; a drag still turns the view, and while the height preview is on
+only the shown points count) and gives the length of the path through the
+picked points, the last segment, the height from the first point to the last
+and, from three points on, the area they enclose seen from above. **Remove the
+last point** and **Clear** edit the path. The logic (`complementIndices`,
+`selectOutsideHeight`, `pickPoint`, `measure` in `docs/demo/map_edit.js`) is
+checked by `node web/map_edit_check.mjs`.
+
 **Delete moving objects** appears in the same place when the run found points
 that look like things that moved (people, passing cars). The page judges each
 scan, as it comes, against the 10 scans before and after it: a point is
