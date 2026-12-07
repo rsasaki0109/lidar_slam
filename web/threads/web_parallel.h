@@ -48,10 +48,10 @@ class Pool {
     generation_.fetch_add(1);
     lock.unlock();
     wake_.notify_all();
-    work();
-    spin([this] { return done_.load() == slots_; });
+    work(false);
+    spin([this] { return finished(); });
     lock.lock();
-    finished_.wait(lock, [this] { return done_.load() == slots_; });
+    finished_.wait(lock, [this] { return finished(); });
     job_ = nullptr;
     inside() = false;
   }
@@ -86,17 +86,22 @@ class Pool {
       for (int i = begin; i < end; ++i) body(i, c);
     }
   }
-  // Takes chunks until none is left; counts the ones it ran.
-  void work() {
+  // A loop is over once every chunk ran and no pool thread is still taking chunks: one that
+  // drew an index past the end must not compare it against the next loop's slots_.
+  bool finished() const { return done_.load() == slots_ && active_.load() == 0; }
+  // Takes chunks until none is left; counts the ones it ran. A pool thread entered as active.
+  void work(bool pool_thread) {
     int ran = 0;
     for (int c; (c = next_.fetch_add(1)) < slots_;) {
       const int begin = int((long long)n_ * c / slots_), end = int((long long)n_ * (c + 1) / slots_);
       for (int i = begin; i < end; ++i) (*job_)(i, c);
       ++ran;
     }
-    if (ran) {
+    if (ran || pool_thread) {
       std::lock_guard<std::mutex> lock(mutex_);
-      if (done_.fetch_add(ran) + ran == slots_) finished_.notify_one();
+      done_.fetch_add(ran);
+      if (pool_thread) active_.fetch_sub(1);
+      if (finished()) finished_.notify_one();
     }
   }
   void loop() {
@@ -107,8 +112,9 @@ class Pool {
       std::unique_lock<std::mutex> lock(mutex_);
       wake_.wait(lock, [&] { return generation_.load() != seen && job_; });
       seen = generation_.load();
+      active_.fetch_add(1);
       lock.unlock();
-      work();
+      work(true);
     }
   }
 
@@ -117,7 +123,7 @@ class Pool {
   std::condition_variable wake_, finished_;
   const std::function<void(int, int)>* job_ = nullptr;
   int n_ = 0, slots_ = 0;
-  std::atomic<int> next_{0}, done_{0};
+  std::atomic<int> next_{0}, done_{0}, active_{0};
   std::atomic<unsigned long long> generation_{0};
 };
 inline int threads() { return Pool::instance().threads(); }
