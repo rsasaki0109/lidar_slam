@@ -118,7 +118,10 @@ The multi-threaded backend (`--threads`, Emscripten pthreads) is checked the sam
 reference on the 60 s clip and the single-threaded module's on the loop clip. NDT's per-point loop,
 most of the backend's time, runs on `threads/web_parallel.h`: 32 fixed chunks, each summed on one
 thread and the chunks added in order, so the result does not depend on the number of threads. The
-page loads it when it is cross-origin isolated: `docs/demo/coi-sw.js`, a service worker, adds the
+demo's `backend_params.json` lets loop NDT step up to 1 m per iteration (`ndt_step_size`; the
+native default, 0.1 m, left 24 of the loop clip's 41 loop registrations at the 100-iteration cap):
+the same loop edge and submaps (within 1 mm), and odometry plus backend on 4 threads take 23 s
+instead of 31 s. The page loads it when it is cross-origin isolated: `docs/demo/coi-sw.js`, a service worker, adds the
 COOP/COEP headers a static host cannot send (one reload on the first visit).
 
 The odometry has a multi-threaded build too (`build_wasm.sh --threads`, `slam_web_mt.*`, or

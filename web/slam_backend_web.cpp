@@ -79,6 +79,7 @@ struct BackendParams {
     submap_voxel_leaf_size = value(j, "submap_voxel_leaf_size", submap_voxel_leaf_size);
     app.registration_method = value<std::string>(j, "registration_method", "GICP");
     app.ndt_resolution = value(j, "ndt_resolution", 1.5);
+    app.ndt_step_size = value(j, "ndt_step_size", 0.1);
     app.gicp_max_correspondence_distance = value(j, "gicp_max_correspondence_distance", 30.0);
     app.gicp_transformation_epsilon = value(j, "gicp_transformation_epsilon", 1e-8);
     app.voxel_leaf_size = value(j, "voxel_leaf_size", 0.2);
@@ -266,7 +267,8 @@ public:
     if (source->empty() || target->empty()) return 0;
     auto registration = graphslam::backend_core::makeLoopRegistration(
         params_.app.registration_method, params_.app.ndt_resolution, 0,
-        params_.app.gicp_max_correspondence_distance, params_.app.gicp_transformation_epsilon);
+        params_.app.gicp_max_correspondence_distance, params_.app.gicp_transformation_epsilon,
+        params_.app.ndt_step_size);
     if (!registration) return -1;
     registration->setInputTarget(target);
     registration->setInputSource(source);
