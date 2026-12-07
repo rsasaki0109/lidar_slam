@@ -142,6 +142,14 @@ struct LoopSearchConfig
   double target_voxel_leaf_size{0.2};
   bool prefer_scan_context_candidates{false};
   bool use_3d_bbs_for_scan_context{false};
+  // Off by default. With ScanContext on, each DISTANCE candidate takes its
+  // heading from the two submaps' ScanContext alignment and registers from it
+  // in the submap-local frames (with the distance search's clouds) instead of
+  // from the stored world poses: a revisit the odometry has drifted away from
+  // by more than NDT's reach, but still within the search radius, then
+  // closes. Its correction is checked with the descriptor caps (and the
+  // drift gate).
+  bool scan_context_yaw_for_distance_candidates{false};
   int three_d_bbs_source_submap_num{2};
   int three_d_bbs_target_submap_radius{1};
   double three_d_bbs_voxel_leaf_size{1.0};
@@ -480,6 +488,35 @@ public:
         candidates,
         output.logs);
     }
+    if (
+      search_config.scan_context_yaw_for_distance_candidates && config_.use_scan_context &&
+      static_cast<int>(scan_context_db_.descriptors.size()) > latest_idx)
+    {
+      const auto & latest_descriptor = scan_context_db_.descriptors[latest_idx];
+      for (auto & candidate : candidates) {
+        if (
+          candidate.source != LoopCandidate::Source::DISTANCE ||
+          candidate.index >= static_cast<int>(scan_context_db_.descriptors.size()))
+        {
+          continue;
+        }
+        const auto alignment = ScanContext::distanceWithAlignment(
+          latest_descriptor, scan_context_db_.descriptors[candidate.index]);
+        double yaw = -static_cast<double>(alignment.shift) * 2.0 * M_PI / ScanContext::NUM_SECTORS;
+        while (yaw > M_PI) {
+          yaw -= 2.0 * M_PI;
+        }
+        while (yaw < -M_PI) {
+          yaw += 2.0 * M_PI;
+        }
+        candidate.descriptor_guess = true;
+        candidate.yaw_rad = yaw;
+        std::ostringstream oss;
+        oss << "Distance candidate " << candidate.index << " takes ScanContext yaw_deg="
+            << yaw * 180.0 / M_PI << " (sc_dist=" << alignment.distance << ")";
+        output.logs.push_back(candidate_aggregator::LogLine{false, oss.str()});
+      }
+    }
     if (candidates.empty()) {
       return output;
     }
@@ -757,7 +794,8 @@ public:
       lidarslam::plugins::registration::AlignmentRequest alignment_request;
       alignment_request.source = registration_source;
       alignment_request.initial_guess_enabled =
-        loop_verifier::shouldUseInitialGuess(candidate.source, used_3d_bbs);
+        loop_verifier::shouldUseInitialGuess(candidate.source, used_3d_bbs) ||
+        candidate.descriptor_guess;
       if (alignment_request.initial_guess_enabled) {
         alignment_request.initial_guess = initial_guess;
       }
@@ -790,8 +828,12 @@ public:
       // Avoid building a target KD-tree for candidates that an earlier,
       // cheaper gate already rejects. Passing overlap=1 cannot trigger the
       // overlap gate and preserves the historical gate order.
+      // A distance candidate registered from its descriptor yaw has the
+      // descriptor caps.
+      const LoopCandidate::Source gate_source = candidate.descriptor_guess ?
+        LoopCandidate::Source::SCAN_CONTEXT : candidate.source;
       const loop_verifier::GateResult pre_overlap_gate = loop_verifier::evaluateGates(
-        candidate.source, fitness_score, registration_delta, search_config.gates, 1.0);
+        gate_source, fitness_score, registration_delta, search_config.gates, 1.0);
       RegistrationOverlapMetrics overlap_metrics;
       if (pre_overlap_gate.rejection == loop_verifier::GateRejection::NONE) {
         const pcl::PointCloud<pcl::PointXYZI>::Ptr overlap_target =
@@ -828,7 +870,7 @@ public:
       selection.considerConverged(candidate_result);
 
       const loop_verifier::GateResult gate = loop_verifier::evaluateGates(
-        candidate.source, fitness_score, registration_delta, search_config.gates,
+        gate_source, fitness_score, registration_delta, search_config.gates,
         overlap_metrics.source_to_target);
       if (gate.rejection != loop_verifier::GateRejection::NONE) {
         if (debug) {

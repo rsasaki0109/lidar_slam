@@ -269,9 +269,12 @@ the technical text (topic, field and type names) is under *Technical details*.
   correction is applied in full. On the loop clip with a heading drift added
   to the odometry (`web/replay_node.js --drift-yaw`), the distance search no
   longer closes the loop; with place recognition the trajectory error against
-  the undrifted result is 1.95 m instead of 7.63 m at 1°/100 m, and 2.48 m
+  the undrifted result is 0.72 m instead of 7.63 m at 1°/100 m, and 2.48 m
   instead of 16.75 m at 2°/100 m (the revisit 64 m away). Without drift the
-  same loop closes as before.
+  same loop closes as before. The submaps found by distance also register
+  from their ScanContext heading in the submaps' own frames rather than from
+  the drifted poses (`scan_context_yaw_for_distance_candidates`), which takes
+  the 1°/100 m case from 1.95 m to 0.72 m.
 - On the 60 s clip the backend's submap trajectory equals the native build's
   (`web/demo_backend_reference.tum`). On the loop clip the WebAssembly odometry
   is not bit-identical to the native one (the math libraries round differently

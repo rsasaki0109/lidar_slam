@@ -21,6 +21,7 @@
   "use_scan_context": true,
   "scan_context_threshold": 0.4,
   "scan_context_query_stride": 1,
+  "scan_context_yaw_for_distance_candidates": true,
   "loop_max_translation_delta_descriptor": 200.0,
   "loop_max_rotation_delta_deg_descriptor": 180.0,
   "loop_max_drift_ratio": 0.15,

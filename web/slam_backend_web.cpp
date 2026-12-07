@@ -111,6 +111,7 @@ struct BackendParams {
     gates.max_drift_ratio = value(j, "loop_max_drift_ratio", 0.0);
     gates.max_drift_offset_m = value(j, "loop_max_drift_offset", 0.5);
     search.prefer_scan_context_candidates = value(j, "prefer_scan_context_candidates", false);
+    search.scan_context_yaw_for_distance_candidates = value(j, "scan_context_yaw_for_distance_candidates", false);
     adjacent.num_adjacent_pose_constraints = value(j, "num_adjacent_pose_constraints", 5);
     adjacent.info_weight = value(j, "adjacent_edge_info_weight", 1000.0);
     loop.info_weight = value(j, "loop_edge_info_weight", 100.0);
