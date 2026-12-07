@@ -90,17 +90,27 @@ struct BackendParams {
     aggregator.max_loop_candidate_count = value(j, "max_loop_candidate_count", 3);
     aggregator.distance_loop_closure = value(j, "distance_loop_closure", 30.0);
     aggregator.range_of_searching_loop_closure = value(j, "range_of_searching_loop_closure", 20.0);
-    aggregator.scan_context_query_stride = 1;
-    aggregator.scan_context_exclude_recent = 50;
     auto& gates = search.gates;
     gates.generic_score_threshold = value(j, "threshold_loop_closure_score", 1.5);
-    gates.scan_context_score_threshold = -1.0;
     gates.max_translation_m = value(j, "loop_max_translation_delta", 15.0);
     gates.max_rotation_deg = value(j, "loop_max_rotation_delta_deg", 45.0);
     gates.overlap_max_distance_m = 0.5;
-    gates.max_drift_offset_m = 0.5;
-    gates.max_translation_descriptor_m = -1.0;
-    gates.max_rotation_descriptor_deg = -1.0;
+    // Place recognition (off by default, as in the MID-360 profile): ScanContext searches every
+    // earlier submap by its descriptor, wherever the odometry put it, and registers from the
+    // descriptor's yaw; its own fitness and correction caps let a drifted revisit close.
+    app.descriptors.use_scan_context = value(j, "use_scan_context", false);
+    aggregator.scan_context_threshold = value(j, "scan_context_threshold", 0.3);
+    aggregator.scan_context_query_stride = std::max(1, value(j, "scan_context_query_stride", 1));
+    aggregator.scan_context_exclude_recent = std::max(1, value(j, "scan_context_exclude_recent", 50));
+    gates.scan_context_score_threshold = value(j, "scan_context_loop_closure_score_threshold", -1.0);
+    gates.max_translation_descriptor_m = value(j, "loop_max_translation_delta_descriptor", -1.0);
+    gates.max_rotation_descriptor_deg = value(j, "loop_max_rotation_delta_deg_descriptor", -1.0);
+    gates.min_overlap_ratio = value(j, "loop_min_overlap_ratio", 0.0);
+    // The correction a loop may apply: at most offset + ratio x the travel between the two submaps,
+    // the most an odometry can drift; a descriptor match that would need more is aliasing.
+    gates.max_drift_ratio = value(j, "loop_max_drift_ratio", 0.0);
+    gates.max_drift_offset_m = value(j, "loop_max_drift_offset", 0.5);
+    search.prefer_scan_context_candidates = value(j, "prefer_scan_context_candidates", false);
     adjacent.num_adjacent_pose_constraints = value(j, "num_adjacent_pose_constraints", 5);
     adjacent.info_weight = value(j, "adjacent_edge_info_weight", 1000.0);
     loop.info_weight = value(j, "loop_edge_info_weight", 100.0);

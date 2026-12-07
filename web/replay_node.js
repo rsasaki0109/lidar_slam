@@ -15,6 +15,9 @@
 // (the loop clip's check: its odometry is not bit-identical to the native build's, so the loop
 // closure itself is checked rather than every pose).
 //
+// --drift-yaw D adds a heading drift of D degrees per 100 m to what the backend gets (the loop clip's
+// place-recognition check: the revisit is then far from where the odometry puts it).
+//
 // --loop-edits (with --expect-loops) then edits the loops as the page lets the user: rejecting the
 // first loop edge drops it and optimizes again; adding a loop between the same two submaps
 // registers them and brings the graph back to within --loop-edit-tolerance metres (default 0.5) of
@@ -37,6 +40,7 @@ const backendReference = option('--backend-reference');
 const backendTolerance = Number(option('--backend-tolerance') || '1e-6');
 const expectLoops = Number(option('--expect-loops') || '0');
 const loopEditTolerance = Number(option('--loop-edit-tolerance') || '0.5');
+const driftYaw = Number(option('--drift-yaw') || '0') * Math.PI / 180 / 100;
 const loopEdits = args.includes('--loop-edits') ? args.splice(args.indexOf('--loop-edits'), 1) : null;
 if (backendPath && !(backendParamsPath && backendOut)) {
   console.error('--backend needs --backend-params and --backend-out');
@@ -79,6 +83,41 @@ Promise.all([require(path.resolve(modulePath))(), loadBackend]).then(([M, B]) =>
   let pointsPtr = 0;
   let pointsCap = 0;
   if (B) posePtr = B._malloc(7 * 8);
+  // --drift-yaw D: the backend gets the odometry with a heading error growing by D degrees per
+  // 100 m travelled, integrated along the way as a worse odometry's would be, so the revisit is far
+  // from where the odometry puts it (the poses written to OUT.tum stay as they were).
+  let travelled = 0;
+  let last = null;        // the previous odometry position
+  let lastDrifted = null; // and where the drifted odometry put it
+  const addDrift = (p, points) => {
+    const pos = p.slice(0, 3);
+    if (last) travelled += Math.hypot(pos[0] - last[0], pos[1] - last[1], pos[2] - last[2]);
+    const a = driftYaw * travelled;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const rot = (x, y) => [c * x - s * y, s * x + c * y];
+    const drifted = last
+      ? [...rot(pos[0] - last[0], pos[1] - last[1]).map((v, k) => v + lastDrifted[k]), lastDrifted[2] + pos[2] - last[2]]
+      : pos.slice();
+    for (let i = 0; i < points.length; i += 3) {
+      const [u, v] = rot(points[i] - pos[0], points[i + 1] - pos[1]);
+      points[i] = u + drifted[0];
+      points[i + 1] = v + drifted[1];
+      points[i + 2] += drifted[2] - pos[2];
+    }
+    last = pos;
+    lastDrifted = drifted;
+    // q_drift * q, q_drift = (0, 0, sin(a/2), cos(a/2)) in x y z w order.
+    const [qx, qy, qz, qw] = [p[3], p[4], p[5], p[6]];
+    const [dz, dw] = [Math.sin(a / 2), Math.cos(a / 2)];
+    p[0] = drifted[0];
+    p[1] = drifted[1];
+    p[2] = drifted[2];
+    p[3] = dw * qx - dz * qy;
+    p[4] = dw * qy + dz * qx;
+    p[5] = dw * qz + dz * qw;
+    p[6] = dw * qw - dz * qz;
+  };
   const drain = () => {
     for (let i = 0; i < M._slam_output_count(); i++) {
       const p = M._slam_output_pose(i) / 8;
@@ -92,8 +131,11 @@ Promise.all([require(path.resolve(modulePath))(), loadBackend]).then(([M, B]) =>
         pointsCap = n * 3;
         pointsPtr = B._malloc(pointsCap * 4);
       }
-      B.HEAPF32.set(M.HEAPF32.subarray(src, src + n * 3), pointsPtr / 4);
-      B.HEAPF64.set(pose.slice(1), posePtr / 8);
+      const points = M.HEAPF32.slice(src, src + n * 3);
+      const backendPose = pose.slice(1);
+      if (driftYaw) addDrift(backendPose, points);
+      B.HEAPF32.set(points, pointsPtr / 4);
+      B.HEAPF64.set(backendPose, posePtr / 8);
       if (B._backend_add_frame(pose[0], posePtr, n, pointsPtr) < 0) process.exit(1);
     }
     M._slam_clear_outputs();

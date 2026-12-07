@@ -122,6 +122,11 @@ COOP/COEP headers a static host cannot send (one reload on the first visit). On 
 Node.js with 4 threads, odometry and backend take 29 s instead of 49 s; in headless Chromium the
 whole run takes 33 s instead of 48 s.
 
+`--drift-yaw D` adds a heading drift of D degrees per 100 m to the odometry the backend gets. On the
+loop clip at 2 the revisit is 64 m from where the drifted odometry puts it, out of the distance
+search's reach; the page's place recognition (ScanContext, `use_scan_context` in
+`backend_params.json`) must still close the loop (`--expect-loops 1`, checked in `docs-site.yml`).
+
 `demo_backend_reference.tum` comes from the native build of both modules and
 `slam_pipeline_main.cpp`, with the backend compiled against Ubuntu's PCL and g2o and the same
 `omp_shim`:

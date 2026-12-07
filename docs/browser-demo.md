@@ -237,7 +237,19 @@ the technical text (topic, field and type names) is under *Technical details*.
   made every 1.5 m of travel, each new submap runs the loop search, and the
   graph is optimized when a loop edge is added. The parameters
   (`backend_params.json`) are those of the MID-360 profile
-  `lidarslam/param/lidarslam_mid360_rko_graph.yaml`.
+  `lidarslam/param/lidarslam_mid360_rko_graph.yaml`, plus place recognition.
+- Place recognition (on by default, a switch in the loop search settings):
+  besides the submaps within the search radius of where the odometry puts the
+  new one, ScanContext looks up every earlier submap by its descriptor and
+  registers from the descriptor's heading. A drift gate (the correction may
+  be at most 15% of the distance travelled between the two) keeps descriptor
+  look-alikes out, and the pose graph runs to 100 iterations so a large
+  correction is applied in full. On the loop clip with a heading drift added
+  to the odometry (`web/replay_node.js --drift-yaw`), the distance search no
+  longer closes the loop; with place recognition the trajectory error against
+  the undrifted result is 1.95 m instead of 7.63 m at 1°/100 m, and 2.48 m
+  instead of 16.75 m at 2°/100 m (the revisit 64 m away). Without drift the
+  same loop closes as before.
 - On the 60 s clip the backend's submap trajectory equals the native build's
   (`web/demo_backend_reference.tum`). On the loop clip the WebAssembly odometry
   is not bit-identical to the native one (the math libraries round differently
