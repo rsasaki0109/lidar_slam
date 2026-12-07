@@ -113,6 +113,17 @@ struct BackendParams {
     gates.max_drift_offset_m = value(j, "loop_max_drift_offset", 0.5);
     search.prefer_scan_context_candidates = value(j, "prefer_scan_context_candidates", false);
     search.scan_context_yaw_for_distance_candidates = value(j, "scan_context_yaw_for_distance_candidates", false);
+    // 3D-BBS: a ScanContext candidate is first localized by branch-and-bound over position and
+    // heading (no initial guess), then refined by NDT from there.
+    search.use_3d_bbs_for_scan_context = value(j, "use_3d_bbs_for_scan_context", false);
+    search.three_d_bbs_voxel_leaf_size = value(j, "three_d_bbs_voxel_leaf_size", 1.0);
+    search.three_d_bbs_min_level_res = value(j, "three_d_bbs_min_level_res", 1.0);
+    search.three_d_bbs_max_level = value(j, "three_d_bbs_max_level", 3);
+    search.three_d_bbs_score_threshold_percentage = value(j, "three_d_bbs_score_threshold_percentage", 0.25);
+    search.three_d_bbs_timeout_msec = value(j, "three_d_bbs_timeout_msec", 50);
+    search.three_d_bbs_translation_search_margin_m = value(j, "three_d_bbs_translation_search_margin_m", 15.0);
+    search.three_d_bbs_source_submap_num = value(j, "three_d_bbs_source_submap_num", 2);
+    search.three_d_bbs_target_submap_radius = value(j, "three_d_bbs_target_submap_radius", 1);
     adjacent.num_adjacent_pose_constraints = value(j, "num_adjacent_pose_constraints", 5);
     adjacent.info_weight = value(j, "adjacent_edge_info_weight", 1000.0);
     loop.info_weight = value(j, "loop_edge_info_weight", 100.0);

@@ -43,6 +43,7 @@ PCL="${INCLUDE_DIR}/.pcl-1.14.0"
 LZ4="${INCLUDE_DIR}/.lz4-1.9.4"
 GBS="${REPO_ROOT}/graph_based_slam"
 NDT="${REPO_ROOT}/Thirdparty/ndt_omp_ros2"
+BBS="${REPO_ROOT}/Thirdparty/3d_bbs/bbs3d"
 OBJ_DIR="$(mktemp -d)"
 trap 'rm -rf "${OBJ_DIR}"' EXIT
 THREAD_FLAGS=()
@@ -71,7 +72,8 @@ COMMON=(-O3 -fexceptions "${THREAD_FLAGS[@]}" -DNDEBUG -I"${REPO_ROOT}/web/wasm_
 BACKEND_FLAGS=(-std=c++17 "${COMMON[@]}" -include "${REPO_ROOT}/web/omp_shim/omp.h"
                -I"${REPO_ROOT}/web/omp_shim" -DG2O_USE_VENDORED_CERES
                -I"${GBS}/include" -I"${GBS}/third_party/small_gicp/include"
-               -I"${REPO_ROOT}/lidarslam_plugin_interfaces/include" -I"${NDT}/include")
+               -I"${REPO_ROOT}/lidarslam_plugin_interfaces/include" -I"${NDT}/include"
+               -DGRAPH_BASED_SLAM_HAVE_3D_BBS -I"${BBS}/include")
 
 BACKEND_SOURCES=(
   "${GBS}/src/graph_slam_application.cpp"
@@ -82,6 +84,10 @@ BACKEND_SOURCES=(
   "${NDT}/src/pclomp/voxel_grid_covariance_omp.cpp"
   "${REPO_ROOT}/web/slam_backend_web.cpp"
   "${REPO_ROOT}/web/map_quality_web.cpp"
+  # 3D-BBS (MIT), the global registration that checks a place-recognition candidate without an
+  # initial guess; its voxel-map file I/O is left out.
+  "${BBS}/src/cpu_bbs3d/bbs3d.cpp"
+  "${BBS}/src/cpu_bbs3d/voxelmaps.cpp"
 )
 G2O_SOURCES=()
 for src in "${G2O}"/g2o/core/*.cpp "${G2O}"/g2o/stuff/*.cpp "${G2O}"/g2o/types/slam3d/*.cpp \
