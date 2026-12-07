@@ -3867,3 +3867,23 @@ orders; Christ Church's heights were not.
   at least 2; (b) their median vertical RMSE with the guard is at least 20% below the current one;
   (c) none rises by more than 0.05 m. Fewer than 2: the check does not decide. Anything else does
   not hold. Every update is reported.
+
+**Result (2026-12-07): holds.** `oxford/guard/guard.json`. All seven updates anchored and were
+committed. (A first scoring skipped Blenheim 01: with 18 compared submaps no correction had run,
+so the store has no `store_from_session_uncorrected`; the anchor transform is then the committed
+one, and the scorer was fixed to use it. Nothing else changed.) Three updates have 10-49 compared
+submaps at the anchor transform:
+
+| Update | compared | vertical, current | vertical, guard |
+|---|---|---|---|
+| Christ Church 03 | 42 | 0.127 m | 0.058 m |
+| Keble 02 | 32 | 0.674 m | 0.126 m |
+| Blenheim 01 | 18 | 0.031 m | 0.025 m |
+
+(a) 3 in the band; (b) median 0.127 -> 0.058 m (−54%); (c) none rises (largest change −0.006 m).
+The other four (85-156 compared) keep the current corrections: Christ Church 05 0.242 m, Keble 05
+0.393 m, Blenheim 02 0.148 m, Observatory 01 0.211 m vertical. Horizontal RMSE of all seven:
+0.03-0.12 m. So on chains not run before, replacing the tilt and profile by a constant offset
+below 50 compared submaps lowered the vertical error where it applied and raised it nowhere. The
+guard is not in `live` yet; the threshold of 50 came from the earlier diagnostic and was not
+varied.

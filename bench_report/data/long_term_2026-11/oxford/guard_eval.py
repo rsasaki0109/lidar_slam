@@ -33,7 +33,9 @@ def uncorrected_poses(store, entry):
         for f in store.session_dir(entry['id']).iterdir():
             if f.name != 'store_submap_poses.npy':
                 (Path(tmp) / f.name).symlink_to(f.resolve())
-        return submap_poses([tmp], [np.asarray(entry['store_from_session_uncorrected'])])[0]
+        # Without a correction the anchor transform is the committed one.
+        anchor = entry.get('store_from_session_uncorrected', entry['store_from_session'])
+        return submap_poses([tmp], [np.asarray(anchor)])[0]
 
 
 def main(bench, gt_dir, out, *sites):
@@ -53,7 +55,7 @@ def main(bench, gt_dir, out, *sites):
         rotation, translation = umeyama(data[base]['store'], data[base]['truth'])
         for k, entry in enumerate(entries[1:], start=1):
             row = {'site': site, 'sequence': sequences[entry['id']], 'session': entry['id']}
-            if 'store_from_session_uncorrected' not in entry or entry['id'] not in data:
+            if 'store_from_session' not in entry or entry['id'] not in data:
                 row['scored'] = False
                 rows.append(row)
                 continue
