@@ -61,6 +61,10 @@ const UI = {
   advanced: { en: 'Advanced: odometry parameters (RKO-LIO, JSON)', ja: '詳細設定：オドメトリのパラメータ（RKO-LIO、JSON）' },
   loops: { en: 'Loop closure (graph SLAM)', ja: 'ループ閉じ込み（graph SLAM）' },
   loop_params: { en: 'Loop search settings', ja: 'ループ探索の設定' },
+  loop_p_place: {
+    en: 'Place recognition (ScanContext): find revisits the odometry has drifted away from',
+    ja: '場所認識（ScanContext）：オドメトリがずれて離れてしまった再訪も見つける',
+  },
   loop_p_submap: { en: 'Submap every (m)', ja: 'サブマップの間隔 (m)' },
   loop_p_travel: { en: 'Look back after travelling (m)', ja: '何 m 走ったら探すか (m)' },
   loop_p_range: { en: 'Search radius (m)', ja: '探索半径 (m)' },
