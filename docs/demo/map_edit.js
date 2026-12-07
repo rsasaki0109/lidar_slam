@@ -151,3 +151,46 @@ export function measure(points) {
     rise: points.length >= 2 ? points[points.length - 1][2] - points[0][2] : 0, area,
   };
 }
+
+// The page's deletions replayed on another copy of the map: an opened map larger than the page holds
+// is shown and edited thinned, and its edits are applied to every point of the file when it is
+// saved. ops, in order: { type: 'rect', m, rect, keep } (a box as selectInRect takes it; keep deletes
+// everything outside it instead) or { type: 'height', lo, hi } (deletes below lo and above hi).
+// Returns the points left (Float32Array, x y z).
+export function applyEdits(positions, count, ops) {
+  const alive = new Uint8Array(count).fill(1);
+  for (const op of ops) {
+    if (op.type === 'height') {
+      for (let i = 0; i < count; i++) {
+        const z = positions[i * 3 + 2];
+        if (z < op.lo || z > op.hi) alive[i] = 0;
+      }
+      continue;
+    }
+    const m = op.m;
+    const x0 = Math.min(op.rect.x0, op.rect.x1), x1 = Math.max(op.rect.x0, op.rect.x1);
+    const y0 = Math.min(op.rect.y0, op.rect.y1), y1 = Math.max(op.rect.y0, op.rect.y1);
+    for (let i = 0; i < count; i++) {
+      if (!alive[i]) continue;
+      const x = positions[i * 3], y = positions[i * 3 + 1], z = positions[i * 3 + 2];
+      const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+      let inside = w > 0;
+      if (inside) {
+        const u = (m[0] * x + m[4] * y + m[8] * z + m[12]) / w;
+        const v = (m[1] * x + m[5] * y + m[9] * z + m[13]) / w;
+        inside = u >= x0 && u <= x1 && v >= y0 && v <= y1;
+      }
+      if (inside !== Boolean(op.keep)) alive[i] = 0;
+    }
+  }
+  let n = 0;
+  for (let i = 0; i < count; i++) n += alive[i];
+  const out = new Float32Array(n * 3);
+  for (let i = 0, k = 0; i < count; i++) {
+    if (!alive[i]) continue;
+    out[k++] = positions[i * 3];
+    out[k++] = positions[i * 3 + 1];
+    out[k++] = positions[i * 3 + 2];
+  }
+  return out;
+}
