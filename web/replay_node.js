@@ -181,6 +181,8 @@ Promise.all([require(path.resolve(modulePath))(), loadBackend]).then(([M, B]) =>
     }
     if (loopEdits) checkLoopEdits(B);
   }
+  // A multi-threaded backend (build_wasm_backend.sh --threads) keeps its worker threads alive.
+  process.exit(0);
 });
 
 // The page's loop edits (web/slam_backend_web.cpp backend_reject_loop / backend_add_loop).

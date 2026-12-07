@@ -5,6 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LiDAR SLAM in your browser</title>
 <meta name="description" content="lidar_slam (RKO-LIO odometry and graph_based_slam loop closure), compiled to WebAssembly, mapping a public Livox MID-360 recording in your browser.">
+<script>
+  // Cross-origin isolation, for the multi-threaded backend: a static host cannot send the headers,
+  // so coi-sw.js adds them from the next load on (one reload per tab session at most, so a browser
+  // that ignores them does not loop). Without it the single-threaded backend runs.
+  if (!self.crossOriginIsolated && window.isSecureContext && navigator.serviceWorker) {
+    navigator.serviceWorker.register('coi-sw.js').then(() => navigator.serviceWorker.ready).then(() => {
+      if (!sessionStorage.getItem('coi-reloaded')) {
+        sessionStorage.setItem('coi-reloaded', '1');
+        location.reload();
+      }
+    }, (err) => console.warn('cross-origin isolation service worker:', err));
+  }
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
@@ -716,7 +729,11 @@ function renderStats() {
   const locale = language() === 'ja' ? 'ja-JP' : 'en-US';
   if (stats.scans) $('s-scans').textContent = stats.scans;
   if (stats.time !== undefined) $('s-time').textContent = `${stats.time.toFixed(1)} s`;
-  if (stats.speed !== undefined) $('s-speed').textContent = t('realtime', { x: stats.speed.toFixed(1) });
+  if (stats.speed !== undefined) {
+    $('s-speed').textContent = stats.backendThreads > 1
+      ? t('realtime_threads', { x: stats.speed.toFixed(1), n: stats.backendThreads })
+      : t('realtime', { x: stats.speed.toFixed(1) });
+  }
   if (stats.scans) $('s-dist').textContent = `${distance.toFixed(1)} m`;
   if (stats.scans) $('s-points').textContent = pointCount.toLocaleString(locale);
   if (stats.submaps !== undefined) $('s-submaps').textContent = stats.submaps ? stats.submaps.toLocaleString(locale) : t('off');
@@ -820,6 +837,8 @@ function onBackendMessage(event) {
     stats.submaps = m.submaps;
     updateSpeed();
     renderStats();
+  } else if (m.type === 'backend-info') {
+    stats.backendThreads = m.threads;
   } else if (m.type === 'graph') {
     applyGraph(m);
   } else if (m.type === 'quality') {
@@ -1160,6 +1179,7 @@ $('start').onclick = () => {
   $('error').style.display = 'none';
   $('doctor-details').open = false;
   stats.loops = $('loops').checked ? { loops: 0, n: 0 } : null;
+  stats.backendThreads = 1;
   renderStats();
   worker.postMessage({ type: 'speed', speed: Number($('speed').value) });
   // Loop closure: the backend runs in a worker of its own, fed by the odometry worker.

@@ -227,8 +227,13 @@ the technical text (topic, field and type names) is under *Technical details*.
   against `web/demo_reference.tum`, written by the native build).
 - The backend is `GraphSlamApplication` from `graph_based_slam` (the class the
   ROS 2 node and `graph_slam_offline_runner` use), with NDT loop registration,
-  PCL, and g2o's pose-graph optimizer, compiled single-threaded
-  (`web/omp_shim` stands in for OpenMP). As the offline runner does, a submap is
+  PCL, and g2o's pose-graph optimizer. Where the browser allows threads (the
+  page is cross-origin isolated; `coi-sw.js` sees to that on the first visit,
+  with one reload) NDT's per-point loop, most of the backend's time, runs on up
+  to 8 threads, summed in a fixed order so the result is the same as with one;
+  elsewhere it runs single-threaded (`web/omp_shim` stands in for OpenMP). The
+  speed tile shows the number of backend threads. On 4 threads the loop clip
+  maps in 33 s instead of 48 s. As the offline runner does, a submap is
   made every 1.5 m of travel, each new submap runs the loop search, and the
   graph is optimized when a loop edge is added. The parameters
   (`backend_params.json`) are those of the MID-360 profile

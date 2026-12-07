@@ -12,7 +12,8 @@ holds what it is built from:
 | `slam_backend_web.cpp` | `graphslam::GraphSlamApplication` behind a small C API: a submap every 1.5 m of odometry, loop search per submap, pose-graph optimization when a loop edge is added; the page's loop edits (reject a loop edge, register and add one between two submaps) |
 | `omp_shim/omp.h` | serial stand-in for OpenMP (NDT-OMP, small_gicp) |
 | `wasm_config/` | the generated `g2o/config.h` and `pcl/pcl_config.h` for the WebAssembly build (static, no OpenGL, PCL from headers with `PCL_NO_PRECOMPILE`) |
-| `build_wasm_backend.sh` | builds the backend module (`slam_backend.js/.wasm`, or `slam_backend_node.js`) from the repository, g2o, PCL's headers and lz4 |
+| `build_wasm_backend.sh` | builds the backend module (`slam_backend.js/.wasm`, or `slam_backend_node.js`) from the repository, g2o, PCL's headers and lz4; `--threads` builds the multi-threaded one (`slam_backend_mt.*`) |
+| `threads/web_parallel.h`, `patches/ndt_omp_threads.patch` | the multi-threaded build's thread pool, and the patch (applied to a copy of NDT-OMP at build time) that runs NDT's per-point loop on it instead of OpenMP, in a fixed number of chunks summed in order |
 | `slam_pipeline_main.cpp` | native replay through both modules' C APIs; writes `demo_backend_reference.tum` |
 | `make_loop_clip.sh` | downloads the recording (cached) and writes the 4-minute loop clip the docs build serves |
 | `rosbag2_reader_check.js` | reads a rosbag2 (`.zip`, `.db3`, `.mcap` or directory) with the page's reader and doctor in Node.js |
@@ -83,6 +84,7 @@ g2o 20230806, lz4 1.9.4 and a sparse checkout of PCL 1.14.0 cloned at fixed tags
 web/install_wasm_toolchain.sh /tmp/wasm-include
 web/build_wasm.sh --include-dir /tmp/wasm-include --out-dir docs/demo
 web/build_wasm_backend.sh --include-dir /tmp/wasm-include --out-dir docs/demo
+web/build_wasm_backend.sh --include-dir /tmp/wasm-include --out-dir docs/demo --threads  # optional
 web/make_loop_clip.sh /tmp/demo-bag   # optional: the 4-minute loop clip (517 MB download)
 python3 -m http.server -d docs/demo 8000   # then open http://localhost:8000
 ```
@@ -109,6 +111,16 @@ The 106 submap poses equal the native build's. On the loop clip, `--expect-loops
 the loop back to the start is closed (submap 7 -> 599 in the WebAssembly build) and the graph
 optimized; the odometry there is not bit-identical to the native build's (glibc and Emscripten's
 libm round differently; the trajectories part after about 150 s), so poses are not compared.
+
+The multi-threaded backend (`--threads`, Emscripten pthreads) is checked the same way: built with
+`--target node --threads` it writes `slam_backend_mt_node.js`, whose submaps equal the native
+reference on the 60 s clip and the single-threaded module's on the loop clip. NDT's per-point loop,
+most of the backend's time, runs on `threads/web_parallel.h`: 32 fixed chunks, each summed on one
+thread and the chunks added in order, so the result does not depend on the number of threads. The
+page loads it when it is cross-origin isolated: `docs/demo/coi-sw.js`, a service worker, adds the
+COOP/COEP headers a static host cannot send (one reload on the first visit). On the loop clip in
+Node.js with 4 threads, odometry and backend take 29 s instead of 49 s; in headless Chromium the
+whole run takes 33 s instead of 48 s.
 
 `demo_backend_reference.tum` comes from the native build of both modules and
 `slam_pipeline_main.cpp`, with the backend compiled against Ubuntu's PCL and g2o and the same

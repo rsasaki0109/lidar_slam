@@ -138,6 +138,7 @@ const UI = {
   fix_bag_first: { en: 'Fix the bag first', ja: 'bag の修正が必要です' },
   off: { en: 'off', ja: 'オフ' },
   realtime: { en: '{x}× real time', ja: '実時間の {x} 倍' },
+  realtime_threads: { en: '{x}× real time · {n} threads', ja: '実時間の {x} 倍・{n} スレッド' },
   optimizations: { en: '{loops} ({n} optimizations)', ja: '{loops}（最適化 {n} 回）' },
   points_saved: { en: '{n} points', ja: '{n} 点' },
   params_invalid: { en: 'The advanced parameters are not valid JSON: {error}', ja: '詳細設定が JSON として正しくありません：{error}' },
