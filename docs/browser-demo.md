@@ -260,8 +260,11 @@ the technical text (topic, field and type names) is under *Technical details*.
   with one reload) NDT's per-point loop, most of the backend's time, runs on up
   to 8 threads, summed in a fixed order so the result is the same as with one;
   elsewhere it runs single-threaded (`web/omp_shim` stands in for OpenMP). The
-  speed tile shows the number of threads. On 4 threads the loop clip
-  maps in 33 s instead of 48 s. As the offline runner does, a submap is
+  speed tile shows the number of threads. On 4 threads the page maps the
+  loop clip, loop closure included, in about 23 s (Node.js: odometry and
+  backend 18 s instead of 26 s on one thread). Loop NDT steps up to 1 m per
+  iteration (`ndt_step_size`), not 0.1 m, which halves the backend's time
+  there. As the offline runner does, a submap is
   made every 1.5 m of travel, each new submap runs the loop search, and the
   graph is optimized when a loop edge is added. The parameters
   (`backend_params.json`) are those of the MID-360 profile
@@ -275,9 +278,9 @@ the technical text (topic, field and type names) is under *Technical details*.
   correction is applied in full. On the loop clip with a heading drift added
   to the odometry (`web/replay_node.js --drift-yaw`), the distance search no
   longer closes the loop; with place recognition the trajectory error against
-  the undrifted result is 0.72 m instead of 7.63 m at 1°/100 m, 2.80 m
-  instead of 16.75 m at 2°/100 m (the revisit 64 m away), 3.55 m at
-  4°/100 m and 5.81 m instead of 53.96 m at 6°/100 m (a 214 m correction,
+  the undrifted result is 0.65 m instead of 7.63 m at 1°/100 m, 2.68 m
+  instead of 16.75 m at 2°/100 m (the revisit 64 m away), 3.18 m at
+  4°/100 m and 5.75 m instead of 53.96 m at 6°/100 m (a 214 m correction,
   21% of the 1029 m travelled; at 8°/100 m it would be 28%, and the loop
   stays open). The look-alikes this clip offers (submaps 139 -> 199 and
   149 -> 209, fitness within the threshold at 8°/100 m) would need
@@ -285,7 +288,8 @@ the technical text (topic, field and type names) is under *Technical details*.
   same loop closes as before. The submaps found by distance also register
   from their ScanContext heading in the submaps' own frames rather than from
   the drifted poses (`scan_context_yaw_for_distance_candidates`), which takes
-  the 1°/100 m case from 1.95 m to 0.72 m. The descriptor's heading is the
+  the 1°/100 m case from 1.95 m to 0.72 m (0.65 m with the larger NDT
+  step). The descriptor's heading is the
   new submap's relative to the earlier one, + the column shift that matches
   their descriptors (until December 2026 the loop search took it with the
   opposite sign: near a 180° revisit that is off by only twice the distance
