@@ -3892,5 +3892,6 @@ varied.
 SHORT_OVERLAP (50) compared submaps, the tilt as before; MIN_OFFSET (10) to 49, a height offset
 only (minus their median height difference; `store_tilt_correction.offset_only`); fewer, nothing.
 `height_check.profile` fits no profile below 50 (`store_height_profile.short_overlap`). Updates
-with 50 or more compared submaps are corrected as before; on NCLT store E the updates compared
-far more than 50 submaps, but they were not re-run with the change.
+with 50 or more compared submaps are corrected as before; in NCLT store E every update with a
+recorded tilt fit compared 177-393 submaps (0001 has no record), so it would not change there; it
+was not re-run.
