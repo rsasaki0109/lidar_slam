@@ -3,9 +3,57 @@
 //   out: {segments, mainDirection, svg, dxf}                         the wall plan (site_plan.js)
 //   in:  {tool: 'stray', points, trajectory: Float64Array [x, y, z, ...] | null, level}
 //   out: {flags: Uint8Array}                                         stray points (noise_filter.js)
-//   or {error} for either.
-import { sitePlan, planSvg, planDxf, topView } from './site_plan.js';
+//   in:  {tool: 'map', points, revision}                              keep the map for the sections
+//   in:  {tool: 'slice', revision, height, thickness, cell, placed, title}
+//   in:  {tool: 'elevation', revision, path: [[x, y], ...], width, cell, title}
+//   out: {xyz (map frame, to show), count (cells), svg, dxf} (sections.js); 'map' answers {}
+//   or {error} for any.
+import { SITE_PLAN_DEFAULTS, groundModel, sitePlan, planSvg, planDxf, topView } from './site_plan.js';
 import { STRAY_LEVELS, strayPointsAlongPath } from './noise_filter.js';
+import { horizontalSlice, sectionDxf, sectionSvg, thinCells, verticalSection } from './sections.js';
+
+// The map kept for the sections, with its ground model once one is needed.
+const kept = { revision: -1, points: null, ground: null };
+function keptMap(revision) {
+  if (kept.revision !== revision || !kept.points) throw new Error('the map changed: try again');
+  return kept;
+}
+// xy of `cells` ([x, y, ...], map frame) moved by `placed` ({yaw, tx, ty}) into the saved frame.
+function placeCells(cells, placed) {
+  if (!placed) return cells;
+  const c = Math.cos(placed.yaw), s = Math.sin(placed.yaw), out = new Float32Array(cells.length);
+  for (let k = 0; k < cells.length; k += 2) {
+    out[k] = c * cells[k] - s * cells[k + 1] + placed.tx;
+    out[k + 1] = s * cells[k] + c * cells[k + 1] + placed.ty;
+  }
+  return out;
+}
+function slice(data) {
+  const map = keptMap(data.revision);
+  if (!map.ground) map.ground = groundModel(map.points, map.points.length / 3, SITE_PLAN_DEFAULTS);
+  const xyz = horizontalSlice(map.points, map.points.length / 3, map.ground, data);
+  const xy = new Float32Array((xyz.length / 3) * 2);
+  for (let p = 0; p < xyz.length / 3; p++) { xy[2 * p] = xyz[3 * p]; xy[2 * p + 1] = xyz[3 * p + 1]; }
+  // Thinned in the map frame, then placed: the squares stay the map's.
+  const cells = placeCells(thinCells(xy, data.cell), data.placed);
+  return {
+    xyz, count: cells.length / 2,
+    svg: sectionSvg(cells, { cell: data.cell, kind: 'plan', title: data.title }),
+    dxf: sectionDxf(cells, { kind: 'plan', z: data.height }),
+  };
+}
+function elevation(data) {
+  const map = keptMap(data.revision);
+  const { uv, xyz, legs } = verticalSection(map.points, map.points.length / 3, data.path, data);
+  const cells = thinCells(uv, data.cell);
+  const marks = [];
+  for (let k = 0, s = 0; k + 1 < legs.length; k++) marks.push((s += legs[k]));
+  return {
+    xyz, count: cells.length / 2, length: legs.reduce((a, b) => a + b, 0),
+    svg: sectionSvg(cells, { cell: data.cell, kind: 'elevation', title: data.title, marks }),
+    dxf: sectionDxf(cells, { kind: 'elevation' }),
+  };
+}
 
 async function wallPlan(data) {
   const plan = sitePlan(data.points);
@@ -30,6 +78,15 @@ self.onmessage = async ({ data }) => {
   try {
     if (data.tool === 'plan') {
       self.postMessage(await wallPlan(data));
+    } else if (data.tool === 'map') {
+      Object.assign(kept, { revision: data.revision, points: data.points, ground: null });
+      self.postMessage({});
+    } else if (data.tool === 'slice') {
+      const r = slice(data);
+      self.postMessage(r, [r.xyz.buffer]);
+    } else if (data.tool === 'elevation') {
+      const r = elevation(data);
+      self.postMessage(r, [r.xyz.buffer]);
     } else if (data.tool === 'stray') {
       const flags = strayPointsAlongPath(data.points, data.points.length / 3, data.trajectory, STRAY_LEVELS[data.level]);
       self.postMessage({ flags }, [flags.buffer]);
