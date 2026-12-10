@@ -395,3 +395,20 @@ Gate: |bias| 0.0100 > 0.0031, out-of-FOV 8.35 % > 5.63 % -> FAIL on both. In-FOV
 Reading: concentrating each ray's depth on one surface makes the rendered depth sharper in the camera's view but
 behind/beside the car (seen only by the LiDAR views) it picks the wrong surface more often, and the pitch bias grows.
 Not pursued further (no weight sweep).
+
+## Phase 32 (PLAN_phase32.md): localization off the recorded path (segment e) — usable only on path by the letter
+GICP of the odd frames against a map of the even real scans (0.2 m voxels), started 0.58 m / 1 deg off the truth:
+| queries | success (< 0.3 m, < 1 deg) | trans err median / p90 / max | yaw median |
+|---|---|---|---|
+| real scans, on path | 100.0 % | 0.011 / 0.020 / 0.03 m | 0.011 deg |
+| simulated, d = 0 | 95.8 % | 0.133 / 0.220 / 0.48 m | 0.085 deg |
+| simulated, d = +0.5 m | 92.6 % | 0.139 / 0.237 / 0.63 m | 0.083 deg |
+| simulated, d = +1 m | 93.7 % | 0.136 / 0.242 / 0.37 m | 0.093 deg |
+| simulated, d = +2 m | 93.7 % | 0.160 / 0.251 / 0.56 m | 0.117 deg |
+| simulated, d = -1 m | 96.8 % | 0.133 / 0.216 / 0.52 m | 0.066 deg |
+Rule (success >= 95 % and median <= 0.266 m): d = 0 and -1 m pass, +0.5, +1, +2 m miss on success (92.6-93.7 %).
+Largest usable |d| by the letter: 1 m to the right only; to the left, none.
+Reading: leaving the path costs little (median 0.13 -> 0.16 m at 2 m, success within 3 points); what limits it is the
+on-path fidelity itself: a simulated scan localizes 12x worse than a real one, zero-mean (mean error -0.03 / +0.03 /
++0.02 m), spread mostly along the street (sd 0.13 m forward, 0.10 m sideways, 0.007 m up). The real control is
+optimistic (its map is the same sensor's scans of the same place).
