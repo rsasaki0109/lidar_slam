@@ -114,7 +114,7 @@ MIT): `docs/demo/dynamic_points.js`, checked by
 `node web/dynamic_points_check.mjs`.
 
 **Find stray points** (same tab, with a strength: light, normal or strong)
-paints orange the points that are not part of anything: lone returns in the
+paints orange (and draws on top, larger) the points that are not part of anything: lone returns in the
 air, reflections, a smear of rain or dust. Points closer than a link (1 m, or
 0.7 m at strong; 2% of the distance from the driven path where that is more,
 as what was far from the sensor is sparser) are joined, and a group of fewer
@@ -200,9 +200,11 @@ lane along its trajectory.
 outdoors, room walls indoors. **Save as SVG** gives a drawing to look at or print: the
 walls in black over the map seen from above, the driven path, the length of
 each wall of 8 m or more and a scale bar. **Save as DXF** holds the same walls
-as lines (layer `WALLS`, metres) to trace over in a CAD program. The walls also
-show on the map as white panels (**Show the walls on the map**) until the map
-is edited.
+as lines (layer `WALLS`, metres, each with the wall's height as its
+thickness, so CAD shows the walls standing) to trace over in a CAD program.
+The walls also rise on the map as see-through white panels, each as high as
+the points along it go (the 98th percentile of their height above the
+ground), until the map is edited (**Show the walls on the map**).
 
 It is a sketch, not a survey. A wall is whatever stands from 1.5 m to 3.5 m
 above the local ground and lines up over at least 4 m, so parked cars and

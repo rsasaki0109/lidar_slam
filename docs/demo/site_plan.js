@@ -37,6 +37,8 @@ export const SITE_PLAN_DEFAULTS = {
   snapDeg: 6,
   cornerGap: 1.0,           // m, wall ends this close to where two walls would meet are joined there
   minCornerDeg: 30,
+  heightBand: 0.3,          // m, points this close to a wall give its height...
+  heightQuantile: 0.98,     // ...this quantile of their heights above the ground
 };
 
 const key = (i, j) => i * 1048576 + j;  // i, j within ±524288 cells
@@ -463,6 +465,53 @@ export function joinCorners(segments, o) {
   return out;
 }
 
+// Each wall's height: the heightQuantile of the heights above the ground of the points within
+// heightBand of it (and along it), at least the top of the wall bands. Heights are binned by 0.25 m
+// up to 100 m; a grid of 1 m squares lists the walls near each square.
+export function wallHeights(points, count, ground, segments, o) {
+  const BIN = 0.25, BINS = 400, CELL = 1;
+  const reach = o.heightBand + CELL * Math.SQRT1_2;
+  const near = new Map();
+  segments.forEach((s, w) => {
+    const i0 = Math.floor((Math.min(s.x0, s.x1) - reach) / CELL), i1 = Math.floor((Math.max(s.x0, s.x1) + reach) / CELL);
+    const j0 = Math.floor((Math.min(s.y0, s.y1) - reach) / CELL), j1 = Math.floor((Math.max(s.y0, s.y1) + reach) / CELL);
+    const dx = s.x1 - s.x0, dy = s.y1 - s.y0, l2 = dx * dx + dy * dy || 1;
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      const cx = (i + 0.5) * CELL, cy = (j + 0.5) * CELL;
+      const u = Math.max(0, Math.min(1, ((cx - s.x0) * dx + (cy - s.y0) * dy) / l2));
+      if (Math.hypot(cx - s.x0 - u * dx, cy - s.y0 - u * dy) > reach) continue;
+      const k = key(i, j);
+      if (!near.has(k)) near.set(k, []);
+      near.get(k).push(w);
+    }
+  });
+  const bins = new Uint32Array(segments.length * BINS);
+  for (let p = 0; p < count; p++) {
+    const x = points[3 * p], y = points[3 * p + 1];
+    const list = near.get(key(Math.floor(x / CELL), Math.floor(y / CELL)));
+    if (!list) continue;
+    const above = points[3 * p + 2] - ground(x, y);
+    if (!(above > 0)) continue;
+    for (const w of list) {
+      const s = segments[w], dx = s.x1 - s.x0, dy = s.y1 - s.y0, l2 = dx * dx + dy * dy || 1;
+      const u = ((x - s.x0) * dx + (y - s.y0) * dy) / l2;
+      if (u < 0 || u > 1 || Math.abs((x - s.x0) * dy - (y - s.y0) * dx) / Math.sqrt(l2) > o.heightBand) continue;
+      bins[w * BINS + Math.min(BINS - 1, Math.floor(above / BIN))]++;
+    }
+  }
+  const top = o.bands[o.bands.length - 1] + o.bandHeight;
+  return segments.map((_, w) => {
+    let total = 0;
+    for (let b = 0; b < BINS; b++) total += bins[w * BINS + b];
+    let seen = 0, b = 0;
+    for (; b < BINS; b++) {
+      seen += bins[w * BINS + b];
+      if (seen >= o.heightQuantile * total) break;
+    }
+    return Math.max(top, total ? (b + 1) * BIN : 0);
+  });
+}
+
 // The whole pipeline. points: Float32Array xyz (world frame, z up).
 export function sitePlan(points, options = {}) {
   const o = { ...SITE_PLAN_DEFAULTS, ...options };
@@ -472,10 +521,11 @@ export function sitePlan(points, options = {}) {
   const stats = {};
   const raw = wallSegments(cells, o, stats);
   const main = mainDirection(raw);
-  // Each wall with the ground height at its middle, to draw it on.
+  // Each wall with the ground height at its middle (to draw it on) and its height.
   const snapped = snapSegments(raw, main, o).sort((a, b) => b.length - a.length);
-  const segments = joinCorners(snapped, o).sort((a, b) => b.length - a.length)
-    .map(s => ({ ...s, z: ground((s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2) }));
+  const joined = joinCorners(snapped, o).sort((a, b) => b.length - a.length);
+  const heights = wallHeights(points, count, ground, joined, o);
+  const segments = joined.map((s, w) => ({ ...s, z: ground((s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2), height: heights[w] }));
   return { segments, mainDirection: main, wallCells: cells.length / 2, stats };
 }
 
@@ -530,12 +580,15 @@ export function planSvg(segments, { trajectory = null, labelLength = 8, title = 
   return parts.join('\n');
 }
 
-// The same walls as a DXF (R12, metres): one LINE per segment on layer WALLS.
+// The same walls as a DXF (R12, metres): one LINE per segment on layer WALLS, its thickness the
+// wall's height (when known), so that a CAD program can show the walls standing.
 export function planDxf(segments) {
   const out = ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '6', '0', 'ENDSEC',
     '0', 'SECTION', '2', 'ENTITIES'];
   for (const s of segments) {
-    out.push('0', 'LINE', '8', 'WALLS', '10', fmt(s.x0), '20', fmt(s.y0), '30', '0', '11', fmt(s.x1), '21', fmt(s.y1), '31', '0');
+    out.push('0', 'LINE', '8', 'WALLS');
+    if (s.height) out.push('39', fmt(s.height));  // thickness: CAD shows the wall extruded this high
+    out.push('10', fmt(s.x0), '20', fmt(s.y0), '30', '0', '11', fmt(s.x1), '21', fmt(s.y1), '31', '0');
   }
   out.push('0', 'ENDSEC', '0', 'EOF');
   return out.join('\n') + '\n';

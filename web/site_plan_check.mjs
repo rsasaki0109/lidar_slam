@@ -1,6 +1,6 @@
 // Checks the page's wall plan (docs/demo/site_plan.js) on a synthetic site: a 20 m x 12 m building
 // turned 20 degrees on gently sloping ground, with a tree, a parked car and a pole next to it. The
-// plan must hold the building's four walls, at the right place and length, and nothing else; the
+// plan must hold the building's four walls, at the right place, length and height, and nothing else; the
 // same points in another order must give the same plan; the SVG and DXF must carry those walls.
 //
 //   node web/site_plan_check.mjs
@@ -74,6 +74,7 @@ for (const w of walls) {
   const lies = [0, 1, 2, 3].some((k) => distance((w.x0 + w.x1) / 2, (w.y0 + w.y1) / 2, corners[k], corners[(k + 1) % 4]) < 0.3);
   check(lies, `wall (${w.x0.toFixed(1)}, ${w.y0.toFixed(1)})-(${w.x1.toFixed(1)}, ${w.y1.toFixed(1)}) lies on the building`);
   check(Math.abs(w.z - groundZ((w.x0 + w.x1) / 2, (w.y0 + w.y1) / 2)) < 0.3, `wall stands on the ground (z ${w.z.toFixed(2)})`);
+  check(Math.abs(w.height - 6) < 0.4, `wall is as high as the building, 6 m (${w.height.toFixed(2)} m)`);
 }
 // The main direction is the building's, modulo 90 degrees.
 const off = ((plan.mainDirection - yaw) % (Math.PI / 2) + Math.PI / 2) % (Math.PI / 2);
@@ -104,7 +105,9 @@ const dxf = planDxf(walls).split('\n');
 check(dxf.filter((l) => l === 'LINE').length === walls.length, 'DXF has one LINE per wall');
 check(dxf[dxf.length - 2] === 'EOF', 'DXF ends with EOF');
 const first = dxf.indexOf('LINE');
-check(Number(dxf[first + 4]) === Number(walls[0].x0.toFixed(3)) || Math.abs(Number(dxf[first + 4]) - walls[0].x0) < 1e-3, 'DXF coordinates are the walls\'');
+const field = (code) => Number(dxf[dxf.indexOf(code, first) + 1]);
+check(Math.abs(field('10') - walls[0].x0) < 1e-3 && Math.abs(field('21') - walls[0].y1) < 1e-3, 'DXF coordinates are the walls\'');
+check(Math.abs(field('39') - walls[0].height) < 1e-3, 'DXF thickness is the wall height');
 
 if (failures.length) {
   console.error(`site_plan_check: ${failures.length} failure(s)`);

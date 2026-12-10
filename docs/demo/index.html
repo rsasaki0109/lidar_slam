@@ -774,6 +774,10 @@ function applyGraph(m) {
 }
 
 const $ = (id) => document.getElementById(id);
+// Short animations of the finishing tools: each is called every frame with the time until it
+// returns false.
+const tweens = new Set();
+const easeOut = (u) => 1 - (1 - Math.min(1, Math.max(0, u))) ** 3;
 
 // ------------------------------------------------------------------------- state and text ---
 let phase = 'idle';  // idle | inspecting | running | done
@@ -1266,13 +1270,21 @@ $('export-format').onchange = () => {
   updateLanes();
 };
 
-// Walls found by the last plan, drawn as white panels 3 m tall from the ground (map
-// frame), over the points (which would otherwise hide them: a wall's own points lie in it).
+// Walls found by the last plan, drawn as see-through white panels from the ground to their height
+// (map frame) with a white outline, over the points (which would otherwise hide them: a wall's own
+// points lie in it).
 const planGeometry = new THREE.BufferGeometry();
-const planWalls = new THREE.Mesh(planGeometry, new THREE.MeshBasicMaterial({
-  color: 0xffffff, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthTest: false, depthWrite: false,
+const planEdgeGeometry = new THREE.BufferGeometry();
+const planWalls = new THREE.Group();
+const planPanels = new THREE.Mesh(planGeometry, new THREE.MeshBasicMaterial({
+  color: 0xffffff, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthTest: false, depthWrite: false,
 }));
-planWalls.renderOrder = 2;
+const planEdges = new THREE.LineSegments(planEdgeGeometry, new THREE.LineBasicMaterial({
+  color: 0xffffff, transparent: true, opacity: 0.9, depthTest: false,
+}));
+planPanels.renderOrder = 2;
+planEdges.renderOrder = 2;
+planWalls.add(planPanels, planEdges);
 world.add(planWalls);
 // The finishing tools' worker (studio_worker.js), one request at a time.
 let studioWorker = null;
@@ -1297,21 +1309,50 @@ const computePlan = (points, trajectory) =>
 function clearPlan() {
   if (!planGeometry.getAttribute('position')) return;
   planGeometry.deleteAttribute('position');
+  planEdgeGeometry.deleteAttribute('position');
+  drawnSegments = null;
   $('plan-note').textContent = '';
 }
 // Draws the walls, given in the export frame (moved by `placed` when the map is georeferenced).
+// New walls rise from the ground, the longest first.
+let drawnSegments = null;
 function drawPlan(segments, placed) {
+  if (segments === drawnSegments && planGeometry.getAttribute('position')) return;
+  drawnSegments = segments;
   const c = placed ? Math.cos(placed.yaw) : 1, s = placed ? Math.sin(placed.yaw) : 0;
   const back = (x, y) => placed
     ? [c * (x - placed.tx) + s * (y - placed.ty), -s * (x - placed.tx) + c * (y - placed.ty)] : [x, y];
-  const vertices = new Float32Array(segments.length * 18);
+  // Two triangles and four edges per wall; the tops are set by `rise`.
+  const vertices = new Float32Array(segments.length * 18), edges = new Float32Array(segments.length * 24);
   segments.forEach((w, k) => {
-    const [x0, y0] = back(w.x0, w.y0), [x1, y1] = back(w.x1, w.y1);
-    const lo = w.z, hi = w.z + 3;
-    vertices.set([x0, y0, lo, x1, y1, lo, x1, y1, hi, x0, y0, lo, x1, y1, hi, x0, y0, hi], k * 18);
+    const [x0, y0] = back(w.x0, w.y0), [x1, y1] = back(w.x1, w.y1), lo = w.z;
+    vertices.set([x0, y0, lo, x1, y1, lo, x1, y1, lo, x0, y0, lo, x1, y1, lo, x0, y0, lo], k * 18);
+    edges.set([x0, y0, lo, x1, y1, lo, x0, y0, lo, x1, y1, lo, x0, y0, lo, x0, y0, lo, x1, y1, lo, x1, y1, lo], k * 24);
   });
-  planGeometry.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
-  planGeometry.computeBoundingSphere();
+  const attribute = new THREE.BufferAttribute(vertices, 3), edgeAttribute = new THREE.BufferAttribute(edges, 3);
+  planGeometry.setAttribute('position', attribute);
+  planEdgeGeometry.setAttribute('position', edgeAttribute);
+  const tops = [2, 4, 5], edgeTops = [2, 3, 5, 7];  // the vertices at the top (of 6, and of 8 per wall)
+  const height = (w) => w.height || 3;
+  for (const geometry of [planGeometry, planEdgeGeometry]) geometry.computeBoundingSphere();
+  // The walls rise from the ground, the longest first.
+  const start = performance.now(), n = segments.length;
+  const rise = (now) => {
+    if (planGeometry.getAttribute('position') !== attribute) return false;
+    let done = true;
+    segments.forEach((w, k) => {
+      const u = (now - start - 900 * k / Math.max(1, n)) / 800;
+      if (u < 1) done = false;
+      const z = w.z + height(w) * easeOut(u);
+      for (const v of tops) vertices[k * 18 + v * 3 + 2] = z;
+      for (const v of edgeTops) edges[k * 24 + v * 3 + 2] = z;
+    });
+    attribute.needsUpdate = true;
+    edgeAttribute.needsUpdate = true;
+    return !done;
+  };
+  rise(start);
+  tweens.add(rise);
 }
 
 // ----------------------------------------------------------------------------- lane editor ---
@@ -2193,8 +2234,38 @@ $('dynamic-delete').onclick = () => {
 // from the path); "Delete them" deletes them like a box deletion. Any edit drops the flags.
 let strayCount = 0;
 let strayGeneration = 0;  // a search started before an edit is dropped when it comes back
+// The stray points drawn again on top, larger, so that they show from afar; on deletion they fade.
+let strayCloud = null;
+function showStrayCloud() {
+  const xyz = new Float32Array(strayCount * 3);
+  for (let i = 0, k = 0; i < pointCount; i++) if (pointStray[i]) xyz.set(positions.subarray(i * 3, i * 3 + 3), 3 * k++);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(xyz, 3));
+  strayCloud = new THREE.Points(geometry, new THREE.PointsMaterial({
+    color: 0xfb923c, size: 5, sizeAttenuation: false, transparent: true, depthTest: false,
+  }));
+  strayCloud.renderOrder = 3;
+  world.add(strayCloud);
+}
+function dropStrayCloud(fade) {
+  const cloud = strayCloud;
+  strayCloud = null;
+  if (!cloud) return;
+  const remove = () => { world.remove(cloud); cloud.geometry.dispose(); cloud.material.dispose(); };
+  if (!fade) { remove(); return; }
+  const start = performance.now();
+  tweens.add((now) => {
+    const u = (now - start) / 700;
+    cloud.material.opacity = 1 - easeOut(u);
+    cloud.material.size = 5 + 7 * easeOut(u);
+    if (u < 1) return true;
+    remove();
+    return false;
+  });
+}
 function clearStray() {
   strayGeneration += 1;
+  dropStrayCloud(false);
   if (!strayCount) return;
   pointStray.fill(0);
   strayCount = 0;
@@ -2217,6 +2288,7 @@ $('stray-find').onclick = async () => {
     $('stray-delete').disabled = !strayCount;
     $('stray-note').textContent = t(strayCount ? 'stray_found' : 'stray_none', { n: formatCount(strayCount) });
     paintDynamic();
+    if (strayCount) showStrayCloud();
   } catch (e) {
     $('stray-note').textContent = e.message;
   } finally {
@@ -2232,6 +2304,7 @@ $('stray-delete').onclick = () => {
     type: 'voxels', voxel: loadedMap.voxel,
     keys: indices.map((i) => voxelKey(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2], 1 / loadedMap.voxel)),
   } : undefined;
+  dropStrayCloud(true);  // before the edit takes the points (and the flags) away: it fades out
   deleteIndices(Uint32Array.from(indices), op);
 };
 
@@ -2563,6 +2636,7 @@ renderer.setAnimationLoop(() => {
     container.dataset.points = String(pointCount);
     container.dataset.voxel = mapVoxel.toFixed(4);
   }
+  for (const tween of tweens) if (!tween(now)) tweens.delete(tween);
   renderer.render(scene, camera);
 });
 

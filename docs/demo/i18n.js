@@ -179,8 +179,8 @@ const UI = {
   plan_show: { en: 'Show the walls on the map', ja: '壁を地図に表示' },
   plan_running: { en: 'Finding walls…', ja: '壁を検出中…' },
   plan_note: {
-    en: '{walls} walls, {length} m in all (white panels on the map). Facades and room walls from 1.5 m to 3.5 m above the ground, at least 4 m long.',
-    ja: '壁 {walls} 本、合計 {length} m（地図に白い板で表示）。地面から 1.5〜3.5 m の高さにある、長さ 4 m 以上の外壁・室内の壁です。',
+    en: '{walls} walls, {length} m in all (white on the map, as high as their points go). Facades and room walls standing from 1.5 m to 3.5 m above the ground, at least 4 m long.',
+    ja: '壁 {walls} 本、合計 {length} m（地図に白で表示。高さは壁の点の高さまで）。地面から 1.5〜3.5 m の高さに立つ、長さ 4 m 以上の外壁・室内の壁です。',
   },
   autoware_note: {
     en: '{n} points in {tiles} tiles of 20 m (pointcloud_map/, metadata, map_projector_info.yaml, map.pcd)',
