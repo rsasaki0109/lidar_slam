@@ -18,6 +18,14 @@ its last 100 s). :func:`profile` then lowers each submap by a height offset that
 linear in submap order, with knots every PROFILE_SPACING submaps, fitted robustly to the height
 differences of the compared submaps. The corrected poses are written
 as ``store_submap_poses.npy``, which take precedence over the rigid transform (lidarslam.store).
+
+A short overlap does not fix a tilt: fitted on 20 submaps at the end of an Oxford Spires update,
+it turned the session by 3.25 degrees and put it 1.5 m off where it did not overlap. Below
+SHORT_OVERLAP compared submaps :func:`correct` therefore only shifts the session by minus their
+median height difference (from MIN_OFFSET compared submaps) and :func:`profile` fits nothing; on
+Oxford Spires chains the fit had not seen this lowered the vertical error of the three updates
+it applied to from 0.127 to 0.058 m (median) and raised none (roadmap, "Only a height offset when
+the overlap is short").
 """
 
 from __future__ import annotations
@@ -35,6 +43,8 @@ RADIUS_M = 1.5
 MIN_NEIGHBOURS = 3
 LEVEL_GAP_M = 2.0  # stored heights near a position further apart than this are separate levels
 MIN_COMPARED = 20
+SHORT_OVERLAP = 50  # below this many compared submaps: a height offset only, no tilt or profile
+MIN_OFFSET = 10  # compared submaps a height offset needs
 TILT_STEP_DEG = 0.25
 MAX_TILT_DEG = 4.0
 MIN_KEPT = 0.8  # a tilt must keep this share of the compared submaps
@@ -155,13 +165,34 @@ def fit_tilt(reference: np.ndarray, update: np.ndarray) -> dict[str, Any] | None
             'correction': correction}
 
 
+def fit_correction(reference: np.ndarray, update: np.ndarray) -> dict[str, Any] | None:
+    """:func:`fit_tilt` when at least SHORT_OVERLAP update positions are compared; with
+    MIN_OFFSET to SHORT_OVERLAP - 1, only a height offset (minus their median height difference;
+    ``offset_only``); with fewer, None."""
+    update = np.asarray(update, dtype=float).reshape(-1, 3)
+    index = HeightReference(reference)
+    before = index.differences(update)
+    if len(before) >= SHORT_OVERLAP:
+        return fit_tilt(reference, update)
+    if len(before) < MIN_OFFSET:
+        return None
+    offset = float(np.median(before))
+    correction = tilt_matrix(0.0, 0.0, offset, update[0])
+    after = index.differences(update @ correction[:3, :3].T + correction[:3, 3])
+    return {'roll_deg': 0.0, 'pitch_deg': 0.0, 'offset_m': round(offset, 3), 'offset_only': True,
+            'compared_submaps': int(len(before)),
+            'p95_abs_dz_before_m': round(float(np.percentile(np.abs(before), 95)), 3),
+            'p95_abs_dz_after_m': round(float(np.percentile(np.abs(after), 95)), 3),
+            'correction': correction}
+
+
 def correct(aligned, directory: str | Path, transform) -> dict[str, Any]:
-    """Fits :func:`fit_tilt` for the written session in ``directory`` (store transform
+    """Fits :func:`fit_correction` for the written session in ``directory`` (store transform
     ``transform``) against the aligned stored sessions. ``store_from_session`` is the corrected
     transform (``transform`` when too few submaps overlap: ``corrected`` is then False)."""
     directories = [path for path, _ in aligned] + [str(directory)]
     positions = submap_positions(directories, [t for _, t in aligned] + [transform])
-    fit = fit_tilt(np.concatenate(positions[:-1]), positions[-1])
+    fit = fit_correction(np.concatenate(positions[:-1]), positions[-1])
     transform = np.asarray(transform, dtype=float)
     if fit is None:
         return {'corrected': False, 'store_from_session': transform.tolist()}
@@ -213,11 +244,13 @@ def fit_profile(reference: np.ndarray, update: np.ndarray) -> dict[str, Any] | N
 def profile(aligned, directory: str | Path, transform) -> dict[str, Any]:
     """Fits :func:`fit_profile` for the written session in ``directory`` (store transform
     ``transform``) against the aligned stored sessions and writes the lowered submap poses to
-    ``store_submap_poses.npy`` there. ``corrected`` is False (nothing written) when the fit
-    returns None."""
+    ``store_submap_poses.npy`` there. ``corrected`` is False (nothing written) when fewer than
+    SHORT_OVERLAP submaps are compared or the fit returns None."""
     directories = [path for path, _ in aligned] + [str(directory)]
     poses = submap_poses(directories, [t for _, t in aligned] + [transform])
     reference = np.concatenate([p[:, :3, 3] for p in poses[:-1]])
+    if len(height_differences(reference, poses[-1][:, :3, 3])) < SHORT_OVERLAP:
+        return {'corrected': False, 'short_overlap': True}
     fit = fit_profile(reference, poses[-1][:, :3, 3])
     if fit is None:
         return {'corrected': False}
