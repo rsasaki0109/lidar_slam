@@ -113,6 +113,18 @@ the box. It is a port of the visibility check in
 MIT): `docs/demo/dynamic_points.js`, checked by
 `node web/dynamic_points_check.mjs`.
 
+**Find stray points** (same tab, with a strength: light, normal or strong)
+paints orange the points that are not part of anything: lone returns in the
+air, reflections, a smear of rain or dust. Points closer than a link (1 m, or
+0.7 m at strong; 2% of the distance from the driven path where that is more,
+as what was far from the sensor is sparser) are joined, and a group of fewer
+than 5, 10 or 20 points is stray. Sparse points far from the path, such as a
+distant facade seen in a few scan lines, can count too, so look before
+**Delete them**, which deletes them like a box (undo puts them back). On an
+opened map shown thinned, each deleted point takes its voxel of the file with
+it when the map is saved. The logic is in `docs/demo/noise_filter.js` (in a
+worker), checked by `node web/noise_filter_check.mjs`.
+
 The **Autoware map** is a zip with the layout `graph_based_slam` writes on
 `/map_save`: `pointcloud_map/` split into 20 m tiles named by their lower-left
 corner (`<x>_<y>.pcd`), `pointcloud_map/pointcloud_map_metadata.yaml`,

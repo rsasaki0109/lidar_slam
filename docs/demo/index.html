@@ -369,6 +369,14 @@
             <label class="switch"><input type="checkbox" id="dynamic-show"> <span data-i18n="dynamic_show">Show them in red</span></label></div>
           <div id="dynamic-note" class="muted geo-note"></div>
         </div>
+        <div class="row" style="align-items:flex-end">
+          <label class="field" style="flex:0 1 110px;min-width:100px"><span data-i18n="stray_level">Strength</span><select id="stray-level">
+            <option value="light" data-i18n="stray_light">Light</option><option value="normal" data-i18n="stray_normal" selected>Normal</option>
+            <option value="strong" data-i18n="stray_strong">Strong</option></select></label>
+          <button id="stray-find" data-i18n="stray_find">Find stray points</button>
+          <button id="stray-delete" data-i18n="stray_delete" disabled>Delete them</button>
+        </div>
+        <div id="stray-note" class="muted geo-note"></div>
       </div>
       <div class="tab-panel" role="tabpanel" data-panel="measure" hidden>
         <div class="row"><button id="measure-mode" data-i18n="measure">Measure</button>
@@ -467,7 +475,7 @@ import { tilesForBounds } from './osm_tiles.js';
 import { isMapUpload, openMapFiles } from './map_import.js';
 import { LOD_IDLE_MS, PointLod } from './lod.js';
 import { buildReportHtml, reportContent } from './report.js';
-import { COMPACT_TO, GROW, LiveThinner, VoxelSet, thinRange, thinToFit } from './voxel_thin.js';
+import { COMPACT_TO, GROW, LiveThinner, VoxelSet, thinRange, thinToFit, voxelKey } from './voxel_thin.js';
 import { reportPdf } from './report_pdf.js';
 import {
   applyEdits, complementIndices, measure, pickPoint, remapOffsets, removeIndices, restoreIndices, selectInRect, selectOutsideHeight,
@@ -514,6 +522,7 @@ const positions = new Float32Array(MAX_POINTS * 3);
 const colors = new Float32Array(MAX_POINTS * 3);
 // 1: the point belongs to something that moved while it was mapped (dynamic_points.js).
 const pointDynamic = new Uint8Array(MAX_POINTS);
+const pointStray = new Uint8Array(MAX_POINTS);  // found by "Find stray points" (noise_filter.js)
 const cloudGeometry = new THREE.BufferGeometry();
 cloudGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
 cloudGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3).setUsage(THREE.DynamicDrawUsage));
@@ -1265,18 +1274,25 @@ const planWalls = new THREE.Mesh(planGeometry, new THREE.MeshBasicMaterial({
 }));
 planWalls.renderOrder = 2;
 world.add(planWalls);
-let planWorker = null;
+// The finishing tools' worker (studio_worker.js), one request at a time.
+let studioWorker = null;
+let studioQueue = Promise.resolve();
+function runTool(message, transfer = []) {
+  const run = () => new Promise((resolve, reject) => {
+    if (!studioWorker) studioWorker = new Worker('studio_worker.js', { type: 'module' });
+    studioWorker.onmessage = ({ data }) => (data.error ? reject(new Error(data.error)) : resolve(data));
+    studioWorker.onerror = (e) => reject(new Error(e.message));
+    studioWorker.postMessage(message, transfer);
+  });
+  const result = studioQueue.then(run, run);
+  studioQueue = result.catch(() => {});
+  return result;
+}
 // The last plan and the map state it was made from (points, edits, georeferencing).
 let planCache = null;
-// The plan of `points` (export frame) with `trajectory` ([x, y, ...]): {segments, svg, dxf}.
-function computePlan(points, trajectory) {
-  if (!planWorker) planWorker = new Worker('site_plan_worker.js', { type: 'module' });
-  return new Promise((resolve, reject) => {
-    planWorker.onmessage = ({ data }) => (data.error ? reject(new Error(data.error)) : resolve(data));
-    planWorker.onerror = (e) => reject(new Error(e.message));
-    planWorker.postMessage({ points, trajectory, title: 'lidarslam wall plan' }, [points.buffer]);
-  });
-}
+// The plan of `points` (export frame, handed over) with `trajectory` ([x, y, ...]): {segments, svg, dxf}.
+const computePlan = (points, trajectory) =>
+  runTool({ tool: 'plan', points, trajectory, title: 'lidarslam wall plan' }, [points.buffer]);
 // Takes the walls off the map (the map they were found in changed).
 function clearPlan() {
   if (!planGeometry.getAttribute('position')) return;
@@ -1844,6 +1860,7 @@ $('quality-yaml').onclick = (e) => {
 const editArrays = [
   { array: rawPositions, width: 3 }, { array: positions, width: 3 },
   { array: colors, width: 3 }, { array: pointSubmap, width: 1 }, { array: pointDynamic, width: 1 },
+  { array: pointStray, width: 1 },
 ];
 const editHistory = [];
 let removedTotal = 0;
@@ -1882,6 +1899,7 @@ function afterEdit() {
   cloudGeometry.setDrawRange(0, pointCount);
   $('edit-undo').disabled = !editHistory.length;
   renderStats();
+  clearStray();
   renderDynamic();
 }
 function deleteInBox(x0, y0, x1, y1) {
@@ -2151,11 +2169,13 @@ function renderDynamic() {
   $('dynamic-note').textContent = t(n ? 'dynamic_found' : 'dynamic_none', { n: formatCount(n) });
   paintDynamic();
 }
-// Red for the flagged points while "Show them in red" is on, else the height colours.
+// Red for the moving objects while "Show them in red" is on, orange for stray points found, else
+// the height colours.
 function paintDynamic() {
   const red = $('dynamic-show').checked;
   for (let i = 0; i < pointCount; i++) {
     if (pointDynamic[i] && red) { colors[i * 3] = 1; colors[i * 3 + 1] = 0.2; colors[i * 3 + 2] = 0.2; }
+    else if (pointStray[i]) { colors[i * 3] = 1; colors[i * 3 + 1] = 0.6; colors[i * 3 + 2] = 0.1; }
     else heightColor(rawPositions[i * 3 + 2], colors, i * 3);
   }
   markDirty(0, pointCount);
@@ -2165,6 +2185,54 @@ $('dynamic-delete').onclick = () => {
   const indices = [];
   for (let i = 0; i < pointCount; i++) if (pointDynamic[i]) indices.push(i);
   if (indices.length) deleteIndices(Uint32Array.from(indices));
+};
+
+// -------------------------------------------------------------------------- stray points ---
+// "Find stray points" flags (orange) the points that are not part of anything (noise_filter.js,
+// in the studio worker: groups of a few points, joined within a link that grows with the distance
+// from the path); "Delete them" deletes them like a box deletion. Any edit drops the flags.
+let strayCount = 0;
+let strayGeneration = 0;  // a search started before an edit is dropped when it comes back
+function clearStray() {
+  strayGeneration += 1;
+  if (!strayCount) return;
+  pointStray.fill(0);
+  strayCount = 0;
+  $('stray-delete').disabled = true;
+  $('stray-note').textContent = '';
+  paintDynamic();
+}
+$('stray-find').onclick = async () => {
+  clearStray();
+  const generation = strayGeneration;
+  $('stray-find').disabled = true;
+  $('stray-note').textContent = t('stray_running');
+  try {
+    const trajectory = poseCount ? Float64Array.from(trackPath(null).flat()) : null;
+    const points = positions.slice(0, pointCount * 3);
+    const { flags } = await runTool({ tool: 'stray', points, trajectory, level: $('stray-level').value }, [points.buffer]);
+    if (generation !== strayGeneration || flags.length !== pointCount) return;
+    pointStray.set(flags);
+    strayCount = flags.reduce((n, f) => n + f, 0);
+    $('stray-delete').disabled = !strayCount;
+    $('stray-note').textContent = t(strayCount ? 'stray_found' : 'stray_none', { n: formatCount(strayCount) });
+    paintDynamic();
+  } catch (e) {
+    $('stray-note').textContent = e.message;
+  } finally {
+    $('stray-find').disabled = false;
+  }
+};
+$('stray-delete').onclick = () => {
+  const indices = [];
+  for (let i = 0; i < pointCount; i++) if (pointStray[i]) indices.push(i);
+  if (!indices.length) return;
+  // An opened map thinned to fit: each point stands for its voxel of the file.
+  const op = fullMap && loadedMap && loadedMap.voxel ? {
+    type: 'voxels', voxel: loadedMap.voxel,
+    keys: indices.map((i) => voxelKey(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2], 1 / loadedMap.voxel)),
+  } : undefined;
+  deleteIndices(Uint32Array.from(indices), op);
 };
 
 // ------------------------------------------------------------------------ opening a saved map ---

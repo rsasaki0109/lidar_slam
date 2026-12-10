@@ -4,6 +4,7 @@
 // drawn, odometry-frame positions, colours, submap ids), and the download saves the points as
 // drawn, so deleting from those arrays removes the points from the saved map too.
 // No three.js here, so web/map_edit_check.mjs runs it in Node.
+import { voxelKey } from './voxel_thin.js';
 
 // Indices (ascending) of the points whose projection falls inside `rect`.
 // positions: x y z per point; m: the 4x4 world -> clip matrix, column-major (three.js
@@ -155,11 +156,20 @@ export function measure(points) {
 // The page's deletions replayed on another copy of the map: an opened map larger than the page holds
 // is shown and edited thinned, and its edits are applied to every point of the file when it is
 // saved. ops, in order: { type: 'rect', m, rect, keep } (a box as selectInRect takes it; keep deletes
-// everything outside it instead) or { type: 'height', lo, hi } (deletes below lo and above hi).
+// everything outside it instead), { type: 'height', lo, hi } (deletes below lo and above hi) or
+// { type: 'voxels', voxel, keys } (deletes the points in the voxels of size `voxel` whose voxelKey is
+// in `keys`: points the page picked, such as stray points, each standing for its voxel of the file).
 // Returns the points left (Float32Array, x y z).
 export function applyEdits(positions, count, ops) {
   const alive = new Uint8Array(count).fill(1);
   for (const op of ops) {
+    if (op.type === 'voxels') {
+      const keys = new Set(op.keys), inv = 1 / op.voxel;
+      for (let i = 0; i < count; i++) {
+        if (alive[i] && keys.has(voxelKey(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2], inv))) alive[i] = 0;
+      }
+      continue;
+    }
     if (op.type === 'height') {
       for (let i = 0; i < count; i++) {
         const z = positions[i * 3 + 2];

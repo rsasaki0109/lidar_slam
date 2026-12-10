@@ -257,6 +257,18 @@ const UI = {
   },
   lanelet_kept_note: { en: '+ lanelet2_map.osm (kept from the opened map)', ja: '＋ lanelet2_map.osm（開いた地図のものをそのまま）' },
   edit_box: { en: 'Delete points in a box', ja: '囲んだ点を削除' },
+  stray_level: { en: 'Strength', ja: '強さ' },
+  stray_light: { en: 'Light', ja: '弱' },
+  stray_normal: { en: 'Normal', ja: '標準' },
+  stray_strong: { en: 'Strong', ja: '強' },
+  stray_find: { en: 'Find stray points', ja: 'ノイズを探す' },
+  stray_delete: { en: 'Delete them', ja: 'まとめて削除' },
+  stray_running: { en: 'Looking for stray points…', ja: 'ノイズを探しています…' },
+  stray_found: {
+    en: '{n} stray points (orange): lone points and small clumps that are not part of anything, such as returns in the air or reflections. Sparse points far from the path can count too; look before deleting.',
+    ja: 'ノイズ {n} 点（オレンジ）：空中の点や反射のゴーストなど、何にもつながっていない点や小さな塊です。経路から遠いまばらな点も含まれることがあるので、確認してから削除してください。',
+  },
+  stray_none: { en: 'No stray points at this strength.', ja: 'この強さではノイズは見つかりませんでした。' },
   edit_box_on: { en: 'Done deleting', ja: '削除を終える' },
   edit_undo: { en: 'Undo', ja: '元に戻す' },
   edit_hint: {
