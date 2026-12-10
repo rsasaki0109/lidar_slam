@@ -55,7 +55,11 @@ VLS-128, told apart by the packets, decoded as `velodyne_pointcloud` does).
    the sensor moved (a long corridor, tunnel or open area: the map is shortened
    there), and scans the odometry skipped. It also says how much drift the loop
    closures corrected.
-3. **Save the map.** When the run ends, download the map as **PCD**, **PLY**,
+3. **Finish the map.** When the run ends (or a saved map is opened), this step
+   has four tabs, one for each kind of work after mapping: **Clean up**
+   (deleting points), **Measure** (distances, areas and the map quality
+   check), **Drawings** (the wall plan) and **Save** (the files and the
+   report), open first. In **Save**, download the map as **PCD**, **PLY**,
    **LAS 1.2** or an **Autoware map** (optionally voxel-filtered, 0.2 m by
    default), or the trajectory as **TUM** text. The map is the points the page
    keeps, in the optimized frame: one point per 5 cm cube among the scans of
@@ -71,8 +75,7 @@ VLS-128, told apart by the packets, decoded as `velodyne_pointcloud` does).
    another site (openstreetmap.org), and the bag itself never leaves the
    device.
 
-**Clean up the map** (above the save buttons, once the run has ended or a saved
-map is open) deletes points before saving: press **Delete points in a box**,
+The **Clean up** tab deletes points before saving: press **Delete points in a box**,
 then drag a box on the map. Every point whose place on the screen falls in the
 box is deleted, however far back it lies, so orbit first to see what should go
 (a parked car, people, noise above the roof) from a side where nothing else is
@@ -181,12 +184,13 @@ lane along its trajectory.
 
 ## A plan of the walls
 
-The **Wall plan** formats save a 2-D plan of the map's walls: building facades
-outdoors, room walls indoors. **SVG** is a drawing to look at or print: the
+**Drawings** saves a 2-D plan of the map's walls: building facades
+outdoors, room walls indoors. **Save as SVG** gives a drawing to look at or print: the
 walls in black over the map seen from above, the driven path, the length of
-each wall of 8 m or more and a scale bar. **DXF (CAD)** holds the same walls
+each wall of 8 m or more and a scale bar. **Save as DXF** holds the same walls
 as lines (layer `WALLS`, metres) to trace over in a CAD program. The walls also
-show on the map as white panels.
+show on the map as white panels (**Show the walls on the map**) until the map
+is edited.
 
 It is a sketch, not a survey. A wall is whatever stands from 1.5 m to 3.5 m
 above the local ground and lines up over at least 4 m, so parked cars and

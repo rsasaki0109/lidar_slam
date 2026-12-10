@@ -155,10 +155,12 @@
   .report-head .badge { margin-left: auto; }
   .report li.issue { cursor: pointer; }
   .report li.issue:hover { color: #fff; }
-  .edit { border: 1px solid var(--line, rgba(255,255,255,0.08)); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
   .edit-head { font-weight: 600; font-size: 12.5px; margin-bottom: 2px; }
+  .studio-tabs { display: flex; width: 100%; box-sizing: border-box; margin: 0 0 12px; }
+  .studio-tabs button { flex: 1 1 0; padding: 6px 4px; }
+  .tab-panel .quality { margin-top: 12px; }
   #edit-box.on, #edit-keep.on { border-color: #f87171; color: #fecaca; background: rgba(248, 113, 113, 0.12); }
-  .edit input[type=number] { width: 100%; box-sizing: border-box; background: var(--surface-2); color: inherit; font: inherit;
+  .tab-panel input[type=number] { width: 100%; box-sizing: border-box; background: var(--surface-2); color: inherit; font: inherit;
     border: 1px solid var(--line-2); border-radius: 8px; padding: 4px 6px; }
   #measure-mode.on { border-color: #f472b6; color: #fbcfe8; background: rgba(244, 114, 182, 0.12); }
   #select-rect { position: fixed; z-index: 4; pointer-events: none; border: 1.5px dashed #f87171; background: rgba(248, 113, 113, 0.12); border-radius: 2px; }
@@ -341,9 +343,14 @@
     </section>
 
     <section class="step" id="export" hidden>
-      <div class="step-head"><span class="step-num" id="step-save-num">3</span><span class="step-title" data-i18n="save_map">Save the map</span></div>
-      <div class="edit" id="edit-panel">
-        <div class="edit-head" data-i18n="edit_title">Clean up the map</div>
+      <div class="step-head"><span class="step-num" id="step-save-num">3</span><span class="step-title" data-i18n="save_map">Finish the map</span></div>
+      <div class="seg studio-tabs" role="tablist" id="studio-tabs">
+        <button role="tab" data-tab="clean" data-i18n="tab_clean">Clean up</button>
+        <button role="tab" data-tab="measure" data-i18n="tab_measure">Measure</button>
+        <button role="tab" data-tab="draw" data-i18n="tab_draw">Drawings</button>
+        <button role="tab" data-tab="save" data-i18n="tab_save" aria-selected="true">Save</button>
+      </div>
+      <div class="tab-panel" role="tabpanel" data-panel="clean" hidden>
         <div class="muted geo-note" id="edit-hint" data-i18n="edit_hint">Drag a box on the map: every point inside it is deleted.</div>
         <div class="row"><button id="edit-box" data-i18n="edit_box">Delete points in a box</button>
           <button id="edit-keep" data-i18n="edit_keep">Keep only a box</button>
@@ -357,65 +364,77 @@
           <button id="height-cut" data-i18n="height_cut">Delete above and below</button>
         </div>
         <div id="edit-note" class="muted geo-note"></div>
-        <div class="row"><button id="measure-mode" data-i18n="measure">Measure</button>
-          <button id="measure-back" data-i18n="measure_back" disabled>Remove the last point</button>
-          <button id="measure-clear" data-i18n="measure_clear" disabled>Clear</button></div>
-        <div id="measure-note" class="muted geo-note"></div>
         <div id="dynamic-row" hidden>
           <div class="row"><button id="dynamic-delete" data-i18n="dynamic_delete">Delete moving objects</button>
             <label class="switch"><input type="checkbox" id="dynamic-show"> <span data-i18n="dynamic_show">Show them in red</span></label></div>
           <div id="dynamic-note" class="muted geo-note"></div>
         </div>
       </div>
-      <div class="row">
-        <label class="field"><span data-i18n="format">Format</span><select id="export-format"></select></label>
-        <label class="field" style="flex:0 1 120px;min-width:110px"><span data-i18n="voxel">Voxel filter</span><select id="export-voxel">
-          <option value="0" data-i18n="voxel_none">None</option><option value="0.1">0.1 m</option>
-          <option value="0.2" selected>0.2 m</option><option value="0.5">0.5 m</option></select></label>
-      </div>
-      <div id="lane-panel" class="lanes" hidden>
-        <div class="lanes-head" data-i18n="lanes_title">Lanes for Autoware (lanelet2_map.osm)</div>
-        <div id="lane-kept" class="muted geo-note" hidden>
-          <span data-i18n="lanes_kept">The opened map's own lanelet2 map is kept.</span>
-          <label class="switch"><input type="checkbox" id="lane-replace"> <span data-i18n="lanes_replace">Replace it with a lane along the trajectory</span></label>
-        </div>
-        <div id="lane-controls">
-          <div class="row">
-            <label class="field"><span data-i18n="lane_width">Lane width (m)</span><input type="number" id="lane-width" min="2" max="6" step="0.1" value="3.5"></label>
-            <label class="field"><span data-i18n="lane_speed">Speed limit (km/h)</span><input type="number" id="lane-speed" min="1" max="120" step="1" value="10"></label>
-            <label class="field"><span data-i18n="lane_segment">Lanelet length (m)</span><input type="number" id="lane-segment" min="5" max="200" step="5" value="25"></label>
+      <div class="tab-panel" role="tabpanel" data-panel="measure" hidden>
+        <div class="row"><button id="measure-mode" data-i18n="measure">Measure</button>
+          <button id="measure-back" data-i18n="measure_back" disabled>Remove the last point</button>
+          <button id="measure-clear" data-i18n="measure_clear" disabled>Clear</button></div>
+        <div id="measure-note" class="muted geo-note"></div>
+        <div class="quality">
+          <div class="row" style="align-items:center"><button id="quality-run" data-i18n="quality_run">Check map quality</button>
+            <span id="quality-badge" class="badge" hidden></span></div>
+          <div id="quality-summary" hidden>
+            <ul id="quality-lines" class="doctor"></ul>
+            <label class="switch"><input type="checkbox" id="quality-color"> <span data-i18n="quality_color">Colour the map by sharpness</span></label>
+            <div id="quality-legend" class="quality-legend" hidden>
+              <span><i style="background:#34d399"></i><span data-i18n="quality_sharp">sharp</span></span>
+              <span><i style="background:#fde047"></i>4 cm</span><span><i style="background:#fb923c"></i>8.5 cm</span>
+              <span><i style="background:#ef4444"></i><span data-i18n="quality_blurred">blurred</span></span>
+              <span><i style="background:#475569"></i><span data-i18n="quality_not_flat">not flat</span></span>
+            </div>
+            <a href="#" id="quality-yaml" class="quality-yaml">map_quality_report.yaml</a>
           </div>
-          <div class="row">
-            <label class="field"><span data-i18n="lane_from">Start along the path</span><input type="range" id="lane-from" min="0" max="100" value="0"></label>
-            <label class="field"><span data-i18n="lane_to">End along the path</span><input type="range" id="lane-to" min="0" max="100" value="100"></label>
-          </div>
-          <div id="lane-summary" class="muted geo-note"></div>
         </div>
-        <label class="switch"><input type="checkbox" id="lane-show" checked> <span data-i18n="lanes_show">Show the lanes on the map</span></label>
       </div>
-      <div id="export-geo" class="muted geo-note" hidden></div>
-      <div id="osm-row" hidden>
-        <label class="switch"><input type="checkbox" id="osm-show"> <span data-i18n="osm_show">Show on OpenStreetMap</span></label>
-        <div class="muted geo-note" data-i18n="osm_note">Loads map tiles of this area from openstreetmap.org.</div>
+      <div class="tab-panel" role="tabpanel" data-panel="draw" hidden>
+        <div class="edit-head" data-i18n="plan_title">Wall plan</div>
+        <div class="muted geo-note" data-i18n="plan_hint">A 2-D plan of the facades and room walls.</div>
+        <div class="row"><button id="plan-svg" data-i18n="plan_save_svg">Save as SVG</button>
+          <button id="plan-dxf" data-i18n="plan_save_dxf">Save as DXF (CAD)</button></div>
+        <label class="switch"><input type="checkbox" id="plan-show" checked> <span data-i18n="plan_show">Show the walls on the map</span></label>
+        <div id="plan-note" class="muted geo-note"></div>
       </div>
-      <div class="row"><button id="export-save" class="primary wide" data-i18n="download">Download</button></div>
-      <div id="export-note" class="muted" style="font-size:12px"></div>
-      <div class="row" style="margin-top:8px"><button id="report-save" class="wide" data-i18n="rep_save">Save a report to share (HTML)</button></div>
-      <div class="row" style="margin-top:6px"><button id="report-pdf" class="wide" data-i18n="rep_save_pdf">Save the report as PDF (opens on any phone)</button></div>
-      <div class="quality">
-        <div class="row" style="align-items:center"><button id="quality-run" data-i18n="quality_run">Check map quality</button>
-          <span id="quality-badge" class="badge" hidden></span></div>
-        <div id="quality-summary" hidden>
-          <ul id="quality-lines" class="doctor"></ul>
-          <label class="switch"><input type="checkbox" id="quality-color"> <span data-i18n="quality_color">Colour the map by sharpness</span></label>
-          <div id="quality-legend" class="quality-legend" hidden>
-            <span><i style="background:#34d399"></i><span data-i18n="quality_sharp">sharp</span></span>
-            <span><i style="background:#fde047"></i>4 cm</span><span><i style="background:#fb923c"></i>8.5 cm</span>
-            <span><i style="background:#ef4444"></i><span data-i18n="quality_blurred">blurred</span></span>
-            <span><i style="background:#475569"></i><span data-i18n="quality_not_flat">not flat</span></span>
-          </div>
-          <a href="#" id="quality-yaml" class="quality-yaml">map_quality_report.yaml</a>
+      <div class="tab-panel" role="tabpanel" data-panel="save">
+        <div class="row">
+          <label class="field"><span data-i18n="format">Format</span><select id="export-format"></select></label>
+          <label class="field" style="flex:0 1 120px;min-width:110px"><span data-i18n="voxel">Voxel filter</span><select id="export-voxel">
+            <option value="0" data-i18n="voxel_none">None</option><option value="0.1">0.1 m</option>
+            <option value="0.2" selected>0.2 m</option><option value="0.5">0.5 m</option></select></label>
         </div>
+        <div id="lane-panel" class="lanes" hidden>
+          <div class="lanes-head" data-i18n="lanes_title">Lanes for Autoware (lanelet2_map.osm)</div>
+          <div id="lane-kept" class="muted geo-note" hidden>
+            <span data-i18n="lanes_kept">The opened map's own lanelet2 map is kept.</span>
+            <label class="switch"><input type="checkbox" id="lane-replace"> <span data-i18n="lanes_replace">Replace it with a lane along the trajectory</span></label>
+          </div>
+          <div id="lane-controls">
+            <div class="row">
+              <label class="field"><span data-i18n="lane_width">Lane width (m)</span><input type="number" id="lane-width" min="2" max="6" step="0.1" value="3.5"></label>
+              <label class="field"><span data-i18n="lane_speed">Speed limit (km/h)</span><input type="number" id="lane-speed" min="1" max="120" step="1" value="10"></label>
+              <label class="field"><span data-i18n="lane_segment">Lanelet length (m)</span><input type="number" id="lane-segment" min="5" max="200" step="5" value="25"></label>
+            </div>
+            <div class="row">
+              <label class="field"><span data-i18n="lane_from">Start along the path</span><input type="range" id="lane-from" min="0" max="100" value="0"></label>
+              <label class="field"><span data-i18n="lane_to">End along the path</span><input type="range" id="lane-to" min="0" max="100" value="100"></label>
+            </div>
+            <div id="lane-summary" class="muted geo-note"></div>
+          </div>
+          <label class="switch"><input type="checkbox" id="lane-show" checked> <span data-i18n="lanes_show">Show the lanes on the map</span></label>
+        </div>
+        <div id="export-geo" class="muted geo-note" hidden></div>
+        <div id="osm-row" hidden>
+          <label class="switch"><input type="checkbox" id="osm-show"> <span data-i18n="osm_show">Show on OpenStreetMap</span></label>
+          <div class="muted geo-note" data-i18n="osm_note">Loads map tiles of this area from openstreetmap.org.</div>
+        </div>
+        <div class="row"><button id="export-save" class="primary wide" data-i18n="download">Download</button></div>
+        <div id="export-note" class="muted" style="font-size:12px"></div>
+        <div class="row" style="margin-top:8px"><button id="report-save" class="wide" data-i18n="rep_save">Save a report to share (HTML)</button></div>
+        <div class="row" style="margin-top:6px"><button id="report-pdf" class="wide" data-i18n="rep_save_pdf">Save the report as PDF (opens on any phone)</button></div>
       </div>
     </section>
   </div>
@@ -1228,20 +1247,13 @@ $('start').onclick = () => {
 };
 
 // ----------------------------------------------------------------------------- map export ---
-// The wall plan (site_plan.js, in a worker): an SVG to look at, a DXF for CAD.
-const PLAN_FORMATS = {
-  plan_svg: { extension: 'svg', mime: 'image/svg+xml', plan: true },
-  plan_dxf: { extension: 'dxf', mime: 'application/dxf', plan: true },
-};
-const exportFormat = (key) => FORMATS[key] || PLAN_FORMATS[key];
-for (const key of [...Object.keys(FORMATS), ...Object.keys(PLAN_FORMATS)]) {
+for (const key of Object.keys(FORMATS)) {
   const option = new Option(t(`fmt_${key}`), key);
   option.dataset.i18n = `fmt_${key}`;
   $('export-format').add(option);
 }
 $('export-format').onchange = () => {
-  const format = exportFormat($('export-format').value);
-  $('export-voxel').disabled = !!format.trajectory || !!format.plan;
+  $('export-voxel').disabled = !!FORMATS[$('export-format').value].trajectory;
   updateLanes();
 };
 
@@ -1264,6 +1276,12 @@ function computePlan(points, trajectory) {
     planWorker.onerror = (e) => reject(new Error(e.message));
     planWorker.postMessage({ points, trajectory, title: 'lidarslam wall plan' }, [points.buffer]);
   });
+}
+// Takes the walls off the map (the map they were found in changed).
+function clearPlan() {
+  if (!planGeometry.getAttribute('position')) return;
+  planGeometry.deleteAttribute('position');
+  $('plan-note').textContent = '';
 }
 // Draws the walls, given in the export frame (moved by `placed` when the map is georeferenced).
 function drawPlan(segments, placed) {
@@ -1570,10 +1588,11 @@ window.addEventListener('keydown', (e) => {
     renderLoops();
   }
 });
-// The map changed (a deletion, an undo, a loop edit): a quality check of the old map goes, and
-// one still running is dropped when it comes back (editGeneration).
+// The map changed (a deletion, an undo, a loop edit): a quality check and the walls of the old map
+// go, and a check still running is dropped when it comes back (editGeneration).
 function clearQuality() {
   editGeneration += 1;
+  clearPlan();
   if (!qualityReport && !qualityCloud) return;
   qualityReport = null;
   qualityYaml = '';
@@ -2310,40 +2329,13 @@ function trackPath(g) {
   for (let i = 0; i < poseCount; i++) out.push([p[i * 3], p[i * 3 + 1], p[i * 3 + 2]]);
   return out;
 }
-$('export-save').onclick = async () => {
+$('export-save').onclick = () => {
   const key = $('export-format').value;
-  const format = exportFormat(key);
+  const format = FORMATS[key];
   const geo = georef();
   const placed = geo && geo.valid ? geo : null;
   let bytes;
-  if (format.plan) {
-    const state = JSON.stringify([mapRevision, pointCount, fullMap ? fullMap.count : 0, editHistory.length,
-      placed ? [placed.yaw, placed.tx, placed.ty] : null]);
-    $('export-save').disabled = true;
-    $('export-note').textContent = t('plan_running');
-    try {
-      if (!planCache || planCache.state !== state) {
-        const drawn = fullMap ? applyEdits(fullMap.points, fullMap.count, editHistory.map((s) => s.op))
-          : positions.subarray(0, pointCount * 3);
-        // A copy, handed over to the worker.
-        const points = placed ? transformPoints(drawn, placed) : drawn.slice();
-        const trajectory = Float64Array.from(trackPath(placed).flatMap((p) => [p[0], p[1]]));
-        planCache = { state, plan: await computePlan(points, trajectory) };
-      }
-      const plan = planCache.plan;
-      drawPlan(plan.segments, placed);
-      const total = plan.segments.reduce((sum, w) => sum + w.length, 0);
-      $('export-note').textContent = t('plan_note', {
-        walls: plan.segments.length, length: Math.round(total).toLocaleString(language() === 'ja' ? 'ja-JP' : 'en-US'),
-      });
-      bytes = key === 'plan_svg' ? plan.svg : plan.dxf;
-    } catch (e) {
-      $('export-note').textContent = e.message;
-      return;
-    } finally {
-      $('export-save').disabled = false;
-    }
-  } else if (format.trajectory) {
+  if (format.trajectory) {
     // The trajectory as drawn: every odometry pose moved by its submap's correction.
     const poses = new Float64Array(poseCount * 7);
     for (let i = 0; i < poseCount; i++) {
@@ -2393,7 +2385,7 @@ $('export-save').onclick = async () => {
   const url = URL.createObjectURL(new Blob([bytes], { type: format.mime }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = `lidarslam_${format.trajectory ? 'trajectory' : format.plan ? 'wall_plan' : key === 'autoware' ? 'autoware_map' : 'map'}.${format.extension}`;
+  a.download = `lidarslam_${format.trajectory ? 'trajectory' : key === 'autoware' ? 'autoware_map' : 'map'}.${format.extension}`;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -2405,6 +2397,52 @@ $('pause').onclick = () => {
   worker.postMessage({ type: 'pause', paused });
 };
 $('speed').onchange = () => worker.postMessage({ type: 'speed', speed: Number($('speed').value) });
+
+// ----------------------------------------------------------------------------- drawings ---
+// The wall plan of the map as edited (and placed, when georeferenced), made once per map state.
+async function savePlan(kind) {
+  const geo = georef();
+  const placed = geo && geo.valid ? geo : null;
+  const state = JSON.stringify([mapRevision, pointCount, fullMap ? fullMap.count : 0, editHistory.length,
+    placed ? [placed.yaw, placed.tx, placed.ty] : null]);
+  for (const id of ['plan-svg', 'plan-dxf']) $(id).disabled = true;
+  $('plan-note').textContent = t('plan_running');
+  try {
+    if (!planCache || planCache.state !== state) {
+      const drawn = fullMap ? applyEdits(fullMap.points, fullMap.count, editHistory.map((s) => s.op))
+        : positions.subarray(0, pointCount * 3);
+      // A copy, handed over to the worker.
+      const points = placed ? transformPoints(drawn, placed) : drawn.slice();
+      const trajectory = Float64Array.from(trackPath(placed).flatMap((p) => [p[0], p[1]]));
+      planCache = { state, plan: await computePlan(points, trajectory) };
+    }
+    const plan = planCache.plan;
+    drawPlan(plan.segments, placed);
+    const total = plan.segments.reduce((sum, w) => sum + w.length, 0);
+    $('plan-note').textContent = t('plan_note', {
+      walls: plan.segments.length, length: Math.round(total).toLocaleString(language() === 'ja' ? 'ja-JP' : 'en-US'),
+    });
+    downloadBlob(new Blob([kind === 'svg' ? plan.svg : plan.dxf], { type: kind === 'svg' ? 'image/svg+xml' : 'application/dxf' }),
+      `lidarslam_wall_plan.${kind}`);
+  } catch (e) {
+    $('plan-note').textContent = e.message;
+  } finally {
+    for (const id of ['plan-svg', 'plan-dxf']) $(id).disabled = false;
+  }
+}
+$('plan-svg').onclick = () => savePlan('svg');
+$('plan-dxf').onclick = () => savePlan('dxf');
+$('plan-show').onchange = () => { planWalls.visible = $('plan-show').checked; };
+
+// ------------------------------------------------------------------------------- studio tabs ---
+// Step 3's tabs: one panel at a time; leaving a tab ends its way of clicking on the map.
+function showTab(name) {
+  for (const b of document.querySelectorAll('#studio-tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
+  for (const p of document.querySelectorAll('#export .tab-panel')) p.hidden = p.dataset.panel !== name;
+  if (name !== 'clean' && boxMode) setBoxMode(false);
+  if (name !== 'measure' && measureMode) setMeasureMode(false);
+}
+for (const b of document.querySelectorAll('#studio-tabs button')) b.onclick = () => showTab(b.dataset.tab);
 
 // Frames the whole map from above at an angle once the run ends.
 function fitView() {
