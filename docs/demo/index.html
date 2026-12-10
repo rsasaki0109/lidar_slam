@@ -162,6 +162,7 @@
   #edit-box.on, #edit-keep.on { border-color: #f87171; color: #fecaca; background: rgba(248, 113, 113, 0.12); }
   .tab-panel input[type=number] { width: 100%; box-sizing: border-box; background: var(--surface-2); color: inherit; font: inherit;
     border: 1px solid var(--line-2); border-radius: 8px; padding: 4px 6px; }
+  #sec-path.on { border-color: #22d3ee; color: #cffafe; background: rgba(34, 211, 238, 0.12); }
   #measure-mode.on { border-color: #f472b6; color: #fbcfe8; background: rgba(244, 114, 182, 0.12); }
   #select-rect { position: fixed; z-index: 4; pointer-events: none; border: 1.5px dashed #f87171; background: rgba(248, 113, 113, 0.12); border-radius: 2px; }
   .lanes { border: 1px solid var(--line, rgba(255,255,255,0.08)); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
@@ -406,6 +407,21 @@
           <button id="plan-dxf" data-i18n="plan_save_dxf">Save as DXF (CAD)</button></div>
         <label class="switch"><input type="checkbox" id="plan-show" checked> <span data-i18n="plan_show">Show the walls on the map</span></label>
         <div id="plan-note" class="muted geo-note"></div>
+        <div class="edit-head" data-i18n="sec_title" style="margin-top:14px">Sections</div>
+        <div class="muted geo-note" data-i18n="sec_hint">Cut the map: across at a height above the ground (a floor plan of what stands there), or upright along a line drawn on the map.</div>
+        <div class="row" style="align-items:flex-end">
+          <label class="field"><span data-i18n="sec_height">Height above the ground (m)</span><input type="number" id="sec-height" step="0.1" value="1.2"></label>
+          <label class="field"><span data-i18n="sec_thickness">Thickness (m)</span><input type="number" id="sec-thickness" min="0.02" max="2" step="0.05" value="0.1"></label>
+        </div>
+        <div class="row"><button id="sec-slice" data-i18n="sec_slice">Cut across</button>
+          <button id="sec-slice-svg" disabled>SVG</button><button id="sec-slice-dxf" disabled>DXF</button></div>
+        <div class="row" style="align-items:flex-end">
+          <label class="field"><span data-i18n="sec_width">Width of an upright section (m)</span><input type="number" id="sec-width" min="0.05" max="5" step="0.05" value="0.3"></label>
+        </div>
+        <div class="row"><button id="sec-path" data-i18n="sec_path">Draw a line</button>
+          <button id="sec-elev-svg" disabled>SVG</button><button id="sec-elev-dxf" disabled>DXF</button></div>
+        <label class="switch"><input type="checkbox" id="sec-only"> <span data-i18n="sec_only">Show only the section</span></label>
+        <div id="sec-note" class="muted geo-note"></div>
       </div>
       <div class="tab-panel" role="tabpanel" data-panel="save">
         <div class="row">
@@ -1650,6 +1666,7 @@ window.addEventListener('keydown', (e) => {
 function clearQuality() {
   editGeneration += 1;
   clearPlan();
+  clearSection();
   if (!qualityReport && !qualityCloud) return;
   qualityReport = null;
   qualityYaml = '';
@@ -1919,6 +1936,7 @@ function setBoxMode(on, keep = false) {
     renderLoops();
   }
   if (boxMode && measureMode) setMeasureMode(false);
+  if (boxMode && sectionPick) setSectionPick(false);
   controls.enabled = !boxMode;
   for (const [id, mine] of [['edit-box', false], ['edit-keep', true]]) {
     const on = boxMode && boxKeep === mine;
@@ -1986,6 +2004,7 @@ $('edit-undo').onclick = undoEdit;
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && boxMode) setBoxMode(false);
   if (e.key === 'Escape' && measureMode) setMeasureMode(false);
+  if (e.key === 'Escape' && sectionPick) setSectionPick(false);
   if ((e.ctrlKey || e.metaKey) && e.key === 'z' && editHistory.length && phase === 'done' &&
     !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
     e.preventDefault();
@@ -2076,6 +2095,7 @@ world.add(measureLine, measureDots);
 function setMeasureMode(on) {
   measureMode = on && phase === 'done';
   if (measureMode && boxMode) setBoxMode(false);
+  if (measureMode && sectionPick) setSectionPick(false);
   if (measureMode && loopPick) {
     loopPick = null;
     $('loop-note').textContent = '';
@@ -2084,7 +2104,7 @@ function setMeasureMode(on) {
   $('measure-mode').classList.toggle('on', measureMode);
   $('measure-mode').textContent = t(measureMode ? 'measure_on' : 'measure');
   $('measure-mode').dataset.i18n = measureMode ? 'measure_on' : 'measure';
-  renderer.domElement.style.cursor = measureMode ? 'crosshair' : (boxMode ? 'crosshair' : '');
+  renderer.domElement.style.cursor = measureMode || boxMode || sectionPick ? 'crosshair' : '';
   renderMeasure();
 }
 function renderMeasure() {
@@ -2107,9 +2127,24 @@ $('measure-mode').onclick = () => setMeasureMode(!measureMode);
 $('measure-back').onclick = () => { measurePoints.pop(); renderMeasure(); };
 $('measure-clear').onclick = () => { measurePoints.length = 0; renderMeasure(); };
 let measureDown = null;
-renderer.domElement.addEventListener('pointerdown', (e) => { measureDown = measureMode ? [e.clientX, e.clientY] : null; });
+renderer.domElement.addEventListener('pointerdown', (e) => { measureDown = measureMode || sectionPick ? [e.clientX, e.clientY] : null; });
 renderer.domElement.addEventListener('pointerup', (e) => {
-  if (!measureMode || !measureDown || Math.hypot(e.clientX - measureDown[0], e.clientY - measureDown[1]) > 5) return;
+  if (!(measureMode || sectionPick) || !measureDown || Math.hypot(e.clientX - measureDown[0], e.clientY - measureDown[1]) > 5) return;
+  const p = pickAt(e);
+  if (sectionPick) {
+    if (p) addSectionPoint(p);
+    else $('sec-note').textContent = t('measure_miss');
+    return;
+  }
+  if (!p) {
+    $('measure-note').textContent = t('measure_miss');
+    return;
+  }
+  measurePoints.push(p);
+  renderMeasure();
+});
+// The map point under a click ([x, y, z], map frame), or null.
+function pickAt(e) {
   const b = renderer.domElement.getBoundingClientRect();
   camera.updateMatrixWorld();
   world.updateMatrixWorld();
@@ -2119,14 +2154,10 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   const count = pointCount;
   const i = pickPoint(range ? clipToRange(range) : positions, range ? clipped.count : count, m.elements,
     ((e.clientX - b.left) / b.width) * 2 - 1, 1 - ((e.clientY - b.top) / b.height) * 2, 16 / b.width, 16 / b.height);
-  if (i < 0) {
-    $('measure-note').textContent = t('measure_miss');
-    return;
-  }
+  if (i < 0) return null;
   const src = range ? clipped.positions : positions;
-  measurePoints.push([src[i * 3], src[i * 3 + 1], src[i * 3 + 2]]);
-  renderMeasure();
-});
+  return [src[i * 3], src[i * 3 + 1], src[i * 3 + 2]];
+}
 // The points within the height range, for picking while the preview hides the rest.
 const clipped = { positions: null, count: 0 };
 function clipToRange([lo, hi]) {
@@ -2575,6 +2606,124 @@ $('plan-svg').onclick = () => savePlan('svg');
 $('plan-dxf').onclick = () => savePlan('dxf');
 $('plan-show').onchange = () => { planWalls.visible = $('plan-show').checked; };
 
+// ---------------------------------------------------------------------------------- sections ---
+// A horizontal slice at a height above the ground, or a vertical section along a line picked on
+// the map (sections.js, in the studio worker, which keeps a copy of the map per mapRevision). The
+// section's points show on the map in cyan; SVG / DXF save it (the slice in the saved frame).
+const SECTION_CELL = 0.05;  // m, one point per square in the drawings
+let sectionPick = false;
+const sectionPath = [];
+let section = null;  // { kind: 'slice' | 'elevation', key, result }
+let sectionGeneration = 0;
+let sentRevision = -1;
+const sectionCloud = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({
+  color: 0x22d3ee, size: 3, sizeAttenuation: false, depthTest: false,
+}));
+const sectionLineGeometry = new THREE.BufferGeometry();
+const sectionLine = new THREE.Line(sectionLineGeometry, new THREE.LineBasicMaterial({ color: 0x22d3ee, depthTest: false }));
+const sectionDots = new THREE.Points(sectionLineGeometry, new THREE.PointsMaterial({ color: 0x22d3ee, size: 9, sizeAttenuation: false, depthTest: false }));
+sectionCloud.renderOrder = sectionLine.renderOrder = sectionDots.renderOrder = 4;
+world.add(sectionCloud, sectionLine, sectionDots);
+function setSectionPick(on) {
+  sectionPick = on && phase === 'done';
+  if (sectionPick) {
+    if (measureMode) setMeasureMode(false);
+    if (boxMode) setBoxMode(false);
+    if (loopPick) { loopPick = null; $('loop-note').textContent = ''; renderLoops(); }
+    sectionPath.length = 0;
+    drawSectionPath();
+    $('sec-note').textContent = t('sec_pick_first');
+  }
+  const key = sectionPick ? 'sec_path_on' : 'sec_path';
+  $('sec-path').classList.toggle('on', sectionPick);
+  $('sec-path').textContent = t(key);
+  $('sec-path').dataset.i18n = key;
+  renderer.domElement.style.cursor = sectionPick || measureMode || boxMode ? 'crosshair' : '';
+}
+function drawSectionPath() {
+  sectionLineGeometry.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(sectionPath.flat()), 3));
+  sectionLineGeometry.computeBoundingSphere();
+}
+function addSectionPoint(p) {
+  sectionPath.push(p);
+  drawSectionPath();
+  if (sectionPath.length >= 2) runSection('elevation');
+  else $('sec-note').textContent = t('sec_pick_next');
+}
+function showSection(xyz) {
+  sectionCloud.geometry.dispose();
+  sectionCloud.geometry = new THREE.BufferGeometry();
+  if (xyz) sectionCloud.geometry.setAttribute('position', new THREE.BufferAttribute(xyz, 3));
+  sectionCloud.visible = !!xyz;
+}
+// The map changed: its sections go (the line drawn stays).
+function clearSection() {
+  sectionGeneration += 1;
+  section = null;
+  showSection(null);
+  for (const id of ['sec-slice-svg', 'sec-slice-dxf', 'sec-elev-svg', 'sec-elev-dxf']) $(id).disabled = true;
+}
+function sectionKey(kind) {
+  const geo = georef();
+  const placed = geo && geo.valid ? { yaw: geo.yaw, tx: geo.tx, ty: geo.ty } : null;
+  return kind === 'slice'
+    ? { kind, revision: mapRevision, height: Number($('sec-height').value) || 0, thickness: Math.max(0.02, Number($('sec-thickness').value) || 0.1), placed }
+    : { kind, revision: mapRevision, path: sectionPath.map((p) => [p[0], p[1]]), width: Math.max(0.05, Number($('sec-width').value) || 0.3) };
+}
+async function runSection(kind) {
+  const key = sectionKey(kind);
+  const generation = ++sectionGeneration;
+  $('sec-note').textContent = t('sec_running');
+  try {
+    if (sentRevision !== mapRevision) {
+      const points = positions.slice(0, pointCount * 3);
+      await runTool({ tool: 'map', points, revision: mapRevision }, [points.buffer]);
+      sentRevision = key.revision;
+    }
+    const result = await runTool({ tool: kind, ...key, revision: sentRevision, cell: SECTION_CELL, title: `lidarslam ${kind === 'slice' ? `slice ${key.height} m` : 'section'}` });
+    if (generation !== sectionGeneration) return null;
+    section = { kind, key: JSON.stringify(key), result };
+    showSection(result.xyz);
+    $(kind === 'slice' ? 'sec-slice-svg' : 'sec-elev-svg').disabled = false;
+    $(kind === 'slice' ? 'sec-slice-dxf' : 'sec-elev-dxf').disabled = false;
+    $(kind === 'slice' ? 'sec-elev-svg' : 'sec-slice-svg').disabled = true;
+    $(kind === 'slice' ? 'sec-elev-dxf' : 'sec-slice-dxf').disabled = true;
+    $('sec-note').textContent = kind === 'slice'
+      ? t('sec_slice_note', { n: formatCount(result.xyz.length / 3), h: key.height, th: key.thickness })
+      : t('sec_elev_note', { n: formatCount(result.xyz.length / 3), m: result.length.toFixed(1), w: key.width });
+    return section;
+  } catch (e) {
+    if (generation === sectionGeneration) $('sec-note').textContent = e.message;
+    if (/map changed/.test(e.message)) sentRevision = -1;
+    return null;
+  }
+}
+async function saveSection(kind, format) {
+  if (!section || section.kind !== kind || section.key !== JSON.stringify(sectionKey(kind))) {
+    if (kind === 'elevation' && sectionPath.length < 2) return;
+    if (!(await runSection(kind))) return;
+  }
+  const r = section.result;
+  downloadBlob(new Blob([format === 'svg' ? r.svg : r.dxf], { type: format === 'svg' ? 'image/svg+xml' : 'application/dxf' }),
+    `lidarslam_${kind === 'slice' ? 'slice' : 'section'}.${format}`);
+}
+$('sec-slice').onclick = () => runSection('slice');
+$('sec-path').onclick = () => setSectionPick(!sectionPick);
+$('sec-slice-svg').onclick = () => saveSection('slice', 'svg');
+$('sec-slice-dxf').onclick = () => saveSection('slice', 'dxf');
+$('sec-elev-svg').onclick = () => saveSection('elevation', 'svg');
+$('sec-elev-dxf').onclick = () => saveSection('elevation', 'dxf');
+// A slice shown follows its height and thickness; a section its width.
+let sectionTimer = null;
+for (const [id, kind] of [['sec-height', 'slice'], ['sec-thickness', 'slice'], ['sec-width', 'elevation']]) {
+  $(id).oninput = () => {
+    if (!section || section.kind !== kind) return;
+    clearTimeout(sectionTimer);
+    sectionTimer = setTimeout(() => runSection(kind), 250);
+  };
+}
+$('sec-only').onchange = () => { cloudPoints.visible = !$('sec-only').checked && !$('quality-color').checked; };
+
 // ------------------------------------------------------------------------------- studio tabs ---
 // Step 3's tabs: one panel at a time; leaving a tab ends its way of clicking on the map.
 function showTab(name) {
@@ -2582,6 +2731,7 @@ function showTab(name) {
   for (const p of document.querySelectorAll('#export .tab-panel')) p.hidden = p.dataset.panel !== name;
   if (name !== 'clean' && boxMode) setBoxMode(false);
   if (name !== 'measure' && measureMode) setMeasureMode(false);
+  if (name !== 'draw' && sectionPick) setSectionPick(false);
 }
 for (const b of document.querySelectorAll('#studio-tabs button')) b.onclick = () => showTab(b.dataset.tab);
 

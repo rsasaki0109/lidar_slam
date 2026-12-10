@@ -217,6 +217,28 @@ objects deleted are taken into account. The logic is in
 `node web/site_plan_check.mjs` on a synthetic building with a tree, a car and
 a pole beside it.
 
+## Sections
+
+**Sections** (in **Drawings**) cut the map and save the cut as SVG or DXF:
+- **Cut across** keeps the points at a height above the local ground (1.2 m
+  and 0.1 m thick by default; the same ground model as the wall plan, so
+  the cut follows a slope). Indoors this is the classic floor plan at
+  window height; outdoors, the outline of what stands there. Changing the
+  height or the thickness redraws it.
+- **Draw a line**, then click two or more points on the map: the points
+  within the width (0.3 m) of the vertical planes through the line are the
+  section, unfolded along the line (distance along it, height), with dashed
+  marks at its bends.
+
+The cut shows on the map in cyan; **Show only the section** hides the rest
+of the map. The drawings keep one point per 5 cm square: the SVG draws them
+(with a scale bar, and height lines for an upright section), the DXF has a
+`POINT` each on layer `SECTION` (a horizontal cut at its height, in the saved
+frame when the map is georeferenced; an upright one standing in the x-z
+plane). The logic is in `docs/demo/sections.js` (in the worker, which keeps
+a copy of the map so a new height redraws quickly), checked by
+`node web/sections_check.mjs` on a synthetic room with a table.
+
 ## Opening a saved map
 
 Drop or choose a map instead of a bag to look at it and use the steps below on

@@ -66,6 +66,7 @@ jobs:
           node web/dynamic_points_check.mjs
           node web/site_plan_check.mjs
           node web/noise_filter_check.mjs
+          node web/sections_check.mjs
           node web/voxel_thin_check.mjs
           node web/bag_formats_check.js "${RUNNER_TEMP}/bags"
           node web/rosbag2_reader_check.js "${RUNNER_TEMP}/bags/test_velodyne" --iterate \
