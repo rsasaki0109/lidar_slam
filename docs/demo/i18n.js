@@ -4,8 +4,12 @@
 
 export const LANGUAGES = { en: 'English', ja: '日本語' };
 
+// The app's name: the page title, the header and the report footer take it from here ({app} in
+// any text below), so renaming the app is this one line.
+const APP_NAME = { en: 'LiDAR SLAM in your browser', ja: 'ブラウザで LiDAR SLAM' };
+
 const UI = {
-  title: { en: 'LiDAR SLAM in your browser', ja: 'ブラウザで LiDAR SLAM' },
+  title: { en: '{app}', ja: '{app}' },
   docs_link: { en: 'Documentation ↗', ja: 'ドキュメント ↗' },
   lead: {
     en: '<a href="https://github.com/rsasaki0109/lidar_slam">lidar_slam</a> compiled to WebAssembly: RKO-LIO odometry, and the graph_based_slam backend that closes loops and optimizes the pose graph. Map a demo drive or your own rosbag2, then save the map as PCD, PLY, LAS or an Autoware map. Everything runs on this device; nothing is uploaded.',
@@ -124,7 +128,11 @@ const UI = {
   stat_points: { en: 'Map points', ja: '地図の点数' },
   stat_submaps: { en: 'Submaps', ja: 'サブマップ' },
   stat_loops: { en: 'Loop closures', ja: 'ループ閉じ込み' },
-  save_map: { en: 'Save the map', ja: '地図を保存' },
+  save_map: { en: 'Finish the map', ja: '地図を仕上げる' },
+  tab_clean: { en: 'Clean up', ja: '整える' },
+  tab_measure: { en: 'Measure', ja: '測る' },
+  tab_draw: { en: 'Drawings', ja: '図面' },
+  tab_save: { en: 'Save', ja: '保存' },
   format: { en: 'Format', ja: '形式' },
   voxel: { en: 'Voxel filter', ja: '間引き（ボクセル）' },
   voxel_none: { en: 'None', ja: 'なし' },
@@ -161,8 +169,14 @@ const UI = {
   fmt_las: { en: 'Map: LAS 1.2', ja: '地図：LAS 1.2' },
   fmt_autoware: { en: 'Map: Autoware pointcloud_map (zip)', ja: '地図：Autoware 用 pointcloud_map（zip）' },
   fmt_tum: { en: 'Trajectory: TUM text', ja: '軌跡：TUM テキスト' },
-  fmt_plan_svg: { en: 'Wall plan: SVG', ja: '壁の平面図：SVG' },
-  fmt_plan_dxf: { en: 'Wall plan: DXF (CAD)', ja: '壁の平面図：DXF（CAD 用）' },
+  plan_title: { en: 'Wall plan', ja: '壁の平面図' },
+  plan_hint: {
+    en: 'A 2-D plan of the facades and room walls: an SVG drawing over the map seen from above, with wall lengths and a scale bar, or a DXF to trace over in CAD.',
+    ja: '外壁・室内の壁の 2 次元の平面図です。SVG は上から見た地図に壁の長さと縮尺を添えた図、DXF は CAD で下絵に使える線です。',
+  },
+  plan_save_svg: { en: 'Save as SVG', ja: 'SVG で保存' },
+  plan_save_dxf: { en: 'Save as DXF (CAD)', ja: 'DXF で保存（CAD 用）' },
+  plan_show: { en: 'Show the walls on the map', ja: '壁を地図に表示' },
   plan_running: { en: 'Finding walls…', ja: '壁を検出中…' },
   plan_note: {
     en: '{walls} walls, {length} m in all (white panels on the map). Facades and room walls from 1.5 m to 3.5 m above the ground, at least 4 m long.',
@@ -242,7 +256,6 @@ const UI = {
     ja: '多くは使えないスキャン（点が少ない、データが壊れている）です。その場所の地図を確認してください。',
   },
   lanelet_kept_note: { en: '+ lanelet2_map.osm (kept from the opened map)', ja: '＋ lanelet2_map.osm（開いた地図のものをそのまま）' },
-  edit_title: { en: 'Clean up the map', ja: '地図を整える' },
   edit_box: { en: 'Delete points in a box', ja: '囲んだ点を削除' },
   edit_box_on: { en: 'Done deleting', ja: '削除を終える' },
   edit_undo: { en: 'Undo', ja: '元に戻す' },
@@ -327,7 +340,7 @@ const UI = {
   },
   rep_settings: { en: 'Settings used (for engineers)', ja: '使った設定（技術者向け）' },
   rep_opened_map: { en: 'An opened map ({n} file(s))', ja: '開いた地図（{n} ファイル）' },
-  rep_footer: { en: 'lidar_slam — LiDAR SLAM in the browser', ja: 'lidar_slam — ブラウザで LiDAR SLAM' },
+  rep_footer: { en: 'lidar_slam — {app}', ja: 'lidar_slam — {app}' },
   opening_map: { en: 'Opening the map…', ja: '地図を開いています…' },
   map_opened: { en: 'Opened a map: {n} points from {files} file(s).', ja: '地図を開きました：{files} ファイル、{n} 点。' },
   map_thinned: {
@@ -387,7 +400,10 @@ export function hasText(key, lang) { return !!(UI[key] && UI[key][lang]); }
 export function t(key, params = {}) {
   const entry = UI[key];
   const text = entry ? (entry[current] || entry.en) : key;
-  return text.replace(/\{(\w+)\}/g, (m, name) => (params[name] !== undefined ? String(params[name]) : m));
+  return text.replace(/\{(\w+)\}/g, (m, name) => {
+    if (params[name] !== undefined) return String(params[name]);
+    return name === 'app' ? APP_NAME[current] || APP_NAME.en : m;
+  });
 }
 
 const fmtHz = (hz) => (hz ? (hz >= 20 ? Math.round(hz) : hz.toFixed(1)) : '?');
