@@ -381,6 +381,46 @@ def test_fit_tilt_recovers_a_tilted_session() -> None:
     assert fit_tilt(reference, update[:10]) is None
 
 
+def test_a_short_overlap_gets_a_height_offset_only() -> None:
+    from lidarslam.height_check import (fit_correction, MIN_OFFSET, SHORT_OVERLAP, tilt_matrix)
+    xs, ys = np.meshgrid(np.arange(0.0, 34.0, 1.0), np.arange(0.0, 34.0, 1.0))
+    reference = np.c_[xs.ravel(), ys.ravel(), np.zeros(xs.size)]
+    xs, ys = np.meshgrid(np.arange(0.5, 33.0, 3.0), np.arange(0.5, 33.0, 3.0))
+    flat = np.c_[xs.ravel(), ys.ravel(), np.zeros(xs.size)]
+    tilt = tilt_matrix(np.radians(0.5), np.radians(-1.0), -0.4, flat[0])
+    update = flat @ tilt[:3, :3].T + tilt[:3, 3]
+    assert len(update) >= SHORT_OVERLAP
+    # A long overlap: the tilt is fitted.
+    long = fit_correction(reference, update)
+    assert 'offset_only' not in long and abs(long['pitch_deg'] - 1.0) <= 0.25
+    # A short one: no tilt, the session is shifted by minus its median height difference.
+    short = update[:SHORT_OVERLAP - 1]
+    fit = fit_correction(reference, short)
+    assert fit['offset_only'] and fit['roll_deg'] == 0.0 and fit['pitch_deg'] == 0.0
+    assert np.isclose(fit['offset_m'], np.median(short[:, 2]), atol=1e-3)
+    shifted = short @ fit['correction'][:3, :3].T + fit['correction'][:3, 3]
+    assert np.allclose(shifted[:, :2], short[:, :2])
+    assert np.isclose(np.median(shifted[:, 2]), 0.0, atol=1e-3)
+    # Too short for an offset: nothing.
+    assert fit_correction(reference, update[:MIN_OFFSET - 1]) is None
+
+
+def test_no_height_profile_on_a_short_overlap(tmp_path: Path, monkeypatch) -> None:
+    from lidarslam import height_check
+    reference = np.array([[x, y, 0.] for x in np.arange(0., 200., .5) for y in (-.5, 0., .5)])
+    xs = np.arange(0., height_check.SHORT_OVERLAP - 1.)
+    poses = np.tile(np.eye(4), (len(xs), 1, 1))
+    poses[:, 0, 3] = xs
+    poses[:, 2, 3] = xs * .01
+    stored = np.tile(np.eye(4), (len(reference), 1, 1))
+    stored[:, :3, 3] = reference
+    monkeypatch.setattr(height_check, 'submap_poses',
+                        lambda directories, transforms: [stored, poses])
+    result = height_check.profile([('stored', np.eye(4))], tmp_path, np.eye(4))
+    assert result == {'corrected': False, 'short_overlap': True}
+    assert not (tmp_path / 'store_submap_poses.npy').exists()
+
+
 def test_fit_profile_removes_drift_that_grows_inside_a_session() -> None:
     from lidarslam.height_check import fit_profile
     reference = np.array([[x, y, 0.] for x in np.arange(0., 200., .5) for y in (-.5, 0., .5)])
@@ -413,6 +453,7 @@ def test_height_profile_writes_lowered_submap_poses(tmp_path: Path, monkeypatch)
 
     monkeypatch.setattr(height_check, 'fit_profile', lowering)
     monkeypatch.setattr(height_check, 'MIN_COMPARED', 10 ** 6)  # no tilt fit
+    monkeypatch.setattr(height_check, 'SHORT_OVERLAP', 0)  # the short test drive: still fit
     summary = live.replay(log, ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'update',
                           store=store_path, initial_pose=[0.05, 0, 0, 0, 0, 0, 1],
                           height_profile=True)
@@ -470,6 +511,7 @@ def test_change_evidence_is_traced_where_the_session_is_committed(tmp_path: Path
     assert traced[-1]
     # Deferred, without a correction to apply, the evidence is that of the immediate trace.
     monkeypatch.setattr(height_check, 'MIN_COMPARED', 10 ** 6)
+    monkeypatch.setattr(height_check, 'SHORT_OVERLAP', 0)
     deferred = update('deferred')
     assert np.array_equal(deferred, immediate)
     assert all(np.array_equal(a, b) for a, b in zip(traced[-1], traced[0]))

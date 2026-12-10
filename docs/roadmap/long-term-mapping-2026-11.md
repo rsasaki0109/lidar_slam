@@ -3887,3 +3887,10 @@ The other four (85-156 compared) keep the current corrections: Christ Church 05 
 below 50 compared submaps lowered the vertical error where it applied and raised it nowhere. The
 guard is not in `live` yet; the threshold of 50 came from the earlier diagnostic and was not
 varied.
+
+**In `live` (2026-12-10).** `height_check.correct` now fits through `fit_correction`: at least
+SHORT_OVERLAP (50) compared submaps, the tilt as before; MIN_OFFSET (10) to 49, a height offset
+only (minus their median height difference; `store_tilt_correction.offset_only`); fewer, nothing.
+`height_check.profile` fits no profile below 50 (`store_height_profile.short_overlap`). Updates
+with 50 or more compared submaps are corrected as before; on NCLT store E the updates compared
+far more than 50 submaps, but they were not re-run with the change.
