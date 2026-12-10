@@ -179,6 +179,26 @@ out a parking lot). The lane is previewed on the map as it changes. An opened
 map's own lanelet2 map is kept and shown instead, unless you replace it with a
 lane along its trajectory.
 
+## A plan of the walls
+
+The **Wall plan** formats save a 2-D plan of the map's walls: building facades
+outdoors, room walls indoors. **SVG** is a drawing to look at or print: the
+walls in black over the map seen from above, the driven path, the length of
+each wall of 8 m or more and a scale bar. **DXF (CAD)** holds the same walls
+as lines (layer `WALLS`, metres) to trace over in a CAD program. The walls also
+show on the map as white panels.
+
+It is a sketch, not a survey. A wall is whatever stands from 1.5 m to 3.5 m
+above the local ground and lines up over at least 4 m, so parked cars and
+hedges (too low), tree crowns (not a line) and poles (too short) mostly drop
+out, while a row of trees or a long fence can still come out as a wall. Walls
+close to the plan's main direction, or square to it, are turned onto it, and
+wall ends near a corner meet there. Edits, the georeferencing and the moving
+objects deleted are taken into account. The logic is in
+`docs/demo/site_plan.js` (it runs in a worker), checked by
+`node web/site_plan_check.mjs` on a synthetic building with a tree, a car and
+a pole beside it.
+
 ## Opening a saved map
 
 Drop or choose a map instead of a bag to look at it and use the steps below on

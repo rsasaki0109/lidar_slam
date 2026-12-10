@@ -161,6 +161,13 @@ const UI = {
   fmt_las: { en: 'Map: LAS 1.2', ja: '地図：LAS 1.2' },
   fmt_autoware: { en: 'Map: Autoware pointcloud_map (zip)', ja: '地図：Autoware 用 pointcloud_map（zip）' },
   fmt_tum: { en: 'Trajectory: TUM text', ja: '軌跡：TUM テキスト' },
+  fmt_plan_svg: { en: 'Wall plan: SVG', ja: '壁の平面図：SVG' },
+  fmt_plan_dxf: { en: 'Wall plan: DXF (CAD)', ja: '壁の平面図：DXF（CAD 用）' },
+  plan_running: { en: 'Finding walls…', ja: '壁を検出中…' },
+  plan_note: {
+    en: '{walls} walls, {length} m in all (white panels on the map). Facades and room walls from 1.5 m to 3.5 m above the ground, at least 4 m long.',
+    ja: '壁 {walls} 本、合計 {length} m（地図に白い板で表示）。地面から 1.5〜3.5 m の高さにある、長さ 4 m 以上の外壁・室内の壁です。',
+  },
   autoware_note: {
     en: '{n} points in {tiles} tiles of 20 m (pointcloud_map/, metadata, map_projector_info.yaml, map.pcd)',
     ja: '{n} 点、20 m タイル {tiles} 枚（pointcloud_map/、メタデータ、map_projector_info.yaml、map.pcd）',
