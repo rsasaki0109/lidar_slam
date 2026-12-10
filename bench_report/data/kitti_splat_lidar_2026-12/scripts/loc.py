@@ -21,4 +21,4 @@ for k in range(1, len(QP), 2):
     te.append(np.linalg.norm(E[:3, 3])); ev.append(E[:3, 3]); ye.append(abs(R.from_matrix(E[:3, :3]).as_euler('zyx', degrees=True)[0]))
 te, ye = np.array(te), np.array(ye); ok = (te < 0.3) & (ye < 1.0)
 print(f'{qd:22s} n {len(te)} success {100*ok.mean():5.1f} % | trans err median {te.median() if hasattr(te,"median") else np.median(te):.3f} p90 {np.percentile(te,90):.3f} max {te.max():.2f} m | yaw median {np.median(ye):.3f} deg')
-ev = np.array(ev); print('mean error in sensor frame (x fwd, y left, z up):', np.round(ev.mean(0), 3), 'sd', np.round(ev.std(0), 3))
+ev = np.array(ev); ac = np.corrcoef(ev[:-1, 0], ev[1:, 0])[0, 1]; np.save(qd.rstrip('/').split('/')[-1] + '_err.npy', ev); print('lag-1 autocorrelation of the along-track error', round(ac, 2)); print('mean error in sensor frame (x fwd, y left, z up):', np.round(ev.mean(0), 3), 'sd', np.round(ev.std(0), 3))

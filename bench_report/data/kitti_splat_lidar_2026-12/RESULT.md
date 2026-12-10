@@ -412,3 +412,16 @@ Reading: leaving the path costs little (median 0.13 -> 0.16 m at 2 m, success wi
 on-path fidelity itself: a simulated scan localizes 12x worse than a real one, zero-mean (mean error -0.03 / +0.03 /
 +0.02 m), spread mostly along the street (sd 0.13 m forward, 0.10 m sideways, 0.007 m up). The real control is
 optimistic (its map is the same sensor's scans of the same place).
+
+## Phase 33 (PLAN_phase33.md): why a simulated scan localizes 12x worse — the splat's geometry is displaced
+| map / queries (segment e, d = 0) | success | trans err median / p90 | along-track error: lag-1 autocorr, sd |
+|---|---|---|---|
+| (a) simulated / simulated | 98.9 % | 0.018 / 0.084 m | 0.03, 0.049 m |
+| (b) simulated / real | 90.5 % | 0.173 / 0.294 m | 0.55, 0.112 m |
+| (c) real / simulated (phase 32) | 95.8 % | 0.133 / 0.220 m | 0.51, 0.128 m |
+Classification: (a) <= 0.04 m and (c) autocorr >= 0.5 -> the simulated scans are self-consistent; the splat's geometry
+is displaced from the real one, smoothly along the street. Not the poses: the splat-frame Velodyne poses agree with the
+real-scan SLAM trajectory to 0.013-0.018 m (sd, forward) over 1-10 frames. The displacement matches the splat's range
+error (held-out median 2.6 % in view, 5.1 % outside: 0.1-0.3 m at 5-10 m).
+Implication: a simulator test that localizes simulated scans against a map built from the same simulator sees 0.02 m;
+against the real world's map, 0.13 m. Off-path (phase 32) adds little on top.
