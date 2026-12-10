@@ -422,6 +422,16 @@
           <button id="sec-elev-svg" disabled>SVG</button><button id="sec-elev-dxf" disabled>DXF</button></div>
         <label class="switch"><input type="checkbox" id="sec-only"> <span data-i18n="sec_only">Show only the section</span></label>
         <div id="sec-note" class="muted geo-note"></div>
+        <div class="edit-head" data-i18n="ter_title" style="margin-top:14px">Ground and contours</div>
+        <div class="muted geo-note" data-i18n="ter_hint">The bare ground, buildings and trees left out (a terrain model), and its contour lines.</div>
+        <div class="row" style="align-items:flex-end">
+          <label class="field"><span data-i18n="ter_interval">Contour interval</span><select id="ter-interval">
+            <option value="0" data-i18n="ter_auto">Automatic</option><option value="0.25">0.25 m</option><option value="0.5">0.5 m</option>
+            <option value="1">1 m</option><option value="2">2 m</option></select></label>
+        </div>
+        <div class="row"><button id="ter-run" data-i18n="ter_run">Draw contours</button>
+          <button id="ter-svg" disabled>SVG</button><button id="ter-dxf" disabled>DXF</button><button id="ter-asc" disabled data-i18n="ter_asc">DTM (.asc)</button></div>
+        <div id="ter-note" class="muted geo-note"></div>
       </div>
       <div class="tab-panel" role="tabpanel" data-panel="save">
         <div class="row">
@@ -1667,6 +1677,7 @@ function clearQuality() {
   editGeneration += 1;
   clearPlan();
   clearSection();
+  clearTerrain();
   if (!qualityReport && !qualityCloud) return;
   qualityReport = null;
   qualityYaml = '';
@@ -2723,6 +2734,112 @@ for (const [id, kind] of [['sec-height', 'slice'], ['sec-thickness', 'slice'], [
   };
 }
 $('sec-only').onchange = () => { cloudPoints.visible = !$('sec-only').checked && !$('quality-color').checked; };
+
+// --------------------------------------------------------------------- ground and contours ---
+// The bare ground (a terrain model) and its contours (terrain.js, in the studio worker, from its
+// copy of the map). The contours show on the map at their height, rising from the lowest level;
+// SVG (over a hillshade), DXF (3-D polylines) and the terrain model as an ESRI ASCII grid save them,
+// in the saved frame.
+let terrain = null;  // { key, result }
+let terrainGeneration = 0;
+const terrainLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({
+  vertexColors: true, transparent: true, opacity: 0.9, depthTest: false,
+}));
+terrainLines.renderOrder = 3;
+world.add(terrainLines);
+function terrainKey() {
+  const geo = georef();
+  const placed = geo && geo.valid ? { yaw: geo.yaw, tx: geo.tx, ty: geo.ty } : null;
+  return { revision: mapRevision, interval: Number($('ter-interval').value) || 0, placed };
+}
+// Shows contours given in the saved frame (moved back by `placed`), lowest level first.
+function showTerrain(lines, placed) {
+  const c = placed ? Math.cos(placed.yaw) : 1, s = placed ? Math.sin(placed.yaw) : 0;
+  const back = (x, y) => placed
+    ? [c * (x - placed.tx) + s * (y - placed.ty), -s * (x - placed.tx) + c * (y - placed.ty)] : [x, y];
+  const sorted = lines.slice().sort((a, b) => a.level - b.level);
+  let n = 0;
+  for (const l of sorted) n += l.points.length / 2 - 1;
+  const vertices = new Float32Array(n * 6), colors = new Float32Array(n * 6);
+  const minor = new THREE.Color(0xf59e0b), major = new THREE.Color(0xfef3c7);
+  let k = 0;
+  for (const l of sorted) {
+    const col = l.index ? major : minor;
+    for (let p = 0; p + 3 < l.points.length; p += 2) {
+      const [x0, y0] = back(l.points[p], l.points[p + 1]), [x1, y1] = back(l.points[p + 2], l.points[p + 3]);
+      vertices.set([x0, y0, l.level + 0.05, x1, y1, l.level + 0.05], k * 6);
+      colors.set([col.r, col.g, col.b, col.r, col.g, col.b], k * 6);
+      k++;
+    }
+  }
+  terrainLines.geometry.dispose();
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geometry.setDrawRange(0, 0);
+  terrainLines.geometry = geometry;
+  terrainLines.visible = n > 0;
+  const start = performance.now();
+  const reveal = (now) => {
+    if (terrainLines.geometry !== geometry) return false;
+    const u = easeOut((now - start) / 1500);
+    geometry.setDrawRange(0, 2 * Math.round(n * u));
+    return u < 1;
+  };
+  reveal(start);
+  tweens.add(reveal);
+}
+function clearTerrain() {
+  terrainGeneration += 1;
+  terrain = null;
+  terrainLines.geometry.dispose();
+  terrainLines.geometry = new THREE.BufferGeometry();
+  terrainLines.visible = false;
+  for (const id of ['ter-svg', 'ter-dxf', 'ter-asc']) $(id).disabled = true;
+}
+async function runTerrain() {
+  const key = terrainKey();
+  const generation = ++terrainGeneration;
+  $('ter-note').textContent = t('ter_running');
+  try {
+    if (sentRevision !== mapRevision) {
+      const points = positions.slice(0, pointCount * 3);
+      await runTool({ tool: 'map', points, revision: mapRevision }, [points.buffer]);
+      sentRevision = key.revision;
+    }
+    const result = await runTool({ tool: 'terrain', ...key, revision: sentRevision, title: 'lidarslam ground' });
+    if (generation !== terrainGeneration) return null;
+    terrain = { key: JSON.stringify(key), result };
+    showTerrain(result.lines, key.placed);
+    for (const id of ['ter-svg', 'ter-dxf', 'ter-asc']) $(id).disabled = false;
+    $('ter-note').textContent = t('ter_note', {
+      n: formatCount(result.lines.length), i: result.interval,
+      w: (result.width * result.cell).toFixed(0), h: (result.height * result.cell).toFixed(0), c: result.cell,
+    });
+    return terrain;
+  } catch (e) {
+    if (generation === terrainGeneration) $('ter-note').textContent = e.message;
+    if (/map changed/.test(e.message)) sentRevision = -1;
+    return null;
+  }
+}
+async function saveTerrain(format) {
+  if (!terrain || terrain.key !== JSON.stringify(terrainKey())) {
+    if (!(await runTerrain())) return;
+  }
+  const r = terrain.result;
+  const [body, type, name] = {
+    svg: [r.svg, 'image/svg+xml', 'lidarslam_contours.svg'],
+    dxf: [r.dxf, 'application/dxf', 'lidarslam_contours.dxf'],
+    asc: [r.asc, 'text/plain', 'lidarslam_dtm.asc'],
+  }[format];
+  downloadBlob(new Blob([body], { type }), name);
+}
+$('ter-run').onclick = () => runTerrain();
+$('ter-svg').onclick = () => saveTerrain('svg');
+$('ter-dxf').onclick = () => saveTerrain('dxf');
+$('ter-asc').onclick = () => saveTerrain('asc');
+$('ter-interval').onchange = () => { if (terrain) runTerrain(); };
 
 // ------------------------------------------------------------------------------- studio tabs ---
 // Step 3's tabs: one panel at a time; leaving a tab ends its way of clicking on the map.
