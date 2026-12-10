@@ -81,6 +81,22 @@ again goes back to orbiting. The download, the report and the quality check use
 the map as edited (a quality check made before a deletion is cleared). The
 logic is in `docs/demo/map_edit.js`, checked by `node web/map_edit_check.mjs`.
 
+**Keep only a box** does the opposite once: drag a box and every point
+outside it is deleted, to save just one building or yard. **Lowest/Highest
+height** start at the map's lowest and highest point; **Show only this range**
+hides what lies above and below (the ceiling of a building, to see the rooms
+from above, or the ground), and **Delete above and below** deletes those
+points from the map. Undo puts back each of these deletions too.
+
+**Measure** picks the point under each click (the nearest to the camera,
+within 8 px; a drag still turns the view, and while the height preview is on
+only the shown points count) and gives the length of the path through the
+picked points, the last segment, the height from the first point to the last
+and, from three points on, the area they enclose seen from above. **Remove the
+last point** and **Clear** edit the path. The logic (`complementIndices`,
+`selectOutsideHeight`, `pickPoint`, `measure` in `docs/demo/map_edit.js`) is
+checked by `node web/map_edit_check.mjs`.
+
 **Delete moving objects** appears in the same place when the run found points
 that look like things that moved (people, passing cars). The page judges each
 scan, as it comes, against the 10 scans before and after it: a point is
@@ -116,7 +132,10 @@ fitness accepted and the largest correction. A wider search finds more loops,
 and more wrong ones.
 
 When a run with loop closure ends, **Loop closures** lists the loops the
-search found (the two submaps and the registration fitness). Click one to fly
+search found: the two submaps, how the search found them (nearby, or by place
+recognition), the registration fitness and how far the loop moves the two
+submaps from where the odometry had them (in amber above 10 m: the odometry
+had drifted, or the loop is wrong). Click one to fly
 the view over it. **Delete** drops a wrong loop, one that bent or doubled the
 map, and optimizes the graph again; a loop the search finds later between the
 same places stays out. **Add a loop** closes one the search missed: click the
@@ -175,6 +194,12 @@ With a `LocalCartesian` projector, the map can be shown on OpenStreetMap and
 its Autoware export keeps that origin; an opened `lanelet2_map.osm` is kept in
 the export.
 
+A map of more than 3 million points is shown and edited thinned (one point per
+small cube), but the page keeps all of its points: the box deletions, kept
+boxes and height cuts are applied to every point of the file when it is saved,
+so the saved map keeps the file's resolution (choose the voxel filter "None").
+Deleting moving objects and editing loops need a run, not a saved map.
+
 Large maps stay smooth to move around: while the view is dragged, zoomed or
 follows the sensor, it draws an even sample of the points (every few points,
 as many as the device draws at about 25 frames per second or more), and all of
@@ -219,20 +244,57 @@ the technical text (topic, field and type names) is under *Technical details*.
 
 - The odometry is `rko_lio::driver::OfflineDriver` with the RKO-LIO core, the
   same C++ the ROS 2 node and the `lidarslam` Python package run, compiled with
-  Emscripten. It is single-threaded: a serial stand-in for oneTBB
-  (`web/tbb_shim`) keeps oneTBB's splitting, so deterministic sums are formed in
-  the same order.
+  Emscripten. A stand-in for oneTBB (`web/tbb_shim`) keeps oneTBB's splitting,
+  so deterministic sums are formed in the same order. Where the browser allows
+  threads (see the backend below) its loops and sums run on up to 8 threads,
+  split and combined so the poses and points are byte for byte those of one
+  thread; on 4 threads the loop clip's odometry takes 6.3 s instead of 10.9 s
+  in Node.js.
 - On the clip, the WebAssembly build gives the native build's trajectory: all
   599 poses agree to the 9 printed decimals (`web/replay_node.js` checks this
   against `web/demo_reference.tum`, written by the native build).
 - The backend is `GraphSlamApplication` from `graph_based_slam` (the class the
   ROS 2 node and `graph_slam_offline_runner` use), with NDT loop registration,
-  PCL, and g2o's pose-graph optimizer, compiled single-threaded
-  (`web/omp_shim` stands in for OpenMP). As the offline runner does, a submap is
+  PCL, and g2o's pose-graph optimizer. Where the browser allows threads (the
+  page is cross-origin isolated; `coi-sw.js` sees to that on the first visit,
+  with one reload) NDT's per-point loop, most of the backend's time, runs on up
+  to 8 threads, summed in a fixed order so the result is the same as with one;
+  elsewhere it runs single-threaded (`web/omp_shim` stands in for OpenMP). The
+  speed tile shows the number of threads. On 4 threads the page maps the
+  loop clip, loop closure included, in about 23 s (Node.js: odometry and
+  backend 18 s instead of 26 s on one thread). Loop NDT steps up to 1 m per
+  iteration (`ndt_step_size`), not 0.1 m, which halves the backend's time
+  there. As the offline runner does, a submap is
   made every 1.5 m of travel, each new submap runs the loop search, and the
   graph is optimized when a loop edge is added. The parameters
   (`backend_params.json`) are those of the MID-360 profile
-  `lidarslam/param/lidarslam_mid360_rko_graph.yaml`.
+  `lidarslam/param/lidarslam_mid360_rko_graph.yaml`, plus place recognition.
+- Place recognition (on by default, a switch in the loop search settings):
+  besides the submaps within the search radius of where the odometry puts the
+  new one, ScanContext looks up every earlier submap by its descriptor and
+  registers from the descriptor's heading. A drift gate (the correction may
+  be at most 25% of the distance travelled between the two, and at most
+  300 m) keeps descriptor look-alikes out, and the pose graph runs to 100 iterations so a large
+  correction is applied in full. On the loop clip with a heading drift added
+  to the odometry (`web/replay_node.js --drift-yaw`), the distance search no
+  longer closes the loop; with place recognition the trajectory error against
+  the undrifted result is 0.65 m instead of 7.63 m at 1°/100 m, 2.68 m
+  instead of 16.75 m at 2°/100 m (the revisit 64 m away), 3.18 m at
+  4°/100 m and 5.75 m instead of 53.96 m at 6°/100 m (a 214 m correction,
+  21% of the 1029 m travelled; at 8°/100 m it would be 28%, and the loop
+  stays open). The look-alikes this clip offers (submaps 139 -> 199 and
+  149 -> 209, fitness within the threshold at 8°/100 m) would need
+  corrections of over 400% of their travel. Without drift the
+  same loop closes as before. The submaps found by distance also register
+  from their ScanContext heading in the submaps' own frames rather than from
+  the drifted poses (`scan_context_yaw_for_distance_candidates`), which takes
+  the 1°/100 m case from 1.95 m to 0.72 m (0.65 m with the larger NDT
+  step). The descriptor's heading is the
+  new submap's relative to the earlier one, + the column shift that matches
+  their descriptors (until December 2026 the loop search took it with the
+  opposite sign: near a 180° revisit that is off by only twice the distance
+  from 180°, so loops still closed, but the 2°/100 m loop's registration
+  turned 38.9° where the drift is 20.6°; it now turns 17.7°).
 - On the 60 s clip the backend's submap trajectory equals the native build's
   (`web/demo_backend_reference.tum`). On the loop clip the WebAssembly odometry
   is not bit-identical to the native one (the math libraries round differently

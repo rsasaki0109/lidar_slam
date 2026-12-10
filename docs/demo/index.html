@@ -5,6 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LiDAR SLAM in your browser</title>
 <meta name="description" content="lidar_slam (RKO-LIO odometry and graph_based_slam loop closure), compiled to WebAssembly, mapping a public Livox MID-360 recording in your browser.">
+<script>
+  // Cross-origin isolation, for the multi-threaded backend: a static host cannot send the headers,
+  // so coi-sw.js adds them from the next load on (one reload per tab session at most, so a browser
+  // that ignores them does not loop). Without it the single-threaded backend runs.
+  if (!self.crossOriginIsolated && window.isSecureContext && navigator.serviceWorker) {
+    navigator.serviceWorker.register('coi-sw.js').then(() => navigator.serviceWorker.ready).then(() => {
+      if (!sessionStorage.getItem('coi-reloaded')) {
+        sessionStorage.setItem('coi-reloaded', '1');
+        location.reload();
+      }
+    }, (err) => console.warn('cross-origin isolation service worker:', err));
+  }
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
@@ -144,7 +157,10 @@
   .report li.issue:hover { color: #fff; }
   .edit { border: 1px solid var(--line, rgba(255,255,255,0.08)); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
   .edit-head { font-weight: 600; font-size: 12.5px; margin-bottom: 2px; }
-  #edit-box.on { border-color: #f87171; color: #fecaca; background: rgba(248, 113, 113, 0.12); }
+  #edit-box.on, #edit-keep.on { border-color: #f87171; color: #fecaca; background: rgba(248, 113, 113, 0.12); }
+  .edit input[type=number] { width: 100%; box-sizing: border-box; background: var(--surface-2); color: inherit; font: inherit;
+    border: 1px solid var(--line-2); border-radius: 8px; padding: 4px 6px; }
+  #measure-mode.on { border-color: #f472b6; color: #fbcfe8; background: rgba(244, 114, 182, 0.12); }
   #select-rect { position: fixed; z-index: 4; pointer-events: none; border: 1.5px dashed #f87171; background: rgba(248, 113, 113, 0.12); border-radius: 2px; }
   .lanes { border: 1px solid var(--line, rgba(255,255,255,0.08)); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
   .lanes-head { font-weight: 600; font-size: 13px; margin-bottom: 8px; }
@@ -158,6 +174,8 @@
   .loop-list li { display: flex; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px solid var(--line, rgba(255,255,255,0.06)); }
   .loop-list li span { flex: 1; cursor: pointer; }
   .loop-list li.selected span { color: #f472b6; }
+  .loop-list li small { color: var(--muted, #9aa3ac); font-size: 11px; }
+  .loop-list li small.big { color: #fbbf24; }
   .loop-list button { padding: 2px 8px; font-size: 11px; }
   #loop-param-fields input[type=number] { width: 100%; box-sizing: border-box; background: var(--surface-2); color: inherit; font: inherit;
     border: 1px solid var(--line-2); border-radius: 8px; padding: 4px 6px; }
@@ -283,6 +301,7 @@
       <label class="switch"><input type="checkbox" id="loops" checked> <span data-i18n="loops">Loop closure (graph SLAM)</span></label>
       <details id="loop-params"><summary data-i18n="loop_params">Loop search settings</summary>
         <div id="loop-param-fields">
+          <label class="switch"><input type="checkbox" id="lp-use_scan_context"> <span data-i18n="loop_p_place">Place recognition (ScanContext): find revisits the odometry has drifted away from</span></label>
           <div class="row">
             <label class="field"><span data-i18n="loop_p_submap">Submap every (m)</span><input type="number" id="lp-submap_distance_threshold" min="0.2" step="0.1"></label>
             <label class="field"><span data-i18n="loop_p_travel">Look back after travelling (m)</span><input type="number" id="lp-distance_loop_closure" min="0" step="5"></label>
@@ -327,8 +346,21 @@
         <div class="edit-head" data-i18n="edit_title">Clean up the map</div>
         <div class="muted geo-note" id="edit-hint" data-i18n="edit_hint">Drag a box on the map: every point inside it is deleted.</div>
         <div class="row"><button id="edit-box" data-i18n="edit_box">Delete points in a box</button>
+          <button id="edit-keep" data-i18n="edit_keep">Keep only a box</button>
           <button id="edit-undo" data-i18n="edit_undo" disabled>Undo</button></div>
+        <div class="row" style="align-items:flex-end">
+          <label class="field"><span data-i18n="height_min">Lowest height (m)</span><input type="number" id="height-min" step="0.5"></label>
+          <label class="field"><span data-i18n="height_max">Highest height (m)</span><input type="number" id="height-max" step="0.5"></label>
+        </div>
+        <div class="row" style="align-items:center">
+          <label class="switch"><input type="checkbox" id="height-preview"> <span data-i18n="height_preview">Show only this range</span></label>
+          <button id="height-cut" data-i18n="height_cut">Delete above and below</button>
+        </div>
         <div id="edit-note" class="muted geo-note"></div>
+        <div class="row"><button id="measure-mode" data-i18n="measure">Measure</button>
+          <button id="measure-back" data-i18n="measure_back" disabled>Remove the last point</button>
+          <button id="measure-clear" data-i18n="measure_clear" disabled>Clear</button></div>
+        <div id="measure-note" class="muted geo-note"></div>
         <div id="dynamic-row" hidden>
           <div class="row"><button id="dynamic-delete" data-i18n="dynamic_delete">Delete moving objects</button>
             <label class="switch"><input type="checkbox" id="dynamic-show"> <span data-i18n="dynamic_show">Show them in red</span></label></div>
@@ -418,8 +450,10 @@ import { LOD_IDLE_MS, PointLod } from './lod.js';
 import { buildReportHtml, reportContent } from './report.js';
 import { COMPACT_TO, GROW, LiveThinner, VoxelSet, thinRange, thinToFit } from './voxel_thin.js';
 import { reportPdf } from './report_pdf.js';
-import { remapOffsets, removeIndices, restoreIndices, selectInRect } from './map_edit.js';
-import { VISIBILITY_DEFAULTS, VisibilityStream } from './dynamic_points.js';
+import {
+  applyEdits, complementIndices, measure, pickPoint, remapOffsets, removeIndices, restoreIndices, selectInRect, selectOutsideHeight,
+} from './map_edit.js';
+import { VISIBILITY_DEFAULTS, nearObjects } from './dynamic_points.js';
 
 // The point budget of the view (?maxPoints= lowers it, for tests of a long recording). The map is
 // kept within it one point per voxel (voxel_thin.js), coarser only when a long recording fills it.
@@ -594,6 +628,8 @@ function addPoints(points, pointCounts, submapIds) {
       rawPositions[pointCount * 3 + 1] = points[p + 1];
       rawPositions[pointCount * 3 + 2] = points[p + 2];
       pointSubmap[pointCount] = s;
+      // Thinning (compactPoints) leaves flags behind past the points it keeps.
+      pointDynamic[pointCount] = 0;
       correct(rawPositions, pointCount * 3, s, positions, pointCount * 3);
       heightColor(points[p + 2], colors, pointCount * 3);
       pointCount += 1;
@@ -695,7 +731,7 @@ function applyGraph(m) {
   loopGeometry.setAttribute('position', new THREE.BufferAttribute(segments, 3));
   loopGeometry.computeBoundingSphere();
   loopCount = m.loops.length / 2;
-  loopGraph = { pairs: m.loops, fitness: m.fitness, manual: m.manual };
+  loopGraph = { pairs: m.loops, fitness: m.fitness, manual: m.manual, source: m.source, correction: m.correction };
   stats.loops = { loops: loopCount, n: m.optimizations };
   renderStats();
   if (m.edit) {
@@ -716,7 +752,13 @@ function renderStats() {
   const locale = language() === 'ja' ? 'ja-JP' : 'en-US';
   if (stats.scans) $('s-scans').textContent = stats.scans;
   if (stats.time !== undefined) $('s-time').textContent = `${stats.time.toFixed(1)} s`;
-  if (stats.speed !== undefined) $('s-speed').textContent = t('realtime', { x: stats.speed.toFixed(1) });
+  if (stats.speed !== undefined) {
+    // Odometry and backend each run on a pool of the same size when the page is isolated.
+    const threads = Math.max(stats.odometryThreads || 1, stats.backendThreads || 1);
+    $('s-speed').textContent = threads > 1
+      ? t('realtime_threads', { x: stats.speed.toFixed(1), n: threads })
+      : t('realtime', { x: stats.speed.toFixed(1) });
+  }
   if (stats.scans) $('s-dist').textContent = `${distance.toFixed(1)} m`;
   if (stats.scans) $('s-points').textContent = pointCount.toLocaleString(locale);
   if (stats.submaps !== undefined) $('s-submaps').textContent = stats.submaps ? stats.submaps.toLocaleString(locale) : t('off');
@@ -766,6 +808,8 @@ worker.onmessage = (event) => {
   const m = event.data;
   if (m.type === 'download') {
     $('progress').max = m.total || 1; $('progress').value = m.received;
+  } else if (m.type === 'odometry-info') {
+    stats.odometryThreads = m.threads;
   } else if (m.type === 'header') {
     $('progress').max = m.nScans; $('progress').value = 0;
   } else if (m.type === 'progress') {
@@ -787,7 +831,7 @@ worker.onmessage = (event) => {
     applyGraph(m);
   } else if (m.type === 'done') {
     odometryDone = true;
-    judgeDynamic(Infinity);
+    endDynamic();
     if (m.backend && !backendDone) {
       $('start').textContent = t('finishing_loops');
       return;
@@ -820,6 +864,8 @@ function onBackendMessage(event) {
     stats.submaps = m.submaps;
     updateSpeed();
     renderStats();
+  } else if (m.type === 'backend-info') {
+    stats.backendThreads = m.threads;
   } else if (m.type === 'graph') {
     applyGraph(m);
   } else if (m.type === 'quality') {
@@ -844,6 +890,7 @@ function finishRun() {
   renderDynamic();
   renderGeo();
   renderLoops();
+  initHeightRange();
   $('export').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 function onWorkerMessage(m) {
@@ -1152,7 +1199,7 @@ $('start').onclick = () => {
   try {
     if (start.params) lidarToBase = JSON.parse(start.params).extrinsic_lidar2base_quat_xyzw_xyz || null;
   } catch (e) { /* checked above */ }
-  dynamicStream = new VisibilityStream(VISIBILITY_DEFAULTS, lidarToBase);
+  startDynamic(lidarToBase);
   for (const id of ['start', 'dataset', 'loops', 'tab-demo', 'tab-bag', 'bag-pick', 'bag-pick-dir', 'bag-lidar', 'bag-imu', 'bag-keep', 'bag-sensor']) $(id).disabled = true;
   phase = 'running';
   updateStart();
@@ -1160,6 +1207,8 @@ $('start').onclick = () => {
   $('error').style.display = 'none';
   $('doctor-details').open = false;
   stats.loops = $('loops').checked ? { loops: 0, n: 0 } : null;
+  stats.backendThreads = 1;
+  stats.odometryThreads = 1;
   renderStats();
   worker.postMessage({ type: 'speed', speed: Number($('speed').value) });
   // Loop closure: the backend runs in a worker of its own, fed by the odometry worker.
@@ -1333,9 +1382,12 @@ let loopPick = null;  // submaps picked for a new loop, while picking
 fetch('backend_params.json').then((r) => r.json()).then((p) => {
   loopDefaults = p;
   for (const key of LOOP_PARAMS) $(`lp-${key}`).value = p[key];
+  $('lp-use_scan_context').checked = Boolean(p.use_scan_context);
 }).catch(() => {});
 $('loop-params-reset').onclick = () => {
-  if (loopDefaults) for (const key of LOOP_PARAMS) $(`lp-${key}`).value = loopDefaults[key];
+  if (!loopDefaults) return;
+  for (const key of LOOP_PARAMS) $(`lp-${key}`).value = loopDefaults[key];
+  $('lp-use_scan_context').checked = Boolean(loopDefaults.use_scan_context);
 };
 // backend_params.json with the settings' values (a blank or invalid field keeps the default).
 function loopSearchParams() {
@@ -1344,6 +1396,7 @@ function loopSearchParams() {
     const v = Number($(`lp-${key}`).value);
     if ($(`lp-${key}`).value !== '' && Number.isFinite(v) && v >= 0) params[key] = v;
   }
+  params.use_scan_context = $('lp-use_scan_context').checked;
   return params;
 }
 
@@ -1357,6 +1410,7 @@ loopPickPoints.renderOrder = 3;
 world.add(loopPickPoints);
 const submapAt = (s) => new THREE.Vector3(optimizedSubmaps[s * 3], optimizedSubmaps[s * 3 + 1], optimizedSubmaps[s * 3 + 2]);
 
+const LOOP_BIG_CORRECTION = 10;  // m
 function renderLoops() {
   const show = phase === 'done' && graphRun && !!stats.loops;
   $('loop-panel').hidden = !show;
@@ -1367,8 +1421,17 @@ function renderLoops() {
     const li = document.createElement('li');
     li.className = k === selectedLoop ? 'selected' : '';
     const label = document.createElement('span');
-    label.textContent = t(loopGraph.manual[k] ? 'loop_item_manual' : 'loop_item', {
-      k: k + 1, a: loopGraph.pairs[k * 2], b: loopGraph.pairs[k * 2 + 1], f: loopGraph.fitness[k].toFixed(2) });
+    label.textContent = t('loop_item', { k: k + 1, a: loopGraph.pairs[k * 2], b: loopGraph.pairs[k * 2 + 1] });
+    // How it was found, its fitness and how far it bends the map: a loop that moves its submaps
+    // far from the odometry is worth a look before keeping it.
+    const meters = loopGraph.correction[k * 2];
+    const detail = document.createElement('small');
+    const source = loopGraph.manual[k] ? 'loop_src_manual' : loopGraph.source[k] === 1 ? 'loop_src_place' : 'loop_src_distance';
+    detail.textContent = t('loop_detail', {
+      src: t(source), f: loopGraph.fitness[k].toFixed(2), m: meters.toFixed(1), d: loopGraph.correction[k * 2 + 1].toFixed(1) });
+    detail.className = meters > LOOP_BIG_CORRECTION ? 'big' : '';
+    if (meters > LOOP_BIG_CORRECTION) detail.title = t('loop_big');
+    label.append(document.createElement('br'), detail);
     label.onclick = () => showLoop(k);
     const del = document.createElement('button');
     del.textContent = t('loop_delete');
@@ -1421,6 +1484,7 @@ function onLoopEdit(m) {
 $('loop-add').onclick = () => {
   loopPick = loopPick ? null : [];
   if (loopPick && boxMode) setBoxMode(false);
+  if (loopPick && measureMode) setMeasureMode(false);
   $('loop-note').textContent = loopPick ? t('loop_pick_first') : '';
   renderLoops();
 };
@@ -1721,21 +1785,28 @@ const editHistory = [];
 let removedTotal = 0;
 let editGeneration = 0;  // counts deletions and undos, so a quality check of an older map is dropped
 let boxMode = false;
+let boxKeep = false;  // the box keeps its points and deletes the rest
 let boxStart = null;
 const formatCount = (n) => n.toLocaleString(language() === 'ja' ? 'ja-JP' : 'en-US');
-function setBoxMode(on) {
+function setBoxMode(on, keep = false) {
   boxMode = on && phase === 'done';
+  boxKeep = boxMode && keep;
   if (boxMode && loopPick) {  // one way of clicking on the map at a time
     loopPick = null;
     $('loop-note').textContent = '';
     renderLoops();
   }
+  if (boxMode && measureMode) setMeasureMode(false);
   controls.enabled = !boxMode;
-  $('edit-box').classList.toggle('on', boxMode);
-  $('edit-box').textContent = t(boxMode ? 'edit_box_on' : 'edit_box');
-  $('edit-box').dataset.i18n = boxMode ? 'edit_box_on' : 'edit_box';
+  for (const [id, mine] of [['edit-box', false], ['edit-keep', true]]) {
+    const on = boxMode && boxKeep === mine;
+    const key = on ? 'edit_box_on' : mine ? 'edit_keep' : 'edit_box';
+    $(id).classList.toggle('on', on);
+    $(id).textContent = t(key);
+    $(id).dataset.i18n = key;
+  }
   renderer.domElement.style.cursor = boxMode ? 'crosshair' : '';
-  if (boxMode) $('edit-note').textContent = t('edit_drag');
+  if (boxMode) $('edit-note').textContent = t(boxKeep ? 'edit_drag_keep' : 'edit_drag');
   boxStart = null;
   $('select-rect').hidden = true;
 }
@@ -1753,19 +1824,23 @@ function deleteInBox(x0, y0, x1, y1) {
   camera.updateMatrixWorld();
   world.updateMatrixWorld();
   const m = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(world.matrixWorld);
-  const indices = selectInRect(positions, pointCount, m.elements, { x0, y0, x1, y1 });
-  if (!indices.length) {
+  const inside = selectInRect(positions, pointCount, m.elements, { x0, y0, x1, y1 });
+  if (!inside.length) {
     $('edit-note').textContent = t('edit_none');
     return;
   }
-  deleteIndices(indices);
+  const indices = boxKeep ? complementIndices(inside, pointCount) : inside;
+  if (indices.length) deleteIndices(indices, { type: 'rect', m: m.elements.slice(), rect: { x0, y0, x1, y1 }, keep: boxKeep });
+  // Keeping is done once: back to orbiting the part that is left.
+  if (boxKeep) setBoxMode(false);
 }
-function deleteIndices(indices) {
+// op: the deletion as a selection (applyEdits), for an opened map saved from all its points.
+function deleteIndices(indices, op) {
   const frames = Math.min(frameCount, MAX_POSES) + 1;
   const before = framePoints.slice(0, frames);
   const result = removeIndices(editArrays, pointCount, indices);
   remapOffsets(framePoints, frames, indices);
-  editHistory.push({ removed: result.removed, frames: before });
+  editHistory.push({ removed: result.removed, frames: before, op });
   pointCount = result.count;
   removedTotal += indices.length;
   $('edit-note').textContent = t('edit_removed', { n: formatCount(indices.length), total: formatCount(removedTotal) });
@@ -1782,10 +1857,12 @@ function undoEdit() {
   $('edit-note').textContent = t('edit_restored', { n: formatCount(step.removed.indices.length), total: formatCount(removedTotal) });
   afterEdit();
 }
-$('edit-box').onclick = () => setBoxMode(!boxMode);
+$('edit-box').onclick = () => setBoxMode(!(boxMode && !boxKeep));
+$('edit-keep').onclick = () => setBoxMode(!(boxMode && boxKeep), true);
 $('edit-undo').onclick = undoEdit;
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && boxMode) setBoxMode(false);
+  if (e.key === 'Escape' && measureMode) setMeasureMode(false);
   if ((e.ctrlKey || e.metaKey) && e.key === 'z' && editHistory.length && phase === 'done' &&
     !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
     e.preventDefault();
@@ -1818,33 +1895,182 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   deleteInBox(nx(start.x), ny(start.y), nx(e.clientX), ny(e.clientY));
 });
 
+// ------------------------------------------------------------------------ height and measure ---
+// Height range: the map can be shown between two heights only (a clipping preview, e.g. under the
+// ceiling of a building), and the points above and below deleted like a box (undo puts them back).
+// The fields start at the map's lowest and highest point.
+const heightPlanes = [new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), new THREE.Plane(new THREE.Vector3(0, 0, -1), 0)];
+renderer.localClippingEnabled = true;
+function heightRange() {
+  const lo = Number($('height-min').value), hi = Number($('height-max').value);
+  return $('height-min').value !== '' && $('height-max').value !== '' && Number.isFinite(lo) && Number.isFinite(hi) && lo < hi ? [lo, hi] : null;
+}
+function initHeightRange() {
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < pointCount; i++) {
+    const z = positions[i * 3 + 2];
+    if (z < lo) lo = z;
+    if (z > hi) hi = z;
+  }
+  if (!(lo <= hi)) return;
+  $('height-min').value = (Math.floor(lo * 10) / 10).toFixed(1);
+  $('height-max').value = (Math.ceil(hi * 10) / 10).toFixed(1);
+  applyHeightPreview();
+}
+// The map is drawn in `world`, which only turns about z and moves sideways (GNSS), so a height in
+// the map is the same height in the scene.
+function applyHeightPreview() {
+  const range = $('height-preview').checked ? heightRange() : null;
+  if (range) {
+    heightPlanes[0].constant = -range[0];  // keeps z >= lo
+    heightPlanes[1].constant = range[1];  // keeps z <= hi
+  }
+  cloudPoints.material.clippingPlanes = range ? heightPlanes : null;
+  cloudPoints.material.needsUpdate = true;
+}
+for (const id of ['height-min', 'height-max', 'height-preview']) $(id).addEventListener('input', applyHeightPreview);
+$('height-cut').onclick = () => {
+  const range = heightRange();
+  if (!range || phase !== 'done') return;
+  const indices = selectOutsideHeight(positions, pointCount, range[0], range[1]);
+  if (!indices.length) {
+    $('edit-note').textContent = t('height_none');
+    return;
+  }
+  deleteIndices(indices, { type: 'height', lo: range[0], hi: range[1] });
+};
+
+// Measuring: each click on the map (not a drag) picks the point under the pointer (within 8 px,
+// the nearest to the camera); the panel gives the segments, the total, the height from the first
+// point to the last and, from three points, the area they enclose seen from above.
+let measureMode = false;
+const measurePoints = [];
+const measureGeometry = new THREE.BufferGeometry();
+const measureLine = new THREE.Line(measureGeometry, new THREE.LineBasicMaterial({ color: 0xf472b6, depthTest: false }));
+const measureDots = new THREE.Points(measureGeometry, new THREE.PointsMaterial({ color: 0xf472b6, size: 10, sizeAttenuation: false, depthTest: false }));
+measureLine.renderOrder = measureDots.renderOrder = 4;
+world.add(measureLine, measureDots);
+function setMeasureMode(on) {
+  measureMode = on && phase === 'done';
+  if (measureMode && boxMode) setBoxMode(false);
+  if (measureMode && loopPick) {
+    loopPick = null;
+    $('loop-note').textContent = '';
+    renderLoops();
+  }
+  $('measure-mode').classList.toggle('on', measureMode);
+  $('measure-mode').textContent = t(measureMode ? 'measure_on' : 'measure');
+  $('measure-mode').dataset.i18n = measureMode ? 'measure_on' : 'measure';
+  renderer.domElement.style.cursor = measureMode ? 'crosshair' : (boxMode ? 'crosshair' : '');
+  renderMeasure();
+}
+function renderMeasure() {
+  measureGeometry.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(measurePoints.flat()), 3));
+  measureGeometry.computeBoundingSphere();
+  $('measure-back').disabled = !measurePoints.length;
+  $('measure-clear').disabled = !measurePoints.length;
+  const m = measure(measurePoints);
+  const parts = [];
+  if (measurePoints.length >= 2) {
+    parts.push(t('measure_total', { m: m.total.toFixed(2), n: m.segments.length }));
+    if (m.segments.length > 1) parts.push(t('measure_last', { m: m.segments[m.segments.length - 1].toFixed(2) }));
+    parts.push(t('measure_rise', { m: `${m.rise >= 0 ? '+' : '−'}${Math.abs(m.rise).toFixed(2)}` }));
+  }
+  if (m.area !== null) parts.push(t('measure_area', { a: m.area.toFixed(1) }));
+  $('measure-note').textContent = parts.length ? parts.join(' / ') :
+    measureMode ? t(measurePoints.length ? 'measure_next' : 'measure_first') : '';
+}
+$('measure-mode').onclick = () => setMeasureMode(!measureMode);
+$('measure-back').onclick = () => { measurePoints.pop(); renderMeasure(); };
+$('measure-clear').onclick = () => { measurePoints.length = 0; renderMeasure(); };
+let measureDown = null;
+renderer.domElement.addEventListener('pointerdown', (e) => { measureDown = measureMode ? [e.clientX, e.clientY] : null; });
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!measureMode || !measureDown || Math.hypot(e.clientX - measureDown[0], e.clientY - measureDown[1]) > 5) return;
+  const b = renderer.domElement.getBoundingClientRect();
+  camera.updateMatrixWorld();
+  world.updateMatrixWorld();
+  const m = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(world.matrixWorld);
+  const range = $('height-preview').checked ? heightRange() : null;
+  // Points hidden by the height preview cannot be picked: pick among the ones shown.
+  const count = pointCount;
+  const i = pickPoint(range ? clipToRange(range) : positions, range ? clipped.count : count, m.elements,
+    ((e.clientX - b.left) / b.width) * 2 - 1, 1 - ((e.clientY - b.top) / b.height) * 2, 16 / b.width, 16 / b.height);
+  if (i < 0) {
+    $('measure-note').textContent = t('measure_miss');
+    return;
+  }
+  const src = range ? clipped.positions : positions;
+  measurePoints.push([src[i * 3], src[i * 3 + 1], src[i * 3 + 2]]);
+  renderMeasure();
+});
+// The points within the height range, for picking while the preview hides the rest.
+const clipped = { positions: null, count: 0 };
+function clipToRange([lo, hi]) {
+  if (!clipped.positions || clipped.positions.length < pointCount * 3) clipped.positions = new Float32Array(pointCount * 3);
+  let n = 0;
+  for (let i = 0; i < pointCount; i++) {
+    const z = positions[i * 3 + 2];
+    if (z < lo || z > hi) continue;
+    clipped.positions[n * 3] = positions[i * 3];
+    clipped.positions[n * 3 + 1] = positions[i * 3 + 1];
+    clipped.positions[n * 3 + 2] = z;
+    n++;
+  }
+  clipped.count = n;
+  return clipped.positions;
+}
+
 // ------------------------------------------------------------------------- dynamic points ---
-// While the map is made, each scan's stored points are judged against the scans `window` before
-// and after it (dynamic_points.js): seen through by them, they belonged to a passing car or person.
+// While the map is made, each scan's points are judged against the scans `window` before and after
+// it (dynamic_points.js): seen through by them, they belonged to a passing car or person. That runs
+// in dynamic_worker.js, off this thread (it took most of it); the worker sends back each judged
+// scan's moving objects and the scan's points stored here within objectLink of them are flagged.
 // A scan is judged once the scans after it have come, and the last ones at the end of the run.
 // "Delete moving objects" then deletes the flagged points like a box deletion (undo restores them).
-let dynamicStream = null;
-let dynamicJudged = 0;  // the next frame to judge
+let dynamicWorker = null;
+let dynamicDone = false;
+function startDynamic(lidarToBase) {
+  if (!dynamicWorker) {
+    dynamicWorker = new Worker('dynamic_worker.js', { type: 'module' });
+    dynamicWorker.onmessage = onDynamicMessage;
+  }
+  dynamicDone = false;
+  dynamicWorker.postMessage({ type: 'start', params: VISIBILITY_DEFAULTS, lidarToBase });
+}
 function feedDynamic(firstFrame, m) {
-  if (!dynamicStream) return;
+  if (!dynamicWorker) return;
+  const scans = [];
+  const transfer = [];
   let offset = 0;
   for (let k = 0; k < m.pointCounts.length; k++) {
     const f = firstFrame + k;
-    if (f < MAX_POSES) dynamicStream.add(f, m.points, offset, m.pointCounts[k], m.poses.subarray(k * 8 + 1, k * 8 + 8));
+    if (f < MAX_POSES) {
+      const points = m.points.slice(offset * 3, (offset + m.pointCounts[k]) * 3);
+      scans.push({ f, points, pose: Array.from(m.poses.subarray(k * 8 + 1, k * 8 + 8)) });
+      transfer.push(points.buffer);
+    }
     offset += m.pointCounts[k];
   }
-  judgeDynamic(firstFrame + m.pointCounts.length - 1 - VISIBILITY_DEFAULTS.window);
+  const last = firstFrame + m.pointCounts.length - 1 - VISIBILITY_DEFAULTS.window;
+  dynamicWorker.postMessage({ type: 'scans', scans, last }, transfer);
 }
-// Judges the frames up to `last` (Infinity: all there are).
-function judgeDynamic(last) {
-  if (!dynamicStream) return;
-  const end = Math.min(last + 1, frameCount, MAX_POSES);
-  for (; dynamicJudged < end; dynamicJudged++) {
-    const f = dynamicJudged;
-    const start = framePoints[f];
-    const stop = f + 1 < frameCount ? framePoints[f + 1] : pointCount;
-    if (stop <= start) continue;
-    pointDynamic.set(dynamicStream.judge(f, rawPositions, start, stop), start);
+// The odometry is done: the worker judges the last scans.
+function endDynamic() {
+  if (dynamicWorker) dynamicWorker.postMessage({ type: 'end' });
+}
+function onDynamicMessage(event) {
+  const m = event.data;
+  if (m.type === 'objects') {
+    for (const { f, points } of m.frames) {
+      if (f >= frameCount) continue;
+      const start = framePoints[f];
+      const stop = f + 1 < frameCount ? framePoints[f + 1] : pointCount;
+      if (stop > start) pointDynamic.set(nearObjects(points, rawPositions, start, stop, VISIBILITY_DEFAULTS.objectLink), start);
+    }
+  } else if (m.type === 'done') {
+    dynamicDone = true;
+    renderDynamic();
   }
 }
 function dynamicCount() {
@@ -1853,7 +2079,7 @@ function dynamicCount() {
   return n;
 }
 function renderDynamic() {
-  const on = !!dynamicStream && phase === 'done';
+  const on = !!dynamicWorker && dynamicDone && phase === 'done';
   $('dynamic-row').hidden = !on;
   if (!on) return;
   const n = dynamicCount();
@@ -1882,7 +2108,11 @@ $('dynamic-delete').onclick = () => {
 // map folder or zip): drawn like a finished run, so the quality check, the OpenStreetMap view (with
 // a LocalCartesian map_projector_info.yaml) and the exports work on it.
 let loadedMap = null;
+// An opened map thinned to fit (thinToFit): all its points, to which the edits are applied when it
+// is saved, so the saved map keeps the file's resolution.
+let fullMap = null;
 async function openMap(files) {
+  const first = pointCount === 0;
   closeHero();
   selectTab('bag');
   phase = 'inspecting';
@@ -1908,6 +2138,8 @@ async function openMap(files) {
   // A map larger than the budget: one point per voxel, the voxel as small as fits.
   const fit = thinToFit(r.points, n, MAX_POINTS);
   mapVoxel = fit.voxel;
+  // A second map opened on top of the first is saved as shown.
+  fullMap = first && fit.indices ? { points: r.points, count: n } : null;
   for (let k = 0; k < fit.count; k++) {
     const i = fit.indices ? fit.indices[k] : k;
     rawPositions.set(r.points.subarray(i * 3, i * 3 + 3), pointCount * 3);
@@ -1942,6 +2174,7 @@ async function openMap(files) {
   $('export').hidden = false;
   renderGeo();
   updateLanes();
+  initHeightRange();
   fitView();
 }
 function renderMapInfo() {
@@ -2059,7 +2292,9 @@ $('export-save').onclick = () => {
     }
     bytes = encodeTum(trackTimes.subarray(0, poseCount), poses);
   } else {
-    const drawn = positions.subarray(0, pointCount * 3);
+    // An opened map that was thinned to fit: every point of the file, with the edits made since.
+    const drawn = fullMap ? applyEdits(fullMap.points, fullMap.count, editHistory.map((s) => s.op))
+      : positions.subarray(0, pointCount * 3);
     const points = voxelDownsample(placed ? transformPoints(drawn, placed) : drawn, Number($('export-voxel').value));
     const n = (points.length / 3).toLocaleString(language() === 'ja' ? 'ja-JP' : 'en-US');
     try {
