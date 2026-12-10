@@ -646,7 +646,10 @@ function addPoints(points, pointCounts, submapIds) {
 // can arrive between two frames, so ranges are merged rather than replaced).
 let dirtyStart = Infinity;
 let dirtyEnd = 0;
+// Counts changes to the drawn points (the wall plan is remade only after one).
+let mapRevision = 0;
 function markDirty(start, end) {
+  mapRevision++;
   dirtyStart = Math.min(dirtyStart, start);
   dirtyEnd = Math.max(dirtyEnd, end);
 }
@@ -1225,15 +1228,57 @@ $('start').onclick = () => {
 };
 
 // ----------------------------------------------------------------------------- map export ---
-for (const key of Object.keys(FORMATS)) {
+// The wall plan (site_plan.js, in a worker): an SVG to look at, a DXF for CAD.
+const PLAN_FORMATS = {
+  plan_svg: { extension: 'svg', mime: 'image/svg+xml', plan: true },
+  plan_dxf: { extension: 'dxf', mime: 'application/dxf', plan: true },
+};
+const exportFormat = (key) => FORMATS[key] || PLAN_FORMATS[key];
+for (const key of [...Object.keys(FORMATS), ...Object.keys(PLAN_FORMATS)]) {
   const option = new Option(t(`fmt_${key}`), key);
   option.dataset.i18n = `fmt_${key}`;
   $('export-format').add(option);
 }
 $('export-format').onchange = () => {
-  $('export-voxel').disabled = !!FORMATS[$('export-format').value].trajectory;
+  const format = exportFormat($('export-format').value);
+  $('export-voxel').disabled = !!format.trajectory || !!format.plan;
   updateLanes();
 };
+
+// Walls found by the last plan, drawn as white panels 3 m tall from the ground (map
+// frame), over the points (which would otherwise hide them: a wall's own points lie in it).
+const planGeometry = new THREE.BufferGeometry();
+const planWalls = new THREE.Mesh(planGeometry, new THREE.MeshBasicMaterial({
+  color: 0xffffff, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthTest: false, depthWrite: false,
+}));
+planWalls.renderOrder = 2;
+world.add(planWalls);
+let planWorker = null;
+// The last plan and the map state it was made from (points, edits, georeferencing).
+let planCache = null;
+// The plan of `points` (export frame) with `trajectory` ([x, y, ...]): {segments, svg, dxf}.
+function computePlan(points, trajectory) {
+  if (!planWorker) planWorker = new Worker('site_plan_worker.js', { type: 'module' });
+  return new Promise((resolve, reject) => {
+    planWorker.onmessage = ({ data }) => (data.error ? reject(new Error(data.error)) : resolve(data));
+    planWorker.onerror = (e) => reject(new Error(e.message));
+    planWorker.postMessage({ points, trajectory, title: 'lidarslam wall plan' }, [points.buffer]);
+  });
+}
+// Draws the walls, given in the export frame (moved by `placed` when the map is georeferenced).
+function drawPlan(segments, placed) {
+  const c = placed ? Math.cos(placed.yaw) : 1, s = placed ? Math.sin(placed.yaw) : 0;
+  const back = (x, y) => placed
+    ? [c * (x - placed.tx) + s * (y - placed.ty), -s * (x - placed.tx) + c * (y - placed.ty)] : [x, y];
+  const vertices = new Float32Array(segments.length * 18);
+  segments.forEach((w, k) => {
+    const [x0, y0] = back(w.x0, w.y0), [x1, y1] = back(w.x1, w.y1);
+    const lo = w.z, hi = w.z + 3;
+    vertices.set([x0, y0, lo, x1, y1, lo, x1, y1, hi, x0, y0, lo, x1, y1, hi, x0, y0, hi], k * 18);
+  });
+  planGeometry.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+  planGeometry.computeBoundingSphere();
+}
 
 // ----------------------------------------------------------------------------- lane editor ---
 // The Autoware export's lanelet2 map: a lane along the trajectory (georef.js lanelet2Osm) with the
@@ -2265,13 +2310,40 @@ function trackPath(g) {
   for (let i = 0; i < poseCount; i++) out.push([p[i * 3], p[i * 3 + 1], p[i * 3 + 2]]);
   return out;
 }
-$('export-save').onclick = () => {
+$('export-save').onclick = async () => {
   const key = $('export-format').value;
-  const format = FORMATS[key];
+  const format = exportFormat(key);
   const geo = georef();
   const placed = geo && geo.valid ? geo : null;
   let bytes;
-  if (format.trajectory) {
+  if (format.plan) {
+    const state = JSON.stringify([mapRevision, pointCount, fullMap ? fullMap.count : 0, editHistory.length,
+      placed ? [placed.yaw, placed.tx, placed.ty] : null]);
+    $('export-save').disabled = true;
+    $('export-note').textContent = t('plan_running');
+    try {
+      if (!planCache || planCache.state !== state) {
+        const drawn = fullMap ? applyEdits(fullMap.points, fullMap.count, editHistory.map((s) => s.op))
+          : positions.subarray(0, pointCount * 3);
+        // A copy, handed over to the worker.
+        const points = placed ? transformPoints(drawn, placed) : drawn.slice();
+        const trajectory = Float64Array.from(trackPath(placed).flatMap((p) => [p[0], p[1]]));
+        planCache = { state, plan: await computePlan(points, trajectory) };
+      }
+      const plan = planCache.plan;
+      drawPlan(plan.segments, placed);
+      const total = plan.segments.reduce((sum, w) => sum + w.length, 0);
+      $('export-note').textContent = t('plan_note', {
+        walls: plan.segments.length, length: Math.round(total).toLocaleString(language() === 'ja' ? 'ja-JP' : 'en-US'),
+      });
+      bytes = key === 'plan_svg' ? plan.svg : plan.dxf;
+    } catch (e) {
+      $('export-note').textContent = e.message;
+      return;
+    } finally {
+      $('export-save').disabled = false;
+    }
+  } else if (format.trajectory) {
     // The trajectory as drawn: every odometry pose moved by its submap's correction.
     const poses = new Float64Array(poseCount * 7);
     for (let i = 0; i < poseCount; i++) {
@@ -2321,7 +2393,7 @@ $('export-save').onclick = () => {
   const url = URL.createObjectURL(new Blob([bytes], { type: format.mime }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = `lidarslam_${format.trajectory ? 'trajectory' : key === 'autoware' ? 'autoware_map' : 'map'}.${format.extension}`;
+  a.download = `lidarslam_${format.trajectory ? 'trajectory' : format.plan ? 'wall_plan' : key === 'autoware' ? 'autoware_map' : 'map'}.${format.extension}`;
   document.body.appendChild(a);
   a.click();
   a.remove();
