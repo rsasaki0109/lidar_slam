@@ -384,6 +384,18 @@
           <button id="measure-back" data-i18n="measure_back" disabled>Remove the last point</button>
           <button id="measure-clear" data-i18n="measure_clear" disabled>Clear</button></div>
         <div id="measure-note" class="muted geo-note"></div>
+        <div class="edit-head" data-i18n="vol_title" style="margin-top:14px">Volume</div>
+        <div class="muted geo-note" data-i18n="vol_hint">Measure around a pile or a pit (three points or more): the volume inside, above and below a base.</div>
+        <div class="row" style="align-items:flex-end">
+          <label class="field"><span data-i18n="vol_base">Base</span><select id="vol-base">
+            <option value="edge" data-i18n="vol_base_edge">The ground along the line</option>
+            <option value="lowest" data-i18n="vol_base_lowest">Level at its lowest point</option>
+            <option value="height" data-i18n="vol_base_height">Level at a height</option></select></label>
+          <label class="field" id="vol-height-field" hidden style="flex:0 1 110px"><span data-i18n="vol_height">Height (m)</span><input type="number" id="vol-height" step="0.1"></label>
+        </div>
+        <div class="row"><button id="vol-run" data-i18n="vol_run" disabled>Volume inside</button>
+          <button id="vol-csv" disabled>CSV</button><button id="vol-svg" disabled>SVG</button></div>
+        <div id="vol-note" class="muted geo-note"></div>
         <div class="quality">
           <div class="row" style="align-items:center"><button id="quality-run" data-i18n="quality_run">Check map quality</button>
             <span id="quality-badge" class="badge" hidden></span></div>
@@ -1678,6 +1690,7 @@ function clearQuality() {
   clearPlan();
   clearSection();
   clearTerrain();
+  clearVolume();
   if (!qualityReport && !qualityCloud) return;
   qualityReport = null;
   qualityYaml = '';
@@ -2103,6 +2116,112 @@ const measureLine = new THREE.Line(measureGeometry, new THREE.LineBasicMaterial(
 const measureDots = new THREE.Points(measureGeometry, new THREE.PointsMaterial({ color: 0xf472b6, size: 10, sizeAttenuation: false, depthTest: false }));
 measureLine.renderOrder = measureDots.renderOrder = 4;
 world.add(measureLine, measureDots);
+// The volume inside the measured polygon (volume.js, in the studio worker): its squares show on the
+// map, rising from the base to the surface, red above the base and blue below; the totals save as
+// CSV and the thickness as SVG. It follows the polygon and the base while shown.
+let volumeShown = null;  // { key, result }
+let volumeGeneration = 0;
+let volumeTimer = null;
+const volumeCloud = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({
+  vertexColors: true, size: 5, sizeAttenuation: false, depthTest: false,
+}));
+volumeCloud.renderOrder = 3;
+world.add(volumeCloud);
+function volumeKey() {
+  const base = $('vol-base').value;
+  return { revision: mapRevision, polygon: measurePoints.map((p) => [p[0], p[1]]), base, height: Number($('vol-height').value) || 0 };
+}
+function showVolume(r) {
+  volumeCloud.geometry.dispose();
+  const geometry = new THREE.BufferGeometry();
+  volumeCloud.geometry = geometry;
+  volumeCloud.visible = !!r;
+  if (!r) return;
+  const n = r.thickness.length, position = new Float32Array(n * 3), colors = new Float32Array(n * 3);
+  for (let k = 0; k < n; k++) {
+    // Square root: a few centimetres already show; slate at the base, on the dark background.
+    const u = Math.sqrt(Math.min(1, Math.abs(r.thickness[k]) / r.range));
+    const c = new THREE.Color(0x94a3b8).lerp(new THREE.Color(r.thickness[k] >= 0 ? 0xef4444 : 0x3b82f6), u);
+    colors.set([c.r, c.g, c.b], 3 * k);
+  }
+  position.set(r.xyz);
+  geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const attribute = geometry.getAttribute('position');
+  const start = performance.now();
+  const rise = (now) => {
+    if (volumeCloud.geometry !== geometry) return false;
+    const u = easeOut((now - start) / 1200);
+    for (let k = 0; k < n; k++) position[3 * k + 2] = r.baseZ[k] + (r.xyz[3 * k + 2] - r.baseZ[k]) * u;
+    attribute.needsUpdate = true;
+    return u < 1;
+  };
+  rise(start);
+  tweens.add(rise);
+}
+function clearVolume() {
+  volumeGeneration += 1;
+  volumeShown = null;
+  clearTimeout(volumeTimer);
+  showVolume(null);
+  for (const id of ['vol-csv', 'vol-svg']) $(id).disabled = true;
+  $('vol-note').textContent = '';
+}
+async function runVolume() {
+  const key = volumeKey();
+  if (key.polygon.length < 3) return null;
+  const generation = ++volumeGeneration;
+  $('vol-note').textContent = t('vol_running');
+  try {
+    if (sentRevision !== mapRevision) {
+      const points = positions.slice(0, pointCount * 3);
+      await runTool({ tool: 'map', points, revision: mapRevision }, [points.buffer]);
+      sentRevision = key.revision;
+    }
+    const result = await runTool({ tool: 'volume', ...key, revision: sentRevision, title: 'lidarslam volume' });
+    if (generation !== volumeGeneration) return null;
+    volumeShown = { key: JSON.stringify(key), result };
+    showVolume(result);
+    if (key.base !== 'height') $('vol-height').value = result.base.a.toFixed(2);
+    for (const id of ['vol-csv', 'vol-svg']) $(id).disabled = false;
+    $('vol-note').textContent = t('vol_note', {
+      fill: result.fill.toFixed(2), cut: result.cut.toFixed(2), net: `${result.net >= 0 ? '+' : '−'}${Math.abs(result.net).toFixed(2)}`,
+      area: result.area.toFixed(1), up: result.maxUp.toFixed(2),
+    }) + (result.known < 0.95 ? ` ${t('vol_holes', { p: (100 * (1 - result.known)).toFixed(0) })}` : '');
+    return volumeShown;
+  } catch (e) {
+    if (generation === volumeGeneration) $('vol-note').textContent = e.message;
+    if (/map changed/.test(e.message)) sentRevision = -1;
+    return null;
+  }
+}
+// The measured points changed: a volume shown follows them (or goes, under three points).
+function volumeFollow() {
+  $('vol-run').disabled = measurePoints.length < 3;
+  if (!volumeShown) return;
+  if (measurePoints.length < 3) { clearVolume(); return; }
+  clearTimeout(volumeTimer);
+  volumeTimer = setTimeout(runVolume, 150);
+}
+async function saveVolume(format) {
+  if (!volumeShown || volumeShown.key !== JSON.stringify(volumeKey())) {
+    if (!(await runVolume())) return;
+  }
+  const r = volumeShown.result;
+  downloadBlob(new Blob([format === 'csv' ? r.csv : r.svg], { type: format === 'csv' ? 'text/csv' : 'image/svg+xml' }), `lidarslam_volume.${format}`);
+}
+$('vol-run').onclick = () => runVolume();
+$('vol-csv').onclick = () => saveVolume('csv');
+$('vol-svg').onclick = () => saveVolume('svg');
+$('vol-base').onchange = () => {
+  $('vol-height-field').hidden = $('vol-base').value !== 'height';
+  if (volumeShown) runVolume();
+};
+$('vol-height').oninput = () => {
+  if (!volumeShown || $('vol-base').value !== 'height') return;
+  clearTimeout(volumeTimer);
+  volumeTimer = setTimeout(runVolume, 250);
+};
 function setMeasureMode(on) {
   measureMode = on && phase === 'done';
   if (measureMode && boxMode) setBoxMode(false);
@@ -2133,6 +2252,7 @@ function renderMeasure() {
   if (m.area !== null) parts.push(t('measure_area', { a: m.area.toFixed(1) }));
   $('measure-note').textContent = parts.length ? parts.join(' / ') :
     measureMode ? t(measurePoints.length ? 'measure_next' : 'measure_first') : '';
+  volumeFollow();
 }
 $('measure-mode').onclick = () => setMeasureMode(!measureMode);
 $('measure-back').onclick = () => { measurePoints.pop(); renderMeasure(); };

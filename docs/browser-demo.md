@@ -57,8 +57,8 @@ VLS-128, told apart by the packets, decoded as `velodyne_pointcloud` does).
    closures corrected.
 3. **Finish the map.** When the run ends (or a saved map is opened), this step
    has four tabs, one for each kind of work after mapping: **Clean up**
-   (deleting points), **Measure** (distances, areas and the map quality
-   check), **Drawings** (the wall plan, sections, ground and contours) and **Save** (the files and the
+   (deleting points), **Measure** (distances, areas, volumes and the map
+   quality check), **Drawings** (the wall plan, sections, ground and contours) and **Save** (the files and the
    report), open first. In **Save**, download the map as **PCD**, **PLY**,
    **LAS 1.2** or an **Autoware map** (optionally voxel-filtered, 0.2 m by
    default), or the trajectory as **TUM** text. The map is the points the page
@@ -238,6 +238,27 @@ frame when the map is georeferenced; an upright one standing in the x-z
 plane). The logic is in `docs/demo/sections.js` (in the worker, which keeps
 a copy of the map so a new height redraws quickly), checked by
 `node web/sections_check.mjs` on a synthetic room with a table.
+
+## Volume
+
+**Volume** (in **Measure**) gives the volume inside the area measured around a
+pile or a pit (three points or more, seen from above). The top surface is a
+grid of 0.25 m squares inside the area: each takes the mean height of its
+points within 0.2 m of its highest one, and squares without points are filled
+from their neighbours. The base is one of:
+- **The ground along the line** (default): a plane fitted to the surface along
+  the area's edge, so a pile on a slope is measured on its slope;
+- **Level at its lowest point**: level at the edge's lowest height;
+- **Level at a height**: level at a height you give (in the map's frame; it
+  starts at the last base's height).
+
+The volume above the base is fill, below it cut, and their difference the
+net. The squares show on the map, rising from the base, red above it and blue
+below. Moving the measured points or changing the base measures again. **CSV**
+saves the totals, the base plane and the area's corners; **SVG** the
+thickness map with its legend. The logic is in `docs/demo/volume.js`, checked
+by `node web/volume_check.mjs` on a cone-shaped pile (78.54 m³) and pit on a
+slope.
 
 ## Ground and contours
 
