@@ -424,6 +424,25 @@
   outputs unchanged.
 - Guide: [Keep One Map Over Time](docs/long-term-maps.md).
 
+### Changed
+
+- MID-360 RKO-LIO profiles (`rko_lio_mid360.yaml`, the default of `rko_lio_odometry.launch.py` and
+  of the MID-360 map preset, and `rko_lio_mid360_handheld_outdoor.yaml`, with the browser presets
+  that mirror them) set `samplewise_gyro_prediction: true` and `max_tilt_correction_deg: 1.0`. The
+  registration now starts from the attitude of the integrated gyro samples instead of the mean
+  angular velocity times the interval, and one registration moves roll and pitch by at most 1°.
+  When a handheld MID-360 swinging at up to 330°/s drops a scan or two, the mean-rate guess was
+  about 20° off and the odometry kept a tilt of up to 16° or a heading step of 4–20°. On 26
+  recorded live runs of Koide outdoor_hard_02b, replayed offline with the scans each run
+  processed, broken runs fall from 5 to 0 (`rko_lio_mid360.yaml`; APE mean 1.43 → 0.68 m) and
+  from 8 to 0 (handheld outdoor; 1.41 → 0.35 m); the full bag goes 0.628 → 0.617 m and 0.339 →
+  0.334 m. The public MID-360 drive moves by at most 0.64 m over 1,081 m and passes the real-data
+  check. Details: `docs/research/koide-handheld-outdoor-profile-2026-10.md`. The official rko_lio
+  binary ignores both keys.
+- **Thirdparty/rko_lio** moves to `05af44d`, which adds `samplewise_gyro_prediction`
+  (rko_lio [#48](https://github.com/rsasaki0109/rko_lio/pull/48), off by default) and an MSVC
+  build flag. Profiles that do not set the key are unchanged.
+
 ## 0.13.0 - 2026-11-18
 
 The first release from the renamed repository `rsasaki0109/lidar_slam`. The
