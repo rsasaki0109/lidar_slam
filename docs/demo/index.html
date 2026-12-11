@@ -2139,8 +2139,9 @@ function showVolume(r) {
   if (!r) return;
   const n = r.thickness.length, position = new Float32Array(n * 3), colors = new Float32Array(n * 3);
   for (let k = 0; k < n; k++) {
-    const u = Math.max(-1, Math.min(1, r.thickness[k] / r.range));
-    const c = u >= 0 ? new THREE.Color(0xf8fafc).lerp(new THREE.Color(0xef4444), u) : new THREE.Color(0xf8fafc).lerp(new THREE.Color(0x3b82f6), -u);
+    // Square root: a few centimetres already show; slate at the base, on the dark background.
+    const u = Math.sqrt(Math.min(1, Math.abs(r.thickness[k]) / r.range));
+    const c = new THREE.Color(0x94a3b8).lerp(new THREE.Color(r.thickness[k] >= 0 ? 0xef4444 : 0x3b82f6), u);
     colors.set([c.r, c.g, c.b], 3 * k);
   }
   position.set(r.xyz);
