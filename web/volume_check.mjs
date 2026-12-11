@@ -6,7 +6,7 @@
 // totals.
 //
 //   node web/volume_check.mjs
-import { basePlane, insidePolygon, measureVolume, polygonArea, surfaceGrid, volumeCsv, volumeSvg } from '../docs/demo/volume.js';
+import { basePlane, insidePolygon, thicknessRange, measureVolume, polygonArea, surfaceGrid, volumeCsv, volumeSvg } from '../docs/demo/volume.js';
 
 const failures = [];
 const check = (ok, what) => { if (!ok) failures.push(what); };
@@ -63,6 +63,9 @@ check(surfaceGrid(cloud, count, [[0, 0], [1, 1]]) === null && measureVolume(new 
 const g = surfaceGrid(cloud, count, around);
 check(basePlane(g, 'height', 2).a === 2, 'a given height is the base');
 
+const spike = v.thickness.slice();
+for (let k = 0; k < 10; k++) spike[k * 101] = 25;
+check(near(thicknessRange(spike), thicknessRange(v.thickness), 0.2) && thicknessRange(v.thickness) < 3, 'a few tall squares (a tree) leave the colour scale as it is');
 // The files.
 const csv = volumeCsv(v, around, { title: 'pile' }).split('\n');
 check(csv[0] === 'item,value,unit' && csv.some((l) => l.startsWith('fill (above the base),78.') || l.startsWith('fill (above the base),77.') || l.startsWith('fill (above the base),79.')), 'the CSV has the fill');
