@@ -7,13 +7,17 @@
 //   in:  {tool: 'slice', revision, height, thickness, cell, placed, title}
 //   in:  {tool: 'elevation', revision, path: [[x, y], ...], width, cell, title}
 //   out: {xyz (map frame, to show), count (cells), svg, dxf} (sections.js); 'map' answers {}
+//   in:  {tool: 'terrain', revision, interval (m, 0 = automatic), placed, title}
+//   out: {lines: [{level, index, points}] (saved frame), interval, width, height, cell, svg, dxf, asc}
+//                                                                    the ground and its contours (terrain.js)
 //   or {error} for any.
 import { SITE_PLAN_DEFAULTS, groundModel, sitePlan, planSvg, planDxf, topView } from './site_plan.js';
 import { STRAY_LEVELS, strayPointsAlongPath } from './noise_filter.js';
 import { horizontalSlice, sectionDxf, sectionSvg, thinCells, verticalSection } from './sections.js';
+import { contourInterval, contours, contoursDxf, contoursSvg, hillshade, terrainAsc, terrainGrid } from './terrain.js';
 
 // The map kept for the sections, with its ground model once one is needed.
-const kept = { revision: -1, points: null, ground: null };
+const kept = { revision: -1, points: null, ground: null, terrain: null };
 function keptMap(revision) {
   if (kept.revision !== revision || !kept.points) throw new Error('the map changed: try again');
   return kept;
@@ -55,6 +59,35 @@ function elevation(data) {
   };
 }
 
+// The ground grid and its hillshade, kept per map state and placement: a new interval reuses them.
+async function terrain(data) {
+  const map = keptMap(data.revision);
+  const key = JSON.stringify(data.placed || null);
+  if (!map.terrain || map.terrain.key !== key) {
+    if (!map.ground) map.ground = groundModel(map.points, map.points.length / 3, SITE_PLAN_DEFAULTS);
+    const grid = terrainGrid(map.points, map.points.length / 3, map.ground, { placed: data.placed });
+    if (!grid) throw new Error('no ground in the map');
+    map.terrain = { key, grid, background: await pngOf(hillshade(grid)) };
+  }
+  const { grid, background } = map.terrain;
+  const interval = data.interval > 0 ? data.interval : contourInterval(grid);
+  const lines = contours(grid, interval);
+  return {
+    lines, interval, width: grid.width, height: grid.height, cell: grid.cell,
+    svg: contoursSvg(grid, lines, { interval, title: data.title || '', background }),
+    dxf: contoursDxf(lines),
+    asc: terrainAsc(grid),
+  };
+}
+// An RGBA image as a PNG data URL ({href}), or null where the worker cannot draw.
+async function pngOf(image) {
+  if (typeof OffscreenCanvas === 'undefined') return null;
+  const canvas = new OffscreenCanvas(image.width, image.height);
+  canvas.getContext('2d').putImageData(new ImageData(image.data, image.width, image.height), 0, 0);
+  const blob = await canvas.convertToBlob({ type: 'image/png' });
+  return { href: new FileReaderSync().readAsDataURL(blob) };
+}
+
 async function wallPlan(data) {
   const plan = sitePlan(data.points);
   let background = null;
@@ -79,7 +112,7 @@ self.onmessage = async ({ data }) => {
     if (data.tool === 'plan') {
       self.postMessage(await wallPlan(data));
     } else if (data.tool === 'map') {
-      Object.assign(kept, { revision: data.revision, points: data.points, ground: null });
+      Object.assign(kept, { revision: data.revision, points: data.points, ground: null, terrain: null });
       self.postMessage({});
     } else if (data.tool === 'slice') {
       const r = slice(data);
@@ -87,6 +120,8 @@ self.onmessage = async ({ data }) => {
     } else if (data.tool === 'elevation') {
       const r = elevation(data);
       self.postMessage(r, [r.xyz.buffer]);
+    } else if (data.tool === 'terrain') {
+      self.postMessage(await terrain(data));
     } else if (data.tool === 'stray') {
       const flags = strayPointsAlongPath(data.points, data.points.length / 3, data.trajectory, STRAY_LEVELS[data.level]);
       self.postMessage({ flags }, [flags.buffer]);

@@ -58,7 +58,7 @@ VLS-128, told apart by the packets, decoded as `velodyne_pointcloud` does).
 3. **Finish the map.** When the run ends (or a saved map is opened), this step
    has four tabs, one for each kind of work after mapping: **Clean up**
    (deleting points), **Measure** (distances, areas and the map quality
-   check), **Drawings** (the wall plan) and **Save** (the files and the
+   check), **Drawings** (the wall plan, sections, ground and contours) and **Save** (the files and the
    report), open first. In **Save**, download the map as **PCD**, **PLY**,
    **LAS 1.2** or an **Autoware map** (optionally voxel-filtered, 0.2 m by
    default), or the trajectory as **TUM** text. The map is the points the page
@@ -238,6 +238,27 @@ frame when the map is georeferenced; an upright one standing in the x-z
 plane). The logic is in `docs/demo/sections.js` (in the worker, which keeps
 a copy of the map so a new height redraws quickly), checked by
 `node web/sections_check.mjs` on a synthetic room with a table.
+
+## Ground and contours
+
+**Ground and contours** (in **Drawings**) models the bare ground and draws its
+contour lines. The ground points are those within 0.3 m of the local ground
+(the wall plan's ground model, so roofs and tree crowns are left out); each
+0.5 m square takes their mean height, squares without any (under a building,
+a parked car) are filled from their neighbours up to 5 m away, and the grid is
+smoothed once. Contours come from marching squares, joined into lines; every
+5th is an index contour. The interval is automatic (about 30 lines over the
+relief between the 1st and 99th percentile of the ground's heights) or 0.25,
+0.5, 1 or 2 m.
+
+The contours show on the map at their height, rising from the lowest one.
+**SVG** draws them over a hillshade with the index heights and a scale bar;
+**DXF** has a 3-D polyline each (layers `CONTOUR` and `CONTOUR_INDEX`);
+**DTM (.asc)** saves the ground grid as an ESRI ASCII grid (for QGIS and other
+GIS, `-9999` where unknown). All three are in the saved frame when the map is
+georeferenced. The logic is in `docs/demo/terrain.js`, checked by
+`node web/terrain_check.mjs` on a synthetic slope with a hill, a building and a
+tree.
 
 ## Opening a saved map
 
