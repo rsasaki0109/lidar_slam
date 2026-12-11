@@ -10,10 +10,14 @@
 //   in:  {tool: 'terrain', revision, interval (m, 0 = automatic), placed, title}
 //   out: {lines: [{level, index, points}] (saved frame), interval, width, height, cell, svg, dxf, asc}
 //                                                                    the ground and its contours (terrain.js)
+//   in:  {tool: 'volume', revision, polygon: [[x, y], ...], base: 'edge' | 'lowest' | 'height', height, title}
+//   out: {fill, cut, net, area, known, maxUp, maxDown, base, range (colour scale), xyz (square centres on the surface),
+//         baseZ, thickness (per square), csv, svg}                   the volume (volume.js)
 //   or {error} for any.
 import { SITE_PLAN_DEFAULTS, groundModel, sitePlan, planSvg, planDxf, topView } from './site_plan.js';
 import { STRAY_LEVELS, strayPointsAlongPath } from './noise_filter.js';
 import { horizontalSlice, sectionDxf, sectionSvg, thinCells, verticalSection } from './sections.js';
+import { measureVolume, thicknessRange, volumeCsv, volumeSvg } from './volume.js';
 import { contourInterval, contours, contoursDxf, contoursSvg, hillshade, terrainAsc, terrainGrid } from './terrain.js';
 
 // The map kept for the sections, with its ground model once one is needed.
@@ -88,6 +92,27 @@ async function pngOf(image) {
   return { href: new FileReaderSync().readAsDataURL(blob) };
 }
 
+function volume(data) {
+  const map = keptMap(data.revision);
+  const v = measureVolume(map.points, map.points.length / 3, data.polygon, { base: data.base, height: data.height });
+  if (!v) throw new Error('no points inside the area');
+  const { grid, base } = v;
+  const xyz = [], baseZ = [], thickness = [];
+  for (let j = 0; j < grid.height; j++) for (let i = 0; i < grid.width; i++) {
+    const s = j * grid.width + i;
+    if (Number.isNaN(v.thickness[s])) continue;
+    const x = grid.minX + (i + 0.5) * grid.cell, y = grid.minY + (j + 0.5) * grid.cell;
+    xyz.push(x, y, grid.z[s]);
+    baseZ.push(base.a + base.b * x + base.c * y);
+    thickness.push(v.thickness[s]);
+  }
+  return {
+    fill: v.fill, cut: v.cut, net: v.net, area: v.area, known: v.known, maxUp: v.maxUp, maxDown: v.maxDown, base, cell: grid.cell, range: thicknessRange(v.thickness),
+    xyz: Float32Array.from(xyz), baseZ: Float32Array.from(baseZ), thickness: Float32Array.from(thickness),
+    csv: volumeCsv(v, data.polygon, { title: data.title }), svg: volumeSvg(v, data.polygon, { title: data.title }),
+  };
+}
+
 async function wallPlan(data) {
   const plan = sitePlan(data.points);
   let background = null;
@@ -120,6 +145,9 @@ self.onmessage = async ({ data }) => {
     } else if (data.tool === 'elevation') {
       const r = elevation(data);
       self.postMessage(r, [r.xyz.buffer]);
+    } else if (data.tool === 'volume') {
+      const r = volume(data);
+      self.postMessage(r, [r.xyz.buffer, r.baseZ.buffer, r.thickness.buffer]);
     } else if (data.tool === 'terrain') {
       self.postMessage(await terrain(data));
     } else if (data.tool === 'stray') {
