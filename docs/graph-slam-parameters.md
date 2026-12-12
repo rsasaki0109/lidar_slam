@@ -62,6 +62,10 @@ the header, then run the script; a test fails while the page is out of date.
 | `loop_edge_info_constant_rot` | `double` | `0.0` | Fixed rotation information of loop edges; see loop_edge_info_constant_trans. |
 | `loop_edge_robust_kernel_delta` | `double` | `1.0` | Delta of the robust kernel on loop edges (g2o setDelta). |
 | `loop_edge_robust_kernel_type` | `std::string` | `"huber"` | Robust kernel on loop edges: "huber", "dcs" or "cauchy" (any case); any other value means huber. |
+| `loop_prune_inconsistent` | `bool` | `false` | After each optimization, drop the loop edge the other loops disagree with and optimize again (pose_graph_optimization.hpp, LoopEdgeConfig::prune_inconsistent; one loop is never pruned). |
+| `loop_prune_max_translation` | `double` | `0.5` | Loop pruning: translation residual [m] of a loop edge against the optimized poses beyond which it is out of line. |
+| `loop_prune_max_rotation_deg` | `double` | `5.0` | Loop pruning: rotation residual [deg] beyond which a loop edge is out of line. |
+| `loop_prune_max_rounds` | `int` | `3` | Loop pruning: at most this many loop edges dropped per optimization (each costs one more). |
 
 ## Place recognition and verification
 
@@ -211,4 +215,4 @@ the header, then run the script; a test fails while the page is out of date.
 | `degeneracy_diagnostics_csv_path` | `std::string` | `""` |  |
 | `save_degeneracy_report` | `bool` | `false` |  |
 
-172 parameters.
+176 parameters.

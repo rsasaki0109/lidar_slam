@@ -781,6 +781,139 @@ TEST(PoseGraphOptimization, OdometryBreakWithoutOtherConstraintsKeepsTheOdometry
   EXPECT_EQ(result.adjacent_chi2.size(), 40U);
 }
 
+// Three right loops across the out-and-back chain (node i lies on node 10 - i)
+// and, last, one wrong loop that says node 7 is 3 m beside node 3 (with
+// the 0.06 m/node drift the right loops keep about 3 degrees of rotation residual).
+std::vector<LoopConstraint> makeLoopsWithOneOutlier()
+{
+  std::vector<LoopConstraint> loops;
+  for (const int from : {0, 1, 2}) {
+    LoopConstraint loop = makeClosingLoop();
+    loop.from = from;
+    loop.to = 10 - from;
+    loops.push_back(loop);
+  }
+  LoopConstraint wrong = makeClosingLoop();
+  wrong.from = 3;
+  wrong.to = 7;
+  wrong.relative_pose.translation() = Eigen::Vector3d(0.0, 3.0, 0.0);
+  loops.push_back(wrong);
+  return loops;
+}
+
+double maxErrorToTheTruth(const std::vector<Eigen::Isometry3d> & poses)
+{
+  double worst = 0.0;
+  for (int i = 0; i <= 10; ++i) {
+    const double x = (i <= 5) ? static_cast<double>(i) : static_cast<double>(10 - i);
+    worst = std::max(worst, (poses[static_cast<std::size_t>(i)].translation() -
+      Eigen::Vector3d(x, 0.0, 0.0)).norm());
+  }
+  return worst;
+}
+
+TEST(PoseGraphOptimization, PruningDropsTheLoopTheOthersDisagreeWith)
+{
+  const auto submaps = makeDriftedChain();
+  const auto loops = makeLoopsWithOneOutlier();
+  LoopEdgeConfig loop_cfg;
+  const auto kept = optimizePoseGraph(
+    submaps, loops, {}, {}, AdjacentEdgeConfig{}, loop_cfg, ImuEdgeConfig{},
+    Chi2Collection::NONE);
+  EXPECT_TRUE(kept.pruned_loops.empty());
+
+  loop_cfg.prune_inconsistent = true;
+  const auto pruned = optimizePoseGraph(
+    submaps, loops, {}, {}, AdjacentEdgeConfig{}, loop_cfg, ImuEdgeConfig{},
+    Chi2Collection::NONE);
+  ASSERT_EQ(pruned.pruned_loops.size(), 1U);
+  EXPECT_EQ(pruned.pruned_loops[0], 3);
+  // Same as optimizing without the wrong loop.
+  const auto clean = optimizePoseGraph(
+    submaps, {loops[0], loops[1], loops[2]}, {}, {}, AdjacentEdgeConfig{}, LoopEdgeConfig{},
+    ImuEdgeConfig{}, Chi2Collection::NONE);
+  double kept_shift = 0.0;
+  for (std::size_t i = 0; i < submaps.size(); ++i) {
+    EXPECT_TRUE(pruned.poses[i].isApprox(clean.poses[i], 1e-12)) << i;
+    kept_shift = std::max(
+      kept_shift, (kept.poses[i].translation() - clean.poses[i].translation()).norm());
+  }
+  // Even under the default Huber kernel the wrong loop pulls the graph.
+  EXPECT_GT(kept_shift, 0.01);
+}
+
+TEST(PoseGraphOptimization, PruningDropsSeveralWrongLoopsOneAtATime)
+{
+  const auto submaps = makeDriftedChain();
+  auto loops = makeLoopsWithOneOutlier();
+  LoopConstraint second = loops.back();
+  second.from = 4;
+  second.to = 6;
+  second.relative_pose.translation() = Eigen::Vector3d(0.0, -2.0, 0.0);
+  loops.insert(loops.begin(), second);
+  LoopEdgeConfig loop_cfg;
+  loop_cfg.prune_inconsistent = true;
+  const auto pruned = optimizePoseGraph(
+    submaps, loops, {}, {}, AdjacentEdgeConfig{}, loop_cfg, ImuEdgeConfig{},
+    Chi2Collection::NONE);
+  EXPECT_EQ(pruned.pruned_loops, (std::vector<int>{0, 4}));
+
+  loop_cfg.prune_max_rounds = 1;
+  const auto one_round = optimizePoseGraph(
+    submaps, loops, {}, {}, AdjacentEdgeConfig{}, loop_cfg, ImuEdgeConfig{},
+    Chi2Collection::NONE);
+  EXPECT_EQ(one_round.pruned_loops.size(), 1U);
+}
+
+TEST(PoseGraphOptimization, PruningKeepsConsistentLoopsAndALoneLoop)
+{
+  const auto submaps = makeDriftedChain();
+  LoopEdgeConfig loop_cfg;
+  loop_cfg.prune_inconsistent = true;
+  auto loops = makeLoopsWithOneOutlier();
+  loops.pop_back();
+  const auto consistent = optimizePoseGraph(
+    submaps, loops, {}, {}, AdjacentEdgeConfig{}, loop_cfg, ImuEdgeConfig{},
+    Chi2Collection::NONE);
+  EXPECT_TRUE(consistent.pruned_loops.empty());
+
+  // One loop has nothing to disagree with, even when it is wrong.
+  const auto lone = optimizePoseGraph(
+    submaps, {makeLoopsWithOneOutlier().back()}, {}, {}, AdjacentEdgeConfig{}, loop_cfg,
+    ImuEdgeConfig{}, Chi2Collection::NONE);
+  EXPECT_TRUE(lone.pruned_loops.empty());
+
+  // A drift too large for the stiff chain to close: the right loops all stay
+  // off, and none is pruned for it.
+  auto drifted = submaps;
+  for (auto & node : drifted) {
+    node.pose.translation().y() *= 8.0;
+  }
+  const auto stiff = optimizePoseGraph(
+    drifted, loops, {}, {}, AdjacentEdgeConfig{}, loop_cfg, ImuEdgeConfig{},
+    Chi2Collection::NONE);
+  EXPECT_GT(pose_graph::loopResidual(stiff.poses, loops[0]).translation, 0.5);
+  EXPECT_TRUE(stiff.pruned_loops.empty());
+}
+
+TEST(PoseGraphOptimization, LoopResidualMeasuresTheMeasurementAgainstThePoses)
+{
+  std::vector<Eigen::Isometry3d> poses(2, Eigen::Isometry3d::Identity());
+  poses[1].translation() = Eigen::Vector3d(1.0, 0.0, 0.0);
+  poses[1].linear() = Eigen::AngleAxisd(0.1, Eigen::Vector3d::UnitZ()).toRotationMatrix();
+  LoopConstraint loop;
+  loop.from = 0;
+  loop.to = 1;
+  loop.relative_pose.translation() = Eigen::Vector3d(1.0, 0.3, 0.0);
+  const auto residual = pose_graph::loopResidual(poses, loop);
+  EXPECT_NEAR(residual.translation, 0.3, 1e-12);
+  EXPECT_NEAR(residual.rotation, 0.1, 1e-12);
+  LoopEdgeConfig loop_cfg;
+  loop_cfg.prune_max_translation = 0.6;
+  loop_cfg.prune_max_rotation_deg = 0.1 * 180.0 / std::acos(-1.0) * 4.0;
+  EXPECT_NEAR(pose_graph::loopResidualExcess(residual, loop_cfg), 0.5, 1e-12);
+}
+
 TEST(LoopEdgeInformation, RegistrationHessianMovesToTheEdgeAndItsInverse)
 {
   // A positive definite Hessian of the registration T exp(delta).

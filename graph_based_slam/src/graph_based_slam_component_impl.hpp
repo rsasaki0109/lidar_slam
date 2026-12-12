@@ -215,6 +215,9 @@ private:
   // Submap indices that follow an odometry failure (SubmapNode::odometry_break_before).
   std::mutex odometry_break_mtx_;
   std::vector<int> odometry_break_indices_;
+  // Loop edges the last optimization pruned (loop_prune_inconsistent); each change is logged once.
+  std::mutex pruned_loop_log_mtx_;
+  std::vector<std::pair<int, int>> last_pruned_loop_pairs_;
   // Stamp of the latest odometry the backend took in (sensor time); 0 = none yet.
   // GNSS header stamps are checked against it, so a recorded bag replayed offline
   // (wall clock a year later) keeps its fix stamps.

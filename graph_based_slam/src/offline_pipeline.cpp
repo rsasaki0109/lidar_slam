@@ -1345,6 +1345,17 @@ void readPoseGraphConfig(const RunnerParameters & node, RunnerConfig & config)
   loop_config.constant_info_rot = std::max(0.0, loop_edge_info_constant_rot);
   loop_config.robust_kernel_type = loop_edge_robust_kernel_type;
   loop_config.robust_kernel_delta = loop_edge_robust_kernel_delta;
+  node.get_parameter_or("loop_prune_inconsistent", loop_config.prune_inconsistent, false);
+  node.get_parameter_or("loop_prune_max_translation", loop_config.prune_max_translation, 0.5);
+  node.get_parameter_or("loop_prune_max_rotation_deg", loop_config.prune_max_rotation_deg, 5.0);
+  node.get_parameter_or("loop_prune_max_rounds", loop_config.prune_max_rounds, 3);
+  if (!(loop_config.prune_max_translation > 0.0)) {
+    loop_config.prune_max_translation = 0.5;
+  }
+  if (!(loop_config.prune_max_rotation_deg > 0.0)) {
+    loop_config.prune_max_rotation_deg = 5.0;
+  }
+  loop_config.prune_max_rounds = std::max(0, loop_config.prune_max_rounds);
 
   // See RunnerConfig::causal_trajectory_output.
   node.get_parameter_or("causal_trajectory_output", config.causal_trajectory_output, false);
@@ -3016,6 +3027,11 @@ void optimizeFinalPoseGraph(
       graphslam::pose_graph::Chi2Collection::NONE, graph.fix_first_vertex, 10,
       plane_revisit.result.constraints, 0, config.pose_uncertainty_output);
     graph.optimized_poses = result.poses;
+    for (const auto & pair : result.pruned_loop_pairs) {
+      GRAPHSLAM_LOG_WARN(
+        logger, "[loop_prune] loop edge %d-%d disagrees with the other loops; left out",
+        pair.first, pair.second);
+    }
     if (config.pose_uncertainty_output) {
       writePoseUncertainty(config, result, graph, logger);
     }

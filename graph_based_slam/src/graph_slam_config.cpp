@@ -105,6 +105,10 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(loop_edge_info_constant_rot_, "loop_edge_info_constant_rot");
   LOAD(loop_edge_robust_kernel_delta_, "loop_edge_robust_kernel_delta");
   LOAD(loop_edge_robust_kernel_type_, "loop_edge_robust_kernel_type");
+  LOAD(loop_prune_inconsistent_, "loop_prune_inconsistent");
+  LOAD(loop_prune_max_translation_, "loop_prune_max_translation");
+  LOAD(loop_prune_max_rotation_deg_, "loop_prune_max_rotation_deg");
+  LOAD(loop_prune_max_rounds_, "loop_prune_max_rounds");
   LOAD(use_scan_context_, "use_scan_context");
   LOAD(use_bev_descriptor_, "use_bev_descriptor");
   LOAD(use_solid_descriptor_, "use_solid_descriptor");
@@ -389,6 +393,12 @@ ConfigNormalization normalizeGraphSlamConfig(GraphSlamConfig & config)
     config.loop_edge_info_constant_rot_ = 0.0;
   }
   positiveOr(config.loop_edge_robust_kernel_delta_, 1.0, "loop_edge_robust_kernel_delta");
+  positiveOr(config.loop_prune_max_translation_, 0.5, "loop_prune_max_translation");
+  positiveOr(config.loop_prune_max_rotation_deg_, 5.0, "loop_prune_max_rotation_deg");
+  if (config.loop_prune_max_rounds_ < 0) {
+    warn("loop_prune_max_rounds", "must be non-negative; reset to 3");
+    config.loop_prune_max_rounds_ = 3;
+  }
 
   positiveOr(config.bev_descriptor_threshold_, 0.20, "bev_descriptor_threshold");
   positiveOr(config.bev_descriptor_grid_size_m_, 80.0, "bev_descriptor_grid_size_m");

@@ -45,6 +45,12 @@
   keeps the position continuous and stays under the angular rate limit stops submaps too.
   `scripts/generate_odometry_jump_bag.py` gained a 100 Hz `/imu` and `--ramp-sec` / `--pivot robot`
   for such a failure; there only the gyro check fires.
+- Loop pruning (`loop_prune_inconsistent`, off by default; live node and offline runner): after
+  each optimization the loop edge furthest from the optimized poses (beyond
+  `loop_prune_max_translation` 0.5 m / `loop_prune_max_rotation_deg` 5°) is dropped and the graph
+  optimized again, if without it the other loops fit better and at least one fits; up to
+  `loop_prune_max_rounds` (3) per optimization, never a lone loop. Logged as `[loop_prune]`.
+  `test_pose_graph_optimization` covers one and two wrong loops among right ones.
 - pip package: `python -m lidarslam share-report OUT_DIR [--lang en|ja]` writes the browser app's
   shareable report for a map run (`lidarslam/share_report.py`), as `report.html` (self-contained,
   no scripts) and `report.pdf` (A4, for phones).

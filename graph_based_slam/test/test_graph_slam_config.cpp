@@ -120,7 +120,7 @@ TEST_F(GraphSlamConfigTest, LoaderAppliesRosOverridesAndDeclaresCompleteSurface)
   EXPECT_TRUE(node->has_parameter("map_to_odom_tf_rate"));
   EXPECT_TRUE(node->has_parameter("map_export_formats"));
   EXPECT_TRUE(node->has_parameter("map_export_las_scale"));
-  EXPECT_EQ(node->list_parameters({}, 0).names.size() - parameters_before_load, 172U);
+  EXPECT_EQ(node->list_parameters({}, 0).names.size() - parameters_before_load, 176U);
 }
 
 TEST_F(GraphSlamConfigTest, ValidationChecksMapExportFormats)

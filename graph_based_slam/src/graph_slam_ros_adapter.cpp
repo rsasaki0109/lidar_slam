@@ -628,6 +628,18 @@ void GraphBasedSlamComponent::Impl::doPoseAdjustment(
     backend_->application->optimizeAndSerialize(
     optimization_request, artifact_timestamps);
   const pose_graph::OptimizationResult & opt_result = application_result.optimization;
+  {
+    std::lock_guard<std::mutex> lock(pruned_loop_log_mtx_);
+    if (opt_result.pruned_loop_pairs != last_pruned_loop_pairs_) {
+      for (const auto & pair : opt_result.pruned_loop_pairs) {
+        RCLCPP_WARN(
+          node_.get_logger(),
+          "[loop_prune] loop edge %d-%d disagrees with the other loops; left out", pair.first,
+          pair.second);
+      }
+      last_pruned_loop_pairs_ = opt_result.pruned_loop_pairs;
+    }
+  }
 
   if (config_.publish_map_to_odom_tf_ && submaps_size > 0 &&
     static_cast<int>(opt_result.poses.size()) >= submaps_size)

@@ -145,6 +145,16 @@ struct GraphSlamConfig
   // Robust kernel on loop edges: "huber", "dcs" or "cauchy" (any case); any other value means
   // huber.
   std::string loop_edge_robust_kernel_type_ {"huber"};
+  // After each optimization, drop the loop edge the other loops disagree with and optimize again
+  // (pose_graph_optimization.hpp, LoopEdgeConfig::prune_inconsistent; one loop is never pruned).
+  bool loop_prune_inconsistent_ {false};
+  // Loop pruning: translation residual [m] of a loop edge against the optimized poses beyond which
+  // it is out of line.
+  double loop_prune_max_translation_ {0.5};
+  // Loop pruning: rotation residual [deg] beyond which a loop edge is out of line.
+  double loop_prune_max_rotation_deg_ {5.0};
+  // Loop pruning: at most this many loop edges dropped per optimization (each costs one more).
+  int loop_prune_max_rounds_ {3};
 
   // Place recognition and verification.
   // Adds at most one ScanContext candidate per query (not range-limited), registered with its yaw

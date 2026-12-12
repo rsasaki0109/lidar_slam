@@ -192,10 +192,11 @@ continuous, and the bag carries a 100 Hz `/imu`):
 
 Only the gyro check sees this failure (`HEALTH_ODOM_IMU_ROTATION_MISMATCH:
 0.405 rad over 1.00 s`; 16 scans dropped; byte-identical across runs). The map no longer takes the
-failing scans, but the trajectory improves little: the only loop here is
-found 7 m from where the drifted odometry puts the robot, and NDT from that
-far off does not bring the segment back. Re-anchoring a segment after a
-failure needs a global search rather than a local registration.
+failing scans, but the trajectory improves little: the loops found after the
+failure start from the drifted odometry, and NDT converges next to the
+truth, not on it (against the ground truth, 11-44 is off by 6 m and 17°,
+12-31 by 1.1 m and 14°). Re-anchoring a segment after a failure needs a
+global search rather than a local registration.
 
 A loop can only undo a jump that its own acceptance limits allow:
 `loop_max_translation_delta` / `loop_max_rotation_delta_deg` reject a loop
@@ -206,6 +207,40 @@ stays offset unless GNSS anchors it).
 The older `submap_creation` teleport guard (a step over 100 m between
 submaps is rejected) stays as it is; the gate catches the much smaller jumps
 of a registration failure.
+
+## Wrong loop closures: loop pruning
+
+Loop edges already carry a robust kernel (`loop_edge_robust_kernel_type`,
+Huber by default), which limits how hard one wrong loop pulls but still
+lets it bend the graph. `loop_prune_inconsistent: true` removes it instead
+(`optimizePoseGraph` in `pose_graph_optimization.hpp`, in the spirit of the
+cycle-consistency checks of RRR / PCM, but on the optimized graph):
+
+1. Optimize, then measure every loop against the optimized poses: the
+   translation and rotation of `measurement^-1 * (T_from^-1 * T_to)`.
+2. Take the loop furthest outside `loop_prune_max_translation` (0.5 m) /
+   `loop_prune_max_rotation_deg` (5°) and optimize without it.
+3. Keep it out only if, without it, it is still outside the limits, the
+   other loops end up nearer their limits than it was, and at least one of
+   them fits within both. Otherwise stop and keep the first result.
+4. Repeat up to `loop_prune_max_rounds` (3) times.
+
+One loop alone is never pruned (nothing to disagree with), and when the
+chain is too stiff for any loop to close, none is pruned for it. Pruning
+is redone from all loops at every optimization, so a loop is not lost for
+good if later loops side with it. The log shows `[loop_prune] loop edge
+A-B disagrees with the other loops; left out` (live: once per change);
+`loop_edges.csv` still lists every loop. It costs one more optimization per
+candidate, only when a loop is outside the limits.
+
+`test_pose_graph_optimization` pins it on an out-and-back chain with three
+right loops and one or two wrong ones (3 m / 2 m aside): the wrong loops are
+dropped and the poses equal those optimized without them; a lone wrong
+loop, consistent loops, and a drift the chain cannot close are left alone.
+On the synthetic bags above it never prunes a right loop (the jump runs stay
+byte-identical with it on). It cannot tell which loop is right when all are
+wrong: in the rotation-failure run both loops are off, it drops the less
+wrong one, and the error stays where it was (RMSE 2.26 m against 2.18 m).
 
 ## Limits
 

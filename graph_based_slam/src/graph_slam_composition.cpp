@@ -187,6 +187,10 @@ PoseGraphConfigBundle makePoseGraphConfig(
   result.loop.constant_info_rot = config.loop_edge_info_constant_rot_;
   result.loop.robust_kernel_type = config.loop_edge_robust_kernel_type_;
   result.loop.robust_kernel_delta = config.loop_edge_robust_kernel_delta_;
+  result.loop.prune_inconsistent = config.loop_prune_inconsistent_;
+  result.loop.prune_max_translation = config.loop_prune_max_translation_;
+  result.loop.prune_max_rotation_deg = config.loop_prune_max_rotation_deg_;
+  result.loop.prune_max_rounds = config.loop_prune_max_rounds_;
   result.imu.info_roll_pitch = config.imu_rotation_info_roll_pitch_;
   result.imu.info_yaw = config.imu_rotation_info_yaw_;
   if (config.adjacent_edge_info_auto_scale_) {

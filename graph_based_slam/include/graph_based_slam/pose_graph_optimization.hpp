@@ -40,6 +40,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -160,6 +161,18 @@ struct LoopEdgeConfig
   // (bench_report chapter 19). 0 keeps the fitness-based information.
   double constant_info_trans {0.0};
   double constant_info_rot {0.0};
+  // Post-optimization pruning of loop edges the rest of the graph disagrees
+  // with (optimizePoseGraph). After optimizing, the loop whose measurement
+  // is furthest from the optimized relative pose is dropped and the graph
+  // optimized again, but only if it is beyond prune_max_translation [m] or
+  // prune_max_rotation_deg and, optimized without it, it still is, the other
+  // loops end up nearer their limits than it was, and at least one of them
+  // fits within both (support: one loop alone is never pruned, nor the loops
+  // a graph too stiff to close all of). Up to prune_max_rounds loops per call.
+  bool prune_inconsistent {false};
+  double prune_max_translation {0.5};
+  double prune_max_rotation_deg {5.0};
+  int prune_max_rounds {3};
 };
 
 // Information matrix of one loop edge (g2o EdgeSE3 order: translation first).
@@ -215,7 +228,44 @@ struct OptimizationResult
   // (pose_graph_uncertainty::predictedCovarianceAfterLoop).
   std::vector<Eigen::Matrix<double, 6, 6>,
     Eigen::aligned_allocator<Eigen::Matrix<double, 6, 6>>> newest_cross_covariances;
+  // LoopEdgeConfig::prune_inconsistent: indices into the loop constraints
+  // that were left out of these poses, in increasing order.
+  std::vector<int> pruned_loops;
+  // The same loops as (from, to) submap pairs.
+  std::vector<std::pair<int, int>> pruned_loop_pairs;
 };
+
+// How far a loop measurement is from the relative pose of two optimized
+// poses: translation [m] and rotation angle [rad] of meas^-1 * (T_from^-1 T_to).
+struct LoopResidual
+{
+  double translation {0.0};
+  double rotation {0.0};
+};
+
+inline LoopResidual loopResidual(
+  const std::vector<Eigen::Isometry3d> & poses, const LoopConstraint & loop)
+{
+  LoopResidual residual;
+  const int count = static_cast<int>(poses.size());
+  if (loop.from < 0 || loop.to < 0 || loop.from >= count || loop.to >= count) {
+    return residual;
+  }
+  const Eigen::Isometry3d error = loop.relative_pose.inverse() *
+    (poses[static_cast<std::size_t>(loop.from)].inverse() *
+    poses[static_cast<std::size_t>(loop.to)]);
+  residual.translation = error.translation().norm();
+  residual.rotation = Eigen::AngleAxisd(error.rotation()).angle();
+  return residual;
+}
+
+// max(translation / max_translation, rotation / max_rotation): above 1 = outside the limits.
+inline double loopResidualExcess(const LoopResidual & residual, const LoopEdgeConfig & loop_cfg)
+{
+  const double max_rotation = loop_cfg.prune_max_rotation_deg * std::acos(-1.0) / 180.0;
+  return std::max(
+    residual.translation / loop_cfg.prune_max_translation, residual.rotation / max_rotation);
+}
 
 // What to collect for the caller's NIS auto-scale update; NONE skips the
 // post-optimization error recomputation entirely (matching the historical
@@ -227,7 +277,9 @@ enum class Chi2Collection
   SPLIT,
 };
 
-inline OptimizationResult optimizePoseGraph(
+// One optimization of every given constraint (optimizePoseGraph adds the
+// loop pruning on top).
+inline OptimizationResult optimizePoseGraphOnce(
   const std::vector<SubmapNode> & submaps,
   const std::vector<LoopConstraint> & loop_constraints,
   const std::vector<ImuRotationConstraint> & imu_constraints,
@@ -568,6 +620,97 @@ inline OptimizationResult optimizePoseGraph(
   }
 
   return result;
+}
+
+// optimizePoseGraphOnce, plus LoopEdgeConfig::prune_inconsistent.
+inline OptimizationResult optimizePoseGraph(
+  const std::vector<SubmapNode> & submaps,
+  const std::vector<LoopConstraint> & loop_constraints,
+  const std::vector<ImuRotationConstraint> & imu_constraints,
+  const std::vector<GnssConstraint> & gnss_constraints,
+  const AdjacentEdgeConfig & adjacent_cfg,
+  const LoopEdgeConfig & loop_cfg,
+  const ImuEdgeConfig & imu_cfg,
+  Chi2Collection chi2_collection,
+  bool fix_first_vertex = true,
+  int iterations = 10,
+  const std::vector<PlaneRevisitConstraint> & plane_constraints = {},
+  std::size_t fixed_prefix = 0,
+  bool compute_marginals = false)
+{
+  const auto run = [&](const std::vector<int> & active, bool marginals) {
+      std::vector<LoopConstraint> loops;
+      loops.reserve(active.size());
+      for (const int index : active) {
+        loops.push_back(loop_constraints[static_cast<std::size_t>(index)]);
+      }
+      return optimizePoseGraphOnce(
+        submaps, loops, imu_constraints, gnss_constraints, adjacent_cfg, loop_cfg, imu_cfg,
+        chi2_collection, fix_first_vertex, iterations, plane_constraints, fixed_prefix,
+        marginals);
+    };
+  const bool prune = loop_cfg.prune_inconsistent && loop_cfg.prune_max_rounds > 0 &&
+    loop_cfg.prune_max_translation > 0.0 && loop_cfg.prune_max_rotation_deg > 0.0 &&
+    loop_constraints.size() >= 2;
+  if (!prune) {
+    return optimizePoseGraphOnce(
+      submaps, loop_constraints, imu_constraints, gnss_constraints, adjacent_cfg, loop_cfg,
+      imu_cfg, chi2_collection, fix_first_vertex, iterations, plane_constraints, fixed_prefix,
+      compute_marginals);
+  }
+  std::vector<int> active(loop_constraints.size());
+  for (std::size_t i = 0; i < active.size(); ++i) {
+    active[i] = static_cast<int>(i);
+  }
+  OptimizationResult current = run(active, false);
+  std::vector<int> pruned;
+  for (int round = 0; round < loop_cfg.prune_max_rounds && active.size() >= 2; ++round) {
+    // The loop furthest outside the limits (the first of equals, so runs repeat exactly).
+    std::size_t worst = active.size();
+    double worst_excess = 1.0;
+    for (std::size_t k = 0; k < active.size(); ++k) {
+      const double excess = loopResidualExcess(
+        loopResidual(current.poses, loop_constraints[static_cast<std::size_t>(active[k])]),
+        loop_cfg);
+      if (excess > worst_excess) {
+        worst_excess = excess;
+        worst = k;
+      }
+    }
+    if (worst == active.size()) {
+      break;
+    }
+    std::vector<int> without = active;
+    without.erase(without.begin() + static_cast<std::ptrdiff_t>(worst));
+    OptimizationResult trial = run(without, false);
+    bool supported = false;
+    double others_worst = 0.0;
+    for (const int index : without) {
+      const double excess = loopResidualExcess(
+        loopResidual(trial.poses, loop_constraints[static_cast<std::size_t>(index)]), loop_cfg);
+      supported = supported || excess <= 1.0;
+      others_worst = std::max(others_worst, excess);
+    }
+    const bool still_off = loopResidualExcess(
+      loopResidual(trial.poses, loop_constraints[static_cast<std::size_t>(active[worst])]),
+      loop_cfg) > 1.0;
+    if (!supported || !still_off || !(others_worst < worst_excess)) {
+      break;
+    }
+    pruned.push_back(active[worst]);
+    active = without;
+    current = std::move(trial);
+  }
+  if (compute_marginals) {
+    current = run(active, true);
+  }
+  std::sort(pruned.begin(), pruned.end());
+  current.pruned_loops = pruned;
+  for (const int index : pruned) {
+    const LoopConstraint & loop = loop_constraints[static_cast<std::size_t>(index)];
+    current.pruned_loop_pairs.emplace_back(loop.from, loop.to);
+  }
+  return current;
 }
 
 }  // namespace pose_graph
