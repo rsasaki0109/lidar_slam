@@ -42,14 +42,17 @@ Each cell gets a decision:
 and the session one recommendation:
 
 * ``inspect``: fewer than ``min_fit_cells`` of the cells where the session overlaps the map
-  have at least ``min_fit`` of what the session saw confirmed, and fewer than
+  have at least ``min_fit`` of what the session saw confirmed, and either fewer than
   ``min_verified_fit_cells`` have at least ``min_verified_fit`` of what it saw where the map
-  looked (confirmed and added, not unverified) confirmed. A place that changed keeps some cells
+  looked (confirmed and added, not unverified) confirmed, or the map confirms less than
+  ``min_session_verified_fit`` of what the session saw where it looked, over all those cells. A place that changed keeps some cells
   that match; a session that does not fit the map (a wrong anchor or height fit, or a drifted
   session) matches almost nowhere, and puts surfaces into space the map saw free in most cells.
   Its changes are not to be trusted: roll it back (``store rollback``) and look at the session.
   The second test keeps a session that sees much the map never did (leaves in summer over a
-  winter map) from looking misplaced. Also ``inspect`` when at least ``max_height_off_cells``
+  winter map) from looking misplaced. On NCLT, sessions moved by 1 m and 3° kept 72-89% of
+  their cells at 80% (the session as placed: 90-100%), but over all the cells the map confirmed
+  73-87% of what they saw where it looked, against 92-99% placed. Also ``inspect`` when at least ``max_height_off_cells``
   of the cells with ground in both are ``height_off``: the live height check compares only
   where the paths overlap (within 1.5 m) and does not run below 20 such submaps;
 * ``keep``: no new area and fewer than ``min_update_cells`` of the cells it saw changed (a
@@ -98,6 +101,7 @@ DEFAULTS = {
     'min_fit_cells': 0.25,
     'min_verified_fit': 0.8,
     'min_verified_fit_cells': 0.8,
+    'min_session_verified_fit': 0.9,
     'remap_share': 0.5,
     'min_update_cells': 0.05,
     'max_height_offset_m': 0.3,
@@ -288,13 +292,20 @@ def recommend(cells: list[dict[str, Any]], params: dict[str, Any]) -> tuple[str,
         fitting = sum(c['fit'] >= params['min_fit'] for c in overlap) / len(overlap)
         verified = sum(c['verified_fit'] >= params['min_verified_fit']
                        for c in overlap) / len(overlap)
-        if fitting < params['min_fit_cells'] and verified < params['min_verified_fit_cells']:
+        confirmed = sum(c['confirmed'] for c in overlap)
+        looked = confirmed + sum(c['added'] for c in overlap)
+        overall = confirmed / looked if looked else 1.0
+        if fitting < params['min_fit_cells'] and (
+                verified < params['min_verified_fit_cells']
+                or overall < params['min_session_verified_fit']):
             reasons.append(
                 f'{fitting:.0%} of the {len(overlap)} cells where the session overlaps the map '
                 f'confirm at least {params["min_fit"]:.0%} of what it saw (fewer than '
-                f'{params["min_fit_cells"]:.0%}), and {verified:.0%} confirm at least '
-                f'{params["min_verified_fit"]:.0%} of what it saw where the map looked (fewer '
-                f'than {params["min_verified_fit_cells"]:.0%}): the session does not fit the '
+                f'{params["min_fit_cells"]:.0%}), {verified:.0%} confirm at least '
+                f'{params["min_verified_fit"]:.0%} of what it saw where the map looked (at '
+                f'least {params["min_verified_fit_cells"]:.0%} fit), and over them the map '
+                f'confirms {overall:.0%} of it (at least '
+                f'{params["min_session_verified_fit"]:.0%} fits): the session does not fit the '
                 'map, so its changes are not to be trusted')
             return 'inspect', reasons
     if not seen:

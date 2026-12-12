@@ -160,6 +160,20 @@ def test_a_session_that_sees_much_the_map_never_did_still_fits():
     assert summary['recommendation'] == 'keep'
 
 
+def test_a_session_that_fits_each_cell_a_little_off_is_to_inspect():
+    # Moved by 1 m and 3 deg, an NCLT session confirmed under half of what it saw in most cells,
+    # and 85% of what it saw where the map looked in most of them: little in each, but over all
+    # the cells the map saw free space where it put 15% of its surfaces.
+    def cells(confirmed, added):
+        return [{'decision': 'keep', 'fit': 0.3, 'verified_fit': confirmed / (confirmed + added),
+                 'confirmed': confirmed, 'added': added} for _ in range(8)]
+    params = dict(ua.DEFAULTS)
+    recommendation, reasons = ua.recommend(cells(85, 15), params)
+    assert recommendation == 'inspect' and 'confirms 85%' in reasons[0]
+    # Placed, the map confirms 95% of it: leaves or a new viewpoint, not a misplaced session.
+    assert ua.recommend(cells(95, 5), params)[0] != 'inspect'
+
+
 def floor(cell_x: int, z: int = 0) -> np.ndarray:
     """Ground of cell (cell_x, 0): every third voxel at height ``z``."""
     r = np.arange(CELL_VOXELS * cell_x + 1, CELL_VOXELS * (cell_x + 1) - 1, 3)

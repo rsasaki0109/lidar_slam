@@ -35,7 +35,7 @@
   sessions with small height errors against the ground truth (0.6-0.7 m at the 90th
   percentile) are `update`, the four with large ones (1.9-3.9 m), which the live height check
   skipped for too short a path overlap, are `inspect`, and all six moved by 1 m and 3° are
-  `inspect`.
+  `inspect`, as are all six raised by 1 m and tilted by 1°.
   `live --store` runs it at the end of a session with `--assess-update`, and with
   `--rollback-unless-update` takes the session off the map again when it is `keep` or `inspect`.
 - pip package: `python -m lidarslam share-report OUT_DIR [--lang en|ja]` writes the browser app's

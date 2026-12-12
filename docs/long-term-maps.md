@@ -175,7 +175,7 @@ judge). The session gets one recommendation:
 | `keep` | No new area, and fewer than 5% of the cells it saw changed | The map is current; `store rollback` keeps the map version unchanged |
 | `update` | At least 5% of the cells changed, or some are new | Review them (`store candidates`, `store review-pack`), export, check the map for localization again |
 | `remap` | More than half of the cells the session saw changed | Map the place again as a new store |
-| `inspect` | Fewer than a quarter of the overlapping cells confirm half of what the session saw, and fewer than 80% confirm 80% of what it saw where the map looked; or a quarter or more of the cells with ground in both are `height_off` | The session does not fit the map (anchor, height fit, drift): roll it back and look at it |
+| `inspect` | Fewer than a quarter of the overlapping cells confirm half of what the session saw, and either fewer than 80% confirm 80% of what it saw where the map looked or, over those cells, the map confirms less than 90% of it; or a quarter or more of the cells with ground in both are `height_off` | The session does not fit the map (anchor, height fit, drift): roll it back and look at it |
 
 `assess` writes `report.md` (the recommendation and the cells to update), `summary.json` and
 `cells.csv` to `--out`. Without change evidence (a session added without `--detect-changes`)
@@ -187,16 +187,18 @@ moved by 1 m and 3°. "Paths only" is `live` comparing heights where the paths o
 the ground comparison; the height error is the update's against the ground truth (90th
 percentile), which `assess` does not see:
 
-| Pair | Apart | Paths only: recommendation | Cells `update` / `height_off` / new | Height error | With the ground: recommendation | Cells `update` / `height_off` / new | Height error | Moved by 1 m, 3° |
+| Pair | Apart | Paths only: recommendation | Cells `update` / `height_off` / new | Height error | With the ground: recommendation | Cells `update` / `height_off` / new | Height error | Moved by 1 m, 3° / raised 1 m, 1° |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2012-11-16 → 11-17 | 1 day | `inspect` (height) | 0 / 15 / 15 | 3.9 m | `update` | 4 / 9 / 14 | 0.7 m | `inspect` |
-| 2012-11-04 → 11-16 | 12 days | `update` | 8 / 9 / 9 | 0.6 m | `update` | 9 / 3 / 9 | 0.7 m | `inspect` |
-| 2012-05-11 → 05-26 | 15 days | `inspect` (height) | 3 / 33 / 1 | 2.4 m | `update` | 4 / 7 / 1 | 0.8 m | `inspect` |
-| 2012-02-18 → 06-15 | 4 months | `inspect` (height) | 3 / 52 / 5 | 2.5 m | `update` | 4 / 7 / 5 | 0.9 m | `inspect` |
-| 2012-01-15 → 06-15 | 5 months | `update` (new area only) | 0 / 1 / 24 | 0.7 m | `update` | 0 / 1 / 24 | 0.5 m | `inspect` |
-| 2012-01-15 → 11-16 | 10 months | `inspect` (height) | 3 / 20 / 22 | 1.9 m | `update` | 8 / 0 / 22 | 1.0 m | `inspect` |
+| 2012-11-16 → 11-17 | 1 day | `inspect` (height) | 0 / 15 / 15 | 3.9 m | `update` | 4 / 9 / 14 | 0.7 m | `inspect` / `inspect` |
+| 2012-11-04 → 11-16 | 12 days | `update` | 8 / 9 / 9 | 0.6 m | `update` | 9 / 3 / 9 | 0.7 m | `inspect` / `inspect` |
+| 2012-05-11 → 05-26 | 15 days | `inspect` (height) | 3 / 33 / 1 | 2.4 m | `update` | 4 / 7 / 1 | 0.8 m | `inspect` / `inspect` |
+| 2012-02-18 → 06-15 | 4 months | `inspect` (height) | 3 / 52 / 5 | 2.5 m | `update` | 4 / 7 / 5 | 0.9 m | `inspect` / `inspect` |
+| 2012-01-15 → 06-15 | 5 months | `update` (new area only) | 0 / 1 / 24 | 0.7 m | `update` | 0 / 1 / 24 | 0.5 m | `inspect` / `inspect` |
+| 2012-01-15 → 11-16 | 10 months | `inspect` (height) | 3 / 20 / 22 | 1.9 m | `update` | 8 / 0 / 22 | 1.0 m | `inspect` / `inspect` |
 
-(The moved stores are the paths-only ones.)
+(The stores were moved after the session was committed: in the plane by 1 m and 3° about the
+middle of its path, or raised by 1 m and tilted by 1°. Moved in the plane, the paths-only
+stores were `inspect` too.)
 
 What this shows:
 
@@ -208,10 +210,14 @@ What this shows:
   had a new point within 0.15 m). `assess` compares the ground of every cell the two sessions
   share and called the four sessions with large height errors `inspect`; the two with small
   ones passed. After the ground correction all six are `update`.
-- **A misplaced session is caught.** All six moved sessions are `inspect`. Among the cells
-  where the session overlaps the map, 89-100% of the placed ones confirm at least 80% of what
-  the session saw where the map looked, against 62-74% of the moved ones. Counting what the
-  session saw anywhere instead called the winter-to-summer pair `inspect` for the leaves.
+- **A misplaced session is caught.** All twelve moved sessions are `inspect`, those raised for
+  their ground (a quarter to a half of the cells `height_off`). Moved in the plane, 9-19% of the
+  cells where the session overlaps the map confirm half of what it saw, against 53-76% placed.
+  Counting what the session saw anywhere alone called the winter-to-summer pair `inspect` for
+  the leaves, so `assess` also asks where the map looked: over those cells the map confirms
+  73-87% of what the moved sessions saw there, against 92-99% placed. Counting the cells with
+  80% of it confirmed instead let three moved sessions through once their heights were fitted
+  to the ground (72-89% of their cells, against 90-100% placed).
 - **New viewpoints are not changes.** Comparing the maps alone (every new voxel away from the
   old map counted as added) called the one-day pair `remap`, with more additions than the
   ten-month pair. The same happened with the maps placed from ground truth, and at every voxel
