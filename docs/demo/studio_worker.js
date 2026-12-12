@@ -13,15 +13,20 @@
 //   in:  {tool: 'volume', revision, polygon: [[x, y], ...], base: 'edge' | 'lowest' | 'height', height, title}
 //   out: {fill, cut, net, area, known, maxUp, maxDown, base, range (colour scale), xyz (square centres on the surface),
 //         baseZ, thickness (per square), csv, svg}                   the volume (volume.js)
+//   in:  {tool: 'second', points}                                   keep another map to compare
+//   in:  {tool: 'diff', revision, threshold, transform | null, title}
+//   out: {T, inliers, rms, yaw, counts, removedXyz, addedXyz (map frame), ply, csv}   (map_diff.js)
 //   or {error} for any.
 import { SITE_PLAN_DEFAULTS, groundModel, sitePlan, planSvg, planDxf, topView } from './site_plan.js';
 import { STRAY_LEVELS, strayPointsAlongPath } from './noise_filter.js';
 import { horizontalSlice, sectionDxf, sectionSvg, thinCells, verticalSection } from './sections.js';
+import { compareMaps, diffCsv, diffPly } from './map_diff.js';
 import { measureVolume, thicknessRange, volumeCsv, volumeSvg } from './volume.js';
 import { contourInterval, contours, contoursDxf, contoursSvg, hillshade, terrainAsc, terrainGrid } from './terrain.js';
 
 // The map kept for the sections, with its ground model once one is needed.
 const kept = { revision: -1, points: null, ground: null, terrain: null };
+let secondMap = null;  // the other map to compare, as opened
 function keptMap(revision) {
   if (kept.revision !== revision || !kept.points) throw new Error('the map changed: try again');
   return kept;
@@ -92,6 +97,25 @@ async function pngOf(image) {
   return { href: new FileReaderSync().readAsDataURL(blob) };
 }
 
+function diff(data) {
+  const map = keptMap(data.revision);
+  if (!secondMap) throw new Error('open a map to compare');
+  const r = compareMaps(map.points, secondMap, { threshold: data.threshold, transform: data.transform || undefined });
+  if (!r) throw new Error('too few points to align the maps');
+  const pick = (cloud, flags) => {
+    let n = 0;
+    for (const f of flags) if (f === 1) n++;
+    const out = new Float32Array(n * 3);
+    for (let p = 0, k = 0; p < flags.length; p++) if (flags[p] === 1) out.set(cloud.subarray(3 * p, 3 * p + 3), 3 * k++);
+    return out;
+  };
+  return {
+    T: r.T, inliers: r.inliers, rms: r.rms, yaw: r.yaw, counts: r.counts,
+    removedXyz: pick(map.points, r.removed), addedXyz: pick(r.aligned, r.added),
+    ply: diffPly(map.points, r.aligned, r.removed, r.added), csv: diffCsv(r, { threshold: data.threshold, title: data.title }),
+  };
+}
+
 function volume(data) {
   const map = keptMap(data.revision);
   const v = measureVolume(map.points, map.points.length / 3, data.polygon, { base: data.base, height: data.height });
@@ -145,6 +169,12 @@ self.onmessage = async ({ data }) => {
     } else if (data.tool === 'elevation') {
       const r = elevation(data);
       self.postMessage(r, [r.xyz.buffer]);
+    } else if (data.tool === 'second') {
+      secondMap = data.points;
+      self.postMessage({});
+    } else if (data.tool === 'diff') {
+      const r = diff(data);
+      self.postMessage(r, [r.removedXyz.buffer, r.addedXyz.buffer, r.ply.buffer]);
     } else if (data.tool === 'volume') {
       const r = volume(data);
       self.postMessage(r, [r.xyz.buffer, r.baseZ.buffer, r.thickness.buffer]);
