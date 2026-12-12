@@ -70,8 +70,9 @@ VLS-128, told apart by the packets, decoded as `velodyne_pointcloud` does).
    floor, so a few reflections under the ground do not pull it down; points
    more than 0.5 m under it are noise; building points lie within 0.3 m of a
    wall of the site plan, up to its height (the lowest few decimetres of a
-   wall go with the ground). The classes are found in the map's own frame, so they are
-   the same whatever frame the file is saved in (GNSS or ground control points). The map is the points the page
+   wall go with the ground). The classes are found in the map's own frame, so
+   they are the same whatever frame the file is saved in (GNSS or ground
+   control points). The map is the points the page
    keeps, in the optimized frame: one point per 5 cm cube among the scans of
    each few seconds (repeats of the same wall from consecutive scans are
    merged; a place seen again later is kept, so loop closure can move it). A
