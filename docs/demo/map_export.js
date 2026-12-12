@@ -84,9 +84,18 @@ export function encodePly(points, { precision = 'auto' } = {}) {
   return withHeader(header, littleEndianFloats(p, bytes));
 }
 
-// LAS 1.2, point data format 0, scale `scale` metres, offsets the floored minimum per axis.
-export function encodeLas(points, scale = 0.001) {
+// LAS 1.2, point data format 0, scale `scale` metres, offsets the floored minimum per axis; each
+// point's ASPRS class from `classes` (Uint8Array, one per point; classify.js) when given.
+export function encodeLas(points, scale = 0.001, classes = null) {
   const p = finitePoints(points);
+  // The classes of the points kept (finitePoints drops those with a NaN).
+  let kept = classes;
+  if (classes && p !== points) {
+    kept = new Uint8Array(p.length / 3);
+    for (let i = 0, k = 0; i < points.length; i += 3) {
+      if (Number.isFinite(points[i]) && Number.isFinite(points[i + 1]) && Number.isFinite(points[i + 2])) kept[k++] = classes[i / 3];
+    }
+  }
   const n = p.length / 3;
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
@@ -124,6 +133,7 @@ export function encodeLas(points, scale = 0.001) {
     const r = headerSize + i * 20;
     for (let a = 0; a < 3; a++) dv.setInt32(r + a * 4, q(p[i * 3 + a], a), true);
     bytes[r + 14] = 0x09;  // return 1 of 1
+    if (kept) bytes[r + 15] = kept[i];
   }
   return bytes;
 }

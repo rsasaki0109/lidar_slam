@@ -17,6 +17,8 @@
 //   in:  {tool: 'diff', revision, threshold, transform | null, placed, title}
 //   out: {T, inliers, rms, yaw, counts, removedXyz, addedXyz, objects {removed, added} (map frame),
 //         ply, csv, objectsCsv (saved frame)}                         (map_diff.js)
+//   in:  {tool: 'las', points (as saved; transferred), placed (the saved frame) | null}
+//   out: {bytes (LAS 1.2, each point classed), counts}                (classify.js)
 //   in:  {tool: 'merge', points (this map as saved, map frame; transferred), transform, threshold}
 //   out: {points (merged, map frame), fromSecond}                     the two maps as one (map_diff.js)
 //   or {error} for any.
@@ -25,6 +27,9 @@ import { STRAY_LEVELS, strayPointsAlongPath } from './noise_filter.js';
 import { horizontalSlice, sectionDxf, sectionSvg, thinCells, verticalSection } from './sections.js';
 import { changeObjects, compareMaps, compose, diffCsv, diffPly, mergeMaps, objectsCsv, transformCloud } from './map_diff.js';
 import { measureVolume, thicknessRange, volumeCsv, volumeSvg } from './volume.js';
+import { classifyPoints } from './classify.js';
+import { encodeLas } from './map_export.js';
+import { aboutLocalOrigin, unplacePoint } from './georef.js';
 import { contourInterval, contours, contoursDxf, contoursSvg, hillshade, terrainAsc, terrainGrid } from './terrain.js';
 
 // The map kept for the sections, with its ground model once one is needed.
@@ -154,16 +159,26 @@ function volume(data) {
   };
 }
 
+// Points of the saved frame moved back by `placed` into the map frame (a Float32Array).
+function mapFrame(points, placed) {
+  const out = new Float32Array(points.length);
+  for (let i = 0; i < points.length; i += 3) out.set(unplacePoint(placed, points[i], points[i + 1], points[i + 2]), i);
+  return out;
+}
+
 async function wallPlan(data) {
-  const plan = sitePlan(data.points);
+  // Made about a local origin, the walls and the picture moved back.
+  const { points, ox, oy } = aboutLocalOrigin(data.points);
+  const plan = sitePlan(points);
+  for (const s of plan.segments) { s.x0 += ox; s.x1 += ox; s.y0 += oy; s.y1 += oy; }
   let background = null;
-  const view = topView(data.points);
+  const view = topView(points);
   if (view && typeof OffscreenCanvas !== 'undefined') {
     const canvas = new OffscreenCanvas(view.width, view.height);
     canvas.getContext('2d').putImageData(new ImageData(view.data, view.width, view.height), 0, 0);
     const blob = await canvas.convertToBlob({ type: 'image/png' });
     const href = new FileReaderSync().readAsDataURL(blob);
-    background = { href, minX: view.minX, minY: view.minY, maxX: view.maxX, maxY: view.maxY };
+    background = { href, minX: view.minX + ox, minY: view.minY + oy, maxX: view.maxX + ox, maxY: view.maxY + oy };
   }
   return {
     segments: plan.segments,
@@ -192,6 +207,12 @@ self.onmessage = async ({ data }) => {
     } else if (data.tool === 'diff') {
       const r = diff(data);
       self.postMessage(r, [r.removedXyz.buffer, r.addedXyz.buffer, r.ply.buffer]);
+    } else if (data.tool === 'las') {
+      // Classed in the map frame (the same classes whatever frame the file is saved in: the grids
+      // are square to the axes), about a local origin for a far opened map.
+      const { classes, counts } = classifyPoints(data.placed ? mapFrame(data.points, data.placed) : aboutLocalOrigin(data.points).points);
+      const bytes = encodeLas(data.points, 0.001, classes);
+      self.postMessage({ bytes, counts }, [bytes.buffer]);
     } else if (data.tool === 'merge') {
       if (!secondMap) throw new Error('open a map to compare');
       const r = mergeMaps(data.points, secondMap, data.transform, { threshold: data.threshold });

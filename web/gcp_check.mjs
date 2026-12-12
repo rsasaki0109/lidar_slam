@@ -6,7 +6,9 @@
 //
 //   node web/gcp_check.mjs
 import { fitGcp, gcpCsv, parseGcpCsv } from '../docs/demo/gcp.js';
-import { placePoint, transformPoints, unplacePoint } from '../docs/demo/georef.js';
+import { aboutLocalOrigin, placePoint, transformPoints, unplacePoint } from '../docs/demo/georef.js';
+import { sitePlan } from '../docs/demo/site_plan.js';
+import { classifyPoints } from '../docs/demo/classify.js';
 import { encodeLas, encodePcd, encodePly } from '../docs/demo/map_export.js';
 import { parsePcd, parsePly } from '../docs/demo/map_import.js';
 
@@ -83,6 +85,35 @@ const scale = [0, 1, 2].map((a) => dv.getFloat64(131 + 8 * a, true)), offset = [
 let lasErr = 0;
 for (let p = 0; p < 3; p++) for (let a = 0; a < 3; a++) lasErr = Math.max(lasErr, Math.abs(dv.getInt32(start + 20 * p + 4 * a, true) * scale[a] + offset[a] - placed[3 * p + a]));
 check(lasErr <= 0.0005, `the LAS keeps the millimetre (${lasErr})`);
+
+// Far coordinates (UTM: a northing of 4000 km): the wall plan and the classes made about a local
+// origin are those of the same site near zero, moved; made on the far points directly, the
+// grids' cell numbers would collide.
+const site = [];
+for (let x = -30; x <= 30; x += 0.4) for (let y = -30; y <= 30; y += 0.4) site.push(x, y, 0);
+for (const [x0, y0, x1, y1] of [[-10, -6, 10, -6], [10, -6, 10, 6], [10, 6, -10, 6], [-10, 6, -10, -6]]) {
+  const n = Math.round(Math.hypot(x1 - x0, y1 - y0) / 0.08);
+  for (let i = 0; i <= n; i++) for (let z = 0; z <= 5; z += 0.15) site.push(x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n, z);
+}
+const close = Float32Array.from(site);
+const far = Float64Array.from(site, (v, i) => v + (i % 3 === 0 ? 523456.789 : i % 3 === 1 ? 4012345.678 : 0));
+const local = aboutLocalOrigin(far);
+check(local.ox === 523000 && local.oy === 4012000 && local.points instanceof Float32Array, `the local origin (${local.ox}, ${local.oy})`);
+check(aboutLocalOrigin(close).points === close, 'points near zero are left as they are');
+const planNear = sitePlan(close), planFar = sitePlan(local.points);
+// Each wall near zero has its twin far off (moved back), ends in either order, within the plan's
+// 0.2 m cells (their edges fall elsewhere about another origin). Made on the far points directly,
+// the plan finds no wall at all.
+const moveBack = (s) => [s.x0 + local.ox - 523456.789, s.y0 + local.oy - 4012345.678, s.x1 + local.ox - 523456.789, s.y1 + local.oy - 4012345.678];
+const same = (a, b) => (near(a[0], b[0], 0.25) && near(a[1], b[1], 0.25) && near(a[2], b[2], 0.25) && near(a[3], b[3], 0.25)) ||
+  (near(a[0], b[2], 0.25) && near(a[1], b[3], 0.25) && near(a[2], b[0], 0.25) && near(a[3], b[1], 0.25));
+const wallsMatch = planNear.segments.length === 4 && planFar.segments.length === 4 &&
+  planNear.segments.every((s) => planFar.segments.some((f) => same([s.x0, s.y0, s.x1, s.y1], moveBack(f))));
+check(wallsMatch, `the wall plan far off equals the one near zero (${planNear.segments.length} / ${planFar.segments.length} walls)`);
+const classesNear = classifyPoints(close).classes, classesFar = classifyPoints(local.points).classes;
+let differ = 0;
+for (let p = 0; p < classesNear.length; p++) if (classesNear[p] !== classesFar[p]) differ++;
+check(differ / classesNear.length < 0.002, `the classes far off equal those near zero (${differ} of ${classesNear.length} differ)`);
 
 if (failures.length) {
   console.error('gcp_check: FAILED\n  ' + failures.join('\n  '));

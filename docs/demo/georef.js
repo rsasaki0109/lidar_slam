@@ -136,6 +136,21 @@ export function transformPoints(points, align) {
   return out;
 }
 
+// Points about a round local origin (whole kilometres) when they lie far from zero, as in a
+// projected frame from ground control points: grids numbering their cells (site_plan.js,
+// classify.js) keep their numbers small, and 32-bit floats keep the millimetres. {points, ox, oy}:
+// the points less (ox, oy, 0), a Float32Array copy, or the points themselves when near zero.
+export function aboutLocalOrigin(points) {
+  let k = 0;
+  while (k < points.length && !(Number.isFinite(points[k]) && Number.isFinite(points[k + 1]))) k += 3;
+  const ox = k < points.length ? Math.round(points[k] / 1000) * 1000 : 0;
+  const oy = k < points.length ? Math.round(points[k + 1] / 1000) * 1000 : 0;
+  if (!ox && !oy) return { points, ox, oy };
+  const out = new Float32Array(points.length);
+  for (let i = 0; i < points.length; i += 3) { out[i] = points[i] - ox; out[i + 1] = points[i + 1] - oy; out[i + 2] = points[i + 2]; }
+  return { points: out, ox, oy };
+}
+
 // One point [x, y, z] moved by an alignment, and moved back.
 export function placePoint(align, x, y, z = 0) {
   const c = Math.cos(align.yaw), s = Math.sin(align.yaw);
