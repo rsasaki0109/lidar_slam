@@ -96,5 +96,8 @@ The layout follows RNE's visual active SLAM GIF.
 To make it, add `--dump DIR` to the `run_closed_loop.py` command above, then run:
 
 ```bash
-python3 tools/rne_active_slam_env/lidar_active_slam_gif.py DIR out.gif
+python3 tools/rne_active_slam_env/lidar_active_slam_gif.py DIR out.gif --mp4 out.mp4
 ```
+
+The MP4 (`lidarslam/images/lidar_active_slam_drjohnson.mp4`, 1920x720) has the same frames in
+full colour, scaled up 2x with nearest-neighbour so the points stay sharp.

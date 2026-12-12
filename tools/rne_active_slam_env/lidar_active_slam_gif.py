@@ -34,6 +34,9 @@ parser.add_argument('--ms', type=int, default=120)
 parser.add_argument('--accumulate', type=int, default=10, help='scans shown on the left')
 parser.add_argument('--hold', type=int, default=14, help='frames held at the end')
 parser.add_argument('--margin', type=float, default=0.8)
+parser.add_argument('--mp4', type=Path,
+                    help='also write an H.264 MP4 (full colour, 2x nearest upscale; needs ffmpeg)')
+parser.add_argument('--crf', type=int, default=26, help='--mp4: x264 quality (lower: larger)')
 parser.add_argument('--robot', choices=('jackal', 'go2', 'marker'), default='jackal',
                     help='jackal: Clearpath Jackal from its URDF (robots/jackal_description, '
                     'BSD-3-Clause) with the Mid-360 on a tower; go2: Unitree Go2 (RNE\'s '
@@ -430,6 +433,20 @@ for n, st in enumerate(steps + [steps[-1]] * args.hold):
     frames.append(canvas)
     if n % 20 == 0:
         print('frame', n, flush=True)
+if args.mp4:
+    import subprocess
+    w, h = frames[0].size
+    ffmpeg = subprocess.Popen(
+        ['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24',
+         '-s', f'{w}x{h}', '-framerate', f'{1000 / args.ms:.4f}', '-i', '-',
+         '-vf', f'scale={2 * w}:{2 * h}:flags=neighbor', '-r', '30', '-c:v', 'libx264',
+         '-pix_fmt', 'yuv420p', '-crf', str(args.crf), '-preset', 'slow', '-movflags', '+faststart',
+         str(args.mp4)], stdin=subprocess.PIPE)
+    for f in frames:
+        ffmpeg.stdin.write(f.tobytes())
+    ffmpeg.stdin.close()
+    ffmpeg.wait()
+    print('mp4', args.mp4, args.mp4.stat().st_size)
 gif = [quantize(f) for f in frames]
 gif[0].save(args.out, save_all=True, append_images=gif[1:], duration=args.ms, loop=0,
             optimize=True)
