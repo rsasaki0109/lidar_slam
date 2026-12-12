@@ -319,9 +319,18 @@ where not seen, red removed) with the added points (green), for CloudCompare
 and other viewers; **CSV** the counts and the transform that takes the other
 map into this one. Both are in the saved frame when the map is georeferenced,
 like the other drawings, and the CSV says which.
+
+**Changed objects**: the changed points are gathered into objects (0.25 m
+cubes, joined when they touch; fewer than 20 points or under 0.3 m across is
+left out as scattered points), each boxed on the map (red removed, green
+added) and listed largest first with its size, the area it covers seen from
+above and its points; a click flies the view to it. **Objects CSV** saves the
+list (change, centre, size, area, points), in the saved frame when the map is
+georeferenced.
 The logic is in `docs/demo/map_diff.js`, checked by
 `node web/map_diff_check.mjs` on a synthetic site whose second visit was mapped
-in its own frame, covers part of it, has a car gone and a container added.
+in its own frame, covers part of it, has a car gone and a container added
+(each found as one object of its size).
 
 **Save the merged map** (under **Merge**, once the maps are compared) saves the
 two as one map, in PCD, PLY or LAS: all of this map (every point of an opened
