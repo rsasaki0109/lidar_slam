@@ -13,6 +13,12 @@
 
 ### Added
 
+- pip package: `store assess` also checks where the session's structure settles on the map's
+  across: per 20 m cell a translation-only ICP from where the session was placed; a cell more
+  than 0.5 m off is `horizontal_off`, and a quarter of them makes the session `inspect`
+  (`update_assessment.horizontal_offsets`). On NCLT the two updates 1.6 and 1.1 m off the
+  ground truth across (median), which the fits had passed as `update`, are `inspect`; the four
+  others stay `update`.
 - pip package: `live --store` writes `trajectory_committed.tum`, the session in the store frame as
   it was committed (live poses moved with the optimized keyframes and the height fits), and
   `store export --before ID --out DIR` exports the map as it was before a session. With them,
@@ -39,7 +45,7 @@
   counted (shifted), and cells where the session's ground is more than 0.3 m off the map's are
   `height_off`; a quarter of them makes the session `inspect`. On six NCLT pairs the two
   sessions with small height errors against the ground truth (0.6-0.7 m at the 90th
-  percentile) are `update`, the four with large ones (1.9-3.9 m), which the live height check
+  percentile) are `update` (one is `inspect` for its offset across, below), the four with large ones (1.9-3.9 m), which the live height check
   skipped for too short a path overlap, are `inspect`, and all six moved by 1 m and 3° are
   `inspect`, as are all six raised by 1 m and tilted by 1°.
   `live --store` runs it at the end of a session with `--assess-update`, and with

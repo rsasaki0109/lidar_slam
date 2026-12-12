@@ -37,6 +37,10 @@ Each cell gets a decision:
   against the old point nearest in height within 0.3 m across). Its changes there are the
   offset, not change: a session that drifted in height sees the old ground and walls as seen
   through. It takes precedence over ``update`` and ``keep``;
+* ``horizontal_off``: the session's structure there (its points more than 0.3 m above the
+  lowest in their 1 m column, at least ``min_structure_points``) lies more than
+  ``max_horizontal_offset_m`` off the map's across: the shift that a translation-only ICP from
+  where the session was placed finds onto the map's structure. As ``height_off``, after it;
 * ``keep``: the session saw the cell and it matches the map.
 
 and the session one recommendation:
@@ -45,16 +49,21 @@ and the session one recommendation:
   have at least ``min_fit`` of what the session saw confirmed, and either fewer than
   ``min_verified_fit_cells`` have at least ``min_verified_fit`` of what it saw where the map
   looked (confirmed and added, not unverified) confirmed, or the map confirms less than
-  ``min_session_verified_fit`` of what the session saw where it looked, over all those cells. A place that changed keeps some cells
-  that match; a session that does not fit the map (a wrong anchor or height fit, or a drifted
-  session) matches almost nowhere, and puts surfaces into space the map saw free in most cells.
+  ``min_session_verified_fit`` of what the session saw where it looked, over all those cells.
+  A place that changed keeps some cells that match; a session that does not fit the map (a
+  wrong anchor or height fit, or a drifted session) matches almost nowhere, and puts surfaces
+  into space the map saw free in most cells.
   Its changes are not to be trusted: roll it back (``store rollback``) and look at the session.
   The second test keeps a session that sees much the map never did (leaves in summer over a
   winter map) from looking misplaced. On NCLT, sessions moved by 1 m and 3° kept 72-89% of
   their cells at 80% (the session as placed: 90-100%), but over all the cells the map confirmed
-  73-87% of what they saw where it looked, against 92-99% placed. Also ``inspect`` when at least ``max_height_off_cells``
-  of the cells with ground in both are ``height_off``: the live height check compares only
-  where the paths overlap (within 1.5 m) and does not run below 20 such submaps;
+  73-87% of what they saw where it looked, against 92-99% placed. Also ``inspect`` when at
+  least ``max_height_off_cells`` of the cells with ground in both are ``height_off`` (the live
+  height check compares only where the paths overlap, within 1.5 m, and does not run below 20
+  such submaps), or at least ``max_horizontal_off_cells`` of the cells with structure in both
+  are off across by more than ``max_horizontal_offset_m``: a session that drifted a metre
+  across still has most of what it saw within ``match_m`` of the map's surfaces in dense
+  surroundings, so the fits above pass it;
 * ``keep``: no new area and fewer than ``min_update_cells`` of the cells it saw changed (a
   parked car, a door): the map is current, the session changes nothing
   worth a new map version (``store rollback`` keeps the map as it was);
@@ -70,8 +79,10 @@ without ``seen_free`` counts every unmatched new voxel as added (no visibility c
 
 Checked on six NCLT pairs, 1 day to 10 months apart (docs/long-term-maps.md): the sessions with
 small height errors against the ground truth are ``update``, those with large ones
-``inspect``, and every one moved by 1 m and 3 degrees is ``inspect``. NCLT has no labels of
-what changed, so the cell decisions say where to look, not how much changed.
+``inspect``, and every one moved by 1 m and 3 degrees is ``inspect``. Once their heights were
+fitted to the ground, the two updates more than a metre off across (at the median against the
+ground truth) were off by more than 0.5 m in 30-38% of their cells, the other four in 0-20%.
+NCLT has no labels of what changed, so the cell decisions say where to look, not how much changed.
 """
 
 from __future__ import annotations
@@ -87,7 +98,7 @@ import numpy as np
 from lidarslam import _core
 from lidarslam.map_edits import KEPT, KEPT_BY_EDIT, VOXEL_M, _keys
 
-DECISIONS = ('keep', 'update', 'new_area', 'height_off', 'unseen')
+DECISIONS = ('keep', 'update', 'new_area', 'height_off', 'horizontal_off', 'unseen')
 RECOMMENDATIONS = ('keep', 'update', 'remap', 'inspect')
 
 DEFAULTS = {
@@ -107,6 +118,9 @@ DEFAULTS = {
     'max_height_offset_m': 0.3,
     'min_ground_points': 200,
     'max_height_off_cells': 0.25,
+    'max_horizontal_offset_m': 0.5,
+    'min_structure_points': 200,
+    'max_horizontal_off_cells': 0.25,
 }
 
 
@@ -256,6 +270,62 @@ def height_offsets(before: dict[str, np.ndarray], after: dict[str, np.ndarray], 
             for (cx, cy), part in zip(keys.tolist(), parts)}
 
 
+def horizontal_offsets(before: dict[str, np.ndarray], after: dict[str, np.ndarray],
+                       target: int, cell_m: float, sample: int = 3000
+                       ) -> dict[tuple[int, int], tuple[float, float, int]]:
+    """Per cell: the horizontal shift (x, y) that brings session ``target``'s structure onto the
+    map's before it, and how many structure points it rests on. Structure: one point per voxel,
+    more than 0.3 m above the lowest in its 1 m column (ground pins nothing across). The shift is
+    a translation-only ICP from zero (up to ``sample`` points of the cell, each against the
+    nearest old structure point, the mean residual a step, within 2 m shrinking to 0.3 m): the
+    nearest minimum to where the session was placed, as a localizer would find it."""
+    from scipy.spatial import cKDTree
+
+    def structure(points: dict[str, np.ndarray], select: np.ndarray) -> np.ndarray:
+        state = points['state']
+        keep = select & ((state == KEPT) | (state == KEPT_BY_EDIT))
+        if not keep.any():
+            return np.zeros((0, 3))
+        xyz = np.asarray(points['xyz'], dtype=np.float64)[keep]
+        _, first = np.unique(np.asarray(points['voxel'], dtype=np.int64)[keep], axis=0,
+                             return_index=True)
+        xyz = xyz[first]
+        _, inverse = np.unique(np.floor(xyz[:, :2]).astype(np.int64), axis=0,
+                               return_inverse=True)
+        inverse = inverse.ravel()
+        low = np.full(inverse.max() + 1, np.inf)
+        np.minimum.at(low, inverse, xyz[:, 2])
+        return xyz[xyz[:, 2] > low[inverse] + 0.3]
+
+    old = structure(before, before['session'] < target)
+    new = structure(after, after['session'] == target)
+    if len(old) < 100 or not len(new):
+        return {}
+    tree = cKDTree(old)
+    rng = np.random.default_rng(0)
+    cells = np.floor(new[:, :2] / cell_m).astype(np.int64)
+    keys, inverse = np.unique(cells, axis=0, return_inverse=True)
+    inverse = inverse.ravel()
+    order = np.argsort(inverse, kind='stable')
+    offsets = {}
+    for (cx, cy), part in zip(keys.tolist(),
+                              np.split(order, np.cumsum(np.bincount(inverse))[:-1])):
+        points = new[part]
+        if len(points) > sample:
+            points = points[rng.choice(len(points), sample, replace=False)]
+        shift = np.zeros(3)
+        for radius in (2.0, 1.5, 1.0, 0.7, 0.5, 0.4, 0.3, 0.3, 0.3, 0.3):
+            distance, index = tree.query(points + shift, distance_upper_bound=radius)
+            matched = np.isfinite(distance)
+            if matched.sum() < 100:
+                break
+            step = np.mean(old[index[matched]] - points[matched] - shift, axis=0)
+            shift[:2] += step[:2]
+        else:
+            offsets[(int(cx), int(cy))] = (float(shift[0]), float(shift[1]), len(part))
+    return offsets
+
+
 def judge_cell(counts: dict[str, int], params: dict[str, Any]) -> dict[str, Any]:
     """The decision for one cell from its voxel counts (see the module docstring)."""
     old, new = counts['old'], counts['new']
@@ -273,6 +343,8 @@ def judge_cell(counts: dict[str, int], params: dict[str, Any]) -> dict[str, Any]
     elif (ground_points >= params['min_ground_points'] and
           abs(counts['height_offset_m']) > params['max_height_offset_m']):
         decision = 'height_off'
+    elif _horizontally_off(counts, params):
+        decision = 'horizontal_off'
     elif ((added_share >= params['added_share'] and added >= params['min_change_voxels']) or
           (removed_share >= params['removed_share'] and
            removed >= params['min_change_voxels'])):
@@ -281,6 +353,12 @@ def judge_cell(counts: dict[str, int], params: dict[str, Any]) -> dict[str, Any]
         decision = 'keep'
     return {'decision': decision, 'added_share': added_share, 'removed_share': removed_share,
             'fit': fit, 'verified_fit': verified_fit}
+
+
+def _horizontally_off(cell: dict[str, Any], params: dict[str, Any]) -> bool:
+    return (cell.get('structure_points', 0) >= params['min_structure_points'] and
+            float(np.hypot(cell['horizontal_offset_x_m'], cell['horizontal_offset_y_m']))
+            > params['max_horizontal_offset_m'])
 
 
 def recommend(cells: list[dict[str, Any]], params: dict[str, Any]) -> tuple[str, list[str]]:
@@ -319,6 +397,16 @@ def recommend(cells: list[dict[str, Any]], params: dict[str, Any]) -> tuple[str,
             f'lies more than {params["max_height_offset_m"]:g} m above or below the map\'s (at '
             f'least {params["max_height_off_cells"]:.0%}): the session drifted in height, so '
             'its changes are not to be trusted')
+        return 'inspect', reasons
+    structured = [c for c in overlap
+                  if c.get('structure_points', 0) >= params['min_structure_points']]
+    across = sum(_horizontally_off(c, params) for c in structured)
+    if structured and across >= params['max_horizontal_off_cells'] * len(structured):
+        reasons.append(
+            f'in {across} of the {len(structured)} cells with structure in both, the session\'s '
+            f'structure lies more than {params["max_horizontal_offset_m"]:g} m off the map\'s '
+            f'across (at least {params["max_horizontal_off_cells"]:.0%}): the session drifted '
+            'or was placed off, so its changes are not to be trusted')
         return 'inspect', reasons
     updated = sum(c['decision'] == 'update' for c in seen)
     new_areas = sum(c['decision'] == 'new_area' for c in seen)
@@ -370,12 +458,16 @@ def assess_points(before: dict[str, np.ndarray], after: dict[str, np.ndarray], t
     params = {**DEFAULTS, **(params or {})}
     voxels = voxel_changes(before, after, target, params['match_m'], seen_free)
     heights = height_offsets(before, after, target, params['cell_m'])
+    across = horizontal_offsets(before, after, target, params['cell_m'])
     cells = []
     for (cx, cy), counts in sorted(_cell_counts(voxels, params['cell_m']).items()):
         cell = {'cell_x': cx, 'cell_y': cy,
                 'x_min': cx * params['cell_m'], 'y_min': cy * params['cell_m'], **counts}
         offset, ground_points = heights.get((cx, cy), (float('nan'), 0))
         cell.update(height_offset_m=offset, ground_points=ground_points)
+        dx, dy, structure_points = across.get((cx, cy), (float('nan'), float('nan'), 0))
+        cell.update(horizontal_offset_x_m=dx, horizontal_offset_y_m=dy,
+                    structure_points=structure_points)
         cell.update(judge_cell(cell, params))
         cells.append(cell)
     recommendation, reasons = recommend(cells, params)
@@ -396,7 +488,8 @@ def assess_points(before: dict[str, np.ndarray], after: dict[str, np.ndarray], t
         'voxels': totals,
         'cells': decisions,
         'changed_cells': [c for c in cells
-                          if c['decision'] in ('update', 'new_area', 'height_off')],
+                          if c['decision'] in ('update', 'new_area', 'height_off',
+                                               'horizontal_off')],
         'all_cells': cells,
         'params': params,
     }
@@ -427,7 +520,8 @@ def write(summary: dict[str, Any], out_dir: str | Path) -> Path:
         encoding='utf-8')
     fields = ['cell_x', 'cell_y', 'x_min', 'y_min', 'decision', 'old', 'new', 'confirmed',
               'added', 'unverified', 'removed', 'shifted', 'added_share', 'removed_share', 'fit',
-              'verified_fit', 'height_offset_m', 'ground_points']
+              'verified_fit', 'height_offset_m', 'ground_points', 'horizontal_offset_x_m',
+              'horizontal_offset_y_m', 'structure_points']
     with (out / 'cells.csv').open('w', newline='', encoding='utf-8') as stream:
         writer = csv.DictWriter(stream, fieldnames=fields, extrasaction='ignore')
         writer.writeheader()
@@ -452,18 +546,23 @@ def write(summary: dict[str, Any], out_dir: str | Path) -> Path:
     ]
     if summary['changed_cells']:
         lines += ['## Cells to update', '',
-                  '| Cell (x, y) m | Decision | Added | Removed | Fit | Ground height |',
-                  '|---|---|---|---|---|---|']
+                  '| Cell (x, y) m | Decision | Added | Removed | Fit | Ground height | Across |',
+                  '|---|---|---|---|---|---|---|']
         for cell in summary['changed_cells']:
             fit = '' if np.isnan(cell['fit']) else f'{cell["fit"]:.0%}'
             height = (f'{cell["height_offset_m"]:+.2f} m'
                       if cell.get('ground_points', 0) >= summary['params']['min_ground_points']
                       else '')
+            shift = np.hypot(cell['horizontal_offset_x_m'], cell['horizontal_offset_y_m'])
+            structured = cell.get('structure_points', 0) >= summary['params'][
+                'min_structure_points']
+            across = f'{shift:.2f} m' if structured else ''
             lines.append(
                 f'| {cell["x_min"]:g}..{cell["x_min"] + cell_m:g}, '
                 f'{cell["y_min"]:g}..{cell["y_min"] + cell_m:g} | {cell["decision"]} | '
                 f'{cell["added"]} ({cell["added_share"]:.0%}) | '
-                f'{cell["removed"]} ({cell["removed_share"]:.0%}) | {fit} | {height} |')
+                f'{cell["removed"]} ({cell["removed_share"]:.0%}) | {fit} | {height} '
+                f'| {across} |')
         lines.append('')
     report = out / 'report.md'
     report.write_text('\n'.join(lines), encoding='utf-8')
