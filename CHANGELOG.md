@@ -20,6 +20,8 @@
   removed, and it decides `keep`, `update`, `new_area` or `unseen`; the session gets `keep`,
   `update`, `remap` or `inspect` (the session does not fit the map). It writes `report.md`,
   `summary.json` and `cells.csv`. Thresholds are set on synthetic stores only so far.
+  `live --store` runs it at the end of a session with `--assess-update`, and with
+  `--rollback-unless-update` takes the session off the map again when it is `keep` or `inspect`.
 - pip package: `python -m lidarslam share-report OUT_DIR [--lang en|ja]` writes the browser app's
   shareable report for a map run (`lidarslam/share_report.py`), as `report.html` (self-contained,
   no scripts) and `report.pdf` (A4, for phones).

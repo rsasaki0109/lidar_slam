@@ -154,3 +154,30 @@ if hasattr(core, 'store_points'):
         printed = capsys.readouterr().out
         assert json.loads(printed[:printed.rindex('}') + 1])['session'] == summary['session']
         assert (tmp_path / 'out' / 'report.md').is_file()
+
+
+if hasattr(core, 'store_points'):
+
+    def test_live_takes_a_session_that_changes_nothing_off_the_map(tmp_path: Path):
+        from lidarslam import live
+        from lidarslam.store import Store
+        from test_python_mapping import ODOMETRY_PARAMS
+        from test_python_odometry import _write_log
+        from test_python_store import BACKEND_PARAMS
+
+        log = tmp_path / 'log'
+        _write_log(log)
+        path = tmp_path / 'store'
+        first = live.replay(log, ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'base', store=path,
+                            detect_changes=True, assess_update=True)
+        assert first['store_update'] == {'recommendation': 'first_session'}
+        # The same log again: the same room, so nothing to update.
+        again = live.replay(log, ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'again',
+                            store=path, initial_pose=[0.05, 0, 0, 0, 0, 0, 1],
+                            detect_changes=True, height_profile=False,
+                            rollback_unless_update=True)
+        assert again['store_update']['recommendation'] == 'keep', again['store_update']
+        assert 'store_session' not in again
+        assert again['store_session_rolled_back']
+        assert (tmp_path / 'again' / 'update_assessment' / 'report.md').is_file()
+        assert [entry['id'] for entry in Store.open(path).sessions] == [first['store_session']]

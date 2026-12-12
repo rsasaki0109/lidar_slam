@@ -161,6 +161,12 @@ def main(argv: list[str] | None = None) -> int:
     live.add_argument('--refine-visibility', action='store_true',
                       help='detect changes and filter new points with complete ray evidence '
                            '(recommended change mode; experimental)')
+    live.add_argument('--assess-update', action='store_true',
+                      help='with --store: after adding the session, assess whether it should '
+                           'update the map (OUT/update_assessment/, as store assess)')
+    live.add_argument('--rollback-unless-update', action='store_true',
+                      help='with --store: assess the session and take it off the map again when '
+                           'it changes nothing (keep) or does not fit the map (inspect)')
     store = sub.add_parser(
         'store', help='a long-term map store: info, export, rollback, and reviewed edits')
     store.add_argument('action', choices=['info', 'export', 'rollback', 'candidates', 'edit',
@@ -315,7 +321,9 @@ def main(argv: list[str] | None = None) -> int:
                 detect_changes=args.detect_changes, filter_new_points=args.filter_new_points,
                 start_near_first_submap=args.start_near_first_submap,
                 refine_visibility=args.refine_visibility, max_height_drift=args.max_height_drift,
-                correct_tilt=args.correct_tilt, height_profile=args.height_profile)
+                correct_tilt=args.correct_tilt, height_profile=args.height_profile,
+                assess_update=args.assess_update,
+                rollback_unless_update=args.rollback_unless_update)
 
         if args.map_server:
             if not args.store:

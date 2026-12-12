@@ -89,7 +89,8 @@ class Session:
                  start_near_first_submap: bool = False, refine_visibility: bool = False,
                  relocalize_anywhere: bool = False, background_search: bool = False,
                  max_height_drift: float | None = MAX_HEIGHT_DRIFT_M,
-                 correct_tilt: bool = True, height_profile: bool = True):
+                 correct_tilt: bool = True, height_profile: bool = True,
+                 assess_update: bool = False, rollback_unless_update: bool = False):
         filter_new_points = filter_new_points or refine_visibility
         detect_changes = detect_changes or filter_new_points
         if sum([initial_pose is not None, start_near_first_submap, relocalize_anywhere]) > 1:
@@ -139,6 +140,13 @@ class Session:
                                            refine_visibility)
         self._track_shared_surfaces = track_shared_surfaces
         self._max_height_drift = max_height_drift
+        # After the commit: whether the session should update the map
+        # (lidarslam.update_assessment), and with rollback_unless_update, take it off the map
+        # again when it should not.
+        self._assess_update = assess_update or rollback_unless_update
+        self._rollback_unless_update = rollback_unless_update
+        if self._assess_update and self._store is None:
+            raise ValueError('assess_update requires a store')
         self._correct_tilt = correct_tilt and not (track_store or track_shared_surfaces)
         self._height_profile = height_profile and not (track_store or track_shared_surfaces)
         if self._changes is not None:
@@ -393,8 +401,47 @@ class Session:
             self._changes = self._change_rows = self._windows = self._pipeline = None
             gc.collect()
             _core.release_free_memory()
+            if self._assess_update and self._assess(entry['id'], summary):
+                return summary
             self._store.export_if_aligned(log=self._log)
         return summary
+
+    def _assess(self, session_id: str, summary: dict[str, Any]) -> bool:
+        """Assesses the committed session (``store_update`` in the summary, the report in
+        ``update_assessment/``); with ``rollback_unless_update``, takes it off the map when it
+        should not update it. Returns whether it was taken off (the store is then exported)."""
+        from lidarslam import update_assessment
+        if len(self._store.sessions) < 2:
+            summary['store_update'] = {'recommendation': 'first_session'}
+            return False
+        try:
+            assessment = update_assessment.assess(self._store, session_id)
+        except ValueError as error:  # not anchored: nothing to compare in the store frame
+            summary['store_update'] = {'error': str(error)}
+            if self._log is not None:
+                self._log('WARN', f'store: update not assessed: {error}')
+            return False
+        report = update_assessment.write(assessment, self.out / 'update_assessment')
+        recommendation = assessment['recommendation']
+        summary['store_update'] = {'recommendation': recommendation,
+                                   'reasons': assessment['reasons'],
+                                   'cells': assessment['cells'],
+                                   'voxels': assessment['voxels'], 'report': str(report)}
+        if self._log is not None:
+            level = 'INFO' if recommendation in ('keep', 'update') else 'WARN'
+            self._log(level, f'store: session {session_id}: {recommendation} '
+                             f'({"; ".join(assessment["reasons"])})')
+        if not self._rollback_unless_update or recommendation not in ('keep', 'inspect'):
+            return False
+        if self._store.sessions[-1]['id'] != session_id:
+            # Another robot committed since: a rollback would take its session off instead.
+            summary['store_update']['rollback_skipped'] = 'a later session was committed'
+            return False
+        self._store.rollback()
+        summary['store_session_rolled_back'] = summary.pop('store_session')
+        if self._log is not None:
+            self._log('INFO', f'store: session {session_id} taken off the map ({recommendation})')
+        return True
 
 
 def replay(log_path: str | Path, odometry_params: dict[str, Any],
@@ -407,7 +454,9 @@ def replay(log_path: str | Path, odometry_params: dict[str, Any],
            start_near_first_submap: bool = False, refine_visibility: bool = False,
            relocalize_anywhere: bool = False,
            max_height_drift: float | None = MAX_HEIGHT_DRIFT_M,
-           correct_tilt: bool = True, height_profile: bool = True) -> dict[str, Any]:
+           correct_tilt: bool = True, height_profile: bool = True,
+           assess_update: bool = False, rollback_unless_update: bool = False
+           ) -> dict[str, Any]:
     """Plays a sensor log into a :class:`Session` and writes its live trajectory and timing.
 
     With ``realtime`` each message is handed over no earlier than its log time after the first
@@ -440,7 +489,8 @@ def replay(log_path: str | Path, odometry_params: dict[str, Any],
                       background_search=realtime,
                       refine_visibility=refine_visibility,
                       max_height_drift=max_height_drift, correct_tilt=correct_tilt,
-                      height_profile=height_profile)
+                      height_profile=height_profile, assess_update=assess_update,
+                      rollback_unless_update=rollback_unless_update)
     topics = [session.lidar_topic, session.imu_topic]
     with SensorLog(log_path) as sensor_log:
         types = {t.name: t.msgtype for t in sensor_log.topics()}

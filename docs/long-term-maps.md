@@ -153,6 +153,19 @@ recommendation:
 removals are not assessed and the report says so. The thresholds are set on synthetic stores
 and have not been compared on NCLT yet.
 
+`live` can do this at the end of a session. With `--assess-update` it writes the same report to
+`OUT/update_assessment/` and the recommendation to its summary (`store_update`). With
+`--rollback-unless-update` it also takes the session off the map again when the recommendation
+is `keep` (the map version stays as it was) or `inspect` (the session does not fit). A `remap`
+stays on the map for you to decide. The rollback is skipped when another robot committed a
+session in the meantime, and a session taken off is not pushed to a map server.
+
+```bash
+python -m lidarslam live later.bag --out run2 --store STORE \
+  --odometry-params ODOMETRY.yaml --backend-params BACKEND.yaml \
+  --relocalize-anywhere --detect-changes --rollback-unless-update
+```
+
 After an `update`, check the exported map with the localizer before using it:
 `check_map_for_localization.py` in lidar_localization_ros2 aligns scans along a route to the map
 with the localizer's own registration and reports where it would not hold.
