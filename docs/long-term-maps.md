@@ -127,6 +127,36 @@ Sessions are append-only; a rollback leaves the session's files in place. What a
 can be reviewed and edited, by a person or an agent, before it is used:
 [Review Map Updates](map-review.md).
 
+## Should this session update the map? (experimental)
+
+```bash
+python -m lidarslam store assess STORE --out assess    # the latest session; --session ID for another
+```
+
+Compares a committed session with the map as it was before it, per 20 m floor cell
+(`--cell-m`), in the 0.15 m voxels of the change evidence: what the session saw again
+(within 0.3 m of the old map), what it added, and what its change evidence removed. Each cell
+is `keep`, `update` (at least 15% of what the session saw there is new, or at least 10% of the
+old map there was removed, and at least 50 voxels), `new_area` (the map had almost nothing
+there) or `unseen` (the session saw too little of it to judge). The session gets one
+recommendation:
+
+| Recommendation | When | Next |
+| --- | --- | --- |
+| `keep` | No cell changed and no new area | The map is current; `store rollback` keeps the map version unchanged |
+| `update` | Some cells changed or are new | Review them (`store candidates`, `store review-pack`), export, check the map for localization again |
+| `remap` | More than half of the cells the session saw changed | Map the place again as a new store |
+| `inspect` | Fewer than a quarter of the overlapping cells confirm half of what the session saw | The session does not fit the map (anchor, height fit, drift): roll it back and look at it |
+
+`assess` writes `report.md` (the recommendation and the cells to update), `summary.json` and
+`cells.csv` to `--out`. Without change evidence (a session added without `--detect-changes`)
+removals are not assessed and the report says so. The thresholds are set on synthetic stores
+and have not been compared on NCLT yet.
+
+After an `update`, check the exported map with the localizer before using it:
+`check_map_for_localization.py` in lidar_localization_ros2 aligns scans along a route to the map
+with the localizer's own registration and reports where it would not hold.
+
 ## Limits
 
 - **The change evidence makes mistakes.** On NCLT, 17-19% of the removals a later session

@@ -13,6 +13,13 @@
 
 ### Added
 
+- pip package: `python -m lidarslam store assess STORE [--session ID] [--out DIR]` tells whether
+  a session added to a long-term map store should update the map, and where
+  (`lidarslam/update_assessment.py`, docs/long-term-maps.md). Per 20 m floor cell it compares the
+  session with the map before it: what it saw again, what it added and what its change evidence
+  removed, and it decides `keep`, `update`, `new_area` or `unseen`; the session gets `keep`,
+  `update`, `remap` or `inspect` (the session does not fit the map). It writes `report.md`,
+  `summary.json` and `cells.csv`. Thresholds are set on synthetic stores only so far.
 - pip package: `python -m lidarslam share-report OUT_DIR [--lang en|ja]` writes the browser app's
   shareable report for a map run (`lidarslam/share_report.py`), as `report.html` (self-contained,
   no scripts) and `report.pdf` (A4, for phones).

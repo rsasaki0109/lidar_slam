@@ -1,0 +1,283 @@
+"""Should a session update the stored map? Where, and how much.
+
+A session added to a long-term map store (:mod:`lidarslam.store`) changes the exported map in
+two ways: its points where the earlier sessions had none, and the earlier points its change
+evidence removed (``live --detect-changes``). :func:`assess` measures both, per floor cell of
+the store frame (20 m by default, the cells of the map server), against the map as it was
+before the session:
+
+* ``old``: voxels (0.15 m) of the earlier sessions kept in the map before the session;
+* ``new``: voxels of the session kept in the map;
+* ``confirmed``: new voxels within ``match_m`` of an old one (the same surface seen again);
+* ``added``: the other new voxels (structure the map did not have);
+* ``removed``: old voxels that were kept before the session and are removed with it.
+
+Each cell gets a decision:
+
+* ``unseen``: the session saw too little of the cell to say anything (fewer than
+  ``min_voxels`` new voxels); the map stays as it is there;
+* ``new_area``: the map had almost nothing there (fewer than ``min_voxels`` old voxels);
+* ``update``: the session added at least ``added_share`` of what it saw there, or removed at
+  least ``removed_share`` of what the map had, and at least ``min_change_voxels`` voxels
+  either way;
+* ``keep``: the session saw the cell and it matches the map.
+
+and the session one recommendation:
+
+* ``inspect``: fewer than ``min_fit_cells`` of the cells where the session overlaps the map
+  have at least ``min_fit`` of what the session saw confirmed. A place that changed keeps some
+  cells that match; a session that does not fit the map (a wrong anchor or height fit, or a
+  drifted session) matches almost nowhere, and its changes are not to be trusted: roll it back
+  (``store rollback``) and look at the session;
+* ``keep``: no cell to update and no new area: the map is current, the session changes nothing
+  worth a new map version (``store rollback`` keeps the map as it was);
+* ``update``: some cells changed or are new: review them (``store candidates``,
+  ``store review-pack``), export, and check the exported map for localization again;
+* ``remap``: more than ``remap_share`` of the cells the session saw changed: the place changed
+  more than an update covers well; map it again from scratch.
+
+Without change evidence (a session added without ``--detect-changes``) ``removed`` is 0 and
+the decisions rest on what the session added alone; the summary says so.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from lidarslam import _core
+from lidarslam.map_edits import KEPT, KEPT_BY_EDIT, VOXEL_M, _keys
+
+DECISIONS = ('keep', 'update', 'new_area', 'unseen')
+RECOMMENDATIONS = ('keep', 'update', 'remap', 'inspect')
+
+DEFAULTS = {
+    'cell_m': 20.0,
+    'match_m': 0.3,
+    'min_voxels': 200,
+    'min_change_voxels': 50,
+    'added_share': 0.15,
+    'removed_share': 0.10,
+    'min_fit': 0.5,
+    'min_fit_cells': 0.25,
+    'remap_share': 0.5,
+}
+
+
+def _kept_voxels(points: dict[str, np.ndarray], select: np.ndarray) -> np.ndarray:
+    """Unique voxels (N x 3, int64) of the kept points among ``select``."""
+    state = points['state']
+    kept = select & ((state == KEPT) | (state == KEPT_BY_EDIT))
+    voxels = np.asarray(points['voxel'], dtype=np.int64)[kept]
+    if voxels.size == 0:
+        return np.zeros((0, 3), dtype=np.int64)
+    return np.unique(voxels, axis=0)
+
+
+def _store_points(store: Any, sessions: list[dict[str, Any]]) -> dict[str, np.ndarray]:
+    dirs, extra = store._session_args(sessions)
+    return _core.store_points(dirs, **extra)
+
+
+def voxel_changes(before: dict[str, np.ndarray], after: dict[str, np.ndarray], target: int,
+                  match_m: float = DEFAULTS['match_m']) -> dict[str, np.ndarray]:
+    """The old, new, confirmed, added and removed voxels (each N x 3) of session ``target``,
+    from the store points before it (sessions ``0 .. target - 1``) and with it (``0 .. target``)."""
+    from scipy.spatial import cKDTree
+
+    old = _kept_voxels(before, before['session'] < target)
+    old_after = _kept_voxels(after, after['session'] < target)
+    new = _kept_voxels(after, after['session'] == target)
+    if old.size and old_after.size:
+        removed = old[~np.isin(_keys(old), _keys(old_after))]
+    else:
+        removed = old
+    if old.size and new.size:
+        distance, _ = cKDTree(old * VOXEL_M).query(
+            new * VOXEL_M, distance_upper_bound=match_m + 1e-9)
+        near = np.isfinite(distance)
+    else:
+        near = np.zeros(len(new), dtype=bool)
+    return {'old': old, 'new': new, 'confirmed': new[near], 'added': new[~near],
+            'removed': removed}
+
+
+def _cell_counts(voxels: dict[str, np.ndarray], cell_m: float) -> dict[tuple[int, int], dict]:
+    cells: dict[tuple[int, int], dict[str, int]] = {}
+    for kind, v in voxels.items():
+        if not v.size:
+            continue
+        xy = np.floor((v[:, :2] + 0.5) * VOXEL_M / cell_m).astype(np.int64)
+        keys, counts = np.unique(xy, axis=0, return_counts=True)
+        for (cx, cy), count in zip(keys.tolist(), counts.tolist()):
+            cells.setdefault((cx, cy), dict.fromkeys(voxels, 0))[kind] = int(count)
+    return cells
+
+
+def judge_cell(counts: dict[str, int], params: dict[str, Any]) -> dict[str, Any]:
+    """The decision for one cell from its voxel counts (see the module docstring)."""
+    old, new = counts['old'], counts['new']
+    added, removed, confirmed = counts['added'], counts['removed'], counts['confirmed']
+    added_share = added / new if new else 0.0
+    removed_share = removed / old if old else 0.0
+    fit = confirmed / new if new else float('nan')
+    if new < params['min_voxels'] and removed < params['min_change_voxels']:
+        decision = 'unseen'
+    elif old < params['min_voxels']:
+        decision = 'new_area'
+    elif ((added_share >= params['added_share'] and added >= params['min_change_voxels']) or
+          (removed_share >= params['removed_share'] and
+           removed >= params['min_change_voxels'])):
+        decision = 'update'
+    else:
+        decision = 'keep'
+    return {'decision': decision, 'added_share': added_share, 'removed_share': removed_share,
+            'fit': fit}
+
+
+def recommend(cells: list[dict[str, Any]], params: dict[str, Any]) -> tuple[str, list[str]]:
+    """The recommendation for the session and the reasons for it."""
+    seen = [c for c in cells if c['decision'] != 'unseen']
+    overlap = [c for c in seen if c['decision'] != 'new_area']
+    reasons = []
+    if overlap:
+        fitting = sum(c['fit'] >= params['min_fit'] for c in overlap) / len(overlap)
+        if fitting < params['min_fit_cells']:
+            reasons.append(
+                f'{fitting:.0%} of the {len(overlap)} cells where the session overlaps the map '
+                f'confirm at least {params["min_fit"]:.0%} of what it saw (fewer than '
+                f'{params["min_fit_cells"]:.0%}): the session does not fit the map, so its '
+                'changes are not to be trusted')
+            return 'inspect', reasons
+    changed = [c for c in seen if c['decision'] in ('update', 'new_area')]
+    if not seen:
+        reasons.append('the session saw no cell of the map well enough to judge it')
+        return 'keep', reasons
+    if not changed:
+        reasons.append(f'all {len(seen)} cells the session saw match the map')
+        return 'keep', reasons
+    share = len(changed) / len(seen)
+    updated = sum(c['decision'] == 'update' for c in changed)
+    new_areas = len(changed) - updated
+    reasons.append(f'{updated} of the {len(seen)} cells the session saw changed and '
+                   f'{new_areas} are new')
+    if share > params['remap_share'] and updated > new_areas:
+        reasons.append(f'{share:.0%} of the cells it saw changed (above '
+                       f'{params["remap_share"]:.0%}): map the place again')
+        return 'remap', reasons
+    return 'update', reasons
+
+
+def assess(store: Any, session_id: str | None = None,
+           params: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Assess a committed session (the latest by default) against the sessions before it."""
+    params = {**DEFAULTS, **(params or {})}
+    sessions = store.sessions
+    ids = [entry['id'] for entry in sessions]
+    session_id = session_id or (ids[-1] if ids else None)
+    if session_id not in ids:
+        raise ValueError(f'session {session_id} is not committed in the store')
+    target = ids.index(session_id)
+    if target == 0:
+        raise ValueError('the first session of a store has nothing to update')
+    if len(store._aligned_sessions()) < target + 1 or any(
+            'store_from_session' not in sessions[i] for i in range(1, target + 1)):
+        raise ValueError('the session or one before it is not in the store frame (not anchored)')
+    before = _store_points(store, sessions[:target])
+    after = _store_points(store, sessions[:target + 1])
+    return assess_points(before, after, target, sessions[target], params)
+
+
+def assess_points(before: dict[str, np.ndarray], after: dict[str, np.ndarray], target: int,
+                  entry: dict[str, Any], params: dict[str, Any] | None = None
+                  ) -> dict[str, Any]:
+    """:func:`assess` on store points already read (``store.points`` dictionaries)."""
+    params = {**DEFAULTS, **(params or {})}
+    voxels = voxel_changes(before, after, target, params['match_m'])
+    cells = []
+    for (cx, cy), counts in sorted(_cell_counts(voxels, params['cell_m']).items()):
+        cell = {'cell_x': cx, 'cell_y': cy,
+                'x_min': cx * params['cell_m'], 'y_min': cy * params['cell_m'], **counts}
+        cell.update(judge_cell(counts, params))
+        cells.append(cell)
+    recommendation, reasons = recommend(cells, params)
+    notes = []
+    if not entry.get('map_change_evidence'):
+        notes.append('The session has no change evidence (it was added without '
+                     '--detect-changes): removals were not assessed.')
+    totals = {kind: int(len(v)) for kind, v in voxels.items()}
+    decisions = {d: sum(c['decision'] == d for c in cells) for d in DECISIONS}
+    return {
+        'session': entry['id'],
+        'recommendation': recommendation,
+        'reasons': reasons,
+        'notes': notes,
+        'voxels': totals,
+        'cells': decisions,
+        'changed_cells': [c for c in cells if c['decision'] in ('update', 'new_area')],
+        'all_cells': cells,
+        'params': params,
+    }
+
+
+NEXT_STEPS = {
+    'keep': 'The map is current here. Keep the session if you want its history, or take it '
+            'off the map to keep the map version unchanged: `python -m lidarslam store '
+            'rollback STORE`.',
+    'update': 'Review what changed (`python -m lidarslam store candidates STORE`, or the map '
+              'editor with `store review-pack`), export the map (`store export`), and check the '
+              'new map for localization again before using it.',
+    'remap': 'Most of what the session saw changed. Map the place again as a new store '
+             'rather than updating this one, then check the new map for localization.',
+    'inspect': 'Take the session off the map (`python -m lidarslam store rollback STORE`) and '
+               'look at its anchor and height fit (session.json) before adding it again.',
+}
+
+
+def write(summary: dict[str, Any], out_dir: str | Path) -> Path:
+    """summary.json, cells.csv and report.md in ``out_dir``; returns the report's path."""
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / 'summary.json').write_text(
+        json.dumps({k: v for k, v in summary.items() if k != 'all_cells'}, indent=2) + '\n',
+        encoding='utf-8')
+    fields = ['cell_x', 'cell_y', 'x_min', 'y_min', 'decision', 'old', 'new', 'confirmed',
+              'added', 'removed', 'added_share', 'removed_share', 'fit']
+    with (out / 'cells.csv').open('w', newline='', encoding='utf-8') as stream:
+        writer = csv.DictWriter(stream, fieldnames=fields, extrasaction='ignore')
+        writer.writeheader()
+        writer.writerows(summary['all_cells'])
+    cell_m = summary['params']['cell_m']
+    v, c = summary['voxels'], summary['cells']
+    lines = [
+        f'# Map update check: session {summary["session"]}: {summary["recommendation"].upper()}',
+        '',
+        *[f'- {reason}' for reason in summary['reasons']],
+        '',
+        NEXT_STEPS[summary['recommendation']],
+        '',
+        *[f'> {note}\n' for note in summary['notes']],
+        f'Voxels ({VOXEL_M} m): {v["old"]} in the map before, {v["new"]} from the session, '
+        f'{v["confirmed"]} confirmed, {v["added"]} added, {v["removed"]} removed.',
+        '',
+        f'Cells ({cell_m:g} m): ' + ', '.join(f'{c[d]} {d}' for d in DECISIONS) + '.',
+        '',
+    ]
+    if summary['changed_cells']:
+        lines += ['## Cells to update', '',
+                  '| Cell (x, y) m | Decision | Added | Removed | Fit |', '|---|---|---|---|---|']
+        for cell in summary['changed_cells']:
+            fit = '' if np.isnan(cell['fit']) else f'{cell["fit"]:.0%}'
+            lines.append(
+                f'| {cell["x_min"]:g}..{cell["x_min"] + cell_m:g}, '
+                f'{cell["y_min"]:g}..{cell["y_min"] + cell_m:g} | {cell["decision"]} | '
+                f'{cell["added"]} ({cell["added_share"]:.0%}) | '
+                f'{cell["removed"]} ({cell["removed_share"]:.0%}) | {fit} |')
+        lines.append('')
+    report = out / 'report.md'
+    report.write_text('\n'.join(lines), encoding='utf-8')
+    return report
