@@ -146,6 +146,20 @@ def test_new_structure_where_the_map_never_looked_is_not_a_change():
     assert ua.assess_points(before, after, 1, ENTRY)['notes'][0].startswith('Added voxels')
 
 
+def test_a_session_that_sees_much_the_map_never_did_still_fits():
+    old = scene()
+    before = points((old, 0, KEPT))
+    # Two thirds of what the session sees lies where the map never looked (summer leaves over
+    # a winter map): it confirms a third of what it saw, but all of what it saw where the map
+    # looked.
+    extra = [wall(c, offset=o) for c in range(4) for o in (60, 100)]
+    after = points((old, 0, KEPT), (np.concatenate([old] + extra), 1, KEPT))
+    summary = ua.assess_points(before, after, 1, ENTRY,
+                               seen_free=lambda v: np.zeros(len(v), dtype=bool))
+    assert all(c['fit'] < 0.5 for c in summary['all_cells'])
+    assert summary['recommendation'] == 'keep'
+
+
 def test_a_few_changed_cells_among_many_keep_the_map():
     old = scene(25)
     before = points((old, 0, KEPT))

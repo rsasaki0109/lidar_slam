@@ -149,29 +149,44 @@ there was removed, and at least 50 voxels), `new_area` (the map had almost nothi
 | `keep` | No new area, and fewer than 5% of the cells it saw changed | The map is current; `store rollback` keeps the map version unchanged |
 | `update` | At least 5% of the cells changed, or some are new | Review them (`store candidates`, `store review-pack`), export, check the map for localization again |
 | `remap` | More than half of the cells the session saw changed | Map the place again as a new store |
-| `inspect` | Fewer than a quarter of the overlapping cells confirm half of what the session saw | The session does not fit the map (anchor, height fit, drift): roll it back and look at it |
+| `inspect` | Fewer than a quarter of the overlapping cells confirm half of what the session saw, and fewer than 80% confirm 80% of what it saw where the map looked | The session does not fit the map (anchor, height fit, drift): roll it back and look at it |
 
 `assess` writes `report.md` (the recommendation and the cells to update), `summary.json` and
 `cells.csv` to `--out`. Without change evidence (a session added without `--detect-changes`)
 removals are not assessed and the report says so.
 
-On NCLT (sessions placed from the dataset's ground truth at the start, `--detect-changes
---refine-visibility`), and on the same stores with the update moved by 1 m and 3°:
+On NCLT (each update session starts from the dataset's ground truth, then `live
+--detect-changes --refine-visibility --assess-update`), and on the same stores with the update
+moved by 1 m and 3°:
 
-| Pair | Recommendation | Overlap cells changed | Moved by 1 m, 3° |
-| --- | --- | --- | --- |
-| 2012-11-16 → 11-17 (one day) | `update` (15 new cells) | 6 of 73 | `inspect` |
-| 2012-01-15 → 11-16 (ten months) | `update` (22 new cells) | 13 of 62 | `inspect` |
+| Pair | Apart | Recommendation | Overlap cells changed | Moved by 1 m, 3° |
+| --- | --- | --- | --- | --- |
+| 2012-11-16 → 11-17 | 1 day | `update` (15 new cells) | 6 of 73 | `inspect` |
+| 2012-11-04 → 11-16 | 12 days | `update` (9 new cells) | 13 of 73 | `inspect` |
+| 2012-05-11 → 05-26 | 15 days | `update` (1 new cell) | 26 of 90 | `inspect` |
+| 2012-02-18 → 06-15 | 4 months | `update` (5 new cells) | 19 of 87 | `inspect` |
+| 2012-01-15 → 06-15 | 5 months | `update` (24 new cells) | 7 of 49 | `inspect` |
+| 2012-01-15 → 11-16 | 10 months | `update` (22 new cells) | 13 of 62 | `inspect` |
 
-Comparing the maps alone (every new voxel away from the old map counted as added) called both
-pairs `remap`, the one-day pair with more additions than the ten-month pair: 74% of what the
-session saw in the median cell. The same happened with the maps placed from ground truth, and
-at every voxel size and match distance tried (0.15-0.5 m, 0.3-2 m), so it is the viewpoint, not
-the placement. With the visibility check, 4% of those voxels count as added (9,013 of 204,329 one day
-apart). Two pairs are
-too few to calibrate the thresholds; they are set to separate these two, and both updates came
-from new area. Removals separate the pairs by themselves (cells with 10% or more of the old map
-removed: 3% one day apart, 16% ten months apart).
+What this shows:
+
+- **A misplaced session is caught.** All six moved sessions are `inspect`, all six placed ones
+  are not. Among the cells where the session overlaps the map, 89-100% of the placed ones
+  confirm at least 80% of what the session saw where the map looked, against 62-74% of the
+  moved ones. Counting what the session saw anywhere instead called the winter-to-summer pair
+  (02-18 → 06-15) `inspect`: leaves the map never saw.
+- **New viewpoints are not changes.** Comparing the maps alone (every new voxel away from the
+  old map counted as added) called the one-day pair `remap`, with more additions than the
+  ten-month pair: 74% of what the session saw in the median cell. The same happened with the
+  maps placed from ground truth, and at every voxel size and match distance tried
+  (0.15-0.5 m, 0.3-2 m). With the visibility check 4% of those voxels count as added (9,013 of
+  204,329 one day apart).
+- **How much changed is not checked.** NCLT has no labels of what changed, and the share of
+  changed cells does not follow the time apart (8% one day, 29% fifteen days, 14% five
+  months). Most changed cells are removals (people, parked cars and other things that move in a
+  day count as much as a new building). Treat `update` as "look at these cells", and the cell
+  list as where to look, not as a measured change. `keep` needs a session that changes fewer
+  than 5% of the cells it sees and covers no new area; no pair here did.
 
 `live` can do this at the end of a session. With `--assess-update` it writes the same report to
 `OUT/update_assessment/` and the recommendation to its summary (`store_update`). With

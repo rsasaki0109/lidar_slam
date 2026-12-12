@@ -32,10 +32,14 @@ Each cell gets a decision:
 and the session one recommendation:
 
 * ``inspect``: fewer than ``min_fit_cells`` of the cells where the session overlaps the map
-  have at least ``min_fit`` of what the session saw confirmed. A place that changed keeps some
-  cells that match; a session that does not fit the map (a wrong anchor or height fit, or a
-  drifted session) matches almost nowhere, and its changes are not to be trusted: roll it back
-  (``store rollback``) and look at the session;
+  have at least ``min_fit`` of what the session saw confirmed, and fewer than
+  ``min_verified_fit_cells`` have at least ``min_verified_fit`` of what it saw where the map
+  looked (confirmed and added, not unverified) confirmed. A place that changed keeps some cells
+  that match; a session that does not fit the map (a wrong anchor or height fit, or a drifted
+  session) matches almost nowhere, and puts surfaces into space the map saw free in most cells.
+  Its changes are not to be trusted: roll it back (``store rollback``) and look at the session.
+  The second test keeps a session that sees much the map never did (leaves in summer over a
+  winter map) from looking misplaced;
 * ``keep``: no new area and fewer than ``min_update_cells`` of the cells it saw changed (a
   parked car, a door): the map is current, the session changes nothing
   worth a new map version (``store rollback`` keeps the map as it was);
@@ -49,8 +53,9 @@ Without change evidence (a session added without ``--detect-changes``) ``removed
 the decisions rest on what the session added alone; the summary says so. :func:`assess_points`
 without ``seen_free`` counts every unmatched new voxel as added (no visibility check).
 
-The thresholds were checked on two NCLT pairs only (docs/long-term-maps.md): one day apart,
-6 of the 73 cells where the session overlapped the map changed; ten months apart, 13 of 62.
+Checked on six NCLT pairs, 1 day to 10 months apart (docs/long-term-maps.md): every session is
+``update`` and every one moved by 1 m and 3 degrees is ``inspect``. NCLT has no labels of
+what changed, so the cell decisions say where to look, not how much changed.
 """
 
 from __future__ import annotations
@@ -78,6 +83,8 @@ DEFAULTS = {
     'removed_share': 0.10,
     'min_fit': 0.5,
     'min_fit_cells': 0.25,
+    'min_verified_fit': 0.8,
+    'min_verified_fit_cells': 0.8,
     'remap_share': 0.5,
     'min_update_cells': 0.05,
 }
@@ -187,6 +194,8 @@ def judge_cell(counts: dict[str, int], params: dict[str, Any]) -> dict[str, Any]
     added_share = added / new if new else 0.0
     removed_share = removed / old if old else 0.0
     fit = confirmed / new if new else float('nan')
+    looked = confirmed + added
+    verified_fit = confirmed / looked if looked else float('nan')
     if new < params['min_voxels'] and removed < params['min_change_voxels']:
         decision = 'unseen'
     elif old < params['min_voxels']:
@@ -198,7 +207,7 @@ def judge_cell(counts: dict[str, int], params: dict[str, Any]) -> dict[str, Any]
     else:
         decision = 'keep'
     return {'decision': decision, 'added_share': added_share, 'removed_share': removed_share,
-            'fit': fit}
+            'fit': fit, 'verified_fit': verified_fit}
 
 
 def recommend(cells: list[dict[str, Any]], params: dict[str, Any]) -> tuple[str, list[str]]:
@@ -208,12 +217,16 @@ def recommend(cells: list[dict[str, Any]], params: dict[str, Any]) -> tuple[str,
     reasons = []
     if overlap:
         fitting = sum(c['fit'] >= params['min_fit'] for c in overlap) / len(overlap)
-        if fitting < params['min_fit_cells']:
+        verified = sum(c['verified_fit'] >= params['min_verified_fit']
+                       for c in overlap) / len(overlap)
+        if fitting < params['min_fit_cells'] and verified < params['min_verified_fit_cells']:
             reasons.append(
                 f'{fitting:.0%} of the {len(overlap)} cells where the session overlaps the map '
                 f'confirm at least {params["min_fit"]:.0%} of what it saw (fewer than '
-                f'{params["min_fit_cells"]:.0%}): the session does not fit the map, so its '
-                'changes are not to be trusted')
+                f'{params["min_fit_cells"]:.0%}), and {verified:.0%} confirm at least '
+                f'{params["min_verified_fit"]:.0%} of what it saw where the map looked (fewer '
+                f'than {params["min_verified_fit_cells"]:.0%}): the session does not fit the '
+                'map, so its changes are not to be trusted')
             return 'inspect', reasons
     if not seen:
         reasons.append('the session saw no cell of the map well enough to judge it')
@@ -318,7 +331,8 @@ def write(summary: dict[str, Any], out_dir: str | Path) -> Path:
         json.dumps({k: v for k, v in summary.items() if k != 'all_cells'}, indent=2) + '\n',
         encoding='utf-8')
     fields = ['cell_x', 'cell_y', 'x_min', 'y_min', 'decision', 'old', 'new', 'confirmed',
-              'added', 'unverified', 'removed', 'added_share', 'removed_share', 'fit']
+              'added', 'unverified', 'removed', 'added_share', 'removed_share', 'fit',
+              'verified_fit']
     with (out / 'cells.csv').open('w', newline='', encoding='utf-8') as stream:
         writer = csv.DictWriter(stream, fieldnames=fields, extrasaction='ignore')
         writer.writeheader()
