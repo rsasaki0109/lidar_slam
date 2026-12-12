@@ -177,6 +177,8 @@ const UI = {
   },
   plan_save_svg: { en: 'Save as SVG', ja: 'SVG で保存' },
   plan_save_dxf: { en: 'Save as DXF (CAD)', ja: 'DXF で保存（CAD 用）' },
+  plan_save_ifc: { en: 'IFC (BIM)', ja: 'IFC（BIM 用）' },
+  plan_thickness: { en: 'Wall thickness (m)', ja: '壁の厚さ (m)' },
   plan_show: { en: 'Show the walls on the map', ja: '壁を地図に表示' },
   sec_title: { en: 'Sections', ja: '断面図' },
   sec_hint: {

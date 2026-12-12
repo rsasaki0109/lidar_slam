@@ -378,11 +378,12 @@ export function diffPly(first, second, removed, added) {
 }
 
 // The alignment and the counts as CSV (item, value, unit).
-export function diffCsv(r, { threshold = DIFF_DEFAULTS.threshold, title = '' } = {}) {
+// `frame` names the frame of this map the transform leads into (map, or saved when georeferenced).
+export function diffCsv(r, { threshold = DIFF_DEFAULTS.threshold, title = '', frame = 'map' } = {}) {
   const f = (v, d = 4) => (Number.isFinite(v) ? (Math.round(v * 10 ** d) / 10 ** d).toString() : '');
   const rows = [['item', 'value', 'unit']];
   if (title) rows.push(['title', title, '']);
-  rows.push(['threshold', f(threshold, 3), 'm'], ['removed points (first map only)', String(r.counts.removed), ''],
+  rows.push(['frame', frame, ''], ['threshold', f(threshold, 3), 'm'], ['removed points (first map only)', String(r.counts.removed), ''],
     ['added points (second map only)', String(r.counts.added), ''], ['kept points (first map)', String(r.counts.kept), ''],
     ['first map points not seen by the second', String(r.counts.unseenFirst), ''], ['second map points not seen by the first', String(r.counts.unseenSecond), ''],
     ['alignment inliers (second map within 0.3 m)', f(100 * r.inliers, 1), '%'], ['kept points rms distance', f(r.rms, 4), 'm'],

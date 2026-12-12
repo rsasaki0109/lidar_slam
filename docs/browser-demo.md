@@ -218,6 +218,18 @@ objects deleted are taken into account. The logic is in
 `node web/site_plan_check.mjs` on a synthetic building with a tree, a car and
 a pole beside it.
 
+**IFC (BIM)** saves the same walls as an IFC4 model for BIM tools (Revit,
+ArchiCAD, BlenderBIM, IFC viewers): a project in metres with a site, a
+building and one storey holding an `IfcWall` per wall. Each wall is a
+rectangle of its length and the **wall thickness** (0.2 m by default: a scan
+sees a wall's faces, not its core) along its line, extruded up its measured
+height from the ground at its foot, with its axis line. The walls are in the
+saved frame; with a GNSS origin the site carries its latitude, longitude and
+height. Ids come from the walls, so the same plan gives the same file. The
+logic is in `docs/demo/ifc.js`, checked by `node web/ifc_check.mjs` (and
+checked once with IfcOpenShell 0.9: no schema or rule issues, the geometry
+where it should be).
+
 ## Sections
 
 **Sections** (in **Drawings**) cut the map and save the cut as SVG or DXF:
@@ -257,7 +269,8 @@ The volume above the base is fill, below it cut, and their difference the
 net. The squares show on the map, rising from the base, red above it and blue
 below. Moving the measured points or changing the base measures again. **CSV**
 saves the totals, the base plane and the area's corners; **SVG** the
-thickness map with its legend. The logic is in `docs/demo/volume.js`, checked
+thickness map with its legend. Both are in the saved frame when the map is
+georeferenced (heights are not moved), and the CSV says which. The logic is in `docs/demo/volume.js`, checked
 by `node web/volume_check.mjs` on a cone-shaped pile (78.54 m³) and pit on a
 slope.
 
@@ -303,7 +316,9 @@ alignment (turn and move) and the RMS distance of the unchanged points.
 **Show only the changes** hides the rest of the map; a new threshold compares
 again with the same alignment. **Coloured PLY** saves this map (grey, darker
 where not seen, red removed) with the added points (green), for CloudCompare
-and other viewers; **CSV** the counts and the transform (in the map's frame).
+and other viewers; **CSV** the counts and the transform that takes the other
+map into this one. Both are in the saved frame when the map is georeferenced,
+like the other drawings, and the CSV says which.
 The logic is in `docs/demo/map_diff.js`, checked by
 `node web/map_diff_check.mjs` on a synthetic site whose second visit was mapped
 in its own frame, covers part of it, has a car gone and a container added.
