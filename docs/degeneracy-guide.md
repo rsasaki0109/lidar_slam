@@ -179,8 +179,10 @@ environment.
   degeneracy report and the covariance-weighted adjacent edges) therefore
   follows the distance from the start, not the scene. On HILTI exp07 its
   weak direction is perpendicular to the corridor. The 1.5e-5 threshold was
-  calibrated on this signal. A point-to-plane Hessian of the same scans
-  finds the corridor axis but stays above the threshold. See
+  calibrated on this signal. Set `point_to_plane_diagnostics: true` in
+  RKO-LIO to fill the covariance from a point-to-plane Hessian instead (no
+  estimate changes). Its weak direction is then the corridor's. On exp07 it
+  stays above the threshold, which has not been calibrated for it yet. See
   [the research note](research/rko-lio-covariance-degeneracy-confound-2026-12.md).
 - **Intensity gate applicability is narrow and unforgiving.** It only helps
   when geometry is self-similar but reflectivity texture is distinctive

@@ -83,11 +83,26 @@ DEFAULT_PARAMS = REPO / 'configs' / 'hilti2022' / 'rko_lio_hilti2022_pandar.yaml
 # Stage 1: odometry
 
 
-def run_odometry(bag, params_path, lidar_topic, imu_topic, voxel, cache):
+def parse_value(text):
+    """Return a ``--rko-param`` value as a bool, int, float or string."""
+    if text.lower() in ('true', 'false'):
+        return text.lower() == 'true'
+    for kind in (int, float):
+        try:
+            return kind(text)
+        except ValueError:
+            pass
+    return text
+
+
+def run_odometry(bag, params_path, lidar_topic, imu_topic, voxel, cache, overrides=()):
     """Run RKO-LIO over the bag; cache poses, covariances and deskewed scans."""
     from lidarslam import odometry
 
     params = odometry.load_parameters(params_path)
+    for item in overrides:
+        name, _, value = item.partition('=')
+        params[name] = parse_value(value)
     params.update({'lidar_topic': lidar_topic, 'imu_topic': imu_topic,
                    'base_frame': 'base_link', 'publish_deskewed_scan': True,
                    'deskewed_scan_voxel_size': voxel})
@@ -506,6 +521,9 @@ def main(argv=None):
     parser.add_argument('--tool', required=True, help='built localizability_frames binary')
     parser.add_argument('--out', required=True, help='output directory')
     parser.add_argument('--params', default=str(DEFAULT_PARAMS), help='RKO-LIO parameters')
+    parser.add_argument('--rko-param', action='append', default=[], metavar='NAME=VALUE',
+                        help='RKO-LIO parameter on top of --params, e.g. '
+                        'point_to_plane_diagnostics=true (repeatable)')
     parser.add_argument('--lidar-topic', default='/hesai/pandar')
     parser.add_argument('--imu-topic', default='/alphasense/imu')
     parser.add_argument('--voxel', type=float, default=0.15,
@@ -528,7 +546,8 @@ def main(argv=None):
     out_dir.mkdir(parents=True, exist_ok=True)
     cache = out_dir / 'odometry.npz'
     if not cache.exists():
-        run_odometry(args.bag, args.params, args.lidar_topic, args.imu_topic, args.voxel, cache)
+        run_odometry(args.bag, args.params, args.lidar_topic, args.imu_topic, args.voxel, cache,
+                     args.rko_param)
     odom = load_odometry(cache)
     frames = run_detector(args.tool, odom, out_dir, args.source)
     if len(frames) != len(odom['time_ns']):

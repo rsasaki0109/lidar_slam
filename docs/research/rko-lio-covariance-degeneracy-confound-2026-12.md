@@ -80,19 +80,41 @@ Two Hessians are classified by the same `analyzeLocalizability` (threshold
 - **The synthetic fixtures and their tests are not affected.** They build a
   point-to-plane `H` (`synthetic_degeneracy_fixtures.hpp`).
 
-## What would fix it
+## The fix in RKO-LIO: `point_to_plane_diagnostics`
 
-Two places can provide a Hessian that carries the scene's geometry:
+RKO-LIO now has an option for this (`point_to_plane_diagnostics`, default
+off), in `rko_lio/core/point_to_plane_diagnostics.hpp`. Set to `true`:
 
-1. **RKO-LIO.** It could export a point-to-plane diagnostic `H` alongside the
-   ICP's own `H`. The ICP map already has per-voxel normals
-   (`VoxelHashMap::voxel_normal`). This is a change to the fork,
-   rsasaki0109/rko_lio.
-2. **The backend.** It could compute `H` itself from each submap against the
-   map, as the demo below does.
+- **Normals.** The local map maintains per-voxel normals.
+- **The Hessian.** After each registration, every keypoint whose nearest map
+  point lies within `max_correspondence_distance`, in a voxel with a normal,
+  adds `J^T J` with `J = [n, (p - c) x n]`. Here `c` is the sensor position,
+  and the twist is about the sensor on world-aligned axes.
+- **The covariance.** The pose covariance is filled from this Hessian
+  instead of the ICP's.
+- **The estimate does not change.** On exp07 the poses are byte-identical
+  with and without the option.
+- **The cost.** The ICP stage took 4.05 ms a scan instead of 2.70 ms.
 
-Either way the threshold needs a new calibration, on sequences with and
-without degeneracy.
+The same exp07 run with the option on, classified by the backend's
+`analyzeOdometryCovariance` unchanged:
+
+| | covariance, option off | covariance, option on |
+|---|---:|---:|
+| Weakest share, 0–20 / 20–50 / 50–103 m (median) | 4.3e-4 / 4.5e-5 / 1.2e-6 | 4.5e-4 / 6.8e-4 / 4.6e-4 |
+| Lowest weakest share | 5.0e-7 | 1.0e-4 |
+| Scans below 1.5e-5 | 778 of 1320 | 0 |
+| Correlation of log share with log(1 + distance) | −0.88 | −0.31 |
+| Weak direction vs. direction of travel, median \|cos\| | 0.03 | 0.84 |
+
+- **The weak direction is now the corridor's.** It lines up with the
+  direction of travel.
+- **The share no longer collapses with distance.** It stays between 1e-4
+  and 6e-3.
+- **The threshold has to be calibrated anew.** exp07's lowest share is
+  1.0e-4, seven times the 1.5e-5 threshold, so nothing is flagged. A new
+  threshold needs this signal on sequences with and without degeneracy,
+  such as exp01 against a long tunnel.
 
 ## Reproduce
 
@@ -114,6 +136,8 @@ python3 tools/readme_media/degeneracy_demo/render_degeneracy_real_demo.py \
   and a video.
 - **The second command** reuses `odometry.npz` and prints the covariance
   path's summary.
+- **With the option on.** Add `--rko-param point_to_plane_diagnostics=true`
+  and use another `--out`, since `odometry.npz` is cached per directory.
 - **The table** was computed from those two CSVs and the poses.
 - **The odometry** takes about 50 s on 4 cores, and the point-to-plane
   analysis about 70 s.
