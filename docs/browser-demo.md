@@ -359,6 +359,17 @@ opened map. The logic is in `docs/demo/project.js`, checked by
 `node web/project_check.mjs`; `web/studio_e2e.mjs` saves a project with a
 measured area and a comparison, opens it in a fresh page and finds both back.
 
+**Keep the work in this browser too** (on by default) also keeps the project in
+the browser's own storage (IndexedDB): once the map is done, and again once the
+work has stood still for 4 seconds after a change (an edit, a measured point, a
+control point, a setting). The next time the page opens, **Carry on** (on the
+first screen and in step 1) opens it as the project file would; **Forget it**
+deletes it. Only the last work is kept, it never leaves the device, and turning
+the switch off deletes it (the choice is remembered). Browsers that keep
+nothing (some private modes) say so under the switch. The logic is in
+`docs/demo/autosave.js`; `web/studio_e2e.mjs` checks the last work is offered
+in a fresh page.
+
 ## Poles and trees
 
 **Poles and trees** (in **Measure**) lists the lamp and utility poles, sign

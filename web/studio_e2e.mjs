@@ -251,7 +251,11 @@ await step('project', async () => {
   await page.click('[data-tab="save"]');
   const project = await save('project-save', 'project.zip');
   check(/\d/.test(await text('project-note')), `the project saved: ${await text('project-note')}`);
+  // Kept in the browser too (once the work stood still 4 s), offered in the fresh page.
+  await page.waitForFunction(() => /\d/.test(document.getElementById('autosave-note').textContent), null, { timeout: 120000 });
   await page.goto(`${base}?lang=ja`, { waitUntil: 'networkidle' });
+  await page.waitForFunction(() => !document.getElementById('hero-resume').hidden, null, { timeout: 10000 });
+  check(/前回の作業/.test(await text('resume-text')), `the last work offered: ${await text('resume-text')}`);
   await page.setInputFiles('#bag-file', project.path);
   await page.waitForFunction(() => /\d/.test(document.getElementById('diff-note').textContent) &&
     !document.getElementById('diff-csv').disabled, null, { timeout: 300000 });
