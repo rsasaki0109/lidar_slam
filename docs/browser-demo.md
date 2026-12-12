@@ -323,6 +323,16 @@ The logic is in `docs/demo/map_diff.js`, checked by
 `node web/map_diff_check.mjs` on a synthetic site whose second visit was mapped
 in its own frame, covers part of it, has a car gone and a container added.
 
+**Save the merged map** (under **Merge**, once the maps are compared) saves the
+two as one map, in PCD, PLY or LAS: all of this map (every point of an opened
+file, with its edits) and, moved by the alignment found, the other map's points
+with none of this map within the threshold: the places only the other saw and
+what was added there, so the overlap is not doubled. It is in the saved frame
+when the map is georeferenced, thinned by the Save tab's voxel filter; open the
+file to go on working on the merged map. Checked in
+`node web/map_diff_check.mjs` (the container comes in, a map merged with itself
+adds nothing).
+
 ## Opening a saved map
 
 Drop or choose a map instead of a bag to look at it and use the steps below on

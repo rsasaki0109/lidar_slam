@@ -392,3 +392,21 @@ export function diffCsv(r, { threshold = DIFF_DEFAULTS.threshold, title = '', fr
   r.T.t.forEach((v, k) => rows.push([`translation ${'xyz'[k]}`, f(v, 4), 'm']));
   return rows.map((row) => row.join(',')).join('\n') + '\n';
 }
+
+// The two maps as one: all of `first`, and the points of `second` moved by T (onto first) that
+// have no point of first within `threshold` (what first lacks: the places only second saw and
+// what was added), so the overlap is not doubled. {points, fromSecond (count)}.
+export function mergeMaps(first, second, T, { threshold = DIFF_DEFAULTS.threshold } = {}) {
+  const aligned = transformCloud(T, second);
+  const index = new PointIndex(first, threshold);
+  const keep = new Uint8Array(aligned.length / 3);
+  let n = 0;
+  for (let p = 0; p < keep.length; p++) {
+    const x = aligned[3 * p], y = aligned[3 * p + 1], z = aligned[3 * p + 2];
+    if (Number.isFinite(x + y + z) && index.nearest(x, y, z, threshold).index < 0) { keep[p] = 1; n++; }
+  }
+  const points = new Float32Array(first.length + 3 * n);
+  points.set(first);
+  for (let p = 0, at = first.length; p < keep.length; p++) if (keep[p]) { points.set(aligned.subarray(3 * p, 3 * p + 3), at); at += 3; }
+  return { points, fromSecond: n };
+}
