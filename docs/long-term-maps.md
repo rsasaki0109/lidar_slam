@@ -44,9 +44,10 @@ Odometry drifts in height, and an anchor transform fitted at the start can leave
 or offset by a metre or more further on. Before an anchored session is committed, `live`
 compares its heights with the stored sessions in two ways: its submap positions where the paths
 overlap (within 1.5 m), and the ground each submap saw with the stored ground under it (the
-lowest points of each 1 m column, against the stored point nearest in height within 0.3 m
-across; a submap needs 50 of them). The ground comparison also works where the session drives
-other streets than the store but sees the same ground. Then, by default, it:
+lowest points of each 1 m column, against the stored ground point, taken the same way, nearest
+in height within 0.3 m across; a submap needs 50 of them). The ground comparison also works
+where the session drives other streets than the store but sees the same ground. Then, by
+default, it:
 
 1. fits a roll, pitch and height offset to the session (`--no-tilt-correction` turns it off);
 2. fits a height offset along the session, every 30 submaps (`--no-height-profile` turns it off);
@@ -60,16 +61,26 @@ finally placed, after these corrections.
 
 Comparing paths alone, six NCLT update sessions (the pairs in "Should this session update the
 map?") overlapped the stored path in 0-2 submaps and went in uncorrected, one 3.35 m off. With
-the ground, 197-397 submaps of each were compared and all six were corrected. Their height
-error against the dataset's ground truth (90th percentile) went from 2.52 to 0.85 m, 2.39 to
-0.75 m, 1.86 to 1.06 m and 0.72 to 0.44 m; 0.64 m stayed 0.67 m, and one session that climbed
-about 4 m stayed 3.98 m (the profile lowered it by up to 1.5 m; the remaining 1.0 m at the 95th
-percentile passed the check, and `store assess` calls it `inspect`). The error includes that of
-the base session against the ground truth (0.5-0.9 m).
+the ground, 153-468 submaps of each were compared and all six were corrected. Their height
+error against the dataset's ground truth (90th percentile) went from 3.93 to 0.66 m, 2.52 to
+0.87 m, 2.39 to 0.77 m, 1.86 to 1.01 m and 0.72 to 0.46 m; 0.64 m stayed 0.68 m. The error
+includes that of the base session against the ground truth (0.5-0.9 m).
+
+The stored side of the ground comparison is the stored ground, not every stored point: against
+every point, ground a session put metres off found walls and trees at its height and looked
+level. On the 20-session NCLT chain below, that fitted 2012-03-31 to the wrong tilt (roll
+-0.25°, pitch 1.0°, against 1.0° and 1.75° comparing paths alone) and let it in 6.2 m off at
+the 90th percentile; the 2012-11-16 → 11-17 pair stayed 4.0 m off.
 
 On NCLT, the corrections brought the height consistency of the 20-session store to 0.11 m (the
-median over sessions of the 95th percentile of the height difference), and on sessions the chain
-had not used they cut the median from 0.21 m (tilt only) to 0.11 m. Tracing the change evidence
+median over sessions of the 95th percentile of the height difference of their paths) comparing
+paths alone, and 0.13 m with the ground. The ground pulls the paths a little apart and the
+sessions closer to the truth: rebuilt with the same 19 updates, the store's height error against
+the ground truth (median over sessions of the 90th percentile) went from 0.86 to 0.78 m, its
+worst session from 2.10 to 1.98 m, and the share of 20 m cells whose ground is more than 0.3 m
+off the other sessions' from 3.8% to 2.8%. All 19 updates were committed either way. On
+sessions the chain had not used, the paths-only corrections cut the median from 0.21 m (tilt
+only) to 0.11 m. Tracing the change evidence
 after the corrections cut the removed voxels that a later session still sees from 22% to 17%.
 
 ## Several robots
@@ -178,12 +189,12 @@ percentile), which `assess` does not see:
 
 | Pair | Apart | Paths only: recommendation | Cells `update` / `height_off` / new | Height error | With the ground: recommendation | Cells `update` / `height_off` / new | Height error | Moved by 1 m, 3° |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2012-11-16 → 11-17 | 1 day | `inspect` (height) | 0 / 15 / 15 | 3.9 m | `inspect` (height) | 0 / 14 / 14 | 4.0 m | `inspect` |
+| 2012-11-16 → 11-17 | 1 day | `inspect` (height) | 0 / 15 / 15 | 3.9 m | `update` | 4 / 9 / 14 | 0.7 m | `inspect` |
 | 2012-11-04 → 11-16 | 12 days | `update` | 8 / 9 / 9 | 0.6 m | `update` | 9 / 3 / 9 | 0.7 m | `inspect` |
-| 2012-05-11 → 05-26 | 15 days | `inspect` (height) | 3 / 33 / 1 | 2.4 m | `update` | 3 / 6 / 1 | 0.8 m | `inspect` |
-| 2012-02-18 → 06-15 | 4 months | `inspect` (height) | 3 / 52 / 5 | 2.5 m | `update` | 3 / 5 / 5 | 0.9 m | `inspect` |
-| 2012-01-15 → 06-15 | 5 months | `update` (new area only) | 0 / 1 / 24 | 0.7 m | `update` | 2 / 2 / 24 | 0.4 m | `inspect` |
-| 2012-01-15 → 11-16 | 10 months | `inspect` (height) | 3 / 20 / 22 | 1.9 m | `update` | 5 / 1 / 22 | 1.1 m | `inspect` |
+| 2012-05-11 → 05-26 | 15 days | `inspect` (height) | 3 / 33 / 1 | 2.4 m | `update` | 4 / 7 / 1 | 0.8 m | `inspect` |
+| 2012-02-18 → 06-15 | 4 months | `inspect` (height) | 3 / 52 / 5 | 2.5 m | `update` | 4 / 7 / 5 | 0.9 m | `inspect` |
+| 2012-01-15 → 06-15 | 5 months | `update` (new area only) | 0 / 1 / 24 | 0.7 m | `update` | 0 / 1 / 24 | 0.5 m | `inspect` |
+| 2012-01-15 → 11-16 | 10 months | `inspect` (height) | 3 / 20 / 22 | 1.9 m | `update` | 8 / 0 / 22 | 1.0 m | `inspect` |
 
 (The moved stores are the paths-only ones.)
 
@@ -196,8 +207,7 @@ What this shows:
   removes the old ground and walls as seen through (the 15-day pair: 23% of the removed points
   had a new point within 0.15 m). `assess` compares the ground of every cell the two sessions
   share and called the four sessions with large height errors `inspect`; the two with small
-  ones passed. After the ground correction, the only `inspect` left is the session it could not
-  correct.
+  ones passed. After the ground correction all six are `update`.
 - **A misplaced session is caught.** All six moved sessions are `inspect`. Among the cells
   where the session overlaps the map, 89-100% of the placed ones confirm at least 80% of what
   the session saw where the map looked, against 62-74% of the moved ones. Counting what the

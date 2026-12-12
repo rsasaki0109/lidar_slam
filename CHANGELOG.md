@@ -15,10 +15,12 @@
 
 - pip package: `live --store` fits and checks an anchored session's height against the ground
   the stored sessions saw, not only where their paths overlap (`lidarslam/height_check.py`,
-  `ground_reference`). On six NCLT update sessions that overlapped the stored path in 0-2
-  submaps, and so went in uncorrected, the tilt and height fits now ran on 197-397 submaps; the
-  height error against the ground truth (90th percentile) of four of them fell from 0.7-2.5 m
-  to 0.4-1.1 m, and `store assess` calls one that stays 4 m off `inspect`.
+  `ground_reference`), ground against stored ground. On six NCLT update sessions that overlapped
+  the stored path in 0-2 submaps, and so went in uncorrected, the tilt and height fits now ran on
+  153-468 submaps; the height error against the ground truth (90th percentile) of five of them
+  fell from 0.7-3.9 m to 0.5-1.0 m. On the 20-session NCLT chain the store's error fell from
+  0.86 to 0.78 m (median over sessions); compared against every stored point instead, walls and
+  trees hid one session 6 m off.
 - pip package: `python -m lidarslam store assess STORE [--session ID] [--out DIR]` tells whether
   a session added to a long-term map store should update the map, and where
   (`lidarslam/update_assessment.py`, docs/long-term-maps.md). Per 20 m floor cell it compares the
