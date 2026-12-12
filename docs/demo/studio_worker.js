@@ -16,11 +16,13 @@
 //   in:  {tool: 'second', points}                                   keep another map to compare
 //   in:  {tool: 'diff', revision, threshold, transform | null, title}
 //   out: {T, inliers, rms, yaw, counts, removedXyz, addedXyz (map frame), ply, csv}   (map_diff.js)
+//   in:  {tool: 'merge', points (this map as saved, map frame; transferred), transform, threshold}
+//   out: {points (merged, map frame), fromSecond}                     the two maps as one (map_diff.js)
 //   or {error} for any.
 import { SITE_PLAN_DEFAULTS, groundModel, sitePlan, planSvg, planDxf, topView } from './site_plan.js';
 import { STRAY_LEVELS, strayPointsAlongPath } from './noise_filter.js';
 import { horizontalSlice, sectionDxf, sectionSvg, thinCells, verticalSection } from './sections.js';
-import { compareMaps, diffCsv, diffPly } from './map_diff.js';
+import { compareMaps, diffCsv, diffPly, mergeMaps } from './map_diff.js';
 import { measureVolume, thicknessRange, volumeCsv, volumeSvg } from './volume.js';
 import { contourInterval, contours, contoursDxf, contoursSvg, hillshade, terrainAsc, terrainGrid } from './terrain.js';
 
@@ -175,6 +177,10 @@ self.onmessage = async ({ data }) => {
     } else if (data.tool === 'diff') {
       const r = diff(data);
       self.postMessage(r, [r.removedXyz.buffer, r.addedXyz.buffer, r.ply.buffer]);
+    } else if (data.tool === 'merge') {
+      if (!secondMap) throw new Error('open a map to compare');
+      const r = mergeMaps(data.points, secondMap, data.transform, { threshold: data.threshold });
+      self.postMessage(r, [r.points.buffer]);
     } else if (data.tool === 'volume') {
       const r = volume(data);
       self.postMessage(r, [r.xyz.buffer, r.baseZ.buffer, r.thickness.buffer]);

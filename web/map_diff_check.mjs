@@ -5,7 +5,7 @@
 // little else; the part the second visit did not reach is "not seen", not "removed".
 //
 //   node web/map_diff_check.mjs
-import { IDENTITY, PointIndex, alignMaps, apply, compareMaps, diffCsv, diffPly, downsample, transformCloud } from '../docs/demo/map_diff.js';
+import { IDENTITY, PointIndex, alignMaps, apply, compareMaps, mergeMaps, diffCsv, diffPly, downsample, transformCloud } from '../docs/demo/map_diff.js';
 
 const failures = [];
 const check = (ok, what) => { if (!ok) failures.push(what); };
@@ -82,6 +82,16 @@ check(at(first, r.removed, 1, (x) => x > 30) === 0, 'nothing is removed where th
 const given = compareMaps(first, transformCloud(IDENTITY, first), { transform: IDENTITY });
 check(given.counts.removed === 0 && given.counts.added === 0, 'a map against itself has no changes');
 
+// Merged: all of the first map and what only the second has (the container, the part it alone
+// covers is none here), the shared places not doubled.
+const merged = mergeMaps(first, secondCloud, r.T);
+check(merged.points.length === first.length + 3 * merged.fromSecond, 'the merged map is the first plus what the second adds');
+check(merged.fromSecond >= cont && merged.fromSecond <= r.counts.added + r.counts.unseenSecond, `only what the second map adds is merged (${merged.fromSecond} of ${secondCloud.length / 3} points)`);
+const mergedTail = merged.points.subarray(first.length);
+let inBox = 0;
+for (let p = 0; p < mergedTail.length; p += 3) if (inContainer(mergedTail[p], mergedTail[p + 1], mergedTail[p + 2])) inBox++;
+check(inBox >= 0.9 * contAll, `the container is in the merged map (${inBox} points)`);
+check(mergeMaps(first, first, IDENTITY).fromSecond === 0, 'a map merged with itself adds nothing');
 // The files.
 const ply = diffPly(first, r.aligned, r.removed, r.added);
 const head = new TextDecoder().decode(ply.subarray(0, 400));
