@@ -418,6 +418,9 @@
         <div class="muted geo-note" data-i18n="plan_hint">A 2-D plan of the facades and room walls.</div>
         <div class="row"><button id="plan-svg" data-i18n="plan_save_svg">Save as SVG</button>
           <button id="plan-dxf" data-i18n="plan_save_dxf">Save as DXF (CAD)</button></div>
+        <div class="row" style="align-items:flex-end">
+          <label class="field" style="flex:0 1 130px"><span data-i18n="plan_thickness">Wall thickness (m)</span><input type="number" id="plan-thickness" min="0.05" max="1" step="0.05" value="0.2"></label>
+          <button id="plan-ifc" data-i18n="plan_save_ifc">IFC (BIM)</button></div>
         <label class="switch"><input type="checkbox" id="plan-show" checked> <span data-i18n="plan_show">Show the walls on the map</span></label>
         <div id="plan-note" class="muted geo-note"></div>
         <div class="edit-head" data-i18n="sec_title" style="margin-top:14px">Sections</div>
@@ -528,6 +531,7 @@ import { LOD_IDLE_MS, PointLod } from './lod.js';
 import { buildReportHtml, reportContent } from './report.js';
 import { COMPACT_TO, GROW, LiveThinner, VoxelSet, thinRange, thinToFit, voxelKey } from './voxel_thin.js';
 import { reportPdf } from './report_pdf.js';
+import { wallsIfc } from './ifc.js';
 import {
   applyEdits, complementIndices, measure, pickPoint, remapOffsets, removeIndices, restoreIndices, selectInRect, selectOutsideHeight,
 } from './map_edit.js';
@@ -2722,7 +2726,7 @@ async function savePlan(kind) {
   const placed = geo && geo.valid ? geo : null;
   const state = JSON.stringify([mapRevision, pointCount, fullMap ? fullMap.count : 0, editHistory.length,
     placed ? [placed.yaw, placed.tx, placed.ty] : null]);
-  for (const id of ['plan-svg', 'plan-dxf']) $(id).disabled = true;
+  for (const id of ['plan-svg', 'plan-dxf', 'plan-ifc']) $(id).disabled = true;
   $('plan-note').textContent = t('plan_running');
   try {
     if (!planCache || planCache.state !== state) {
@@ -2739,16 +2743,24 @@ async function savePlan(kind) {
     $('plan-note').textContent = t('plan_note', {
       walls: plan.segments.length, length: Math.round(total).toLocaleString(language() === 'ja' ? 'ja-JP' : 'en-US'),
     });
-    downloadBlob(new Blob([kind === 'svg' ? plan.svg : plan.dxf], { type: kind === 'svg' ? 'image/svg+xml' : 'application/dxf' }),
-      `lidarslam_wall_plan.${kind}`);
+    if (kind === 'ifc') {
+      // Scan to BIM: the walls as IfcWall solids, in the saved frame; the GNSS origin on the site.
+      const thickness = Math.min(1, Math.max(0.05, Number($('plan-thickness').value) || 0.2));
+      const ifc = wallsIfc(plan.segments, { thickness, origin: placed ? placed.origin : null, timestamp: new Date().toISOString().slice(0, 19) });
+      downloadBlob(new Blob([ifc], { type: 'application/x-step' }), 'lidarslam_walls.ifc');
+    } else {
+      downloadBlob(new Blob([kind === 'svg' ? plan.svg : plan.dxf], { type: kind === 'svg' ? 'image/svg+xml' : 'application/dxf' }),
+        `lidarslam_wall_plan.${kind}`);
+    }
   } catch (e) {
     $('plan-note').textContent = e.message;
   } finally {
-    for (const id of ['plan-svg', 'plan-dxf']) $(id).disabled = false;
+    for (const id of ['plan-svg', 'plan-dxf', 'plan-ifc']) $(id).disabled = false;
   }
 }
 $('plan-svg').onclick = () => savePlan('svg');
 $('plan-dxf').onclick = () => savePlan('dxf');
+$('plan-ifc').onclick = () => savePlan('ifc');
 $('plan-show').onchange = () => { planWalls.visible = $('plan-show').checked; };
 
 // ---------------------------------------------------------------------------------- sections ---
