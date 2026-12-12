@@ -355,8 +355,8 @@ def lidar_view(st: dict, history: list[dict]) -> Image.Image:
     draw.rectangle([0, 0, PW, 50], fill=(10, 11, 15, 170))
     if shadow_only:
         draw.text((10, 8), 'simulated Mid-360 in a 3DGS capture', font=FONT, fill=WHITE)
-        draw.text((10, 30), f'returns off the Gaussians (last {len(history)} scans, colour = '
-                  'height)  |  no map, no goals', font=SMALL, fill=(210, 210, 210))
+        draw.text((10, 30), f'LiDAR returns off the Gaussians, last {len(history)} scans  |  '
+                  'no map, no goals', font=SMALL, fill=(210, 210, 210))
     else:
         draw.text((10, 8), 'robot LiDAR: no map, no goals', font=FONT, fill=WHITE)
         draw.text((10, 30), f'Mid-360, last {len(history)} scans, ceiling cut away, '

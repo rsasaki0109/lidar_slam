@@ -77,15 +77,18 @@ The robot is RNE's LeKiwi asset, vendored from SIGRobotics-UIUC/LeKiwi (Apache-2
 `lidarslam/images/lidar_active_slam_drjohnson.gif` shows the same run from the robot's side.
 The layout follows RNE's visual active SLAM GIF.
 
-- **Left:** the last second of Mid-360 returns from the Gaussians, seen from behind and above
-  the robot, with the ceiling cut away and colour by height, over a 1 m floor grid.
+- **Left:** the photoreal 3DGS scene, rendered by RNE from a chase camera, with the last three
+  Mid-360 scans drawn over it, coloured by height.
+  - The scans are the simulated returns off the Gaussians.
+  - The scans and the robot are hidden behind the scene using the splat depth.
   - The robot is a Clearpath Jackal drawn from its URDF:
     `robots/jackal_description/jackal_mid360.urdf`, with the upstream meshes, BSD-3-Clause,
     see its `PROVENANCE.md`.
   - The Mid-360 sits on a tower at the simulator's 0.5 m sensor height.
   - The wheels turn with the commanded motion.
-  - `urdf_points.py` computes the forward kinematics and samples the meshes as shaded points in
-    the scan's depth buffer.
+  - `urdf_points.py` computes the forward kinematics and samples the meshes as shaded points.
+  - Without `--splat-manifest`, the panel shows the last second of returns on a dark floor
+    grid, with the ceiling cut away.
   - `--robot go2` draws a Unitree Go2 instead (RNE's `go2_description`), and `--robot marker`
     draws a disc.
 - **Right:** the explorer's grid as the robot holds it, with:
@@ -96,8 +99,9 @@ The layout follows RNE's visual active SLAM GIF.
 To make it, add `--dump DIR` to the `run_closed_loop.py` command above, then run:
 
 ```bash
-python3 tools/rne_active_slam_env/lidar_active_slam_gif.py DIR out.gif --mp4 out.mp4
+python3 tools/rne_active_slam_env/lidar_active_slam_gif.py DIR out.gif --mp4 out.mp4 \
+  --splat-manifest SCENE.rne.splat.toml --run RUN_DIR
 ```
 
-The MP4 (`lidarslam/images/lidar_active_slam_drjohnson.mp4`, 1920x720) has the same frames in
-full colour, scaled up 2x with nearest-neighbour so the points stay sharp.
+`lidarslam/images/lidar_active_slam_drjohnson.mp4` (1920x720) is the full-colour version. The
+GIF next to it is a 640x240 copy made from the MP4 with ffmpeg (palettegen), to stay small.
