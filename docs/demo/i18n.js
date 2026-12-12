@@ -260,8 +260,8 @@ const UI = {
   plan_storeys_all: { en: 'All {n} storeys', ja: '全 {n} 階' },
   plan_storey: { en: 'Storey {n} (floor at {z} m)', ja: '{n} 階（床 {z} m）' },
   plan_floors_note: {
-    en: 'A building of {n} storeys (floors at {z} m): choose one to save its plan; IFC of all of them has a storey each.',
-    ja: '{n} 階建て（床 {z} m）。階を選ぶとその階の平面図を保存します。全階の IFC は階ごとに分かれます。',
+    en: 'A building of {n} storeys (floors at {z} m): choose one to see it alone on the map and save its plan; IFC of all of them has a storey each. In a storey lower than 3.8 m, walls are looked for from 1.2 m above its floor to just under its ceiling.',
+    ja: '{n} 階建て（床 {z} m）。階を選ぶと地図にその階だけを表示し、その階の平面図を保存します。全階の IFC は階ごとに分かれます。天井が 3.8 m より低い階では、床から 1.2 m〜天井の少し下で壁を探します。',
   },
   plan_note: {
     en: '{walls} walls, {length} m in all (white on the map, as high as their points go). Facades and room walls standing from 1.5 m to 3.5 m above the ground, at least 4 m long.',

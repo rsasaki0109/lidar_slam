@@ -534,12 +534,14 @@ const fmt = v => (Math.round(v * 1000) / 1000).toString();
 // An SVG plan in metres (1 user unit = 1 m, y up as in the map): walls, the trajectory (optional,
 // [x, y, ...]) and a scale bar over an optional background image ({href, minX, minY, maxX, maxY},
 // e.g. the map seen from above); walls at least `labelLength` long carry their length.
-export function planSvg(segments, { trajectory = null, labelLength = 8, title = '', background = null } = {}) {
+// extent: {minX, minY, maxX, maxY} drawn at least (plans of one building's storeys at one scale).
+export function planSvg(segments, { trajectory = null, labelLength = 8, title = '', background = null, extent = null } = {}) {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   const grow = (x, y) => { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); };
   for (const s of segments) { grow(s.x0, s.y0); grow(s.x1, s.y1); }
   if (trajectory) for (let k = 0; k < trajectory.length; k += 2) grow(trajectory[k], trajectory[k + 1]);
   if (background) { grow(background.minX, background.minY); grow(background.maxX, background.maxY); }
+  if (extent) { grow(extent.minX, extent.minY); grow(extent.maxX, extent.maxY); }
   if (!Number.isFinite(minX)) { minX = minY = 0; maxX = maxY = 10; }
   const pad = 0.05 * Math.max(maxX - minX, maxY - minY) + 5;
   minX -= pad; minY -= pad; maxX += pad; maxY += pad;
