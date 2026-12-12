@@ -11,7 +11,7 @@ export const DIFF_DEFAULTS = {
   coverCell: 1,     // m, squares (seen from above) where a map has points count as seen by it
   coarseVoxel: 1,   // m, the clouds for the heading search
   fineVoxel: 0.3,   // m, the clouds for the final ICP
-  coarseSample: 8000,
+  coarseSample: 4000,
   fineSample: 30000,
   headings: 36,     // tried every 360 / headings degrees
   searchCell: 2,    // m, the squares matched over headings and offsets
@@ -208,37 +208,63 @@ export function standingPoints(points, cell = 1, above = 0.5) {
   return Float32Array.from(out);
 }
 
+// Occupied squares of side `cell` (seen from above) of a cloud turned by `yaw`: [[i, j], ...].
+function squaresOf(c, yaw, cell) {
+  const co = Math.cos(yaw), si = Math.sin(yaw), set = new Set();
+  for (let p = 0; p < c.length; p += 3) {
+    const x = co * c[p] - si * c[p + 1], y = si * c[p] + co * c[p + 1];
+    set.add(Math.floor(x / cell) * SPAN + Math.floor(y / cell));
+  }
+  return [...set].map((k) => { const i = Math.round(k / SPAN); return [i, k - i * SPAN]; });
+}
+// The target's squares as a grid, each grown by `grow` squares (so that an edge does not split a
+// match): {grid, i0, j0, W, H} with square (i, j) at grid[(j - j0) * W + (i - i0)].
+function squareGrid(squares, grow) {
+  let i0 = Infinity, j0 = Infinity, i1 = -Infinity, j1 = -Infinity;
+  for (const [i, j] of squares) { i0 = Math.min(i0, i); j0 = Math.min(j0, j); i1 = Math.max(i1, i); j1 = Math.max(j1, j); }
+  i0 -= grow; j0 -= grow; i1 += grow; j1 += grow;
+  const W = i1 - i0 + 1, H = j1 - j0 + 1, grid = new Uint8Array(W * H);
+  for (const [i, j] of squares) for (let di = -grow; di <= grow; di++) for (let dj = -grow; dj <= grow; dj++) grid[(j - j0 + dj) * W + (i - i0 + di)] = 1;
+  return { grid, i0, j0, i1, j1, W, H };
+}
+// How many of the source's squares, moved by (oi, oj), land on the target's.
+function overlap(g, squares, oi, oj) {
+  let score = 0;
+  for (const [i, j] of squares) {
+    const gi = i + oi - g.i0, gj = j + oj - g.j0;
+    if (gi >= 0 && gj >= 0 && gi < g.W && gj < g.H) score += g.grid[gj * g.W + gi];
+  }
+  return score;
+}
 // The best offsets of the source's occupied squares (`cell`, seen from above) over the target's,
-// turned by each heading: [{yaw, dx, dy, score}], best first. The target's squares are grown by
-// one so that a square's edge does not split a match.
-function planarSearch(target, source, cell, headings) {
-  let ti0 = Infinity, tj0 = Infinity, ti1 = -Infinity, tj1 = -Infinity;
-  const cellsOf = (c, yaw) => {
-    const co = Math.cos(yaw), si = Math.sin(yaw), set = new Set();
-    for (let p = 0; p < c.length; p += 3) {
-      const x = co * c[p] - si * c[p + 1], y = si * c[p] + co * c[p + 1];
-      set.add(Math.floor(x / cell) * SPAN + Math.floor(y / cell));
-    }
-    return [...set].map((k) => { const i = Math.round(k / SPAN); return [i, k - i * SPAN]; });
-  };
-  const tc = cellsOf(target, 0);
-  for (const [i, j] of tc) { ti0 = Math.min(ti0, i); tj0 = Math.min(tj0, j); ti1 = Math.max(ti1, i); tj1 = Math.max(tj1, j); }
-  const W = ti1 - ti0 + 3, H = tj1 - tj0 + 3, grid = new Uint8Array(W * H);
-  for (const [i, j] of tc) for (let di = 0; di <= 2; di++) for (let dj = 0; dj <= 2; dj++) grid[(j - tj0 + dj) * W + (i - ti0 + di)] = 1;
-  const found = [];
+// turned by each heading: [{yaw, dx, dy, score}], best first. Coarse to fine: every heading and
+// offset on squares 4 times larger, then the best `keep` of those on `cell` squares around them.
+function planarSearch(target, source, cell, headings, keep = 24) {
+  const big = 4 * cell;
+  const coarseTarget = squareGrid(squaresOf(target, 0, big), 1), fineTarget = squareGrid(squaresOf(target, 0, cell), 1);
+  const coarse = [];
   for (let h = 0; h < headings; h++) {
-    const yaw = (2 * Math.PI * h) / headings, sc = cellsOf(source, yaw);
+    const yaw = (2 * Math.PI * h) / headings, sq = squaresOf(source, yaw, big);
     let si0 = Infinity, sj0 = Infinity, si1 = -Infinity, sj1 = -Infinity;
-    for (const [i, j] of sc) { si0 = Math.min(si0, i); sj0 = Math.min(sj0, j); si1 = Math.max(si1, i); sj1 = Math.max(sj1, j); }
-    // Source square (i, j) moved by (oi, oj) lands on grid square (i + oi - ti0 + 1, j + oj - tj0 + 1).
-    for (let oi = ti0 - 1 - si1; oi <= ti1 + 1 - si0; oi++) for (let oj = tj0 - 1 - sj1; oj <= tj1 + 1 - sj0; oj++) {
-      let score = 0;
-      for (const [i, j] of sc) {
-        const gi = i + oi - ti0 + 1, gj = j + oj - tj0 + 1;
-        if (gi >= 0 && gj >= 0 && gi < W && gj < H) score += grid[gj * W + gi];
-      }
-      if (score) found.push({ yaw, dx: oi * cell, dy: oj * cell, score });
+    for (const [i, j] of sq) { si0 = Math.min(si0, i); sj0 = Math.min(sj0, j); si1 = Math.max(si1, i); sj1 = Math.max(sj1, j); }
+    for (let oi = coarseTarget.i0 - si1; oi <= coarseTarget.i1 - si0; oi++) for (let oj = coarseTarget.j0 - sj1; oj <= coarseTarget.j1 - sj0; oj++) {
+      const score = overlap(coarseTarget, sq, oi, oj);
+      if (score) coarse.push({ h, oi, oj, score: score / sq.length });
     }
+  }
+  coarse.sort((a, b) => b.score - a.score);
+  const found = [];
+  const fineSquares = new Map();
+  for (const c of coarse.slice(0, keep)) {
+    const yaw = (2 * Math.PI * c.h) / headings;
+    if (!fineSquares.has(c.h)) fineSquares.set(c.h, squaresOf(source, yaw, cell));
+    const sq = fineSquares.get(c.h);
+    let best = null;
+    for (let oi = 4 * c.oi - 4; oi <= 4 * c.oi + 4; oi++) for (let oj = 4 * c.oj - 4; oj <= 4 * c.oj + 4; oj++) {
+      const score = overlap(fineTarget, sq, oi, oj);
+      if (!best || score > best.score) best = { yaw, dx: oi * cell, dy: oj * cell, score };
+    }
+    found.push(best);
   }
   return found.sort((a, b) => b.score - a.score);
 }
@@ -261,11 +287,16 @@ export function alignMaps(first, second, options = {}) {
     if (tried.some((d) => Math.abs(Math.atan2(Math.sin(d.yaw - c.yaw), Math.cos(d.yaw - c.yaw))) < 0.3 && Math.hypot(d.dx - c.dx, d.dy - c.dy) < 2 * o.searchCell)) continue;
     tried.push(c);
   }
+  // The search is good to a square and half a heading step (2.6 m at 30 m): pairs within 4 m first
+  // (fewer source points: the wide reach scans many), then 2, then 1.
+  const reach4 = new PointIndex(target, 4 * o.coarseVoxel), reach2 = new PointIndex(target, 2 * o.coarseVoxel), reach1 = new PointIndex(target, o.coarseVoxel);
+  const sparse = downsample(standingPoints(second), o.coarseVoxel, 1500);
   let best = null;
   for (const c of tried) {
     let T = yawTransform(c.yaw, [c.dx + o.searchCell / 2, c.dy + o.searchCell / 2, dz]);
-    for (const reach of [4, 2]) T = icp(source, new PointIndex(target, reach * o.coarseVoxel), T, { iterations: 20 }).T;
-    const r = icp(source, new PointIndex(target, o.coarseVoxel), T, { iterations: 10, inlier: 0.5 * o.coarseVoxel });
+    T = icp(sparse, reach4, T, { iterations: 25 }).T;
+    T = icp(source, reach2, T, { iterations: 20 }).T;
+    const r = icp(source, reach1, T, { iterations: 10, inlier: 0.5 * o.coarseVoxel });
     if (!best || r.inliers > best.inliers) best = r;
   }
   const fineTarget = downsample(first, o.fineVoxel), fineSource = downsample(second, o.fineVoxel, o.fineSample);
