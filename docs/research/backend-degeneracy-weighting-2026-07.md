@@ -30,6 +30,31 @@ existing base information matrix. This preserves the existing unified or
 split translation/rotation balance instead of replacing it with the raw,
 correspondence-count-dependent Hessian scale.
 
+## Update (2026-12): translation mode
+
+The six-direction classification above does not follow the scene when it
+reads RKO-LIO's default covariance
+([RKO-LIO's pose covariance does not carry corridor degeneracy](rko-lio-covariance-degeneracy-confound-2026-12.md)).
+`degeneracy_covariance_weighting_mode` therefore chooses the signal:
+
+- **`translation` (the new default).** It uses
+  `analyzeTranslationObservability`: when a scan is translation-weak
+  (`translation_weak_ratio`, 0.06), only that one translation direction is
+  scaled by `degeneracy_adjacent_edge_information_scale`. The rotation block
+  and the other translation directions keep the historical information.
+- **The frame.** The weak direction comes on world-aligned axes (RKO-LIO's
+  `point_to_plane_diagnostics` twist). It is rotated into the frame of the
+  edge's translation error, the newer submap's, before it is applied.
+- **`six_direction`.** The behaviour described above. It applies the
+  eigenvectors without that rotation.
+- **RKO-LIO must run with `point_to_plane_diagnostics: true`.** Without it,
+  the translation metric too follows the distance from the odometry origin.
+
+The flag stays off by default. Like the original candidate, the translation
+mode has synthetic and optimizer-level tests and no real-data A/B yet. The
+A/B below applies unchanged, with RKO-LIO's option on when the backend input
+is recorded.
+
 ## Verification completed
 
 - corridor covariance weakens only its isolated weak translation axis;

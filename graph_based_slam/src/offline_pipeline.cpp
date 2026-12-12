@@ -1305,6 +1305,10 @@ void readPoseGraphConfig(const RunnerParameters & node, RunnerConfig & config)
   node.get_parameter_or("adjacent_edge_info_weight", adjacent_edge_info_weight, 1000.0);
   node.get_parameter_or(
     "use_degeneracy_covariance_weighting", use_degeneracy_covariance_weighting, false);
+  std::string degeneracy_covariance_weighting_mode;
+  node.get_parameter_or(
+    "degeneracy_covariance_weighting_mode", degeneracy_covariance_weighting_mode,
+    std::string("translation"));
   node.get_parameter_or(
     "degeneracy_adjacent_edge_information_scale",
     degeneracy_adjacent_edge_information_scale, 0.25);
@@ -1348,6 +1352,13 @@ void readPoseGraphConfig(const RunnerParameters & node, RunnerConfig & config)
     adjacent_config.break_info_scale = 1e-5;
   }
   adjacent_config.covariance_weighting.enabled = use_degeneracy_covariance_weighting;
+  // translation (default): the weak translation direction after marginalizing the rotation;
+  // meaningful with RKO-LIO's point_to_plane_diagnostics. six_direction: the original
+  // lambda / trace(H) categories. Anything else falls back to the default.
+  adjacent_config.covariance_weighting.mode =
+    degeneracy_covariance_weighting_mode == "six_direction" ?
+    graphslam::degeneracy::CovarianceWeightingMode::SIX_DIRECTION :
+    graphslam::degeneracy::CovarianceWeightingMode::TRANSLATION;
   adjacent_config.covariance_weighting.degenerate_information_scale = std::max(
     0.0, std::min(1.0, degeneracy_adjacent_edge_information_scale));
   adjacent_config.covariance_weighting.non_observable_information_scale = std::max(

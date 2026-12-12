@@ -355,7 +355,8 @@ inline OptimizationResult optimizePoseGraphOnce(
         }
         const degeneracy::AdjacentEdgeCovarianceWeightingResult covariance_weighting =
           degeneracy::weightAdjacentEdgeFromCovariance(
-          info_mat, submaps[i].odometry_covariance, adjacent_cfg.covariance_weighting);
+          info_mat, submaps[i].odometry_covariance, adjacent_cfg.covariance_weighting,
+          pose.linear().transpose());
         info_mat = covariance_weighting.information;
         if (pre_idx < last_break) {
           info_mat *= adjacent_cfg.break_info_scale;

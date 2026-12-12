@@ -35,6 +35,7 @@
 #include <cmath>
 
 #include <Eigen/Core>  // NOLINT(build/include_order)
+#include <Eigen/Eigenvalues>  // NOLINT(build/include_order)
 
 #include "graph_based_slam/odometry_covariance_localizability.hpp"
 
@@ -43,9 +44,22 @@ namespace graphslam
 namespace degeneracy
 {
 
+/// Which classification of the odometry covariance weakens the edge.
+enum class CovarianceWeightingMode
+{
+  /// The weak translation direction after marginalizing the rotation
+  /// (`analyzeTranslationObservability`). Meaningful when RKO-LIO fills the
+  /// covariance from a point-to-plane Hessian (`point_to_plane_diagnostics`),
+  /// whose twist is about the sensor on world-aligned axes.
+  TRANSLATION,
+  /// The six-direction `lambda / trace(H)` categories (the original mode).
+  SIX_DIRECTION,
+};
+
 struct AdjacentEdgeCovarianceWeightingConfig
 {
   bool enabled {false};
+  CovarianceWeightingMode mode {CovarianceWeightingMode::TRANSLATION};
   double degenerate_information_scale {0.25};
   double non_observable_information_scale {0.05};
   LocalizabilityThresholds thresholds {};
@@ -66,10 +80,48 @@ struct AdjacentEdgeCovarianceWeightingResult
 // The normalized direction scales deliberately use the Phase-1 categories,
 // rather than the absolute Hessian eigenvalues: correspondence count and scene
 // density must not silently change the overall backend/frontend balance.
+namespace detail
+{
+
+/// `sqrt(base) * directional_scale * sqrt(base)`, or nothing when `base` is
+/// not positive semi-definite or the product is not finite.
+inline bool scaleByCongruence(
+  const Matrix6d & base_information, const Matrix6d & directional_scale, Matrix6d * information)
+{
+  // Congruence with sqrt(base) preserves the caller's legacy translation /
+  // rotation balance while applying a full 6-DoF directional modifier.
+  Eigen::SelfAdjointEigenSolver<Matrix6d> base_solver(
+    0.5 * (base_information + base_information.transpose()));
+  if (base_solver.info() != Eigen::Success || base_solver.eigenvalues().minCoeff() < 0.0) {
+    return false;
+  }
+  const Matrix6d base_sqrt = base_solver.eigenvectors() *
+    base_solver.eigenvalues().cwiseSqrt().asDiagonal() *
+    base_solver.eigenvectors().transpose();
+  Matrix6d scaled = base_sqrt * directional_scale * base_sqrt;
+  scaled = 0.5 * (scaled + scaled.transpose());
+  if (!scaled.allFinite()) {
+    return false;
+  }
+  *information = scaled;
+  return true;
+}
+
+}  // namespace detail
+
+/// Weaken an adjacent edge along the directions the odometry could not
+/// constrain, from that scan's `pose.covariance`.
+///
+/// `edge_from_world` rotates world-aligned directions into the frame of the
+/// edge's translation error (g2o `EdgeSE3`: the newer node's frame). The
+/// translation mode uses it: a point-to-plane covariance names its weak
+/// direction on world axes. The six-direction mode applies the eigenvectors
+/// as they are, as it always has.
 inline AdjacentEdgeCovarianceWeightingResult weightAdjacentEdgeFromCovariance(
   const Matrix6d & base_information,
   const std::array<double, 36> & covariance,
-  const AdjacentEdgeCovarianceWeightingConfig & config)
+  const AdjacentEdgeCovarianceWeightingConfig & config,
+  const Eigen::Matrix3d & edge_from_world = Eigen::Matrix3d::Identity())
 {
   AdjacentEdgeCovarianceWeightingResult result;
   result.information = base_information;
@@ -86,6 +138,24 @@ inline AdjacentEdgeCovarianceWeightingResult weightAdjacentEdgeFromCovariance(
 
   const double degenerate_scale = std::max(
     0.0, std::min(1.0, config.degenerate_information_scale));
+
+  if (config.mode == CovarianceWeightingMode::TRANSLATION) {
+    const TranslationObservability & translation = localizability.translation;
+    if (!translation.valid || !translation.weak) {
+      return result;
+    }
+    const Eigen::Vector3d direction = (edge_from_world * translation.weakest_direction).normalized();
+    if (!direction.allFinite()) {
+      return result;
+    }
+    Matrix6d directional_scale = Matrix6d::Identity();
+    directional_scale.topLeftCorner<3, 3>() -=
+      (1.0 - degenerate_scale) * direction * direction.transpose();
+    result.applied = detail::scaleByCongruence(
+      base_information, directional_scale, &result.information);
+    return result;
+  }
+
   const double non_observable_scale = std::max(
     0.0, std::min(degenerate_scale, config.non_observable_information_scale));
 
@@ -106,22 +176,8 @@ inline AdjacentEdgeCovarianceWeightingResult weightAdjacentEdgeFromCovariance(
     return result;
   }
 
-  // Congruence with sqrt(base) preserves the caller's legacy translation /
-  // rotation balance while applying a full 6-DoF directional modifier.
-  Eigen::SelfAdjointEigenSolver<Matrix6d> base_solver(
-    0.5 * (base_information + base_information.transpose()));
-  if (base_solver.info() != Eigen::Success || base_solver.eigenvalues().minCoeff() < 0.0) {
-    return result;
-  }
-  const Matrix6d base_sqrt = base_solver.eigenvectors() *
-    base_solver.eigenvalues().cwiseSqrt().asDiagonal() *
-    base_solver.eigenvectors().transpose();
-  result.information = base_sqrt * directional_scale * base_sqrt;
-  result.information = 0.5 * (result.information + result.information.transpose());
-  result.applied = result.information.allFinite();
-  if (!result.applied) {
-    result.information = base_information;
-  }
+  result.applied = detail::scaleByCongruence(
+    base_information, directional_scale, &result.information);
   return result;
 }
 

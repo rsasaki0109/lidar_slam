@@ -33,6 +33,8 @@
 #include <cmath>
 #include <limits>
 
+#include <Eigen/Geometry>  // NOLINT(build/include_order)
+
 #include "graph_based_slam/adjacent_edge_covariance_weighting.hpp"
 #include "graph_based_slam/localizability_analysis.hpp"
 #include "graph_based_slam/odometry_covariance_localizability.hpp"
@@ -44,6 +46,7 @@ namespace
 using graphslam::degeneracy::analyzeLocalizability;
 using graphslam::degeneracy::analyzeOdometryCovariance;
 using graphslam::degeneracy::AdjacentEdgeCovarianceWeightingConfig;
+using graphslam::degeneracy::CovarianceWeightingMode;
 using graphslam::degeneracy::BoxFixtureConfig;
 using graphslam::degeneracy::buildGaussNewtonSystem;
 using graphslam::degeneracy::CorridorFixtureConfig;
@@ -258,6 +261,53 @@ TEST(AdjacentEdgeCovarianceWeighting, CorridorDownweightsOnlyWeakAxis)
   EXPECT_NEAR(result.information(0, 0), 250.0, 1.0e-6);
   EXPECT_NEAR(result.information(1, 1), 1000.0, 1.0e-6);
   EXPECT_NEAR(result.information(2, 2), 1000.0, 1.0e-6);
+}
+
+TEST(AdjacentEdgeCovarianceWeighting, SixDirectionModeStillDownweightsCorridorAxis)
+{
+  const auto fixture = makeCorridorFixture(CorridorFixtureConfig());
+  const GaussNewtonSystem system = buildGaussNewtonSystem(fixture.correspondences);
+  const auto covariance = toRowMajorArray(covarianceFromHessianLikeFork(system.h));
+  const Matrix6d base = Matrix6d::Identity() * 1000.0;
+  AdjacentEdgeCovarianceWeightingConfig config;
+  config.enabled = true;
+  config.mode = CovarianceWeightingMode::SIX_DIRECTION;
+  config.degenerate_information_scale = 0.25;
+
+  const auto result = weightAdjacentEdgeFromCovariance(base, covariance, config);
+
+  ASSERT_TRUE(result.applied);
+  EXPECT_NEAR(result.information(0, 0), 250.0, 1.0e-6);
+  EXPECT_NEAR(result.information(1, 1), 1000.0, 1.0e-6);
+}
+
+TEST(AdjacentEdgeCovarianceWeighting, TranslationModeRotatesWeakAxisIntoEdgeFrame)
+{
+  // The corridor's weak axis is world x. In an edge frame yawed by +90 degrees, world x is the
+  // edge's -y: the edge must weaken its y translation, leave x, z and the rotation alone.
+  const auto fixture = makeCorridorFixture(CorridorFixtureConfig());
+  const GaussNewtonSystem system = buildGaussNewtonSystem(fixture.correspondences);
+  const auto covariance = toRowMajorArray(covarianceFromHessianLikeFork(system.h));
+  Matrix6d base = Matrix6d::Identity() * 1000.0;
+  base.bottomRightCorner<3, 3>() *= 0.5;  // split translation / rotation weights stay as they are
+  AdjacentEdgeCovarianceWeightingConfig config;
+  config.enabled = true;
+  config.degenerate_information_scale = 0.25;
+  const Eigen::Matrix3d world_from_edge =
+    Eigen::AngleAxisd(M_PI / 2.0, Eigen::Vector3d::UnitZ()).toRotationMatrix();
+
+  const auto result =
+    weightAdjacentEdgeFromCovariance(base, covariance, config, world_from_edge.transpose());
+
+  ASSERT_TRUE(result.applied);
+  EXPECT_NEAR(result.information(0, 0), 1000.0, 1.0e-6);
+  EXPECT_NEAR(result.information(1, 1), 250.0, 1.0e-6);
+  EXPECT_NEAR(result.information(2, 2), 1000.0, 1.0e-6);
+  const Eigen::Matrix3d rotation_block = result.information.bottomRightCorner<3, 3>();
+  const Eigen::Matrix3d base_rotation_block = base.bottomRightCorner<3, 3>();
+  const Eigen::Matrix3d cross_block = result.information.topRightCorner<3, 3>();
+  EXPECT_TRUE(rotation_block.isApprox(base_rotation_block, 1.0e-12));
+  EXPECT_NEAR(cross_block.norm(), 0.0, 1.0e-9);
 }
 
 TEST(AdjacentEdgeCovarianceWeighting, ObservableBoxPreservesLegacyMatrix)
