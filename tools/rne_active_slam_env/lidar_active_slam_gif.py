@@ -31,9 +31,13 @@ parser.add_argument('out', type=Path)
 parser.add_argument('--place', default='room')
 parser.add_argument('--size', default='480x360')
 parser.add_argument('--ms', type=int, default=120)
-parser.add_argument('--accumulate', type=int, default=10, help='scans shown on the left')
+parser.add_argument('--accumulate', type=int, help='scans shown on the left (10; 3 over 3DGS)')
 parser.add_argument('--hold', type=int, default=14, help='frames held at the end')
 parser.add_argument('--margin', type=float, default=0.8)
+parser.add_argument('--splat-manifest', type=Path,
+                    help='left panel over the photoreal 3DGS scene: render it with '
+                    'rne_splat_render from the chase camera (needs --run)')
+parser.add_argument('--run', type=Path, help="the run directory (its world.json's start)")
 parser.add_argument('--mp4', type=Path,
                     help='also write an H.264 MP4 (full colour, 2x nearest upscale; needs ffmpeg)')
 parser.add_argument('--crf', type=int, default=26, help='--mp4: x264 quality (lower: larger)')
@@ -44,6 +48,8 @@ parser.add_argument('--robot', choices=('jackal', 'go2', 'marker'), default='jac
 parser.add_argument('--robot-dir', type=Path,
                     help='go2_description directory (default: the RNE checkout cargo uses)')
 args = parser.parse_args()
+if args.accumulate is None:
+    args.accumulate = 3 if args.splat_manifest else 10
 PW, PH = (int(v) for v in args.size.split('x'))
 steps = [json.loads(line) for line in open(args.dump / 'steps.jsonl')]
 
@@ -170,11 +176,63 @@ def view_yaw(xyz: np.ndarray) -> np.ndarray:
     return out
 
 
+# ------------------------------------------------------------------ the 3DGS background
+
+SPLAT_SCALE = 2  # render at twice the panel size, then downsample
+
+
+def left_pose(st: dict) -> tuple[float, float, float]:
+    """The left panel's pose: the true one over the 3DGS scene (so scans sit on it)."""
+    return tuple(st['truth']) if args.splat_manifest else pose_of(st)
+
+
+def render_splats() -> Path | None:
+    """Render the 3DGS scene from each step's chase camera (cached in DUMP/splat_render)."""
+    if not args.splat_manifest:
+        return None
+    import subprocess
+    from render_splat_run import RENDERER, Camera
+    out = args.dump / 'splat_render'
+    if out.is_dir() and len(list(out.glob('*.png'))) == len(steps):
+        return out
+    out.mkdir(exist_ok=True)
+    sx, sy, sth = json.loads((args.run / 'world.json').read_text())['start']
+    vfov = math.degrees(2 * math.atan(math.tan(HFOV / 2) * PH / PW))
+    lines = []
+    for st in steps:
+        tx, ty, tyaw = st['truth']
+        c, s = math.cos(sth), math.sin(sth)
+        wx, wy = sx + c * tx - s * ty, sy + s * tx + c * ty
+        a = sth + tyaw + CAM_YAW
+        eye = [wx - CAM_BACK * math.cos(a), wy - CAM_BACK * math.sin(a),
+               SENSOR_HEIGHT_M + CAM_UP]
+        fwd = [math.cos(CAM_PITCH) * math.cos(a), math.cos(CAM_PITCH) * math.sin(a),
+               -math.sin(CAM_PITCH)]
+        lines.append(Camera(eye, [eye[i] + fwd[i] for i in range(3)], PW * SPLAT_SCALE,
+                            PH * SPLAT_SCALE, vfov).rne_line())
+    (out / 'poses.txt').write_text('\n'.join(lines) + '\n')
+    subprocess.run([str(RENDERER), str(args.splat_manifest), str(out / 'poses.txt'), str(out),
+                    str(PW * SPLAT_SCALE), str(PH * SPLAT_SCALE), str(vfov)], check=True)
+    return out
+
+
+SPLATS = None  # set after the steps are known (render_splats)
+
+
+def splat_background(n: int) -> tuple[np.ndarray, np.ndarray]:
+    """(image, depth along the view axis) of step n, at the panel size."""
+    img = Image.open(SPLATS / f'{n:05d}.png').convert('RGB').resize((PW, PH), Image.LANCZOS)
+    depth = np.fromfile(SPLATS / f'{n:05d}.depth', '<f4').reshape(PH * SPLAT_SCALE,
+                                                                  PW * SPLAT_SCALE)
+    depth = depth.reshape(PH, SPLAT_SCALE, PW, SPLAT_SCALE).min(axis=(1, 3))
+    return np.asarray(img).copy(), depth
+
+
 def lidar_view(st: dict, history: list[dict]) -> Image.Image:
-    pose = pose_of(st)
+    pose = left_pose(st)
     pts = []
     for old in history:
-        w = to_world(scan(old['frame']), pose_of(old))
+        w = to_world(scan(old['frame']), left_pose(old))
         # into the current sensor frame
         x, y, yaw = pose
         c, s = math.cos(yaw), math.sin(yaw)
@@ -195,6 +253,7 @@ def lidar_view(st: dict, history: list[dict]) -> Image.Image:
     v = PH / 2 - FOCAL * up[ok] / depth[ok]
     d, r = depth[ok], height[ok]
     colour = turbo(0.08 + 0.9 * np.clip(r / CEILING_CUT, 0, 1))
+    is_robot = np.zeros(len(d), bool)
     if ROBOT is not None:
         # The robot joins the same depth buffer: Lambert shading, a light from the camera's
         # upper left.
@@ -212,13 +271,25 @@ def lidar_view(st: dict, history: list[dict]) -> Image.Image:
         rv = PH / 2 - FOCAL * (sp * rcx + cp * rcz) / rd
         u, v, d = np.concatenate([u, ru]), np.concatenate([v, rv]), np.concatenate([d, rd])
         colour = np.concatenate([colour, np.clip(rc * shade[:, None], 0, 255).astype(np.uint8)])
+        is_robot = np.concatenate([is_robot, np.ones(len(rd), bool)])
     inside = (u >= 0) & (u < PW - 1) & (v >= 0) & (v < PH - 1)
     u, v, d, colour = u[inside].astype(int), v[inside].astype(int), d[inside], colour[inside]
+    is_robot = is_robot[inside]
+    if SPLATS is not None:  # hidden behind the Gaussians
+        bg, bg_depth = splat_background(st['frame'] - steps[0]['frame'])
+        seen = d <= bg_depth[v, u] * 1.04 + 0.12
+        u, v, d, colour, is_robot = u[seen], v[seen], d[seen], colour[seen], is_robot[seen]
     order = np.argsort(-d)  # far first, near overwrites
-    u, v, d, colour = u[order], v[order], d[order], colour[order]
-    img = np.zeros((PH, PW, 3), np.uint8)
+    u, v, d, colour, is_robot = u[order], v[order], d[order], colour[order], is_robot[order]
+    if SPLATS is not None:
+        img = bg
+        shadow_only = True
+    else:
+        shadow_only = False
+    img = img if shadow_only else np.zeros((PH, PW, 3), np.uint8)
     grad = np.linspace(10, 22, PH).astype(np.uint8)[:, None]
-    img[:] = np.stack([grad, grad, grad + 4], 2)
+    if not shadow_only:
+        img[:] = np.stack([grad, grad, grad + 4], 2)
     # A faint 1 m floor grid, fixed in the odometry frame: it shows the robot moving.
     gx, gy, gyaw = pose
     cg, sg = math.cos(gyaw), math.sin(gyaw)
@@ -239,7 +310,8 @@ def lidar_view(st: dict, history: list[dict]) -> Image.Image:
                 continue
             qu = PW / 2 - FOCAL * q[keep, 1] / qd[keep]
             qv = PH / 2 - FOCAL * (sp * qcx[keep] + cp * qcz[keep]) / qd[keep]
-            gd.line(list(zip(qu, qv)), fill=(34, 37, 47), width=1)
+            if not shadow_only:
+                gd.line(list(zip(qu, qv)), fill=(34, 37, 47), width=1)
     img = np.asarray(grid_img).copy()
     if ROBOT is not None:  # a soft shadow on the floor under the robot
         a = np.linspace(0, math.tau, 40)
@@ -257,11 +329,14 @@ def lidar_view(st: dict, history: list[dict]) -> Image.Image:
             ImageDraw.Draw(shadow).polygon(list(zip(su, sv)), fill=alpha)
             m = np.asarray(shadow, dtype=np.float64)[:, :, None] / 255.0
             img[:] = (img * (1 - m) + np.array([2, 2, 4]) * m).astype(np.uint8)
-    size = np.where(d < 5.0, 2, 1)
+    size = np.where(is_robot | (~shadow_only & (d < 5.0)), 2, 1)
+    alpha = np.where(is_robot | ~shadow_only, 1.0, 0.85)[:, None]
     for du in range(2):
         for dv in range(2):
             m = (size > 1) | ((du == 0) & (dv == 0))
-            img[v[m] + dv, u[m] + du] = colour[m]
+            img[v[m] + dv, u[m] + du] = (alpha[m] * colour[m] +
+                                         (1 - alpha[m]) * img[v[m] + dv, u[m] + du]
+                                         ).astype(np.uint8)
     out = Image.fromarray(img)
     draw = ImageDraw.Draw(out, 'RGBA')
     if ROBOT is None:  # a disc and a mast where the camera sees the robot
@@ -278,9 +353,14 @@ def lidar_view(st: dict, history: list[dict]) -> Image.Image:
         draw.ellipse([sx - 6, sy - 6, sx + 6, sy + 6], fill=(30, 30, 34, 255),
                      outline=CYAN + (255,), width=2)
     draw.rectangle([0, 0, PW, 50], fill=(10, 11, 15, 170))
-    draw.text((10, 8), 'robot LiDAR: no map, no goals', font=FONT, fill=WHITE)
-    draw.text((10, 30), f'Mid-360, last {len(history)} scans, ceiling cut away, '
-              'colour = height', font=SMALL, fill=(210, 210, 210))
+    if shadow_only:
+        draw.text((10, 8), 'simulated Mid-360 in a 3DGS capture', font=FONT, fill=WHITE)
+        draw.text((10, 30), f'returns off the Gaussians (last {len(history)} scans, colour = '
+                  'height)  |  no map, no goals', font=SMALL, fill=(210, 210, 210))
+    else:
+        draw.text((10, 8), 'robot LiDAR: no map, no goals', font=FONT, fill=WHITE)
+        draw.text((10, 30), f'Mid-360, last {len(history)} scans, ceiling cut away, '
+                  'colour = height', font=SMALL, fill=(210, 210, 210))
     draw.text((10, PH - 24), f"t = {st['t']:4.1f} s", font=SMALL, fill=(230, 230, 230))
     # range legend
     bar = turbo(0.08 + 0.9 * np.linspace(0, 1, 120))
@@ -419,6 +499,7 @@ def quantize(image: Image.Image) -> Image.Image:
     return image.quantize(palette=reference, dither=Image.Dither.NONE)
 
 
+SPLATS = render_splats()
 frames = []
 for n, st in enumerate(steps + [steps[-1]] * args.hold):
     done = n >= len(steps)
