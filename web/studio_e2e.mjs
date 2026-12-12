@@ -235,6 +235,31 @@ await step('compare', async () => {
   await shot('tab_compare');
 });
 
+await step('project', async () => {
+  // Saved with a measured area and the comparison, then opened in a fresh page: the same map, the
+  // area and the comparison back.
+  await page.click('[data-tab="measure"]');
+  await page.click('#measure-mode');
+  await clickMap([[600, 560], [700, 600], [780, 520]]);
+  await page.click('#measure-mode');
+  const measured = await text('measure-note');
+  const points = await text('s-points');
+  await page.click('[data-tab="save"]');
+  const project = await save('project-save', 'project.zip');
+  check(/\d/.test(await text('project-note')), `the project saved: ${await text('project-note')}`);
+  await page.goto(`${base}?lang=ja`, { waitUntil: 'networkidle' });
+  await page.setInputFiles('#bag-file', project.path);
+  await page.waitForFunction(() => /\d/.test(document.getElementById('diff-note').textContent) &&
+    !document.getElementById('diff-csv').disabled, null, { timeout: 300000 });
+  check(/プロジェクト/.test(await text('map-info')), `opened as a project: ${await text('map-info')}`);
+  check(await text('s-points') === points, `the same map (${await text('s-points')} points)`);
+  await page.click('[data-tab="measure"]');
+  check(await text('measure-note') === measured, `the measured area back: ${await text('measure-note')}`);
+  await page.click('[data-tab="compare"]');
+  check(/減った物 [1-9]/.test(await text('diff-note')), `the comparison back: ${(await text('diff-note')).slice(0, 120)}`);
+  await shot('project_opened');
+});
+
 await step('languages', async () => {
   // Every label of the page in English, none left a key or in Japanese.
   await page.click('#lang-en');

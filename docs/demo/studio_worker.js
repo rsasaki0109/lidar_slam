@@ -14,6 +14,7 @@
 //   out: {fill, cut, net, area, known, maxUp, maxDown, base, range (colour scale), xyz (square centres on the surface, saved frame),
 //         baseZ, thickness (per square), csv, svg}                   the volume (volume.js)
 //   in:  {tool: 'second', points}                                   keep another map to compare
+//   in:  {tool: 'getSecond'}  out: {points}                          a copy of it (a project saves it)
 //   in:  {tool: 'diff', revision, threshold, transform | null, placed, title}
 //   out: {T, inliers, rms, yaw, counts, removedXyz, addedXyz, objects {removed, added} (map frame),
 //         ply, csv, objectsCsv (saved frame)}                         (map_diff.js)
@@ -216,6 +217,10 @@ self.onmessage = async ({ data }) => {
     } else if (data.tool === 'second') {
       secondMap = data.points;
       self.postMessage({});
+    } else if (data.tool === 'getSecond') {
+      if (!secondMap) throw new Error('no map to compare');
+      const points = secondMap.slice();
+      self.postMessage({ points }, [points.buffer]);
     } else if (data.tool === 'diff') {
       const r = diff(data);
       self.postMessage(r, [r.removedXyz.buffer, r.addedXyz.buffer, r.ply.buffer]);

@@ -449,6 +449,16 @@ const UI = {
     en: 'Placed by {n} ground control points (RMSE {h} cm across, {v} cm in height). Files are saved in their coordinates.',
     ja: '基準点 {n} 点で座標を合わせました（RMSE 水平 {h} cm、高さ {v} cm）。ファイルは基準点の座標で保存します。',
   },
+  project_title: { en: 'Save the work (project)', ja: '作業を保存（プロジェクト）' },
+  project_hint: {
+    en: 'The map as edited, the trajectory, the map opened to compare, the control points, the measured points and the settings in one zip. Open it like a map to carry on.',
+    ja: '編集した地図・軌跡・比べる地図・基準点・計測した点・設定を 1 つの zip にまとめます。地図と同じように開くと続きから作業できます。',
+  },
+  project_save: { en: 'Save the project (.zip)', ja: 'プロジェクトを保存（.zip）' },
+  project_saving: { en: 'Saving the project…', ja: 'プロジェクトを保存しています…' },
+  project_saved: { en: 'Saved: {n} points, {mb} MB.{undo}', ja: '保存しました：{n} 点、{mb} MB。{undo}' },
+  project_saved_edits: { en: 'The edits are saved done (undo starts afresh when it is opened).', ja: '編集は反映済みで保存しました（開き直すと元に戻す操作はそこから）。' },
+  project_opened: { en: 'Opened the project "{title}" (saved {date}).', ja: 'プロジェクト「{title}」を開きました（{date} 保存）。' },
   poles_title: { en: 'Poles and trees', ja: '電柱・木' },
   poles_hint: {
     en: 'Lamp and utility poles, sign posts and trees standing in the map: where each stands and how tall it is.',
