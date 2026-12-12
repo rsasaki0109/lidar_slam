@@ -3,7 +3,7 @@
 each panel places a drive's scans at the drive's own G22 odometry poses, so the map builds up behind the car while its
 track grows (bench_report/data/boreas_2026-11-29/plan.txt).
 
-  p11_boreas_slam_montage_gif.py OUT.gif PANEL [PANEL ...] [--seconds 60] [--every 2] [--size 400x300] [--fps 12]
+  p11_boreas_slam_montage_gif.py OUT.gif|OUT.mp4 PANEL [PANEL ...] [--seconds 60] [--every 2] [--size 400x300] [--fps 12]
     PANEL = SEQ:FIRST:LABEL:odometry_tum.txt      (FIRST = index of the first LiDAR file, in time order)
 
 Map: every --every-th scan from FIRST for --seconds, returns between 2.5 and 60 m, each at the pose interpolated at the
@@ -136,7 +136,10 @@ def main():
     b, u, pd, fr = (float(x) for x in a.camera.split(','))
     CAM = (b, u, np.radians(pd), fr)
     W, H = (int(x) for x in a.size.split('x'))
-    font = ImageFont.load_default()
+    try:
+        font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', max(12, H // 22))
+    except OSError:
+        font = ImageFont.load_default()
     panels = []
     for spec in a.panels:
         seq, first, label, tum = spec.split(':', 3)
@@ -156,19 +159,34 @@ def main():
     times = [a.png_t] if a.png else np.arange(0.0, a.seconds, a.step_s)
     frames = []
     for tt in times:
-        row = Image.new('RGB', (W * len(panels) + 4 * (len(panels) - 1), H + 22), (0, 0, 0))
+        foot = (font.size + 12) if hasattr(font, 'size') else 22
+        row = Image.new('RGB', (W * len(panels) + 4 * (len(panels) - 1), H + foot), (0, 0, 0))
         for n, (label, P, col, T, e, t0, dist) in enumerate(panels):
             im = render(P, col, T, e, t0, tt, W, H)
             d = ImageDraw.Draw(im)
             i = min(int(np.searchsorted(e[:, 0] - t0, tt)), len(e) - 1)
-            d.rectangle([0, 0, W, 18], fill=(0, 0, 0))
-            d.text((6, 4), f'{label}   {dist[i]:4.0f} m', fill=(255, 255, 255), font=font)
+            d.rectangle([0, 0, W, font.size + 10 if hasattr(font, 'size') else 18], fill=(0, 0, 0))
+            d.text((8, 5), f'{label}   {dist[i]:4.0f} m', fill=(255, 255, 255), font=font)
             row.paste(im, (n * (W + 4), 0))
-        ImageDraw.Draw(row).text((6, H + 5), 'Boreas: LiDAR-inertial odometry (RKO-LIO, G22), map built from its own poses',
+        ImageDraw.Draw(row).text((8, H + 6), 'Boreas: LiDAR-inertial odometry (RKO-LIO, G22), map built from its own poses',
                                  fill=(210, 210, 210), font=font)
         frames.append(row)
     if a.png:
         frames[0].save(a.png)
+        return
+    if a.out.endswith('.mp4'):  # H.264 via the system ffmpeg: full colour, even frame size
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            for n, f in enumerate(frames):
+                w, h = f.size
+                g = Image.new('RGB', (w + w % 2, h + h % 2), (0, 0, 0))
+                g.paste(f, (0, 0))
+                g.save(f'{tmp}/{n:05d}.png')
+            subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-framerate', str(a.fps), '-i', f'{tmp}/%05d.png',
+                            '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '20', '-preset', 'slow',
+                            '-movflags', '+faststart', a.out], check=True)
+        print(len(frames), 'frames')
         return
     pal = [f.convert('P', palette=Image.ADAPTIVE, colors=160) for f in frames]
     pal[0].save(a.out, save_all=True, append_images=pal[1:], duration=int(1000 / a.fps), loop=0, optimize=True)

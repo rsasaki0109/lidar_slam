@@ -156,3 +156,5 @@ Phase D (preregistered 2026-12-02): does leaving the falling snow out of each sc
     own G22 odometry poses (0.3-m voxels shown from the time first seen), camera 130 m behind and 120 m up (48 deg
     down; --camera 130,120,48,420, zoomed out on 2026-12-03 from 30,22,32,150), track
     white, car red; colour = height above the car. 80 frames (0.75 s of drive each), 10 fps, 8.1 MB. Boreas, CC BY 4.0.
+  2026-12-12, the same as MP4 (figures/slam_montage_snow_rain_sun.mp4): panels 600 x 450, a frame every 0.1 s of drive,
+    30 fps (20 s, 3x real time), H.264 (written at CRF 20, re-encoded at CRF 28: 13.3 MB), 1808 x 482.
