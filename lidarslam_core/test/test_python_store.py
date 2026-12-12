@@ -132,6 +132,22 @@ def test_store_startup_registration_and_island(tmp_path: Path, track_store: bool
         assert 'FIX 0' in graph and 'EDGE_SE3:QUAT' in graph
     manifest = (store_path / 'export' / 'map_bundle.yaml').read_text()
     assert f"submap_count: {sum(entry['submaps'] for entry in store.sessions)}" in manifest
+    # The session's trajectory along the exported map, every live pose of it.
+    committed = np.loadtxt(tmp_path / 'aligned' / 'trajectory_committed.tum')
+    placed = np.loadtxt(tmp_path / 'aligned' / 'trajectory_store.tum')
+    assert len(committed) == len(np.loadtxt(tmp_path / 'aligned' / 'trajectory_live.tum'))
+    at = np.searchsorted(committed[:, 0], placed[:, 0])
+    np.testing.assert_allclose(committed[at, 0], placed[:, 0])
+    assert np.abs(committed[at, 1:4] - placed[:, 1:4]).max() < 0.1
+    # The map before the session: the first one's bundle.
+    store.export(tmp_path / 'before', before='0001')
+    manifest = (tmp_path / 'before' / 'map_bundle.yaml').read_text()
+    assert f"submap_count: {store.sessions[0]['submaps']}" in manifest
+    for before, match in (('0000', 'no session before'), ('0009', 'no session 0009')):
+        with pytest.raises(ValueError, match=match):
+            store.export(tmp_path / 'none', before=before)
+    with pytest.raises(ValueError, match='output directory'):
+        store.export(before='0001')
 
     refused = live.replay(log, ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'refused',
                           store=store_path, initial_pose=[50, 0, 0, 0, 0, 0, 1],
@@ -141,8 +157,25 @@ def test_store_startup_registration_and_island(tmp_path: Path, track_store: bool
     assert 'store_from_session' not in store.sessions[2]
     assert not (store.session_dir('0002') / 'store_submap_poses.npy').exists()
     assert not (tmp_path / 'refused' / 'trajectory_store.tum').exists()
+    assert not (tmp_path / 'refused' / 'trajectory_committed.tum').exists()
     with pytest.raises(ValueError, match='own frames'):
         store.export()
+
+
+def test_live_poses_follow_the_optimized_keyframes(tmp_path: Path) -> None:
+    from lidarslam.relocalization import pose_matrix
+    stamps = np.arange(10) * 0.1
+    poses = np.repeat(np.eye(4)[None], 10, axis=0)
+    poses[:, 0, 3] = stamps * 10  # 1 m between poses along x
+    # Keyframes at poses 0 and 6; the optimization moved the second one 0.5 m along y.
+    keyframes = tmp_path / 'trajectory_optimized.tum'
+    keyframes.write_text('0.0 0 0 0 0 0 0 1\n0.6 6 0.5 0 0 0 0 1\n')
+    moved = live.optimized_poses(stamps, poses, keyframes)
+    np.testing.assert_allclose(moved[:3, 1, 3], 0)  # nearest the first keyframe
+    np.testing.assert_allclose(moved[4:, 1, 3], 0.5)  # nearest the second
+    np.testing.assert_allclose(moved[:, 0, 3], poses[:, 0, 3])
+    assert live.optimized_poses(stamps, poses, tmp_path / 'none.tum') is poses
+    assert pose_matrix([0, 0, 0, 0, 0, 0, 1]).shape == (4, 4)
 
 
 def test_shared_surface_graph_reopened_for_followup(tmp_path: Path) -> None:

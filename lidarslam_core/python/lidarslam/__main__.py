@@ -197,6 +197,8 @@ def main(argv: list[str] | None = None) -> int:
                      help='smallest candidate listed (0.15 m voxels)')
     store.add_argument('--out', help='export: bundle directory (default: STORE/export); '
                                      'assess: where to write report.md, summary.json, cells.csv')
+    store.add_argument('--before', metavar='ID',
+                       help='export: the map as it was before session ID (needs --out)')
     store.add_argument('--min-voxels', type=int, default=5,
                        help='candidates / edit: smallest cluster listed (0.15 m voxels)')
     store.add_argument('--author', help="edit: 'human:<name>' or 'agent:<name>'")
@@ -388,7 +390,7 @@ def main(argv: list[str] | None = None) -> int:
                               if k not in ('all_cells', 'changed_cells', 'params')}, indent=2))
             print(update_assessment.NEXT_STEPS[summary['recommendation']])
         elif args.action == 'export':
-            print(map_store.export(args.out))
+            print(map_store.export(args.out, before=args.before))
         elif args.action == 'rollback':
             print(json.dumps(map_store.rollback(), indent=2))
         else:

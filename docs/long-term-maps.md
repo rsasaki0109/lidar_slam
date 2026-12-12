@@ -143,6 +143,7 @@ them for changes several times the level of detection, as a lower bound for smal
 ```bash
 python -m lidarslam store info STORE         # the committed sessions
 python -m lidarslam store export STORE       # the Autoware bundle in STORE/export
+python -m lidarslam store export STORE --before ID --out DIR  # the map before session ID
 python -m lidarslam store rollback STORE     # take the latest session off the map
 ```
 
@@ -240,11 +241,29 @@ python -m lidarslam live later.bag --out run2 --store STORE \
   --relocalize-anywhere --detect-changes --rollback-unless-update
 ```
 
-After an `update`, check the exported map with the localizer before using it:
-`check_map_for_localization.py` in lidar_localization_ros2 aligns scans along a route to the map
-with the localizer's own registration and reports where it would not hold.
+## Is the update fit to localize on? (experimental)
+
+After an `update`, check it with the localizer before using the map. Once a session is anchored
+and committed, `live` writes `trajectory_committed.tum`: every live pose in the store frame as
+the session went into the map (moved with the backend's optimized keyframes and the store's
+height fits). `check_map_update.py` in lidar_localization_ros2 (its docs/map_check.md, "Check a map store
+update") takes that run and the store, exports the map before the session (`store export --before`),
+aligns the session's scans along that trajectory to the map before it and to the map with it
+with the localizer's own registration, and says `adopt`, `review` or `reject`.
+
+The map before the session is the one that tells whether the session sits where it should: the
+map with it holds its own scans along its own trajectory wherever it was placed. On six NCLT pairs
+(lidar_localization_ros2's map_check.md has the table), the two updates that were more than a
+metre off the ground truth horizontally (1.6 m and 1.1 m at the median) were off the map before
+them at 54% and 35% of the places where it held their scans (`reject` and `review`), against
+0-27% for the other four; `store assess` had called all six `update`. The same sessions moved by
+1 m and 3° were off at 97-100%.
 
 ## Limits
+
+- **`store assess` misses horizontal drift of a metre or so.** Two NCLT updates 1.1 and 1.6 m off
+  the ground truth horizontally (median) were `update`: in dense surroundings, enough of what they
+  saw lands within 0.3 m of the map. The localization check above caught them.
 
 - **The update check traces submaps, not scans.** Each earlier submap is traced from its
   origin, so a point the submap took from elsewhere in it can mark space free that was not; the

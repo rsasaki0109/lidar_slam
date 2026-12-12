@@ -13,6 +13,12 @@
 
 ### Added
 
+- pip package: `live --store` writes `trajectory_committed.tum`, the session in the store frame as
+  it was committed (live poses moved with the optimized keyframes and the height fits), and
+  `store export --before ID --out DIR` exports the map as it was before a session. With them,
+  lidar_localization_ros2's `check_map_update.py` checks an update for localization on the map
+  before the session and with it (docs/long-term-maps.md). On six NCLT pairs it rejected an update
+  1.6 m off the ground truth that `store assess` had called `update`.
 - pip package: `live --store` fits and checks an anchored session's height against the ground
   the stored sessions saw, not only where their paths overlap (`lidarslam/height_check.py`,
   `ground_reference`), ground against stored ground. On six NCLT update sessions that overlapped

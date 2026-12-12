@@ -444,6 +444,28 @@ class Session:
         return True
 
 
+def optimized_poses(stamps: np.ndarray, poses: np.ndarray, keyframes: Path) -> np.ndarray:
+    """The live ``poses`` (N x 4 x 4, at ``stamps``) moved as the backend's optimization moved
+    the keyframe nearest each in time (``keyframes``: its TUM trajectory, keyframes at live
+    stamps); unchanged without it."""
+    if not keyframes.is_file():
+        return poses
+    from lidarslam.relocalization import pose_matrix
+    rows = np.loadtxt(keyframes, ndmin=2)
+    if not len(rows):
+        return poses
+
+    def nearest(sorted_stamps, wanted):
+        at = np.searchsorted(sorted_stamps, wanted).clip(0, len(sorted_stamps) - 1)
+        before = (at - 1).clip(0)
+        closer = np.abs(sorted_stamps[before] - wanted) < np.abs(sorted_stamps[at] - wanted)
+        return np.where(closer, before, at)
+
+    correction = np.array([pose_matrix(r[1:]) for r in rows]) @ np.linalg.inv(
+        poses[nearest(stamps, rows[:, 0])])
+    return correction[nearest(rows[:, 0], stamps)] @ poses
+
+
 def replay(log_path: str | Path, odometry_params: dict[str, Any],
            backend_params: dict[str, Any], out_dir: str | Path, realtime: bool = False,
            speed: float = 1.0, log: Callable[[str, str], None] | None = None,
@@ -465,7 +487,10 @@ def replay(log_path: str | Path, odometry_params: dict[str, Any],
     the moment the pose's data time (the scan's end) was reached in the playback to the moment
     the pose was available; a live system keeps up when the lag stays small and does not grow.
     Store and tracking options are as for :class:`Session`. Once anchored,
-    writes ``trajectory_store.tum`` for the poses available in the store frame after that decision.
+    writes ``trajectory_store.tum`` for the poses available in the store frame after that decision;
+    once committed, ``trajectory_committed.tum`` for every pose in the store frame as the session
+    was committed (moved with the backend's optimized keyframes, its height corrections applied:
+    the trajectory along the exported map).
     Processing time includes reading and dispatching sensor records and excludes playback sleep.
     Peak RSS is measured for the entire process on Linux and macOS.
     """
@@ -547,6 +572,21 @@ def replay(log_path: str | Path, odometry_params: dict[str, Any],
                                           (pose['stamp_sec'], *pose['store_pose'])) + '\n')
         else:
             path.unlink(missing_ok=True)
+        committed = out / 'trajectory_committed.tum'
+        committed.unlink(missing_ok=True)
+        if summary.get('store_session') and store_poses:
+            from lidarslam.relocalization import pose_matrix
+            from scipy.spatial.transform import Rotation
+            poses = optimized_poses(
+                np.array([p['stamp_sec'] for p in session.poses]),
+                np.array([pose_matrix(p['map']) for p in session.poses]),
+                out / 'trajectory_optimized.tum')
+            placed = session._store.committed_trajectory(summary['store_session'], poses)
+            quat = Rotation.from_matrix(placed[:, :3, :3]).as_quat()
+            with committed.open('w', encoding='utf-8') as handle:
+                for pose, xyz, q in zip(session.poses, placed[:, :3, 3], quat):
+                    values = (pose['stamp_sec'], *xyz, *q)
+                    handle.write(' '.join(f'{v:.9f}' for v in values) + '\n')
     lags.sort()
 
     def percentile(values: list[float], q: float) -> float:
