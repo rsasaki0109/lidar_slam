@@ -2141,11 +2141,19 @@ const volumeCloud = new THREE.Points(new THREE.BufferGeometry(), new THREE.Point
 }));
 volumeCloud.renderOrder = 3;
 world.add(volumeCloud);
-function volumeKey() {
-  const base = $('vol-base').value;
-  return { revision: mapRevision, polygon: measurePoints.map((p) => [p[0], p[1]]), base, height: Number($('vol-height').value) || 0 };
+// The polygon and the volume in the saved frame (moved by `placed` when georeferenced), like the
+// drawings; the squares shown are moved back.
+function placedFrame() {
+  const geo = georef();
+  return geo && geo.valid ? { yaw: geo.yaw, tx: geo.tx, ty: geo.ty } : null;
 }
-function showVolume(r) {
+function volumeKey() {
+  const base = $('vol-base').value, placed = placedFrame();
+  const c = placed ? Math.cos(placed.yaw) : 1, s = placed ? Math.sin(placed.yaw) : 0;
+  const polygon = measurePoints.map((p) => (placed ? [c * p[0] - s * p[1] + placed.tx, s * p[0] + c * p[1] + placed.ty] : [p[0], p[1]]));
+  return { revision: mapRevision, polygon, base, height: Number($('vol-height').value) || 0, placed };
+}
+function showVolume(r, placed = null) {
   volumeCloud.geometry.dispose();
   const geometry = new THREE.BufferGeometry();
   volumeCloud.geometry = geometry;
@@ -2159,6 +2167,13 @@ function showVolume(r) {
     colors.set([c.r, c.g, c.b], 3 * k);
   }
   position.set(r.xyz);
+  if (placed) {  // back into the map frame
+    const c = Math.cos(placed.yaw), s = Math.sin(placed.yaw);
+    for (let k = 0; k < n; k++) {
+      const x = r.xyz[3 * k] - placed.tx, y = r.xyz[3 * k + 1] - placed.ty;
+      position[3 * k] = c * x + s * y; position[3 * k + 1] = -s * x + c * y;
+    }
+  }
   geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   const attribute = geometry.getAttribute('position');
@@ -2195,7 +2210,7 @@ async function runVolume() {
     const result = await runTool({ tool: 'volume', ...key, revision: sentRevision, title: 'lidarslam volume' });
     if (generation !== volumeGeneration) return null;
     volumeShown = { key: JSON.stringify(key), result };
-    showVolume(result);
+    showVolume(result, key.placed);
     if (key.base !== 'height') $('vol-height').value = result.base.a.toFixed(2);
     for (const id of ['vol-csv', 'vol-svg']) $(id).disabled = false;
     $('vol-note').textContent = t('vol_note', {
@@ -3020,9 +3035,9 @@ async function runDiff(keepTransform = false) {
       await runTool({ tool: 'map', points, revision: mapRevision }, [points.buffer]);
       sentRevision = mapRevision;
     }
-    const result = await runTool({ tool: 'diff', revision: sentRevision, threshold, transform, title: `lidarslam: this map vs ${diffName}` });
+    const result = await runTool({ tool: 'diff', revision: sentRevision, threshold, transform, placed: placedFrame(), title: `lidarslam: this map vs ${diffName}` });
     if (generation !== diffGeneration) return null;
-    diffResult = { key: JSON.stringify({ revision: mapRevision, threshold, same }), result };
+    diffResult = { key: diffKey(), result };
     setDiffClouds(result.removedXyz, result.addedXyz);
     for (const id of ['diff-ply', 'diff-csv']) $(id).disabled = false;
     const c = result.counts;
@@ -3065,8 +3080,14 @@ $('diff-threshold').oninput = () => {
 };
 $('diff-same').onchange = () => { if (diffSecond) runDiff(); };
 $('diff-only').onchange = () => { cloudPoints.visible = !(diffResult && $('diff-only').checked) && !$('quality-color').checked; };
+function diffKey() {
+  const threshold = Math.min(2, Math.max(0.02, Number($('diff-threshold').value) || 0.2));
+  return JSON.stringify({ revision: mapRevision, threshold, same: $('diff-same').checked, placed: placedFrame() });
+}
 async function saveDiff(format) {
   if (!diffResult) return;
+  // Placed since (or the map changed): the same alignment, the files in the frame now.
+  if (diffResult.key !== diffKey() && !(await runDiff(true))) return;
   const r = diffResult.result;
   downloadBlob(new Blob([format === 'ply' ? r.ply : r.csv], { type: format === 'ply' ? 'application/octet-stream' : 'text/csv' }), `lidarslam_compare.${format}`);
 }

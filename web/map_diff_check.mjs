@@ -5,7 +5,7 @@
 // little else; the part the second visit did not reach is "not seen", not "removed".
 //
 //   node web/map_diff_check.mjs
-import { IDENTITY, PointIndex, alignMaps, apply, compareMaps, diffCsv, diffPly, downsample, transformCloud } from '../docs/demo/map_diff.js';
+import { IDENTITY, PointIndex, alignMaps, apply, compareMaps, compose, diffCsv, diffPly, downsample, transformCloud } from '../docs/demo/map_diff.js';
 
 const failures = [];
 const check = (ok, what) => { if (!ok) failures.push(what); };
@@ -82,6 +82,14 @@ check(at(first, r.removed, 1, (x) => x > 30) === 0, 'nothing is removed where th
 const given = compareMaps(first, transformCloud(IDENTITY, first), { transform: IDENTITY });
 check(given.counts.removed === 0 && given.counts.added === 0, 'a map against itself has no changes');
 
+// Georeferenced: the transform led on into the saved frame takes a second-map point to where its
+// first-map counterpart is saved.
+const P = { R: [Math.cos(0.4), -Math.sin(0.4), 0, Math.sin(0.4), Math.cos(0.4), 0, 0, 0, 1], t: [300, 200, 0] };
+const savedCsv = diffCsv({ ...r, T: compose(P, r.T) }, { frame: 'saved (georeferenced)' });
+const val = (name) => Number(savedCsv.split('\n').find((l) => l.startsWith(name + ',')).split(',')[1]);
+const Rs = [11, 12, 13, 21, 22, 23, 31, 32, 33].map((k) => val(`rotation r${k}`)), ts = ['x', 'y', 'z'].map((k) => val(`translation ${k}`));
+const probe = [20, 10, 5], landed = apply({ R: Rs, t: ts }, ...apply(truth, ...probe)), want = apply(P, ...probe);
+check(savedCsv.includes('frame,saved (georeferenced),') && Math.hypot(...landed.map((v, k) => v - want[k])) < 0.06, 'the CSV transform leads into the saved frame');
 // The files.
 const ply = diffPly(first, r.aligned, r.removed, r.added);
 const head = new TextDecoder().decode(ply.subarray(0, 400));

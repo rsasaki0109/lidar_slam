@@ -10,17 +10,17 @@
 //   in:  {tool: 'terrain', revision, interval (m, 0 = automatic), placed, title}
 //   out: {lines: [{level, index, points}] (saved frame), interval, width, height, cell, svg, dxf, asc}
 //                                                                    the ground and its contours (terrain.js)
-//   in:  {tool: 'volume', revision, polygon: [[x, y], ...], base: 'edge' | 'lowest' | 'height', height, title}
-//   out: {fill, cut, net, area, known, maxUp, maxDown, base, range (colour scale), xyz (square centres on the surface),
+//   in:  {tool: 'volume', revision, polygon: [[x, y], ...] (saved frame), base: 'edge' | 'lowest' | 'height', height, placed, title}
+//   out: {fill, cut, net, area, known, maxUp, maxDown, base, range (colour scale), xyz (square centres on the surface, saved frame),
 //         baseZ, thickness (per square), csv, svg}                   the volume (volume.js)
 //   in:  {tool: 'second', points}                                   keep another map to compare
-//   in:  {tool: 'diff', revision, threshold, transform | null, title}
-//   out: {T, inliers, rms, yaw, counts, removedXyz, addedXyz (map frame), ply, csv}   (map_diff.js)
+//   in:  {tool: 'diff', revision, threshold, transform | null, placed, title}
+//   out: {T, inliers, rms, yaw, counts, removedXyz, addedXyz (map frame), ply, csv (saved frame)}   (map_diff.js)
 //   or {error} for any.
 import { SITE_PLAN_DEFAULTS, groundModel, sitePlan, planSvg, planDxf, topView } from './site_plan.js';
 import { STRAY_LEVELS, strayPointsAlongPath } from './noise_filter.js';
 import { horizontalSlice, sectionDxf, sectionSvg, thinCells, verticalSection } from './sections.js';
-import { compareMaps, diffCsv, diffPly } from './map_diff.js';
+import { compareMaps, compose, diffCsv, diffPly, transformCloud } from './map_diff.js';
 import { measureVolume, thicknessRange, volumeCsv, volumeSvg } from './volume.js';
 import { contourInterval, contours, contoursDxf, contoursSvg, hillshade, terrainAsc, terrainGrid } from './terrain.js';
 
@@ -102,6 +102,10 @@ function diff(data) {
   if (!secondMap) throw new Error('open a map to compare');
   const r = compareMaps(map.points, secondMap, { threshold: data.threshold, transform: data.transform || undefined });
   if (!r) throw new Error('too few points to align the maps');
+  const P = data.placed ? {
+    R: [Math.cos(data.placed.yaw), -Math.sin(data.placed.yaw), 0, Math.sin(data.placed.yaw), Math.cos(data.placed.yaw), 0, 0, 0, 1],
+    t: [data.placed.tx, data.placed.ty, 0],
+  } : null;
   const pick = (cloud, flags) => {
     let n = 0;
     for (const f of flags) if (f === 1) n++;
@@ -112,13 +116,15 @@ function diff(data) {
   return {
     T: r.T, inliers: r.inliers, rms: r.rms, yaw: r.yaw, counts: r.counts,
     removedXyz: pick(map.points, r.removed), addedXyz: pick(r.aligned, r.added),
-    ply: diffPly(map.points, r.aligned, r.removed, r.added), csv: diffCsv(r, { threshold: data.threshold, title: data.title }),
+    // The files in the saved frame when georeferenced: the clouds moved, the transform led on into it.
+    ply: P ? diffPly(transformCloud(P, map.points), transformCloud(P, r.aligned), r.removed, r.added) : diffPly(map.points, r.aligned, r.removed, r.added),
+    csv: diffCsv(P ? { ...r, T: compose(P, r.T) } : r, { threshold: data.threshold, title: data.title, frame: P ? 'saved (georeferenced)' : 'map' }),
   };
 }
 
 function volume(data) {
   const map = keptMap(data.revision);
-  const v = measureVolume(map.points, map.points.length / 3, data.polygon, { base: data.base, height: data.height });
+  const v = measureVolume(map.points, map.points.length / 3, data.polygon, { base: data.base, height: data.height, placed: data.placed });
   if (!v) throw new Error('no points inside the area');
   const { grid, base } = v;
   const xyz = [], baseZ = [], thickness = [];
@@ -133,7 +139,7 @@ function volume(data) {
   return {
     fill: v.fill, cut: v.cut, net: v.net, area: v.area, known: v.known, maxUp: v.maxUp, maxDown: v.maxDown, base, cell: grid.cell, range: thicknessRange(v.thickness),
     xyz: Float32Array.from(xyz), baseZ: Float32Array.from(baseZ), thickness: Float32Array.from(thickness),
-    csv: volumeCsv(v, data.polygon, { title: data.title }), svg: volumeSvg(v, data.polygon, { title: data.title }),
+    csv: volumeCsv(v, data.polygon, { title: data.title, frame: data.placed ? 'saved (georeferenced)' : 'map' }), svg: volumeSvg(v, data.polygon, { title: data.title }),
   };
 }
 

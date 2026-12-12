@@ -66,6 +66,14 @@ check(basePlane(g, 'height', 2).a === 2, 'a given height is the base');
 const spike = v.thickness.slice();
 for (let k = 0; k < 10; k++) spike[k * 101] = 25;
 check(near(thicknessRange(spike), thicknessRange(v.thickness), 0.2) && thicknessRange(v.thickness) < 3, 'a few tall squares (a tree) leave the colour scale as it is');
+// Georeferenced: the polygon and the grid in the moved frame, the same volume.
+const placed = { yaw: 0.7, tx: 500, ty: -300 };
+const pc = Math.cos(placed.yaw), ps = Math.sin(placed.yaw);
+const movedPolygon = around.map(([x, y]) => [pc * x - ps * y + placed.tx, ps * x + pc * y + placed.ty]);
+const m = measureVolume(cloud, count, movedPolygon, { placed });
+check(near(m.fill, v.fill, 0.01 * v.fill) && near(m.area, v.area, 0.02 * v.area), `georeferenced, the same volume (${m.fill.toFixed(2)} m³)`);
+check(m.grid.minX > 480 && m.grid.minY < -290, 'georeferenced, the grid is in the moved frame');
+check(volumeCsv(m, movedPolygon, { frame: 'saved (georeferenced)' }).includes('frame,saved (georeferenced),'), 'the CSV names its frame');
 // The files.
 const csv = volumeCsv(v, around, { title: 'pile' }).split('\n');
 check(csv[0] === 'item,value,unit' && csv.some((l) => l.startsWith('fill (above the base),78.') || l.startsWith('fill (above the base),77.') || l.startsWith('fill (above the base),79.')), 'the CSV has the fill');
