@@ -34,6 +34,40 @@ If none of these match -- registration is failing outright, or you were
 [Honest limitations](#honest-limitations) below; this guide is about
 graceful *degradation*, not recovery from a lost track.
 
+## What the eigenvalue detector sees
+
+![A simulated LiDAR drives from a room through a 70 m corridor: the smallest eigenvalue of the scan's Hessian drops below the threshold along the corridor axis and the weak axis is confirmed](assets/images/degeneracy_eigen_demo.gif)
+
+A simulated 32-beam LiDAR drives from a furnished room through a
+featureless 70 m corridor into a second room ([MP4](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/lidarslam/images/degeneracy_eigen_demo.mp4)).
+Each scan becomes point-to-plane correspondences, and the detector the
+Hessian gates are built on runs on them unchanged:
+
+- `synthetic_degeneracy_fixtures.hpp` sums the 6x6 Gauss-Newton Hessian `H`
+  (Jacobian rows `[n, p x n]`).
+- `localizability_analysis.hpp` eigen-decomposes `H` (Zhang, Kaess & Singh,
+  ICRA 2016) and divides each eigenvalue by `trace(H)`. Below 1.5e-5 (the
+  threshold calibrated on HILTI 2022 exp01 / exp07) a direction is
+  *degenerate*. Two or more equally weak directions are *non-observable*
+  (X-ICP's categories).
+- `persistent_weak_direction.hpp` confirms a weak translation axis only
+  after it holds for 3 scans in a row.
+
+While an end wall is in range, every direction carries at least 5e-5 of the
+trace, three times the threshold. About 18 m into the corridor both end
+walls are beyond the LiDAR's 30 m range. The walls, floor and ceiling then
+say nothing about motion along the corridor: the `tx` eigenvalue drops to
+about 2e-6 of the trace and stays there until the far room comes into
+range, 17 m before the corridor ends. The gate confirms the axis on the
+third scan.
+
+In the top view, the darker a scan point is, the more it constrains the
+weakest direction. In the corridor every point is pale. The scene, the
+scans and a 0.3° normal-estimation error are simulated; every number comes
+from the headers above. To render it, see
+[`tools/readme_media/degeneracy_demo/`](https://github.com/rsasaki0109/lidar_slam_ros2/tree/develop/tools/readme_media/degeneracy_demo)
+and [README media](readme-media.md).
+
 ## How to enable
 
 Preset files under `lidarslam/param/presets/` contain **only** the

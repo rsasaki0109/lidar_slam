@@ -262,3 +262,26 @@ The image quality is the same by the plan's rule. The difference is the world fr
 
 The GIF stops at frame 316, because a delivery truck's brand logo fills the later frames. The numbers above are over the whole segment.
 
+## Eigenvalue-based degeneracy detection (`docs/assets/images/degeneracy_eigen_demo.gif`)
+
+**Data:** simulated. A 32-beam LiDAR (±25°, 30 m) drives through a room, a 70 m x 2.4 m corridor
+and a second room, one scan every 0.6 m. Each scan has 2500 point-to-plane correspondences, with
+1 cm range noise and a 0.3° normal error.
+
+**Analysis:** `localizability_frames.cpp` links only the backend's headers:
+`synthetic_degeneracy_fixtures.hpp` (Hessian), `localizability_analysis.hpp` (eigenvalues,
+classes) and `persistent_weak_direction.hpp` (3-scan confirmation). Of the 144 scans, 57 are
+degenerate along `tx` and 55 are confirmed. The run is deterministic: the CSV and the GIF are
+byte-identical across runs.
+
+**Render** (needs matplotlib and ffmpeg):
+
+```bash
+g++ -std=c++14 -O2 -Igraph_based_slam/include -I/usr/include/eigen3 \
+  tools/readme_media/degeneracy_demo/localizability_frames.cpp -o /tmp/localizability_frames
+python3 tools/readme_media/degeneracy_demo/render_degeneracy_eigen_demo.py \
+  --tool /tmp/localizability_frames --out /tmp/degeneracy_demo
+```
+
+Writes `degeneracy_eigen_demo.mp4` (also `lidarslam/images/degeneracy_eigen_demo.mp4`), the GIF,
+`localizability.csv` and the frames.
