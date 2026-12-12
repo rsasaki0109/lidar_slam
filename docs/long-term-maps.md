@@ -139,17 +139,20 @@ Compares a committed session with the map as it was before it, per 20 m floor ce
 counts as added only where the earlier sessions saw free space: their stored scans, traced from
 their submap origins, passed through it and did not hit it (the removal rule of the change
 evidence, the other way round). New structure where the map never looked (another viewpoint, a
-longer range) is reported as "not seen before" and does not count. Each cell is `keep`,
-`update` (at least 10% of what the session saw there was added, or at least 10% of the old map
-there was removed, and at least 50 voxels), `new_area` (the map had almost nothing there) or
-`unseen` (the session saw too little of it to judge). The session gets one recommendation:
+longer range) is reported as "not seen before" and does not count. Likewise a removed voxel
+does not count where the session saw a surface within 0.3 m of it ("shifted": the same wall or
+ground a little off). Each cell is `keep`, `update` (at least 10% of what the session saw there
+was added, or at least 10% of the old map there was removed, and at least 50 voxels),
+`new_area` (the map had almost nothing there), `height_off` (the session's ground lies more
+than 0.3 m above or below the map's there) or `unseen` (the session saw too little of it to
+judge). The session gets one recommendation:
 
 | Recommendation | When | Next |
 | --- | --- | --- |
 | `keep` | No new area, and fewer than 5% of the cells it saw changed | The map is current; `store rollback` keeps the map version unchanged |
 | `update` | At least 5% of the cells changed, or some are new | Review them (`store candidates`, `store review-pack`), export, check the map for localization again |
 | `remap` | More than half of the cells the session saw changed | Map the place again as a new store |
-| `inspect` | Fewer than a quarter of the overlapping cells confirm half of what the session saw, and fewer than 80% confirm 80% of what it saw where the map looked | The session does not fit the map (anchor, height fit, drift): roll it back and look at it |
+| `inspect` | Fewer than a quarter of the overlapping cells confirm half of what the session saw, and fewer than 80% confirm 80% of what it saw where the map looked; or a quarter or more of the cells with ground in both are `height_off` | The session does not fit the map (anchor, height fit, drift): roll it back and look at it |
 
 `assess` writes `report.md` (the recommendation and the cells to update), `summary.json` and
 `cells.csv` to `--out`. Without change evidence (a session added without `--detect-changes`)
@@ -157,36 +160,40 @@ removals are not assessed and the report says so.
 
 On NCLT (each update session starts from the dataset's ground truth, then `live
 --detect-changes --refine-visibility --assess-update`), and on the same stores with the update
-moved by 1 m and 3°:
+moved by 1 m and 3°. The last column is the update session's height error against the ground
+truth (90th percentile), which `assess` does not see:
 
-| Pair | Apart | Recommendation | Overlap cells changed | Moved by 1 m, 3° |
-| --- | --- | --- | --- | --- |
-| 2012-11-16 → 11-17 | 1 day | `update` (15 new cells) | 6 of 73 | `inspect` |
-| 2012-11-04 → 11-16 | 12 days | `update` (9 new cells) | 13 of 73 | `inspect` |
-| 2012-05-11 → 05-26 | 15 days | `update` (1 new cell) | 26 of 90 | `inspect` |
-| 2012-02-18 → 06-15 | 4 months | `update` (5 new cells) | 19 of 87 | `inspect` |
-| 2012-01-15 → 06-15 | 5 months | `update` (24 new cells) | 7 of 49 | `inspect` |
-| 2012-01-15 → 11-16 | 10 months | `update` (22 new cells) | 13 of 62 | `inspect` |
+| Pair | Apart | Recommendation | Cells `update` / `height_off` / new | Moved by 1 m, 3° | Height error |
+| --- | --- | --- | --- | --- | --- |
+| 2012-11-16 → 11-17 | 1 day | `inspect` (height) | 0 / 15 of 49 / 15 | `inspect` | 3.9 m |
+| 2012-11-04 → 11-16 | 12 days | `update` | 8 / 9 / 9 | `inspect` | 0.6 m |
+| 2012-05-11 → 05-26 | 15 days | `inspect` (height) | 3 / 33 of 66 / 1 | `inspect` | 2.4 m |
+| 2012-02-18 → 06-15 | 4 months | `inspect` (height) | 3 / 52 of 61 / 5 | `inspect` | 2.5 m |
+| 2012-01-15 → 06-15 | 5 months | `update` (new area only) | 0 / 1 / 24 | `inspect` | 0.7 m |
+| 2012-01-15 → 11-16 | 10 months | `inspect` (height) | 3 / 20 of 51 / 22 | `inspect` | 1.9 m |
 
 What this shows:
 
-- **A misplaced session is caught.** All six moved sessions are `inspect`, all six placed ones
-  are not. Among the cells where the session overlaps the map, 89-100% of the placed ones
-  confirm at least 80% of what the session saw where the map looked, against 62-74% of the
-  moved ones. Counting what the session saw anywhere instead called the winter-to-summer pair
-  (02-18 → 06-15) `inspect`: leaves the map never saw.
+- **Most of what looked like change was height drift.** The live height check compares the
+  session with the store only where their paths overlap within 1.5 m, and does not run below 20
+  such submaps. These sessions overlapped the base path in 0-2 submaps; 2012-02-18 → 06-15 went
+  in 3.35 m off at the one it compared. Where the session is off in height, its change evidence
+  removes the old ground and walls as seen through (the 15-day pair: 23% of the removed points
+  had a new point within 0.15 m). `assess` compares the ground of every cell the two sessions
+  share and calls the four sessions with large height errors `inspect`; the two with small
+  ones pass, with 8 and 0 changed cells.
+- **A misplaced session is caught.** All six moved sessions are `inspect`. Among the cells
+  where the session overlaps the map, 89-100% of the placed ones confirm at least 80% of what
+  the session saw where the map looked, against 62-74% of the moved ones. Counting what the
+  session saw anywhere instead called the winter-to-summer pair `inspect` for the leaves.
 - **New viewpoints are not changes.** Comparing the maps alone (every new voxel away from the
   old map counted as added) called the one-day pair `remap`, with more additions than the
-  ten-month pair: 74% of what the session saw in the median cell. The same happened with the
-  maps placed from ground truth, and at every voxel size and match distance tried
-  (0.15-0.5 m, 0.3-2 m). With the visibility check 4% of those voxels count as added (9,013 of
-  204,329 one day apart).
-- **How much changed is not checked.** NCLT has no labels of what changed, and the share of
-  changed cells does not follow the time apart (8% one day, 29% fifteen days, 14% five
-  months). Most changed cells are removals (people, parked cars and other things that move in a
-  day count as much as a new building). Treat `update` as "look at these cells", and the cell
-  list as where to look, not as a measured change. `keep` needs a session that changes fewer
-  than 5% of the cells it sees and covers no new area; no pair here did.
+  ten-month pair. The same happened with the maps placed from ground truth, and at every voxel
+  size and match distance tried (0.15-0.5 m, 0.3-2 m). With the visibility check 4% of those
+  voxels count as added (9,013 of 204,329 one day apart).
+- **How much changed is not checked.** NCLT has no labels of what changed. Treat the cells
+  `update` lists as where to look. `keep` needs a session that changes fewer than 5% of the
+  cells it sees and covers no new area; no pair here did.
 
 `live` can do this at the end of a session. With `--assess-update` it writes the same report to
 `OUT/update_assessment/` and the recommendation to its summary (`store_update`). With

@@ -17,7 +17,12 @@ before the session:
   not look into (another viewpoint, a longer range, a door open this time). They are not
   counted as changes: on real revisits most of what a session sees beyond the map is this
   (NCLT, one day apart: 74% of the session's voxels in the median cell);
-* ``removed``: old voxels that were kept before the session and are removed with it.
+* ``removed``: old voxels that were kept before the session, are removed with it, and have no
+  new voxel within ``match_m``;
+* ``shifted``: the other removed voxels: the session saw a surface there too, a little off (a
+  wall or the ground of the two sessions a few centimetres apart, which the change evidence
+  removes as seen through). Not counted as changes: on NCLT these were 40-70% of the removals
+  in most pairs.
 
 Each cell gets a decision:
 
@@ -27,6 +32,11 @@ Each cell gets a decision:
 * ``update``: the session added at least ``added_share`` of what it saw there, or removed at
   least ``removed_share`` of what the map had, and at least ``min_change_voxels`` voxels
   either way;
+* ``height_off``: the session's ground there lies more than ``max_height_offset_m`` above or
+  below the map's (the median over at least ``min_ground_points`` of its lowest points, each
+  against the old point nearest in height within 0.3 m across). Its changes there are the
+  offset, not change: a session that drifted in height sees the old ground and walls as seen
+  through. It takes precedence over ``update`` and ``keep``;
 * ``keep``: the session saw the cell and it matches the map.
 
 and the session one recommendation:
@@ -39,7 +49,9 @@ and the session one recommendation:
   session) matches almost nowhere, and puts surfaces into space the map saw free in most cells.
   Its changes are not to be trusted: roll it back (``store rollback``) and look at the session.
   The second test keeps a session that sees much the map never did (leaves in summer over a
-  winter map) from looking misplaced;
+  winter map) from looking misplaced. Also ``inspect`` when at least ``max_height_off_cells``
+  of the cells with ground in both are ``height_off``: the live height check compares only
+  where the paths overlap (within 1.5 m) and does not run below 20 such submaps;
 * ``keep``: no new area and fewer than ``min_update_cells`` of the cells it saw changed (a
   parked car, a door): the map is current, the session changes nothing
   worth a new map version (``store rollback`` keeps the map as it was);
@@ -53,8 +65,9 @@ Without change evidence (a session added without ``--detect-changes``) ``removed
 the decisions rest on what the session added alone; the summary says so. :func:`assess_points`
 without ``seen_free`` counts every unmatched new voxel as added (no visibility check).
 
-Checked on six NCLT pairs, 1 day to 10 months apart (docs/long-term-maps.md): every session is
-``update`` and every one moved by 1 m and 3 degrees is ``inspect``. NCLT has no labels of
+Checked on six NCLT pairs, 1 day to 10 months apart (docs/long-term-maps.md): the sessions with
+small height errors against the ground truth are ``update``, those with large ones
+``inspect``, and every one moved by 1 m and 3 degrees is ``inspect``. NCLT has no labels of
 what changed, so the cell decisions say where to look, not how much changed.
 """
 
@@ -71,7 +84,7 @@ import numpy as np
 from lidarslam import _core
 from lidarslam.map_edits import KEPT, KEPT_BY_EDIT, VOXEL_M, _keys
 
-DECISIONS = ('keep', 'update', 'new_area', 'unseen')
+DECISIONS = ('keep', 'update', 'new_area', 'height_off', 'unseen')
 RECOMMENDATIONS = ('keep', 'update', 'remap', 'inspect')
 
 DEFAULTS = {
@@ -87,6 +100,9 @@ DEFAULTS = {
     'min_verified_fit_cells': 0.8,
     'remap_share': 0.5,
     'min_update_cells': 0.05,
+    'max_height_offset_m': 0.3,
+    'min_ground_points': 200,
+    'max_height_off_cells': 0.25,
 }
 
 
@@ -109,10 +125,11 @@ def voxel_changes(before: dict[str, np.ndarray], after: dict[str, np.ndarray], t
                   match_m: float = DEFAULTS['match_m'],
                   seen_free: Callable[[np.ndarray], np.ndarray] | None = None
                   ) -> dict[str, np.ndarray]:
-    """The old, new, confirmed, added, unverified and removed voxels (each N x 3) of session
-    ``target``, from the store points before it (sessions ``0 .. target - 1``) and with it
-    (``0 .. target``). ``seen_free(voxels)`` says which of the unmatched new voxels the earlier
-    sessions saw free (those are added, the others unverified); without it all are added."""
+    """The old, new, confirmed, added, unverified, removed and shifted voxels (each N x 3) of
+    session ``target``, from the store points before it (sessions ``0 .. target - 1``) and with
+    it (``0 .. target``). ``seen_free(voxels)`` says which of the unmatched new voxels the
+    earlier sessions saw free (those are added, the others unverified); without it all are
+    added. Removed voxels with a new voxel within ``match_m`` are shifted, not removed."""
     from scipy.spatial import cKDTree
 
     old = _kept_voxels(before, before['session'] < target)
@@ -131,8 +148,15 @@ def voxel_changes(before: dict[str, np.ndarray], after: dict[str, np.ndarray], t
     unmatched = new[~near]
     free = (np.asarray(seen_free(unmatched), dtype=bool) if seen_free is not None and
             unmatched.size else np.ones(len(unmatched), dtype=bool))
+    if removed.size and new.size:
+        distance, _ = cKDTree(new * VOXEL_M).query(
+            removed * VOXEL_M, distance_upper_bound=match_m + 1e-9)
+        replaced = np.isfinite(distance)
+    else:
+        replaced = np.zeros(len(removed), dtype=bool)
     return {'old': old, 'new': new, 'confirmed': new[near], 'added': unmatched[free],
-            'unverified': unmatched[~free], 'removed': removed}
+            'unverified': unmatched[~free], 'removed': removed[~replaced],
+            'shifted': removed[replaced]}
 
 
 def seen_free_by(store: Any, sessions: list[dict[str, Any]], target: int,
@@ -187,6 +211,47 @@ def _cell_counts(voxels: dict[str, np.ndarray], cell_m: float) -> dict[tuple[int
     return cells
 
 
+def height_offsets(before: dict[str, np.ndarray], after: dict[str, np.ndarray], target: int,
+                   cell_m: float) -> dict[tuple[int, int], tuple[float, int]]:
+    """Per cell: the median height of session ``target``'s ground above the map's before it, and
+    how many ground points it rests on. Ground: the session's points within 0.3 m of the lowest
+    in their 1 m column; each against the old point within 0.3 m across nearest in height (a
+    difference of 2 m or more is another level, not an offset)."""
+    from scipy.spatial import cKDTree
+
+    def kept(points: dict[str, np.ndarray], select: np.ndarray) -> np.ndarray:
+        state = points['state']
+        return np.asarray(points['xyz'], dtype=np.float64)[
+            select & ((state == KEPT) | (state == KEPT_BY_EDIT))]
+
+    old = kept(before, before['session'] < target)
+    new = kept(after, after['session'] == target)
+    if not len(old) or not len(new):
+        return {}
+    column = np.floor(new[:, :2]).astype(np.int64)
+    _, inverse = np.unique(column, axis=0, return_inverse=True)
+    inverse = inverse.ravel()
+    low = np.full(inverse.max() + 1, np.inf)
+    np.minimum.at(low, inverse, new[:, 2])
+    ground = new[new[:, 2] < low[inverse] + 0.3]
+    distance, index = cKDTree(old[:, :2]).query(ground[:, :2], k=min(64, len(old)),
+                                                distance_upper_bound=0.3)
+    distance, index = distance.reshape(len(ground), -1), index.reshape(len(ground), -1)
+    heights = np.where(np.isfinite(distance), old[np.minimum(index, len(old) - 1), 2], np.inf)
+    diff = ground[:, 2:3] - heights
+    dz = diff[np.arange(len(ground)), np.argmin(np.abs(diff), axis=1)]
+    ok = np.abs(dz) < 2.0
+    if not ok.any():
+        return {}
+    cells = np.floor(ground[ok, :2] / cell_m).astype(np.int64)
+    keys, inverse = np.unique(cells, axis=0, return_inverse=True)
+    inverse = inverse.ravel()
+    order = np.argsort(inverse, kind='stable')
+    parts = np.split(dz[ok][order], np.cumsum(np.bincount(inverse))[:-1])
+    return {(int(cx), int(cy)): (float(np.median(part)), len(part))
+            for (cx, cy), part in zip(keys.tolist(), parts)}
+
+
 def judge_cell(counts: dict[str, int], params: dict[str, Any]) -> dict[str, Any]:
     """The decision for one cell from its voxel counts (see the module docstring)."""
     old, new = counts['old'], counts['new']
@@ -196,10 +261,14 @@ def judge_cell(counts: dict[str, int], params: dict[str, Any]) -> dict[str, Any]
     fit = confirmed / new if new else float('nan')
     looked = confirmed + added
     verified_fit = confirmed / looked if looked else float('nan')
+    ground_points = counts.get('ground_points', 0)
     if new < params['min_voxels'] and removed < params['min_change_voxels']:
         decision = 'unseen'
     elif old < params['min_voxels']:
         decision = 'new_area'
+    elif (ground_points >= params['min_ground_points'] and
+          abs(counts['height_offset_m']) > params['max_height_offset_m']):
+        decision = 'height_off'
     elif ((added_share >= params['added_share'] and added >= params['min_change_voxels']) or
           (removed_share >= params['removed_share'] and
            removed >= params['min_change_voxels'])):
@@ -231,6 +300,15 @@ def recommend(cells: list[dict[str, Any]], params: dict[str, Any]) -> tuple[str,
     if not seen:
         reasons.append('the session saw no cell of the map well enough to judge it')
         return 'keep', reasons
+    grounded = [c for c in overlap if c.get('ground_points', 0) >= params['min_ground_points']]
+    off = sum(c['decision'] == 'height_off' for c in grounded)
+    if grounded and off >= params['max_height_off_cells'] * len(grounded):
+        reasons.append(
+            f'in {off} of the {len(grounded)} cells with ground in both, the session\'s ground '
+            f'lies more than {params["max_height_offset_m"]:g} m above or below the map\'s (at '
+            f'least {params["max_height_off_cells"]:.0%}): the session drifted in height, so '
+            'its changes are not to be trusted')
+        return 'inspect', reasons
     updated = sum(c['decision'] == 'update' for c in seen)
     new_areas = sum(c['decision'] == 'new_area' for c in seen)
     if not new_areas and updated < params['min_update_cells'] * len(seen):
@@ -280,11 +358,14 @@ def assess_points(before: dict[str, np.ndarray], after: dict[str, np.ndarray], t
     """:func:`assess` on store points already read (``store.points`` dictionaries)."""
     params = {**DEFAULTS, **(params or {})}
     voxels = voxel_changes(before, after, target, params['match_m'], seen_free)
+    heights = height_offsets(before, after, target, params['cell_m'])
     cells = []
     for (cx, cy), counts in sorted(_cell_counts(voxels, params['cell_m']).items()):
         cell = {'cell_x': cx, 'cell_y': cy,
                 'x_min': cx * params['cell_m'], 'y_min': cy * params['cell_m'], **counts}
-        cell.update(judge_cell(counts, params))
+        offset, ground_points = heights.get((cx, cy), (float('nan'), 0))
+        cell.update(height_offset_m=offset, ground_points=ground_points)
+        cell.update(judge_cell(cell, params))
         cells.append(cell)
     recommendation, reasons = recommend(cells, params)
     notes = []
@@ -303,7 +384,8 @@ def assess_points(before: dict[str, np.ndarray], after: dict[str, np.ndarray], t
         'notes': notes,
         'voxels': totals,
         'cells': decisions,
-        'changed_cells': [c for c in cells if c['decision'] in ('update', 'new_area')],
+        'changed_cells': [c for c in cells
+                          if c['decision'] in ('update', 'new_area', 'height_off')],
         'all_cells': cells,
         'params': params,
     }
@@ -319,7 +401,9 @@ NEXT_STEPS = {
     'remap': 'Most of what the session saw changed. Map the place again as a new store '
              'rather than updating this one, then check the new map for localization.',
     'inspect': 'Take the session off the map (`python -m lidarslam store rollback STORE`) and '
-               'look at its anchor and height fit (session.json) before adding it again.',
+               'look at its anchor and height fit (session.json) before adding it again. A '
+               'session that drifted in height where its path does not overlap the stored ones '
+               'is not corrected by the height fits: start it where it overlaps them longer.',
 }
 
 
@@ -331,8 +415,8 @@ def write(summary: dict[str, Any], out_dir: str | Path) -> Path:
         json.dumps({k: v for k, v in summary.items() if k != 'all_cells'}, indent=2) + '\n',
         encoding='utf-8')
     fields = ['cell_x', 'cell_y', 'x_min', 'y_min', 'decision', 'old', 'new', 'confirmed',
-              'added', 'unverified', 'removed', 'added_share', 'removed_share', 'fit',
-              'verified_fit']
+              'added', 'unverified', 'removed', 'shifted', 'added_share', 'removed_share', 'fit',
+              'verified_fit', 'height_offset_m', 'ground_points']
     with (out / 'cells.csv').open('w', newline='', encoding='utf-8') as stream:
         writer = csv.DictWriter(stream, fieldnames=fields, extrasaction='ignore')
         writer.writeheader()
@@ -349,21 +433,26 @@ def write(summary: dict[str, Any], out_dir: str | Path) -> Path:
         *[f'> {note}\n' for note in summary['notes']],
         f'Voxels ({VOXEL_M} m): {v["old"]} in the map before, {v["new"]} from the session, '
         f'{v["confirmed"]} confirmed, {v["added"]} added, {v["unverified"]} not seen before '
-        f'(not counted), {v["removed"]} removed.',
+        f'(not counted), {v["removed"]} removed, {v["shifted"]} removed but seen again nearby '
+        f'(shifted, not counted).',
         '',
         f'Cells ({cell_m:g} m): ' + ', '.join(f'{c[d]} {d}' for d in DECISIONS) + '.',
         '',
     ]
     if summary['changed_cells']:
         lines += ['## Cells to update', '',
-                  '| Cell (x, y) m | Decision | Added | Removed | Fit |', '|---|---|---|---|---|']
+                  '| Cell (x, y) m | Decision | Added | Removed | Fit | Ground height |',
+                  '|---|---|---|---|---|---|']
         for cell in summary['changed_cells']:
             fit = '' if np.isnan(cell['fit']) else f'{cell["fit"]:.0%}'
+            height = (f'{cell["height_offset_m"]:+.2f} m'
+                      if cell.get('ground_points', 0) >= summary['params']['min_ground_points']
+                      else '')
             lines.append(
                 f'| {cell["x_min"]:g}..{cell["x_min"] + cell_m:g}, '
                 f'{cell["y_min"]:g}..{cell["y_min"] + cell_m:g} | {cell["decision"]} | '
                 f'{cell["added"]} ({cell["added_share"]:.0%}) | '
-                f'{cell["removed"]} ({cell["removed_share"]:.0%}) | {fit} |')
+                f'{cell["removed"]} ({cell["removed_share"]:.0%}) | {fit} | {height} |')
         lines.append('')
     report = out / 'report.md'
     report.write_text('\n'.join(lines), encoding='utf-8')

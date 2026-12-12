@@ -160,6 +160,30 @@ def test_a_session_that_sees_much_the_map_never_did_still_fits():
     assert summary['recommendation'] == 'keep'
 
 
+def floor(cell_x: int, z: int = 0) -> np.ndarray:
+    """Ground of cell (cell_x, 0): every third voxel at height ``z``."""
+    r = np.arange(CELL_VOXELS * cell_x + 1, CELL_VOXELS * (cell_x + 1) - 1, 3)
+    c = np.arange(1, CELL_VOXELS - 1, 3)
+    return np.array([[x, y, z] for x in r for y in c], dtype=np.int64)
+
+
+def test_a_session_off_in_height_is_to_inspect():
+    old = np.concatenate([scene()] + [floor(c) for c in range(4)])
+    before = points((old, 0, KEPT))
+    # The same place, 0.45 m higher: the walls still match, the ground does not.
+    after = points((old, 0, KEPT), (old + [0, 0, 3], 1, KEPT))
+    summary = ua.assess_points(before, after, 1, ENTRY,
+                               seen_free=lambda v: np.zeros(len(v), dtype=bool))
+    assert set(by_cell(summary).values()) == {'height_off'}
+    assert all(abs(c['height_offset_m'] - 0.45) < 0.01 for c in summary['all_cells'])
+    assert summary['recommendation'] == 'inspect'
+    assert 'height' in summary['reasons'][0]
+    # In height, the same session passes.
+    level = ua.assess_points(before, points((old, 0, KEPT), (old, 1, KEPT)), 1, ENTRY)
+    assert level['recommendation'] == 'keep'
+    assert all(c['height_offset_m'] == 0 for c in level['all_cells'])
+
+
 def test_a_few_changed_cells_among_many_keep_the_map():
     old = scene(25)
     before = points((old, 0, KEPT))
@@ -190,7 +214,7 @@ if hasattr(core, 'store_points'):
 
         summary = ua.assess(store)
         assert summary['session'] == store.sessions[-1]['id']
-        assert summary['voxels']['removed'] > 0
+        assert summary['voxels']['removed'] + summary['voxels']['shifted'] > 0
         assert summary['voxels']['new'] > 0
         assert 'unverified' in summary['voxels']
         assert not any(n.startswith('Added voxels') for n in summary['notes'])

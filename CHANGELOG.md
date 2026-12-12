@@ -21,9 +21,13 @@
   `update`, `remap` or `inspect` (the session does not fit the map). It writes `report.md`,
   `summary.json` and `cells.csv`. A new voxel counts as added only where the earlier sessions'
   scans saw free space: on NCLT, comparing the maps alone called a one-day revisit `remap`
-  (viewpoint, not change). On six NCLT pairs (1 day to 10 months apart) every placed session is
-  `update` and every one moved by 1 m and 3° is `inspect`; the share of changed cells does not
-  follow the time apart, so the cell list says where to look, not how much changed.
+  (viewpoint, not change). Removals where the session saw a surface within 0.3 m are not
+  counted (shifted), and cells where the session's ground is more than 0.3 m off the map's are
+  `height_off`; a quarter of them makes the session `inspect`. On six NCLT pairs the two
+  sessions with small height errors against the ground truth (0.6-0.7 m at the 90th
+  percentile) are `update`, the four with large ones (1.9-3.9 m), which the live height check
+  skipped for too short a path overlap, are `inspect`, and all six moved by 1 m and 3° are
+  `inspect`.
   `live --store` runs it at the end of a session with `--assess-update`, and with
   `--rollback-unless-update` takes the session off the map again when it is `keep` or `inspect`.
 - pip package: `python -m lidarslam share-report OUT_DIR [--lang en|ja]` writes the browser app's
