@@ -58,7 +58,8 @@ VLS-128, told apart by the packets, decoded as `velodyne_pointcloud` does).
 3. **Finish the map.** When the run ends (or a saved map is opened), this step
    has four tabs, one for each kind of work after mapping: **Clean up**
    (deleting points), **Measure** (distances, areas, volumes and the map
-   quality check), **Drawings** (the wall plan, sections, ground and contours) and **Save** (the files and the
+   quality check), **Drawings** (the wall plan, sections, ground and contours), **Compare**
+   (another map of the same place) and **Save** (the files and the
    report), open first. In **Save**, download the map as **PCD**, **PLY**,
    **LAS 1.2** or an **Autoware map** (optionally voxel-filtered, 0.2 m by
    default), or the trajectory as **TUM** text. The map is the points the page
@@ -280,6 +281,32 @@ GIS, `-9999` where unknown). All three are in the saved frame when the map is
 georeferenced. The logic is in `docs/demo/terrain.js`, checked by
 `node web/terrain_check.mjs` on a synthetic slope with a hill, a building and a
 tree.
+
+## Comparing two maps
+
+**Compare** opens another map of the same place (PCD, PLY, LAS or an Autoware
+zip: an earlier survey, the site before the works) and compares it with the
+map shown:
+1. **Alignment**: the other map is moved onto this one, unless **Already in
+   the same frame** is on. What stands at least 0.5 m above the ground (walls,
+   poles, cars), seen from above on 2 m squares, is matched over 36 headings
+   and every offset; the best few matches are refined by ICP on those points,
+   the best of them by ICP on all the points (0.3 m voxels).
+2. **Changes**: a point of this map with no point of the other within the
+   threshold (0.2 m) is **removed** (red); a point of the other map with none
+   of this one is **added** (green). Only where both maps saw the place: a
+   point counts when the other map has points in its 1 m column and the four
+   next to it, so a street driven only once is "not seen", not removed.
+
+The note gives the counts, the share of this map the other did not see, the
+alignment (turn and move) and the RMS distance of the unchanged points.
+**Show only the changes** hides the rest of the map; a new threshold compares
+again with the same alignment. **Coloured PLY** saves this map (grey, darker
+where not seen, red removed) with the added points (green), for CloudCompare
+and other viewers; **CSV** the counts and the transform (in the map's frame).
+The logic is in `docs/demo/map_diff.js`, checked by
+`node web/map_diff_check.mjs` on a synthetic site whose second visit was mapped
+in its own frame, covers part of it, has a car gone and a container added.
 
 ## Opening a saved map
 

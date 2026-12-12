@@ -349,6 +349,7 @@
         <button role="tab" data-tab="clean" data-i18n="tab_clean">Clean up</button>
         <button role="tab" data-tab="measure" data-i18n="tab_measure">Measure</button>
         <button role="tab" data-tab="draw" data-i18n="tab_draw">Drawings</button>
+        <button role="tab" data-tab="compare" data-i18n="tab_compare">Compare</button>
         <button role="tab" data-tab="save" data-i18n="tab_save" aria-selected="true">Save</button>
       </div>
       <div class="tab-panel" role="tabpanel" data-panel="clean" hidden>
@@ -444,6 +445,18 @@
         <div class="row"><button id="ter-run" data-i18n="ter_run">Draw contours</button>
           <button id="ter-svg" disabled>SVG</button><button id="ter-dxf" disabled>DXF</button><button id="ter-asc" disabled data-i18n="ter_asc">DTM (.asc)</button></div>
         <div id="ter-note" class="muted geo-note"></div>
+      </div>
+      <div class="tab-panel" role="tabpanel" data-panel="compare" hidden>
+        <div class="muted geo-note" data-i18n="diff_hint">Open another map of the same place (an earlier survey, before the works) to compare it with this one: what is only in this map is removed (red), what is only in the other is added (green).</div>
+        <div class="row"><button id="diff-open" data-i18n="diff_open">Open a map to compare</button>
+          <input type="file" id="diff-file" accept=".pcd,.ply,.las,.zip" multiple hidden></div>
+        <div class="row" style="align-items:flex-end">
+          <label class="field" style="flex:0 1 150px"><span data-i18n="diff_threshold">Change over (m)</span><input type="number" id="diff-threshold" min="0.02" max="2" step="0.05" value="0.2"></label>
+        </div>
+        <label class="switch"><input type="checkbox" id="diff-same"> <span data-i18n="diff_same">Already in the same frame (no alignment)</span></label>
+        <label class="switch"><input type="checkbox" id="diff-only"> <span data-i18n="diff_only">Show only the changes</span></label>
+        <div class="row"><button id="diff-ply" disabled data-i18n="diff_ply">Coloured PLY</button><button id="diff-csv" disabled>CSV</button></div>
+        <div id="diff-note" class="muted geo-note"></div>
       </div>
       <div class="tab-panel" role="tabpanel" data-panel="save">
         <div class="row">
@@ -1691,6 +1704,7 @@ function clearQuality() {
   clearSection();
   clearTerrain();
   clearVolume();
+  clearDiff();
   if (!qualityReport && !qualityCloud) return;
   qualityReport = null;
   qualityYaml = '';
@@ -2960,6 +2974,104 @@ $('ter-svg').onclick = () => saveTerrain('svg');
 $('ter-dxf').onclick = () => saveTerrain('dxf');
 $('ter-asc').onclick = () => saveTerrain('asc');
 $('ter-interval').onchange = () => { if (terrain) runTerrain(); };
+
+// --------------------------------------------------------------------------- map comparison ---
+// Another map of the same place, opened here, compared with this one (map_diff.js, in the studio
+// worker, which keeps it): aligned onto this map unless it is already in its frame, then the points
+// only in this map (removed, red) and only in the other (added, green) show over the map. A new
+// threshold compares again with the alignment found.
+let diffResult = null;  // { key, result }
+let diffName = '';
+let diffSecond = 0;     // points of the map opened (0: none)
+let diffGeneration = 0;
+let diffTimer = null;
+const diffRemoved = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: 0xef4444, size: 3, sizeAttenuation: false }));
+const diffAdded = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: 0x22c55e, size: 3, sizeAttenuation: false }));
+diffRemoved.renderOrder = diffAdded.renderOrder = 3;
+world.add(diffRemoved, diffAdded);
+function setDiffClouds(removed, added) {
+  for (const [cloud, xyz] of [[diffRemoved, removed], [diffAdded, added]]) {
+    cloud.geometry.dispose();
+    cloud.geometry = new THREE.BufferGeometry();
+    if (xyz) cloud.geometry.setAttribute('position', new THREE.BufferAttribute(xyz, 3));
+    cloud.visible = !!xyz;
+  }
+  cloudPoints.visible = !(removed && $('diff-only').checked) && !$('quality-color').checked;
+}
+function clearDiff() {
+  diffGeneration += 1;
+  diffResult = null;
+  clearTimeout(diffTimer);
+  setDiffClouds(null, null);
+  for (const id of ['diff-ply', 'diff-csv']) $(id).disabled = true;
+  if (diffSecond) $('diff-note').textContent = t('diff_loaded', { name: diffName, n: formatCount(diffSecond) });
+}
+// Compares again with the alignment found (`keepTransform`), or aligns anew.
+async function runDiff(keepTransform = false) {
+  if (!diffSecond) return null;
+  const threshold = Math.min(2, Math.max(0.02, Number($('diff-threshold').value) || 0.2));
+  const same = $('diff-same').checked;
+  const transform = same ? { R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] } : keepTransform && diffResult ? diffResult.result.T : null;
+  const generation = ++diffGeneration;
+  $('diff-note').textContent = t(transform ? 'diff_comparing' : 'diff_aligning');
+  try {
+    if (sentRevision !== mapRevision) {
+      const points = positions.slice(0, pointCount * 3);
+      await runTool({ tool: 'map', points, revision: mapRevision }, [points.buffer]);
+      sentRevision = mapRevision;
+    }
+    const result = await runTool({ tool: 'diff', revision: sentRevision, threshold, transform, title: `lidarslam: this map vs ${diffName}` });
+    if (generation !== diffGeneration) return null;
+    diffResult = { key: JSON.stringify({ revision: mapRevision, threshold, same }), result };
+    setDiffClouds(result.removedXyz, result.addedXyz);
+    for (const id of ['diff-ply', 'diff-csv']) $(id).disabled = false;
+    const c = result.counts;
+    $('diff-note').textContent = t('diff_note', {
+      removed: formatCount(c.removed), added: formatCount(c.added), th: threshold,
+      unseen: (100 * c.unseenFirst / Math.max(1, c.kept + c.removed + c.unseenFirst)).toFixed(0),
+    }) + ' ' + (same ? t('diff_same_note', { rms: (100 * result.rms).toFixed(1) }) : t('diff_align_note', {
+      yaw: ((result.yaw * 180) / Math.PI).toFixed(1), x: result.T.t[0].toFixed(2), y: result.T.t[1].toFixed(2), z: result.T.t[2].toFixed(2),
+      rms: (100 * result.rms).toFixed(1),
+    }));
+    return diffResult;
+  } catch (e) {
+    if (generation === diffGeneration) $('diff-note').textContent = e.message;
+    if (/map changed/.test(e.message)) sentRevision = -1;
+    return null;
+  }
+}
+$('diff-open').onclick = () => $('diff-file').click();
+$('diff-file').onchange = async () => {
+  const files = [...$('diff-file').files];
+  $('diff-file').value = '';
+  if (!files.length) return;
+  $('diff-note').textContent = t('diff_reading');
+  try {
+    const opened = await openMapFiles(files);
+    if (!opened.points.length) throw new Error(t('diff_empty'));
+    diffName = opened.sources.length === 1 ? opened.sources[0].split('/').pop() : files[0].name;
+    diffSecond = opened.points.length / 3;
+    clearDiff();
+    await runTool({ tool: 'second', points: opened.points }, [opened.points.buffer]);
+    await runDiff();
+  } catch (e) {
+    $('diff-note').textContent = e.message;
+  }
+};
+$('diff-threshold').oninput = () => {
+  if (!diffResult) return;
+  clearTimeout(diffTimer);
+  diffTimer = setTimeout(() => runDiff(true), 300);
+};
+$('diff-same').onchange = () => { if (diffSecond) runDiff(); };
+$('diff-only').onchange = () => { cloudPoints.visible = !(diffResult && $('diff-only').checked) && !$('quality-color').checked; };
+async function saveDiff(format) {
+  if (!diffResult) return;
+  const r = diffResult.result;
+  downloadBlob(new Blob([format === 'ply' ? r.ply : r.csv], { type: format === 'ply' ? 'application/octet-stream' : 'text/csv' }), `lidarslam_compare.${format}`);
+}
+$('diff-ply').onclick = () => saveDiff('ply');
+$('diff-csv').onclick = () => saveDiff('csv');
 
 // ------------------------------------------------------------------------------- studio tabs ---
 // Step 3's tabs: one panel at a time; leaving a tab ends its way of clicking on the map.
