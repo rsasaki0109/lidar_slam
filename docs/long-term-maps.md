@@ -272,6 +272,15 @@ them at 54% and 35% of the places where it held their scans (`reject` and `revie
 across, and calls those two `inspect` since. The same sessions moved by 1 m and 3° were off at
 97-100%.
 
+On the 20-session NCLT chain (with the ground), `store assess` called 5 of the 19 sessions
+`update`, 13 `keep` and only 2012-03-31 `inspect`: still its worst in height (0.51 m at the 90th
+percentile against the sessions before it), it was off in height in 29 of its 74 overlapping
+cells. Across, it was off in 22% of the cells with structure, under the 25% that calls `inspect`
+on its own. The update check rejected it on its own too: off the map before it at 69% of the
+places. It rejected no other session, and adopted none: a lifelong store's sessions disagree
+among themselves by 0.3-0.5 m against the ground truth, about the check's 0.5 m offset, so the
+other updates were off the map before them at 11-36% of the places and came out `review`.
+
 ## Limits
 
 - **The offset across rests on structure.** A cell with fewer than 200 structure points (open
