@@ -1829,6 +1829,8 @@ function reportData() {
     },
     quality: qualityReport ? { verdict: qualityVerdict(qualityReport), profile: QUALITY_PROFILE.name, lines: [...$('quality-lines').querySelectorAll('li')].map((li) => li.textContent) } : null,
     issues, overview, origin: g && g.valid ? g.origin : null, autoware,
+    gcp: gcpFit && gcpFit.valid ? { ...gcpFit, name: gcpName, applied: $('gcp-apply').checked, northFirst: $('gcp-north').checked,
+      unpicked: gcpPairs.filter((p) => !p.map).map((p) => p.name) } : null,
   };
 }
 function downloadBlob(blob, name) {
