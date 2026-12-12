@@ -23,7 +23,7 @@ jobs:
   wasm:
     name: WebAssembly builds match the native trajectories
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -156,3 +156,22 @@ jobs:
             -I"${RUNNER_TEMP}/wasm-include" web/map_quality_web.cpp -o "${RUNNER_TEMP}/quality_native"
           "${RUNNER_TEMP}/quality_native" "${RUNNER_TEMP}/quality/points.f32" 0.1 > "${RUNNER_TEMP}/quality/native.yaml"
           diff "${RUNNER_TEMP}/quality/report.yaml" "${RUNNER_TEMP}/quality/native.yaml"
+
+      - name: The page end to end in Chromium (each tab used, its files read back)
+        shell: bash
+        run: |
+          SITE="${RUNNER_TEMP}/site"
+          mkdir -p "${SITE}"
+          cp docs/demo/* "${SITE}/"
+          cp "${RUNNER_TEMP}/wasm-web"/*.js "${RUNNER_TEMP}/wasm-web"/*.wasm "${SITE}/"
+          npm install --prefix "${RUNNER_TEMP}/pw" --no-save --no-package-lock --no-audit --no-fund playwright@1.63.0
+          "${RUNNER_TEMP}/pw/node_modules/.bin/playwright" install --with-deps chromium
+          PLAYWRIGHT_DIR="${RUNNER_TEMP}/pw" node web/studio_e2e.mjs "${SITE}" --out "${RUNNER_TEMP}/studio_e2e"
+
+      - name: Keep the end-to-end files and screenshots when it fails
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: studio-e2e
+          path: ${{ runner.temp }}/studio_e2e
+          if-no-files-found: ignore
