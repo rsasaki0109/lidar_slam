@@ -75,6 +75,7 @@
 #include "graph_based_slam/graph_state_store.hpp"
 #include "graph_based_slam/map_export.hpp"
 #include "graph_based_slam/map_point.hpp"
+#include "graph_based_slam/odometry_health_gate.hpp"
 #include "graph_based_slam/loop_edge_set.hpp"
 
 namespace graphslam
@@ -208,6 +209,12 @@ private:
   bool last_submap_position_valid_ {false};
   double accumulated_distance_ {0.0};
   bool first_synced_input_logged_ {false};
+  // Odometry input: no submap while the odometry fails (odometry_health_gate.hpp); guarded by
+  // submap_ingest_mtx_.
+  odometry_gate::OdometryHealthGate odometry_gate_ {odometry_gate::Config{}};
+  // Submap indices that follow an odometry failure (SubmapNode::odometry_break_before).
+  std::mutex odometry_break_mtx_;
+  std::vector<int> odometry_break_indices_;
   // Stamp of the latest odometry the backend took in (sensor time); 0 = none yet.
   // GNSS header stamps are checked against it, so a recorded bag replayed offline
   // (wall clock a year later) keeps its fix stamps.

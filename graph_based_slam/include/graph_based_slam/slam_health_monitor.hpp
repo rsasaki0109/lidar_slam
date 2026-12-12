@@ -165,6 +165,7 @@ public:
   void record(double now, Level level, const std::string & code, const std::string & detail)
   {
     ++counts_[code];
+    last_any_time_ = now;
     if (!active(now) || severity(level) >= severity(latched_.level)) {
       latched_.level = level;
       latched_.code = code;
@@ -177,6 +178,13 @@ public:
   bool active(double now) const
   {
     return has_event_ && now - latched_.time <= hold_sec_;
+  }
+
+  // Any event (of any level) within hold_sec; active() only follows the
+  // latched, most severe one.
+  bool recent(double now) const
+  {
+    return has_event_ && now - last_any_time_ <= hold_sec_;
   }
 
   const Event & latched() const {return latched_;}
@@ -196,6 +204,7 @@ public:
 private:
   double hold_sec_;
   bool has_event_ {false};
+  double last_any_time_ {0.0};
   Event latched_;
   std::map<std::string, std::uint64_t> counts_;
 };

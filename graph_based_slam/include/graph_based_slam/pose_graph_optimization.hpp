@@ -81,6 +81,9 @@ struct SubmapNode
   // The first submap of another session (multi-session graphs): no adjacent edge reaches back
   // across it, since the sessions share no odometry.
   bool session_start {false};
+  // The first submap after an odometry failure (odometry_health_gate.hpp): adjacent edges
+  // reaching back across it get AdjacentEdgeConfig::break_info_scale of their information.
+  bool odometry_break_before {false};
   // > 0: absolute roll/pitch prior (GravityPriorEdge) holding this node's
   // body-frame up direction at gravity_up_body, information per axis of that
   // unit-vector error (~rad^-2); yaw stays free. 0 = no prior.
@@ -140,6 +143,10 @@ struct AdjacentEdgeConfig
   double info_weight_trans {1000.0};
   double info_weight_rot {1000.0};
   degeneracy::AdjacentEdgeCovarianceWeightingConfig covariance_weighting {};
+  // Information scale of an adjacent edge spanning an odometry break
+  // (SubmapNode::odometry_break_before): weak, so loop closures and GNSS can
+  // correct the jump, but nonzero, so the graph stays connected.
+  double break_info_scale {1e-5};
 };
 
 struct LoopEdgeConfig
@@ -250,10 +257,21 @@ inline OptimizationResult optimizePoseGraph(
   optimizer.setAlgorithm(solver);
 
   const int submaps_size = static_cast<int>(submaps.size());
+  // The weak edges across an odometry break leave the segment after it nearly free, and
+  // Levenberg-Marquardt needs more steps to move it a few metres; a graph without a break keeps
+  // the requested count (LM stops early once converged either way).
+  for (const SubmapNode & submap : submaps) {
+    if (submap.odometry_break_before) {
+      iterations = std::max(iterations, 50);
+      break;
+    }
+  }
   std::vector<g2o::EdgeSE3 *> adjacent_edges;
   int session_first = 0;
+  int last_break = -1;
   for (int i = 0; i < submaps_size; i++) {
     if (submaps[i].session_start) {session_first = i;}
+    if (submaps[i].odometry_break_before) {last_break = i;}
     const Eigen::Isometry3d & pose = submaps[i].pose;
 
     g2o::VertexSE3 * vertex_se3 = new g2o::VertexSE3();
@@ -287,6 +305,9 @@ inline OptimizationResult optimizePoseGraph(
           degeneracy::weightAdjacentEdgeFromCovariance(
           info_mat, submaps[i].odometry_covariance, adjacent_cfg.covariance_weighting);
         info_mat = covariance_weighting.information;
+        if (pre_idx < last_break) {
+          info_mat *= adjacent_cfg.break_info_scale;
+        }
         g2o::EdgeSE3 * edge_se3 = new g2o::EdgeSE3();
         edge_se3->setMeasurement(relative_pose);
         edge_se3->setInformation(info_mat);

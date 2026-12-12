@@ -181,6 +181,7 @@ PoseGraphConfigBundle makePoseGraphConfig(
   result.adjacent.info_weight = adjacent_weight;
   result.adjacent.info_weight_trans = adjacent_weight_trans;
   result.adjacent.info_weight_rot = adjacent_weight_rot;
+  result.adjacent.break_info_scale = config.odometry_break_info_scale_;
   result.loop.info_weight = config.loop_edge_info_weight_;
   result.loop.constant_info_trans = config.loop_edge_info_constant_trans_;
   result.loop.constant_info_rot = config.loop_edge_info_constant_rot_;

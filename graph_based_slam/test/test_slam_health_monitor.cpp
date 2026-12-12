@@ -58,6 +58,17 @@ std::uint64_t eventCount(const EventLatch & latch, const std::string & code)
   return it == latch.counts().end() ? 0 : it->second;
 }
 
+TEST(EventLatch, LaterMilderEventKeepsRecentButNotTheLatch)
+{
+  EventLatch latch(1.0);
+  latch.record(0.0, Level::kError, "A", "severe");
+  latch.record(0.5, Level::kWarn, "B", "mild");
+  EXPECT_EQ(latch.latched().code, "A");
+  EXPECT_FALSE(latch.active(1.2));  // the error is older than the hold
+  EXPECT_TRUE(latch.recent(1.2));  // the warning is not
+  EXPECT_FALSE(latch.recent(1.6));
+}
+
 // ----------------------------------------------------------------- streams
 
 TEST(StreamMonitor, StaleBeforeFirstMessage)

@@ -274,6 +274,13 @@ if(BUILD_TESTING)
     ament_target_dependencies(test_graph_slam_config rclcpp)
   endif()
   ament_add_gtest(
+    test_odometry_health_gate
+    test/test_odometry_health_gate.cpp
+  )
+  if(TARGET test_odometry_health_gate)
+    target_include_directories(test_odometry_health_gate PRIVATE include ${EIGEN3_INCLUDE_DIR})
+  endif()
+  ament_add_gtest(
     test_slam_health_monitor
     test/test_slam_health_monitor.cpp
   )

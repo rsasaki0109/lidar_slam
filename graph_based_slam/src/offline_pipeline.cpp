@@ -71,6 +71,7 @@
 #include "graph_based_slam/map_thickness_attribution.hpp"
 #include "graph_based_slam/map_export.hpp"
 #include "graph_based_slam/map_thickness_attribution_csv.hpp"
+#include "graph_based_slam/odometry_health_gate.hpp"
 #include "graph_based_slam/offline_pipeline.hpp"
 #include "graph_based_slam/offline_runtime.hpp"
 #include "graph_based_slam/plane_feature_association.hpp"
@@ -121,6 +122,8 @@ struct SubmapRecord
   graphslam::backend_core::SubmapMeta meta;
   double stamp_sec{0.0};
   std::array<double, 36> odometry_covariance {};
+  // First submap after an odometry failure (odometry_health_gate.hpp).
+  bool odometry_break_before {false};
   // The submap's scan message, packed and compressed as the live node keeps it
   // (GraphStateStore). `cloud` is its PCL cloud, kept only while the submap is
   // one of the latest search_submap_num: the descriptors and the loop-search
@@ -381,6 +384,8 @@ struct RunnerConfig
   double voxel_leaf_size;
   double submap_distance_threshold;
   bool debug_flag;
+  // Same as the live node's odometry_health_gate_* / odometry_break_info_scale.
+  graphslam::odometry_gate::Config odometry_gate;
   graphslam::cloud_input::LidarExtrinsic cloud_extrinsic;
 
   // Report-only thickness attribution from every paired frontend scan. This
@@ -552,6 +557,19 @@ bool readInputConfig(const RunnerParameters & node, const RunnerLog & logger, Ru
   node.get_parameter_or("voxel_leaf_size", config.voxel_leaf_size, 0.2);
   node.get_parameter_or("submap_distance_threshold", config.submap_distance_threshold, 1.5);
   node.get_parameter_or("debug_flag", config.debug_flag, false);
+  node.get_parameter_or("odometry_health_gate_enable", config.odometry_gate.enable, false);
+  node.get_parameter_or(
+    "odometry_health_gate_max_linear_speed", config.odometry_gate.max_linear_speed, 30.0);
+  node.get_parameter_or(
+    "odometry_health_gate_max_linear_accel", config.odometry_gate.max_linear_accel, 50.0);
+  node.get_parameter_or(
+    "odometry_health_gate_max_angular_rate", config.odometry_gate.max_angular_rate, 10.0);
+  node.get_parameter_or(
+    "odometry_health_gate_recovery_sec", config.odometry_gate.recovery_sec, 1.0);
+  if (!(config.odometry_gate.max_linear_speed > 0.0)) {
+    config.odometry_gate.max_linear_speed = 30.0;
+  }
+  config.odometry_gate.recovery_sec = std::max(0.0, config.odometry_gate.recovery_sec);
   std::vector<double> extrinsic_lidar2base {0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0};
   node.get_parameter_or(
     "extrinsic_lidar2base_quat_xyzw_xyz", extrinsic_lidar2base, extrinsic_lidar2base);
@@ -1297,6 +1315,11 @@ void readPoseGraphConfig(const RunnerParameters & node, RunnerConfig & config)
   adjacent_config.split_trans_rot = adjacent_edge_split_trans_rot;
   adjacent_config.info_weight_trans = adjacent_edge_info_weight_trans;
   adjacent_config.info_weight_rot = adjacent_edge_info_weight_rot;
+  node.get_parameter_or(
+    "odometry_break_info_scale", adjacent_config.break_info_scale, 1e-5);
+  if (!(adjacent_config.break_info_scale > 0.0 && adjacent_config.break_info_scale <= 1.0)) {
+    adjacent_config.break_info_scale = 1e-5;
+  }
   adjacent_config.covariance_weighting.enabled = use_degeneracy_covariance_weighting;
   adjacent_config.covariance_weighting.degenerate_information_scale = std::max(
     0.0, std::min(1.0, degeneracy_adjacent_edge_information_scale));
@@ -1707,6 +1730,7 @@ struct BagPass
   bool last_position_valid = false;
   Eigen::Vector3d last_position = Eigen::Vector3d::Zero();
   double accumulated_distance = 0.0;
+  graphslam::odometry_gate::OdometryHealthGate odometry_gate {config.odometry_gate};
   int next_query_idx = 1;
   std::size_t paired_count = 0;
 
@@ -1957,8 +1981,30 @@ struct BagPass
       odom.pose.pose.position.x,
       odom.pose.pose.position.y,
       odom.pose.pose.position.z);
-    const graphslam::submap_creation::Decision decision = graphslam::submap_creation::evaluate(
-      position, last_position_valid, last_position, config.submap_distance_threshold);
+    bool gate_accept = true;
+    if (odometry_gate.enabled()) {
+      const auto & q = odom.pose.pose.orientation;
+      const graphslam::odometry_gate::Decision gate = odometry_gate.observe(
+        graphslam::cloud_msg::stampSeconds(odom.header.stamp), position,
+        Eigen::Quaterniond(q.w, q.x, q.y, q.z));
+      if (gate.failure_started) {
+        GRAPHSLAM_LOG_ERROR(
+          logger, "[odometry_health_gate] odometry failure (%s): no submaps until it recovers",
+          gate.reason.c_str());
+      }
+      if (gate.recovered) {
+        GRAPHSLAM_LOG_WARN(
+          logger,
+          "[odometry_health_gate] odometry recovered after %llu rejected scans; the next submap "
+          "starts a weakly linked segment",
+          static_cast<unsigned long long>(odometry_gate.rejectedPairs()));  // NOLINT(runtime/int)
+      }
+      gate_accept = gate.accept;
+    }
+    const graphslam::submap_creation::Decision decision = gate_accept ?
+      graphslam::submap_creation::evaluate(
+      position, last_position_valid, last_position, config.submap_distance_threshold) :
+      graphslam::submap_creation::Decision{};
     CloudPtr scan_cloud;
     Eigen::Affine3d pose_affine = Eigen::Affine3d::Identity();
     if (decision.create || config.retain_dense_scans || config.causal_trajectory_output) {
@@ -1980,6 +2026,7 @@ struct BagPass
         *scan_cloud);
       record.stamp_sec = graphslam::cloud_msg::stampSeconds(odom.header.stamp);
       record.odometry_covariance = odom.pose.covariance;
+      record.odometry_break_before = odometry_gate.takeBreak() && !bag.records.empty();
       record.cloud = scan_cloud;
       record.stored_cloud = storeSubmapCloud(
         cloud_msg, config.submap_cloud_max_error_m, bag.cloud_stats);
@@ -2059,7 +2106,8 @@ struct BagPass
       causal_tum << line << "\n";
     }
 
-    if (config.retain_dense_scans && !bag.records.empty()) {
+    // A scan the odometry health gate rejected has a wrong pose: keep it out of the dense map.
+    if (config.retain_dense_scans && gate_accept && !bag.records.empty()) {
       pcl::PointCloud<pcl::PointXYZ> attribution_cloud;
       graphslam::cloud_msg::fromCloudMsg(cloud_msg, attribution_cloud);
       std::vector<Eigen::Vector3d> finite_points;
@@ -2133,6 +2181,7 @@ struct BagPass
       graphslam::pose_graph::SubmapNode node;
       node.pose = Eigen::Isometry3d(record.meta.pose.matrix());
       node.odometry_covariance = record.odometry_covariance;
+      node.odometry_break_before = record.odometry_break_before;
       if (config.gravity_prior_info > 0.0) {
         node.gravity_prior_info = config.gravity_prior_info;
         node.gravity_up_body = node.pose.linear().transpose() * Eigen::Vector3d::UnitZ();
@@ -2550,6 +2599,7 @@ struct BagPass
       graphslam::pose_graph::SubmapNode submap_node;
       submap_node.pose = Eigen::Isometry3d(record.meta.pose.matrix());
       submap_node.odometry_covariance = record.odometry_covariance;
+      submap_node.odometry_break_before = record.odometry_break_before;
       nodes.push_back(submap_node);
     }
     const std::vector<graphslam::pose_graph::LoopConstraint> constraints = loopConstraintsSoFar();
@@ -2882,6 +2932,7 @@ void optimizeFinalPoseGraph(
     graphslam::pose_graph::SubmapNode submap_node;
     submap_node.pose = Eigen::Isometry3d(record.meta.pose.matrix());
     submap_node.odometry_covariance = record.odometry_covariance;
+    submap_node.odometry_break_before = record.odometry_break_before;
     if (config.gravity_prior_info > 0.0) {
       submap_node.gravity_prior_info = config.gravity_prior_info;
       submap_node.gravity_up_body = submap_node.pose.linear().transpose() *

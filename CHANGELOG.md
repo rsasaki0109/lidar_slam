@@ -28,6 +28,17 @@
   - `ros2 launch graph_based_slam slam_health_monitor.launch.py`, or
     `use_health_monitor:=true` on `rko_lio_slam.launch.py` (off by default).
   `graph_based_slam/test/test_slam_health_monitor.cpp` covers every check.
+- Odometry health gate (`odometry_health_gate_enable`, off by default; live node and offline
+  runner): while the odometry fails a kinematic check (speed, acceleration, angular rate,
+  non-finite pose) and for `odometry_health_gate_recovery_sec` after, no submap is created, so
+  scans with a wrong pose stay out of the map. The first submap after the failure is a break:
+  adjacent edges spanning it keep `odometry_break_info_scale` (1e-5) of their information, so a
+  loop closure or GNSS can move the segment after the failure back. On a synthetic out-and-back
+  run with a 3 m jump the loop then closes to within 5 cm, where the stiff chain keeps over 1 m.
+  End to end (`scripts/generate_odometry_jump_bag.py`: a 20 x 12 m loop whose odometry jumps
+  2.5 m / 14°; offline runner, NDT) the optimized trajectory error drops from RMSE 0.574 m /
+  max 1.046 m to 0.035 m / 0.066 m. A graph with a break runs at least 50 LM iterations.
+  `test_odometry_health_gate` and `test_pose_graph_optimization` cover it.
 - pip package: `python -m lidarslam share-report OUT_DIR [--lang en|ja]` writes the browser app's
   shareable report for a map run (`lidarslam/share_report.py`), as `report.html` (self-contained,
   no scripts) and `report.pdf` (A4, for phones).

@@ -92,11 +92,96 @@ the IMU buffer does not cover are skipped and counted
 IMU, so on a LIO this cross-check mostly catches gross failures (map-matching
 jumps); on a LiDAR-only odometry it is an independent sensor.
 
+## Protecting the map: the odometry health gate
+
+The monitor only reports. The backend can also act on an odometry failure
+itself, with the same kinematic checks run on the odometry it builds the map
+from (`graph_based_slam/include/graph_based_slam/odometry_health_gate.hpp`).
+It is off by default; turn it on in the graph SLAM parameters:
+
+```yaml
+graph_based_slam:
+  ros__parameters:
+    use_odom_input: true
+    odometry_health_gate_enable: true
+```
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `odometry_health_gate_enable` | `false` | Turn the gate on (live node and `graph_slam_offline_runner`) |
+| `odometry_health_gate_max_linear_speed` | `30.0` | Implied speed limit [m/s] |
+| `odometry_health_gate_max_linear_accel` | `50.0` | Implied acceleration limit [m/s²] (a position jump); 0 = off |
+| `odometry_health_gate_max_angular_rate` | `10.0` | Implied angular rate limit [rad/s]; 0 = off |
+| `odometry_health_gate_recovery_sec` | `1.0` | Odometry time without a new anomaly before submaps are created again |
+| `odometry_break_info_scale` | `1e-5` | Information scale of the adjacent edges spanning the failure |
+
+What it does:
+
+1. **No submaps from a failing odometry.** From the scan where a check
+   fires until `recovery_sec` of odometry time after the last anomaly, no
+   submap is created (offline, the dense scans of that window are not kept
+   either), so scans placed with a wrong pose do not smear the map.
+2. **A weak link across the failure.** The first submap after it is marked
+   as a break. Every adjacent edge spanning the break keeps its odometry
+   measurement but only `odometry_break_info_scale` of its information. A
+   loop closure or GNSS anchor can then move the whole segment after the
+   failure back into place instead of bending the graph around a stiff jump;
+   the IMU rotation edge across the break is dropped, because its
+   translation would be the jump. Without such a constraint the weak edge is
+   the only link and the optimizer keeps the odometry as it is, so the map
+   is never worse than without the gate. The edges are weakened, not
+   removed, so the graph stays connected. A graph with a break is optimized
+   with at least 50 Levenberg-Marquardt iterations (moving a nearly free
+   segment by metres takes more than the usual 10; LM stops early once
+   converged). At 1e-3 the weak edges still turned the segment about the
+   loop; 1e-5 lets it move back as a whole.
+
+The log shows `[odometry_health_gate] odometry failure (HEALTH_...)` when it
+starts and `... odometry recovered after N rejected scans` when it ends. The
+gate depends only on the odometry stream (its clock is the odometry stamp),
+so offline runs stay deterministic.
+
+`test_pose_graph_optimization` pins the effect on a synthetic out-and-back
+run with a 3 m jump: with the break, the loop closes to within 5 cm and the
+segment before the failure does not move; without it, the stiff chain keeps
+more than 1 m of the jump.
+
+### End to end
+
+`scripts/generate_odometry_jump_bag.py` writes a synthetic bag of the
+backend's inputs: a robot drives a 20 x 12 m loop through a room with boxes,
+and 20 s in, its odometry jumps 2.5 m and 14° and never returns (scans
+still come from the true pose). `graph_slam_offline_runner` with
+`graph_based_slam/param/graphbasedslam.yaml` and NDT finds the same closing
+loop either way; the submap trajectory against the ground truth:
+
+| Run | Position RMSE | Max error |
+| --- | --- | --- |
+| Odometry (raw) | 2.851 m | 5.019 m |
+| Optimized, gate off | 0.574 m | 1.046 m |
+| Optimized, `odometry_health_gate_enable: true` | **0.035 m** | **0.066 m** |
+
+Without the gate the loop brings the end point home but bends the jump into
+the whole lap; with it, the 12 scans of the failure window are dropped and
+the segment after it moves back as a whole. The gated run is byte-identical
+across repeated runs. The commands are in the script's docstring.
+
+A loop can only undo a jump that its own acceptance limits allow:
+`loop_max_translation_delta` / `loop_max_rotation_delta_deg` reject a loop
+whose correction is larger (the `lidarslam.yaml` preset uses 0.5 m / 2°,
+so there the gate keeps the failure out of the map but the segment after it
+stays offset unless GNSS anchors it).
+
+The older `submap_creation` teleport guard (a step over 100 m between
+submaps is rejected) stays as it is; the gate catches the much smaller jumps
+of a registration failure.
+
 ## Limits
 
-- Detection only. Acting on it (dropping keyframes, restarting the frontend,
-  relocalizing) is up to the integration, e.g. a node that reads the summary
-  level.
+- The monitor node only reports; the gate acts on kinematic jumps only. A
+  slow drift or a rotation that only the gyro cross-check sees is reported
+  on `/diagnostics` but does not stop submaps (the backend does not take the
+  monitor's verdict as input yet).
 - The blockage check counts near returns. On a deskewed or range-cropped
   cloud (such as `/rko_lio/frame`, which drops points under `min_range`)
   only the point count checks apply; point the monitor at the raw driver

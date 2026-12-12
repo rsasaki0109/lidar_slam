@@ -187,6 +187,15 @@ GraphBasedSlamComponent::Impl::Impl(GraphBasedSlamComponent & node)
   adjacent_edge_info_weight_rot_ = config_.adjacent_edge_info_weight_rot_;
 
   gnss_store_ = gnss::AnchorStore(makeGnssAnchorStoreConfig(config_));
+  {
+    odometry_gate::Config gate;
+    gate.enable = config_.odometry_health_gate_enable_;
+    gate.max_linear_speed = config_.odometry_health_gate_max_linear_speed_;
+    gate.max_linear_accel = config_.odometry_health_gate_max_linear_accel_;
+    gate.max_angular_rate = config_.odometry_health_gate_max_angular_rate_;
+    gate.recovery_sec = config_.odometry_health_gate_recovery_sec_;
+    odometry_gate_ = odometry_gate::OdometryHealthGate(gate);
+  }
   logGraphSlamConfig(config_, node_.get_logger());
   if (!config_.degeneracy_diagnostics_csv_path_.empty()) {
     degeneracy_csv_enabled_ = io_ports_.map_output->writeBytes(
@@ -481,12 +490,22 @@ void GraphBasedSlamComponent::Impl::doPoseAdjustment(
     }
     submap_nodes.push_back(node);
   }
+  {
+    std::lock_guard<std::mutex> lock(odometry_break_mtx_);
+    for (const int index : odometry_break_indices_) {
+      if (index < submaps_size) {
+        submap_nodes[static_cast<std::size_t>(index)].odometry_break_before = true;
+      }
+    }
+  }
 
   /* IMU rotation constraints (pre-pass over the IMU buffer) */
   std::vector<pose_graph::ImuRotationConstraint> imu_constraints;
   if (config_.use_imu_preintegration_ && submaps_size > 1) {
     std::lock_guard<std::mutex> imu_lock(imu_mtx_);
     for (int i = 1; i < submaps_size; i++) {
+      // Its translation would be the odometry's jump across the failure.
+      if (submap_nodes[static_cast<std::size_t>(i)].odometry_break_before) {continue;}
       double t0 = rclcpp::Time(map_array_msg.submaps[i - 1].header.stamp).seconds();
       double t1 = rclcpp::Time(map_array_msg.submaps[i].header.stamp).seconds();
       if (t1 <= t0 || t1 - t0 > 30.0) {continue;}
@@ -1065,6 +1084,27 @@ void GraphBasedSlamComponent::Impl::tryCreateSubmap(
     odom_msg.pose.pose.position.y,
     odom_msg.pose.pose.position.z);
 
+  if (odometry_gate_.enabled()) {
+    const auto & q = odom_msg.pose.pose.orientation;
+    const odometry_gate::Decision gate = odometry_gate_.observe(
+      rclcpp::Time(odom_msg.header.stamp).seconds(), pos,
+      Eigen::Quaterniond(q.w, q.x, q.y, q.z));
+    if (gate.failure_started) {
+      RCLCPP_ERROR(
+        node_.get_logger(),
+        "[odometry_health_gate] odometry failure (%s): no submaps until it recovers",
+        gate.reason.c_str());
+    }
+    if (gate.recovered) {
+      RCLCPP_WARN(
+        node_.get_logger(),
+        "[odometry_health_gate] odometry recovered after %llu rejected scans; the next submap "
+        "starts a weakly linked segment", static_cast<unsigned long long>(  // NOLINT(runtime/int)
+          odometry_gate_.rejectedPairs()));
+    }
+    if (!gate.accept) {return;}
+  }
+
   // Check distance threshold (semantics pinned by test_submap_creation.cpp)
   const submap_creation::Decision decision = submap_creation::evaluate(
     pos, last_submap_position_valid_, last_submap_position_, config_.submap_distance_threshold_);
@@ -1113,6 +1153,10 @@ void GraphBasedSlamComponent::Impl::tryCreateSubmap(
   map_header.stamp = odom_msg.header.stamp;
   map_header.frame_id = "map";
   const int n = static_cast<int>(graph_state_.append(std::move(submap), map_header));
+  if (odometry_gate_.takeBreak() && submap_idx > 0) {
+    std::lock_guard<std::mutex> lock(odometry_break_mtx_);
+    odometry_break_indices_.push_back(submap_idx);
+  }
   ingest_lock.unlock();
 
   if (n % 50 == 0) {

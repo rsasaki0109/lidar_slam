@@ -248,6 +248,12 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(odom_cloud_sync_queue_size_, "odom_cloud_sync_queue_size");
   LOAD(odom_cloud_sync_use_exact_time_, "odom_cloud_sync_use_exact_time");
   LOAD(cloud_subscriber_qos_reliable_, "cloud_subscriber_qos_reliable");
+  LOAD(odometry_health_gate_enable_, "odometry_health_gate_enable");
+  LOAD(odometry_health_gate_max_linear_speed_, "odometry_health_gate_max_linear_speed");
+  LOAD(odometry_health_gate_max_linear_accel_, "odometry_health_gate_max_linear_accel");
+  LOAD(odometry_health_gate_max_angular_rate_, "odometry_health_gate_max_angular_rate");
+  LOAD(odometry_health_gate_recovery_sec_, "odometry_health_gate_recovery_sec");
+  LOAD(odometry_break_info_scale_, "odometry_break_info_scale");
   LOAD(extrinsic_lidar2base_quat_xyzw_xyz_, "extrinsic_lidar2base_quat_xyzw_xyz");
   LOAD(degeneracy_diagnostics_csv_path_, "degeneracy_diagnostics_csv_path");
   LOAD(save_degeneracy_report_, "save_degeneracy_report");
@@ -282,6 +288,16 @@ ConfigNormalization normalizeGraphSlamConfig(GraphSlamConfig & config)
 
   positiveOr(config.adjacent_edge_info_weight_, 1000.0, "adjacent_edge_info_weight");
   positiveOr(config.map_to_odom_tf_rate_, 20.0, "map_to_odom_tf_rate");
+  positiveOr(
+    config.odometry_health_gate_max_linear_speed_, 30.0, "odometry_health_gate_max_linear_speed");
+  if (config.odometry_health_gate_recovery_sec_ < 0.0) {
+    warn("odometry_health_gate_recovery_sec", "must be >= 0; clamped to 0");
+    config.odometry_health_gate_recovery_sec_ = 0.0;
+  }
+  if (!(config.odometry_break_info_scale_ > 0.0 && config.odometry_break_info_scale_ <= 1.0)) {
+    warn("odometry_break_info_scale", "must be in (0, 1]; reset to its safe default");
+    config.odometry_break_info_scale_ = 1e-5;
+  }
   if (config.adjacent_edge_info_weight_trans_ <= 0.0) {
     config.adjacent_edge_info_weight_trans_ = config.adjacent_edge_info_weight_;
   }

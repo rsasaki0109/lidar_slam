@@ -317,6 +317,21 @@ struct GraphSlamConfig
   bool odom_cloud_sync_use_exact_time_ {false};
   // Odometry input: subscribe to the cloud with reliable QoS; false: best effort (sensor data).
   bool cloud_subscriber_qos_reliable_ {true};
+  // Odometry input: create no submap while the odometry fails a kinematic check (speed,
+  // acceleration, angular rate, non-finite pose; odometry_health_gate.hpp), and mark the first
+  // submap after it as a break (odometry_break_info_scale).
+  bool odometry_health_gate_enable_ {false};
+  // Odometry health gate: implied speed limit [m/s].
+  double odometry_health_gate_max_linear_speed_ {30.0};
+  // Odometry health gate: implied acceleration limit [m/s^2]; <= 0 disables.
+  double odometry_health_gate_max_linear_accel_ {50.0};
+  // Odometry health gate: implied angular rate limit [rad/s]; <= 0 disables.
+  double odometry_health_gate_max_angular_rate_ {10.0};
+  // Odometry health gate: odometry time without a new anomaly before submaps are created again [s].
+  double odometry_health_gate_recovery_sec_ {1.0};
+  // Information scale of the adjacent edges spanning an odometry break: weak, so a loop closure or
+  // GNSS can undo the jump, but nonzero, so the graph stays connected.
+  double odometry_break_info_scale_ {1e-5};
   // LiDAR-to-base extrinsic of cloud_input, [qx, qy, qz, qw, x, y, z] as in
   // RKO-LIO: its deskewed scan is in the LiDAR frame while the odometry pose
   // is the base frame's (base_from_lidar: p_base = R p_lidar + t). The identity keeps the cloud

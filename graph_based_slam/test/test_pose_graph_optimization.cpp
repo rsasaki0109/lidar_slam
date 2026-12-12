@@ -719,6 +719,68 @@ TEST(PoseGraphOptimization, NoAdjacentEdgeAcrossASessionStart)
   EXPECT_EQ(single.adjacent_chi2.size(), 15U);
 }
 
+// Out and back along x (node 10 returns to node 0), but the odometry jumped
+// +3 m in y between nodes 6 and 7 (a registration failure). The loop edge
+// says node 10 is node 0.
+std::vector<SubmapNode> makeJumpedOutAndBack()
+{
+  std::vector<SubmapNode> nodes(11);
+  for (int i = 0; i <= 10; ++i) {
+    const double x = (i <= 5) ? static_cast<double>(i) : static_cast<double>(10 - i);
+    const double jump = i >= 7 ? 3.0 : 0.0;
+    nodes[i].pose.translation() = Eigen::Vector3d(x, jump, 0.0);
+  }
+  return nodes;
+}
+
+TEST(PoseGraphOptimization, OdometryBreakLetsTheLoopUndoAJump)
+{
+  std::vector<SubmapNode> nodes = makeJumpedOutAndBack();
+  const auto stiff = optimizePoseGraph(
+    nodes, {makeClosingLoop()}, {}, {}, AdjacentEdgeConfig{}, LoopEdgeConfig{},
+    ImuEdgeConfig{}, Chi2Collection::NONE);
+  // Without the break the stiff chain holds most of the jump.
+  EXPECT_GT((stiff.poses[10].translation() - stiff.poses[0].translation()).norm(), 1.0);
+
+  nodes[7].odometry_break_before = true;
+  // A good loop (information 1000) and a poor one (fitness 1: information 100).
+  for (const double fitness : {0.1, 1.0}) {
+    LoopConstraint loop = makeClosingLoop();
+    loop.fitness_score = fitness;
+    const auto broken = optimizePoseGraph(
+      nodes, {loop}, {}, {}, AdjacentEdgeConfig{}, LoopEdgeConfig{},
+      ImuEdgeConfig{}, Chi2Collection::NONE);
+    // The loop closes, the segment before the break keeps its shape, and the
+    // segment after it moves back as a whole.
+    EXPECT_LT((broken.poses[10].translation() - broken.poses[0].translation()).norm(), 0.05)
+      << fitness;
+    for (int i = 0; i <= 6; ++i) {
+      EXPECT_LT((broken.poses[i].translation() - nodes[i].pose.translation()).norm(), 0.05)
+        << fitness << " " << i;
+    }
+    for (int i = 7; i <= 10; ++i) {
+      const Eigen::Vector3d expected =
+        nodes[i].pose.translation() - Eigen::Vector3d(0.0, 3.0, 0.0);
+      EXPECT_LT((broken.poses[i].translation() - expected).norm(), 0.05)
+        << fitness << " " << i;
+    }
+  }
+}
+
+TEST(PoseGraphOptimization, OdometryBreakWithoutOtherConstraintsKeepsTheOdometry)
+{
+  std::vector<SubmapNode> nodes = makeJumpedOutAndBack();
+  nodes[7].odometry_break_before = true;
+  AdjacentEdgeConfig adjacent;
+  const auto result = optimizePoseGraph(
+    nodes, {}, {}, {}, adjacent, LoopEdgeConfig{}, ImuEdgeConfig{}, Chi2Collection::UNIFIED);
+  for (int i = 0; i <= 10; ++i) {
+    EXPECT_LT((result.poses[i].translation() - nodes[i].pose.translation()).norm(), 1e-6) << i;
+  }
+  // Same edges as without the break: weakened, not removed.
+  EXPECT_EQ(result.adjacent_chi2.size(), 40U);
+}
+
 TEST(LoopEdgeInformation, RegistrationHessianMovesToTheEdgeAndItsInverse)
 {
   // A positive definite Hessian of the registration T exp(delta).

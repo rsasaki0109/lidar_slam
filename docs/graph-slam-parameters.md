@@ -199,8 +199,14 @@ the header, then run the script; a test fails while the page is out of date.
 | `odom_cloud_sync_queue_size` | `int` | `100` | Odometry input: queue size of the odometry/cloud synchronizer and history depth of both subscriptions. |
 | `odom_cloud_sync_use_exact_time` | `bool` | `false` | Odometry input: pair odometry and cloud only by identical stamps (ExactTime); false: ApproximateTime. |
 | `cloud_subscriber_qos_reliable` | `bool` | `true` | Odometry input: subscribe to the cloud with reliable QoS; false: best effort (sensor data). |
+| `odometry_health_gate_enable` | `bool` | `false` | Odometry input: create no submap while the odometry fails a kinematic check (speed, acceleration, angular rate, non-finite pose; odometry_health_gate.hpp), and mark the first submap after it as a break (odometry_break_info_scale). |
+| `odometry_health_gate_max_linear_speed` | `double` | `30.0` | Odometry health gate: implied speed limit [m/s]. |
+| `odometry_health_gate_max_linear_accel` | `double` | `50.0` | Odometry health gate: implied acceleration limit [m/s^2]; <= 0 disables. |
+| `odometry_health_gate_max_angular_rate` | `double` | `10.0` | Odometry health gate: implied angular rate limit [rad/s]; <= 0 disables. |
+| `odometry_health_gate_recovery_sec` | `double` | `1.0` | Odometry health gate: odometry time without a new anomaly before submaps are created again [s]. |
+| `odometry_break_info_scale` | `double` | `1e-5` | Information scale of the adjacent edges spanning an odometry break: weak, so a loop closure or GNSS can undo the jump, but nonzero, so the graph stays connected. |
 | `extrinsic_lidar2base_quat_xyzw_xyz` | `std::vector<double>` | `[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]` | LiDAR-to-base extrinsic of cloud_input, [qx, qy, qz, qw, x, y, z] as in RKO-LIO: its deskewed scan is in the LiDAR frame while the odometry pose is the base frame's (base_from_lidar: p_base = R p_lidar + t). The identity keeps the cloud unchanged. |
 | `degeneracy_diagnostics_csv_path` | `std::string` | `""` |  |
 | `save_degeneracy_report` | `bool` | `false` |  |
 
-164 parameters.
+170 parameters.
