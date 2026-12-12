@@ -257,7 +257,8 @@ The volume above the base is fill, below it cut, and their difference the
 net. The squares show on the map, rising from the base, red above it and blue
 below. Moving the measured points or changing the base measures again. **CSV**
 saves the totals, the base plane and the area's corners; **SVG** the
-thickness map with its legend. The logic is in `docs/demo/volume.js`, checked
+thickness map with its legend. Both are in the saved frame when the map is
+georeferenced (heights are not moved), and the CSV says which. The logic is in `docs/demo/volume.js`, checked
 by `node web/volume_check.mjs` on a cone-shaped pile (78.54 m³) and pit on a
 slope.
 
@@ -303,7 +304,9 @@ alignment (turn and move) and the RMS distance of the unchanged points.
 **Show only the changes** hides the rest of the map; a new threshold compares
 again with the same alignment. **Coloured PLY** saves this map (grey, darker
 where not seen, red removed) with the added points (green), for CloudCompare
-and other viewers; **CSV** the counts and the transform (in the map's frame).
+and other viewers; **CSV** the counts and the transform that takes the other
+map into this one. Both are in the saved frame when the map is georeferenced,
+like the other drawings, and the CSV says which.
 The logic is in `docs/demo/map_diff.js`, checked by
 `node web/map_diff_check.mjs` on a synthetic site whose second visit was mapped
 in its own frame, covers part of it, has a car gone and a container added.

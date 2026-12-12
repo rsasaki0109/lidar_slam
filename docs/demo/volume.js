@@ -35,8 +35,12 @@ export function polygonArea(polygon) {
 
 // The top surface inside the polygon: {minX, minY, cell, width, height, inside: Uint8Array,
 // z: Float32Array (NaN where unknown), edge: Uint8Array (inside squares on the polygon's edge)}.
+// With `placed` ({yaw, tx, ty}), the points are moved by it first: the polygon and the grid are in
+// that frame (the georeferenced one the page saves in).
 export function surfaceGrid(points, count, polygon, options = {}) {
   const o = { ...VOLUME_DEFAULTS, ...options };
+  const pc = o.placed ? Math.cos(o.placed.yaw) : 1, ps = o.placed ? Math.sin(o.placed.yaw) : 0;
+  const ptx = o.placed ? o.placed.tx : 0, pty = o.placed ? o.placed.ty : 0;
   if (!polygon || polygon.length < 3) return null;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const [x, y] of polygon) { minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); }
@@ -48,7 +52,7 @@ export function surfaceGrid(points, count, polygon, options = {}) {
     inside[j * W + i] = insidePolygon(polygon, minX + (i + 0.5) * cell, minY + (j + 0.5) * cell) ? 1 : 0;
   }
   const square = (k) => {
-    const x = points[3 * k], y = points[3 * k + 1];
+    const u = points[3 * k], w = points[3 * k + 1], x = pc * u - ps * w + ptx, y = ps * u + pc * w + pty;
     if (!(x >= minX && x < maxX && y >= minY && y < maxY)) return -1;
     const s = Math.min(H - 1, Math.floor((y - minY) / cell)) * W + Math.min(W - 1, Math.floor((x - minX) / cell));
     return inside[s] ? s : -1;
@@ -154,9 +158,10 @@ export function measureVolume(points, count, polygon, { base = 'edge', height = 
 }
 
 // A short report as CSV (key, value, unit).
-export function volumeCsv(v, polygon, { title = '' } = {}) {
+export function volumeCsv(v, polygon, { title = '', frame = 'map' } = {}) {
   const rows = [['item', 'value', 'unit']];
   if (title) rows.push(['title', title, '']);
+  rows.push(['frame', frame, '']);
   rows.push(['fill (above the base)', fmt(v.fill, 2), 'm3'], ['cut (below the base)', fmt(v.cut, 2), 'm3'],
     ['net (fill - cut)', fmt(v.net, 2), 'm3'], ['area', fmt(v.area, 2), 'm2'],
     ['surface known', fmt(100 * v.known, 1), '%'], ['highest above the base', fmt(v.maxUp, 3), 'm'],
