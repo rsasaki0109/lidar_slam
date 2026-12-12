@@ -123,6 +123,10 @@ await step('save', async () => {
   const las = await save('export-save', 'map.las');
   check(utf8(las.bytes.subarray(0, 4)) === 'LASF' && las.bytes.readUInt32LE(107) > 0 && las.bytes.readUInt32LE(107) < mapPoints,
     `the LAS file, voxel-filtered (${las.bytes.readUInt32LE(107)} points)`);
+  // Its classes (point format 0: 20-byte records from the offset at byte 96, the class at byte 15).
+  const classCounts = {};
+  for (let o = las.bytes.readUInt32LE(96); o + 20 <= las.bytes.length; o += 20) classCounts[las.bytes[o + 15]] = (classCounts[las.bytes[o + 15]] || 0) + 1;
+  check([1, 2, 5, 6].every((c) => classCounts[c] > 0), `the LAS classes: ground, building, trees and other (${JSON.stringify(classCounts)})`);
   await page.selectOption('#export-format', 'tum');
   const tum = utf8((await save('export-save', 'trajectory.tum')).bytes).trim().split('\n');
   check(tum.length > 100 && tum.every((l) => l.split(' ').length === 8), `the TUM trajectory (${tum.length} poses)`);
