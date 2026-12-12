@@ -190,6 +190,8 @@ await step('drawings', async () => {
   check(utf8((await save('plan-dxf', 'plan.dxf')).bytes).includes('ENTITIES'), 'the wall plan DXF');
   const ifc = utf8((await save('plan-ifc', 'walls.ifc')).bytes);
   check(ifc.startsWith('ISO-10303-21;') && ifc.includes('IFCWALL'), `the IFC model (${(ifc.match(/IFCWALL\(/g) || []).length} walls)`);
+  // A street, not a building of several storeys: no storey to choose.
+  check(await page.$eval('#plan-floor-field', (e) => e.hidden) && (await page.$$('#plan-floor option')).length === 0, 'no storeys in a street');
   await page.click('#sec-slice');
   await enabled('sec-slice-svg');
   check(utf8((await save('sec-slice-svg', 'slice.svg')).bytes).includes('<svg'), 'the horizontal slice SVG');

@@ -6,6 +6,7 @@
 //   in:  {tool: 'stray', points, trajectory: Float64Array [x, y, z, ...] | null, level}
 //   out: {flags: Uint8Array}                                         stray points (noise_filter.js)
 //   in:  {tool: 'map', points, revision}                              keep the map for the sections
+//   in:  {tool: 'floors', revision}   out: {floors: [{z, area, level}]}  a building's floors (floors.js)
 //   in:  {tool: 'slice', revision, height, thickness, cell, placed, title}
 //   in:  {tool: 'elevation', revision, path: [[x, y], ...], width, cell, title}
 //   out: {xyz (map frame, to show), count (cells), svg, dxf} (sections.js); 'map' answers {}
@@ -27,7 +28,7 @@
 //   in:  {tool: 'merge', points (this map as saved, map frame; transferred), transform, threshold}
 //   out: {points (merged, map frame), fromSecond}                     the two maps as one (map_diff.js)
 //   or {error} for any.
-import { floorPlans, storeysFiles } from './floors.js';
+import { findFloors, floorPlans, storeysFiles } from './floors.js';
 import { SITE_PLAN_DEFAULTS, groundModel, sitePlan, planSvg, planDxf, topView } from './site_plan.js';
 import { STRAY_LEVELS, strayPointsAlongPath } from './noise_filter.js';
 import { horizontalSlice, sectionDxf, sectionSvg, thinCells, verticalSection } from './sections.js';
@@ -215,6 +216,8 @@ self.onmessage = async ({ data }) => {
   try {
     if (data.tool === 'plan') {
       self.postMessage(await wallPlan(data));
+    } else if (data.tool === 'floors') {
+      self.postMessage({ floors: findFloors(keptMap(data.revision).points) });
     } else if (data.tool === 'map') {
       Object.assign(kept, { revision: data.revision, points: data.points, ground: null, terrain: null });
       self.postMessage({});
