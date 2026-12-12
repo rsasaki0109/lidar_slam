@@ -59,6 +59,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp/serialization.hpp>
 #include <rosbag2_cpp/reader.hpp>
+#include <sensor_msgs/msg/imu.hpp>
 #include <sensor_msgs/msg/nav_sat_fix.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
 
@@ -87,6 +88,7 @@ int main(int argc, char ** argv)
   rclcpp::Serialization<nav_msgs::msg::Odometry> odom_serialization;
   rclcpp::Serialization<sensor_msgs::msg::PointCloud2> cloud_serialization;
   rclcpp::Serialization<sensor_msgs::msg::NavSatFix> fix_serialization;
+  rclcpp::Serialization<sensor_msgs::msg::Imu> imu_serialization;
   pipeline.begin();
   while (reader.has_next()) {
     auto bag_message = reader.read_next();
@@ -99,6 +101,14 @@ int main(int argc, char ** argv)
       sensor_msgs::msg::PointCloud2 ros_cloud;
       cloud_serialization.deserialize_message(&serialized, &ros_cloud);
       pipeline.addCloud(graphslam::offline::toPlain(std::move(ros_cloud)));
+    } else if (pipeline.usesImu() && bag_message->topic_name == pipeline.imuTopic()) {
+      sensor_msgs::msg::Imu imu;
+      imu_serialization.deserialize_message(&serialized, &imu);
+      pipeline.addImu(
+        rclcpp::Time(imu.header.stamp).seconds(),
+        Eigen::Vector3d(imu.angular_velocity.x, imu.angular_velocity.y, imu.angular_velocity.z),
+        Eigen::Vector3d(
+          imu.linear_acceleration.x, imu.linear_acceleration.y, imu.linear_acceleration.z));
     } else if (pipeline.usesGnss() && bag_message->topic_name == pipeline.gnssTopic()) {
       sensor_msgs::msg::NavSatFix ros_fix;
       fix_serialization.deserialize_message(&serialized, &ros_fix);

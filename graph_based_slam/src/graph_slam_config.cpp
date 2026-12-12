@@ -253,6 +253,8 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(odometry_health_gate_max_linear_accel_, "odometry_health_gate_max_linear_accel");
   LOAD(odometry_health_gate_max_angular_rate_, "odometry_health_gate_max_angular_rate");
   LOAD(odometry_health_gate_recovery_sec_, "odometry_health_gate_recovery_sec");
+  LOAD(odometry_health_gate_use_imu_, "odometry_health_gate_use_imu");
+  LOAD(odometry_health_gate_imu_mismatch_rad_, "odometry_health_gate_imu_mismatch_rad");
   LOAD(odometry_break_info_scale_, "odometry_break_info_scale");
   LOAD(extrinsic_lidar2base_quat_xyzw_xyz_, "extrinsic_lidar2base_quat_xyzw_xyz");
   LOAD(degeneracy_diagnostics_csv_path_, "degeneracy_diagnostics_csv_path");
@@ -290,6 +292,8 @@ ConfigNormalization normalizeGraphSlamConfig(GraphSlamConfig & config)
   positiveOr(config.map_to_odom_tf_rate_, 20.0, "map_to_odom_tf_rate");
   positiveOr(
     config.odometry_health_gate_max_linear_speed_, 30.0, "odometry_health_gate_max_linear_speed");
+  positiveOr(
+    config.odometry_health_gate_imu_mismatch_rad_, 0.35, "odometry_health_gate_imu_mismatch_rad");
   if (config.odometry_health_gate_recovery_sec_ < 0.0) {
     warn("odometry_health_gate_recovery_sec", "must be >= 0; clamped to 0");
     config.odometry_health_gate_recovery_sec_ = 0.0;

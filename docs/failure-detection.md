@@ -113,7 +113,19 @@ graph_based_slam:
 | `odometry_health_gate_max_linear_accel` | `50.0` | Implied acceleration limit [m/s²] (a position jump); 0 = off |
 | `odometry_health_gate_max_angular_rate` | `10.0` | Implied angular rate limit [rad/s]; 0 = off |
 | `odometry_health_gate_recovery_sec` | `1.0` | Odometry time without a new anomaly before submaps are created again |
+| `odometry_health_gate_use_imu` | `false` | Also compare the odometry rotation with the gyro (live: `/imu`; offline: `offline_imu_topic`, default `/imu`) |
+| `odometry_health_gate_imu_mismatch_rad` | `0.35` | Rotation difference over 1 s that counts as a failure [rad] |
 | `odometry_break_info_scale` | `1e-5` | Information scale of the adjacent edges spanning the failure |
+
+With `odometry_health_gate_use_imu: true` the gate also runs the monitor's
+gyro cross-check: the rotation angle the odometry reports over the last
+second against the angle the gyro integrates over the same second. A
+registration that turns the map slowly (a heading error built up over
+half a second stays well under the 10 rad/s limit, and the position stays
+continuous) is caught by this check alone. The angle is compared, not the
+axis, so the IMU-to-base extrinsic does not matter. The live node subscribes
+to `/imu` for it even when IMU preintegration is off; the offline runner reads
+the bag's `offline_imu_topic`. Steps without gyro coverage are not judged.
 
 What it does:
 
@@ -166,6 +178,25 @@ the whole lap; with it, the 12 scans of the failure window are dropped and
 the segment after it moves back as a whole. The gated run is byte-identical
 across repeated runs. The commands are in the script's docstring.
 
+The gyro check on a rotation-only failure (`--jump-time 30 --jump-x 0
+--jump-y 0 --jump-yaw 0.4 --ramp-sec 0.5 --pivot robot`: the heading turns
+by 23° within half a second about the robot, the position stays
+continuous, and the bag carries a 100 Hz `/imu`):
+
+| Run | Position RMSE | Max error |
+| --- | --- | --- |
+| Odometry (raw) | 3.242 m | 7.859 m |
+| Optimized, gate off | 2.624 m | 6.418 m |
+| Optimized, gate on (kinematic checks only) | 2.624 m (never fires) | 6.418 m |
+| Optimized, gate on + `odometry_health_gate_use_imu` | 2.181 m | 5.949 m |
+
+Only the gyro check sees this failure (`HEALTH_ODOM_IMU_ROTATION_MISMATCH:
+0.405 rad over 1.00 s`; 16 scans dropped; byte-identical across runs). The map no longer takes the
+failing scans, but the trajectory improves little: the only loop here is
+found 7 m from where the drifted odometry puts the robot, and NDT from that
+far off does not bring the segment back. Re-anchoring a segment after a
+failure needs a global search rather than a local registration.
+
 A loop can only undo a jump that its own acceptance limits allow:
 `loop_max_translation_delta` / `loop_max_rotation_delta_deg` reject a loop
 whose correction is larger (the `lidarslam.yaml` preset uses 0.5 m / 2°,
@@ -178,10 +209,9 @@ of a registration failure.
 
 ## Limits
 
-- The monitor node only reports; the gate acts on kinematic jumps only. A
-  slow drift or a rotation that only the gyro cross-check sees is reported
-  on `/diagnostics` but does not stop submaps (the backend does not take the
-  monitor's verdict as input yet).
+- The monitor node only reports; the gate repeats the kinematic and (with
+  `odometry_health_gate_use_imu`) gyro checks itself. A slow drift that
+  stays under every limit is not caught by either.
 - The blockage check counts near returns. On a deskewed or range-cropped
   cloud (such as `/rko_lio/frame`, which drops points under `min_range`)
   only the point count checks apply; point the monitor at the raw driver

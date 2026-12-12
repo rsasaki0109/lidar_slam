@@ -194,6 +194,8 @@ GraphBasedSlamComponent::Impl::Impl(GraphBasedSlamComponent & node)
     gate.max_linear_accel = config_.odometry_health_gate_max_linear_accel_;
     gate.max_angular_rate = config_.odometry_health_gate_max_angular_rate_;
     gate.recovery_sec = config_.odometry_health_gate_recovery_sec_;
+    gate.imu_mismatch_rad = config_.odometry_health_gate_use_imu_ ?
+      config_.odometry_health_gate_imu_mismatch_rad_ : 0.0;
     odometry_gate_ = odometry_gate::OdometryHealthGate(gate);
   }
   logGraphSlamConfig(config_, node_.get_logger());
@@ -308,15 +310,32 @@ void GraphBasedSlamComponent::Impl::initializePubSub()
     "modified_path",
     rclcpp::QoS(10));
 
-  if (config_.use_imu_preintegration_) {
+  const bool gate_uses_imu = config_.use_odom_input_ &&
+    config_.odometry_health_gate_enable_ && config_.odometry_health_gate_use_imu_;
+  if (config_.use_imu_preintegration_ || gate_uses_imu) {
     auto imu_callback =
-      [this](const sensor_msgs::msg::Imu::SharedPtr msg) -> void
+      [this, gate_uses_imu](const sensor_msgs::msg::Imu::SharedPtr msg) -> void
       {
-        receiveImu(*msg);
+        if (config_.use_imu_preintegration_) {
+          receiveImu(*msg);
+        }
+        if (gate_uses_imu) {
+          std::lock_guard<std::mutex> lock(submap_ingest_mtx_);
+          odometry_gate_.observeImu(
+            rclcpp::Time(msg->header.stamp).seconds(),
+            Eigen::Vector3d(msg->angular_velocity.x, msg->angular_velocity.y,
+            msg->angular_velocity.z),
+            Eigen::Vector3d(msg->linear_acceleration.x, msg->linear_acceleration.y,
+            msg->linear_acceleration.z));
+        }
       };
     imu_sub_ = node_.create_subscription<sensor_msgs::msg::Imu>(
       "/imu", rclcpp::SensorDataQoS(), imu_callback);
-    RCLCPP_INFO(node_.get_logger(), "IMU preintegration enabled, subscribed to /imu");
+    RCLCPP_INFO(
+      node_.get_logger(), "Subscribed to /imu (%s%s)",
+      config_.use_imu_preintegration_ ? "IMU preintegration" : "",
+      gate_uses_imu ?
+      (config_.use_imu_preintegration_ ? ", odometry health gate" : "odometry health gate") : "");
   }
 
   if (config_.use_gnss_) {

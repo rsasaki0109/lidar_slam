@@ -329,6 +329,11 @@ struct GraphSlamConfig
   double odometry_health_gate_max_angular_rate_ {10.0};
   // Odometry health gate: odometry time without a new anomaly before submaps are created again [s].
   double odometry_health_gate_recovery_sec_ {1.0};
+  // Odometry health gate: also compare each odometry rotation with the gyro of /imu (offline:
+  // offline_imu_topic), and treat a mismatch as a failure. Stamps must share one clock.
+  bool odometry_health_gate_use_imu_ {false};
+  // Odometry health gate: odometry/gyro rotation mismatch summed over 1 s that is a failure [rad].
+  double odometry_health_gate_imu_mismatch_rad_ {0.35};
   // Information scale of the adjacent edges spanning an odometry break: weak, so a loop closure or
   // GNSS can undo the jump, but nonzero, so the graph stays connected.
   double odometry_break_info_scale_ {1e-5};

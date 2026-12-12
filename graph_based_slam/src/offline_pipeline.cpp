@@ -366,6 +366,9 @@ struct RunnerConfig
   // doPoseAdjustment (gnss_anchor_store.hpp); the live node's gnss_* parameters.
   bool use_gnss = false;
   std::string gnss_topic = "/gnss/fix";
+  // odometry_health_gate_use_imu: the IMU topic the gate compares the odometry rotation with.
+  bool use_imu = false;
+  std::string imu_topic = "/imu";
   graphslam::gnss::AnchorStoreConfig gnss;
   // gravity_prior_info > 0: each submap's up axis is held to its odometry's (the live node's).
   double gravity_prior_info = 0.0;
@@ -570,6 +573,15 @@ bool readInputConfig(const RunnerParameters & node, const RunnerLog & logger, Ru
     config.odometry_gate.max_linear_speed = 30.0;
   }
   config.odometry_gate.recovery_sec = std::max(0.0, config.odometry_gate.recovery_sec);
+  node.get_parameter_or("odometry_health_gate_use_imu", config.use_imu, false);
+  config.use_imu = config.use_imu && config.odometry_gate.enable;
+  node.get_parameter_or("offline_imu_topic", config.imu_topic, std::string("/imu"));
+  double imu_mismatch_rad = 0.35;
+  node.get_parameter_or("odometry_health_gate_imu_mismatch_rad", imu_mismatch_rad, 0.35);
+  if (!(imu_mismatch_rad > 0.0)) {
+    imu_mismatch_rad = 0.35;
+  }
+  config.odometry_gate.imu_mismatch_rad = config.use_imu ? imu_mismatch_rad : 0.0;
   std::vector<double> extrinsic_lidar2base {0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0};
   node.get_parameter_or(
     "extrinsic_lidar2base_quat_xyzw_xyz", extrinsic_lidar2base, extrinsic_lidar2base);
@@ -1844,6 +1856,12 @@ struct BagPass
     } else {
       pending_clouds[key] = std::move(cloud_msg);
     }
+  }
+
+  // An IMU sample of imu_topic for the odometry health gate.
+  void addImu(double stamp_sec, const Eigen::Vector3d & gyro, const Eigen::Vector3d & accel)
+  {
+    odometry_gate.observeImu(stamp_sec, gyro, accel);
   }
 
   // A NavSatFix of gnss_topic, in recorded order with the odometry and the clouds.
@@ -3967,6 +3985,17 @@ void OfflinePipeline::addCloud(msg::PointCloud2 && cloud)
 
 bool OfflinePipeline::usesGnss() const {return impl_->config.use_gnss;}
 const std::string & OfflinePipeline::gnssTopic() const {return impl_->config.gnss_topic;}
+
+bool OfflinePipeline::usesImu() const {return impl_->config.use_imu;}
+const std::string & OfflinePipeline::imuTopic() const {return impl_->config.imu_topic;}
+
+void OfflinePipeline::addImu(
+  double stamp_sec, const Eigen::Vector3d & gyro, const Eigen::Vector3d & accel)
+{
+  if (impl_->config.use_imu) {
+    impl_->bag_pass->addImu(stamp_sec, gyro, accel);
+  }
+}
 
 void OfflinePipeline::addGnssFix(const gnss::Fix & fix)
 {

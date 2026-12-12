@@ -39,6 +39,12 @@
   2.5 m / 14°; offline runner, NDT) the optimized trajectory error drops from RMSE 0.574 m /
   max 1.046 m to 0.035 m / 0.066 m. A graph with a break runs at least 50 LM iterations.
   `test_odometry_health_gate` and `test_pose_graph_optimization` cover it.
+- Odometry health gate gyro check (`odometry_health_gate_use_imu`, off by default;
+  `odometry_health_gate_imu_mismatch_rad` 0.35): the gate also compares the odometry rotation over
+  1 s with the integrated gyro (live `/imu`, offline `offline_imu_topic`), so a heading failure that
+  keeps the position continuous and stays under the angular rate limit stops submaps too.
+  `scripts/generate_odometry_jump_bag.py` gained a 100 Hz `/imu` and `--ramp-sec` / `--pivot robot`
+  for such a failure; there only the gyro check fires.
 - pip package: `python -m lidarslam share-report OUT_DIR [--lang en|ja]` writes the browser app's
   shareable report for a map run (`lidarslam/share_report.py`), as `report.html` (self-contained,
   no scripts) and `report.pdf` (A4, for phones).

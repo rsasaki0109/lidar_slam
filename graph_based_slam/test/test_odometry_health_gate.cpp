@@ -139,6 +139,61 @@ TEST(OdometryHealthGate, NonFinitePoseIsRejected)
   EXPECT_FALSE(d.accept);
 }
 
+// The odometry turns at 0.3 rad/s; at scan 20 a registration failure adds
+// 0.4 rad of heading in one step (4 rad/s, below the angular-rate limit).
+std::vector<bool> runHeadingError(bool with_imu)
+{
+  OdometryHealthGate gate(enabled());
+  std::vector<bool> accepted;
+  double yaw_offset = 0.0;
+  for (int i = 0; i < 60; ++i) {
+    const double t = 0.1 * i;
+    if (with_imu) {
+      for (int k = 0; k < 20; ++k) {
+        const double ts = t - 0.1 + 0.005 * (k + 1);
+        gate.observeImu(
+          ts, Eigen::Vector3d(0.0, 0.0, 0.3), Eigen::Vector3d(0.0, 0.0, 9.81 + 1e-4 * k));
+      }
+    }
+    if (i == 20) {
+      yaw_offset = 0.4;
+    }
+    accepted.push_back(
+      gate.observe(t, Eigen::Vector3d(t, 0.0, 0.0), yaw(0.3 * t + yaw_offset)).accept);
+  }
+  if (with_imu) {
+    EXPECT_GE(gate.imuStepsChecked(), 50u);
+  }
+  return accepted;
+}
+
+TEST(OdometryHealthGate, GyroCatchesAHeadingErrorTheKinematicLimitsMiss)
+{
+  const std::vector<bool> without_imu = runHeadingError(false);
+  for (bool accepted : without_imu) {
+    EXPECT_TRUE(accepted);
+  }
+  const std::vector<bool> with_imu = runHeadingError(true);
+  for (int i = 0; i < 20; ++i) {
+    EXPECT_TRUE(with_imu[i]) << i;
+  }
+  EXPECT_FALSE(with_imu[20]);
+  // Rejected while the mismatch is in its 1 s window and for recovery_sec after.
+  EXPECT_FALSE(with_imu[35]);
+  EXPECT_TRUE(with_imu[59]);
+}
+
+TEST(OdometryHealthGate, ImuIsIgnoredWhenTheMismatchCheckIsOff)
+{
+  Config config = enabled();
+  config.imu_mismatch_rad = 0.0;
+  OdometryHealthGate gate(config);
+  gate.observeImu(0.0, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero());
+  gate.observe(0.0, Eigen::Vector3d::Zero(), yaw(0.0));
+  EXPECT_TRUE(gate.observe(0.1, Eigen::Vector3d::Zero(), yaw(0.5)).accept);
+  EXPECT_EQ(gate.imuStepsChecked(), 0u);
+}
+
 TEST(OdometryHealthGate, SameStreamSameDecisions)
 {
   // A pure function of the odometry stream (offline determinism).

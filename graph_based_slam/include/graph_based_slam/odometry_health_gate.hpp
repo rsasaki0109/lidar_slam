@@ -48,6 +48,12 @@
 //    constraint the weak edge is the only link and keeps the odometry's
 //    relative pose, so the map is never worse than without the gate.
 //
+// With IMU samples (observeImu), a step whose odometry rotation the gyro did
+// not measure is a failure too (HEALTH_ODOM_IMU_ROTATION_MISMATCH: the
+// rotation angles summed over 1 s differ by imu_mismatch_rad). It catches a
+// registration failure that turns the pose without moving it fast enough for
+// the kinematic limits, which matters most for a LiDAR-only odometry.
+//
 // It is a pure function of the odometry stream (time is the odometry
 // stamp), so offline runs stay deterministic.
 
@@ -73,6 +79,9 @@ struct Config
   double max_angular_rate {10.0};
   // Odometry time without a new anomaly before submaps are created again.
   double recovery_sec {1.0};
+  // Odometry/gyro rotation mismatch over 1 s that is a failure [rad], when IMU samples are
+  // given; <= 0 disables.
+  double imu_mismatch_rad {0.35};
 };
 
 struct Decision
@@ -91,9 +100,24 @@ class OdometryHealthGate
 {
 public:
   explicit OdometryHealthGate(const Config & config)
-  : config_(config), monitor_(monitorConfig(config)) {}
+  : config_(config), monitor_(monitorConfig(config)), imu_(health::ImuConfig{}) {}
 
   bool enabled() const {return config_.enable;}
+
+  // Gyro [rad/s] and acceleration samples, in stamp order with the odometry; stamps on the
+  // odometry's clock. Odometry steps the samples do not cover are not compared.
+  void observeImu(double stamp_sec, const Eigen::Vector3d & gyro, const Eigen::Vector3d & accel)
+  {
+    if (!config_.enable || config_.imu_mismatch_rad <= 0.0) {
+      return;
+    }
+    health::ImuSample sample;
+    sample.stamp = stamp_sec;
+    sample.gyro = gyro;
+    sample.accel = accel;
+    imu_.onImu(stamp_sec, sample);
+    has_imu_ = true;
+  }
 
   Decision observe(
     double stamp_sec, const Eigen::Vector3d & position, const Eigen::Quaterniond & orientation)
@@ -106,7 +130,7 @@ public:
     sample.stamp = stamp_sec;
     sample.position = position;
     sample.orientation = orientation;
-    monitor_.onOdometry(stamp_sec, sample, nullptr);
+    monitor_.onOdometry(stamp_sec, sample, has_imu_ ? &imu_ : nullptr);
     const health::EventLatch & events = monitor_.events();
     const bool unhealthy = events.recent(stamp_sec);
     if (unhealthy) {
@@ -144,6 +168,9 @@ public:
   {
     return monitor_.events().counts();
   }
+  // Odometry steps compared with the gyro, and steps the IMU samples did not cover.
+  std::uint64_t imuStepsChecked() const {return monitor_.imuStepsChecked();}
+  std::uint64_t imuStepsUncovered() const {return monitor_.imuStepsUncovered();}
 
 private:
   static health::OdomConfig monitorConfig(const Config & config)
@@ -153,13 +180,17 @@ private:
     odom.max_linear_accel = config.max_linear_accel;
     odom.max_angular_rate = config.max_angular_rate;
     odom.covariance_ellipse_scale = 0.0;
-    odom.imu_mismatch_window_sec = 0.0;
+    odom.imu_mismatch_window_sec = config.imu_mismatch_rad > 0.0 ? 1.0 : 0.0;
+    odom.imu_mismatch_warn_rad = config.imu_mismatch_rad;
+    odom.imu_mismatch_error_rad = config.imu_mismatch_rad;
     odom.event_hold_sec = config.recovery_sec;
     return odom;
   }
 
   Config config_;
   health::OdometryMonitor monitor_;
+  health::ImuMonitor imu_;
+  bool has_imu_ {false};
   bool failing_ {false};
   bool pending_break_ {false};
   std::uint64_t failures_ {0};

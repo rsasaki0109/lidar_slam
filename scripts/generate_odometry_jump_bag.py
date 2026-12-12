@@ -31,12 +31,15 @@
 r"""Synthetic bag for the odometry health gate: a loop whose odometry jumps once.
 
 ``generate`` writes a rosbag2 (MCAP) with the backend's two inputs,
-``/rko_lio/odometry`` and ``/rko_lio/frame`` (base frame), plus the ground
+``/rko_lio/odometry`` and ``/rko_lio/frame`` (base frame), a 100 Hz ``/imu``
+(true gyro plus noise, for ``odometry_health_gate_use_imu``), plus the ground
 truth as ``gt.tum`` next to the bag. A robot drives a rounded 20 x 12 m
 rectangle through a room with boxes, then 12 m past its start so the backend
 can close the loop. Scans come from the true pose. From ``--jump-time`` on,
 the odometry is a fixed transform (a registration failure the frontend never
-undoes) times the truth.
+undoes) times the truth. ``--ramp-sec`` builds the transform up over that
+time and ``--pivot robot`` turns it about the robot, so a pure heading
+failure keeps the position continuous (only the gyro check sees it).
 
 ``score`` prints the position RMSE / max error of TUM trajectories (e.g. the
 offline runner's ``trajectory_optimized.tum``) against ``gt.tum``, matching
@@ -55,6 +58,10 @@ Reproduce the docs/failure-detection.md comparison::
     python3 scripts/generate_odometry_jump_bag.py score /tmp/jump/gt.tum \
       /tmp/jump/gate_false/trajectory_optimized.tum \
       /tmp/jump/gate_true/trajectory_optimized.tum
+
+The rotation-only case: generate with ``--jump-time 30 --jump-x 0 --jump-y 0
+--jump-yaw 0.4 --ramp-sec 0.5 --pivot robot`` and run with
+``-p odometry_health_gate_enable:=true -p odometry_health_gate_use_imu:=true``.
 """
 
 from __future__ import annotations
@@ -72,6 +79,7 @@ SPEED_MPS = 1.5
 SCAN_RANGE_M = 25.0
 SCAN_POINTS = 6000
 STAMP_OFFSET_SEC = 100.0
+IMU_PER_SCAN = 10
 
 
 def _surface(rng, a, b, c, count):
@@ -157,9 +165,10 @@ def generate(args):
     from nav_msgs.msg import Odometry
     from rclpy.serialization import serialize_message
     import rosbag2_py
-    from sensor_msgs.msg import PointCloud2, PointField
+    from sensor_msgs.msg import Imu, PointCloud2, PointField
 
     rng = np.random.default_rng(args.seed)
+    imu_rng = np.random.default_rng(args.seed + 1)  # keeps the scans of older bags unchanged
     bag = Path(args.bag)
     if bag.exists():
         shutil.rmtree(bag)
@@ -169,12 +178,37 @@ def generate(args):
     writer.open(rosbag2_py.StorageOptions(uri=str(bag), storage_id='mcap'),
                 rosbag2_py.ConverterOptions('cdr', 'cdr'))
     for name, msg_type in [('/rko_lio/odometry', 'nav_msgs/msg/Odometry'),
-                           ('/rko_lio/frame', 'sensor_msgs/msg/PointCloud2')]:
+                           ('/rko_lio/frame', 'sensor_msgs/msg/PointCloud2'),
+                           ('/imu', 'sensor_msgs/msg/Imu')]:
         writer.create_topic(rosbag2_py.TopicMetadata(
             id=0, name=name, type=msg_type, serialization_format='cdr'))
-    jump_cos, jump_sin = math.cos(args.jump_yaw), math.sin(args.jump_yaw)
+    poses = trajectory()
+    pivot = np.zeros(2)
+    if args.pivot == 'robot':
+        pivot = np.array(min(poses, key=lambda p: abs(p[0] - args.jump_time))[1:3])
+    previous_yaw = None
     with open(bag.parent / 'gt.tum', 'w', encoding='utf-8') as gt:
-        for t, x, y, yaw in trajectory():
+        for t, x, y, yaw in poses:
+            if previous_yaw is not None:
+                # 100 Hz gyro / accelerometer in base_link for the stretch that ends at t.
+                rate = math.remainder(yaw - previous_yaw, 2 * math.pi) * RATE_HZ
+                for k in range(1, IMU_PER_SCAN + 1):
+                    imu = Imu()
+                    imu_t = t - (IMU_PER_SCAN - k) / (RATE_HZ * IMU_PER_SCAN)
+                    _set_stamp(imu.header, imu_t)
+                    imu.header.frame_id = 'base_link'
+                    imu.orientation_covariance[0] = -1.0
+                    gyro_noise = imu_rng.normal(0.0, 0.002, 3)
+                    imu.angular_velocity.x = gyro_noise[0]
+                    imu.angular_velocity.y = gyro_noise[1]
+                    imu.angular_velocity.z = rate + gyro_noise[2]
+                    accel_noise = imu_rng.normal(0.0, 0.02, 3)
+                    imu.linear_acceleration.x = accel_noise[0]
+                    imu.linear_acceleration.y = accel_noise[1]
+                    imu.linear_acceleration.z = 9.81 + accel_noise[2]
+                    writer.write('/imu', serialize_message(imu),
+                                 int(round((STAMP_OFFSET_SEC + imu_t) * 1e9)))
+            previous_yaw = yaw
             relative = env[:, :2] - np.array([x, y])
             c, s = math.cos(-yaw), math.sin(-yaw)
             local = np.column_stack([
@@ -198,9 +232,16 @@ def generate(args):
 
             odom_x, odom_y, odom_yaw = x, y, yaw
             if t >= args.jump_time:
-                odom_x = jump_cos * x - jump_sin * y + args.jump_x
-                odom_y = jump_sin * x + jump_cos * y + args.jump_y
-                odom_yaw = yaw + args.jump_yaw
+                # The failure transform, reached in full after --ramp-sec.
+                share = 1.0
+                if args.ramp_sec > 0:
+                    share = min(1.0, (t - args.jump_time) / args.ramp_sec)
+                jump_cos = math.cos(share * args.jump_yaw)
+                jump_sin = math.sin(share * args.jump_yaw)
+                dx, dy = x - pivot[0], y - pivot[1]
+                odom_x = jump_cos * dx - jump_sin * dy + pivot[0] + share * args.jump_x
+                odom_y = jump_sin * dx + jump_cos * dy + pivot[1] + share * args.jump_y
+                odom_yaw = yaw + share * args.jump_yaw
             odom = Odometry()
             _set_stamp(odom.header, t)
             odom.header.frame_id = 'odom'
@@ -255,6 +296,11 @@ def main(argv=None):
     gen.add_argument('--jump-x', type=float, default=2.0)
     gen.add_argument('--jump-y', type=float, default=1.5)
     gen.add_argument('--jump-yaw', type=float, default=0.25, help='radians (default 0.25)')
+    gen.add_argument('--ramp-sec', type=float, default=0.0,
+                     help='seconds over which the failure builds up (default 0: one step)')
+    gen.add_argument('--pivot', choices=['origin', 'robot'], default='origin',
+                     help='rotate the odometry about the odom origin (a position jump too) or '
+                          'about the robot at --jump-time (heading only; default origin)')
     gen.add_argument('--seed', type=int, default=7)
     gen.set_defaults(func=generate)
     sco = sub.add_parser('score', help='position error of TUM trajectories')

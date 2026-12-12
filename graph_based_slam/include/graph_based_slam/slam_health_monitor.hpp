@@ -784,6 +784,8 @@ public:
   }
 
   const EventLatch & events() const {return events_;}
+  std::uint64_t imuStepsChecked() const {return imu_steps_checked_;}
+  std::uint64_t imuStepsUncovered() const {return imu_steps_uncovered_;}
 
 private:
   struct MismatchEntry

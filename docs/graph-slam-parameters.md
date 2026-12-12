@@ -204,9 +204,11 @@ the header, then run the script; a test fails while the page is out of date.
 | `odometry_health_gate_max_linear_accel` | `double` | `50.0` | Odometry health gate: implied acceleration limit [m/s^2]; <= 0 disables. |
 | `odometry_health_gate_max_angular_rate` | `double` | `10.0` | Odometry health gate: implied angular rate limit [rad/s]; <= 0 disables. |
 | `odometry_health_gate_recovery_sec` | `double` | `1.0` | Odometry health gate: odometry time without a new anomaly before submaps are created again [s]. |
+| `odometry_health_gate_use_imu` | `bool` | `false` | Odometry health gate: also compare each odometry rotation with the gyro of /imu (offline: offline_imu_topic), and treat a mismatch as a failure. Stamps must share one clock. |
+| `odometry_health_gate_imu_mismatch_rad` | `double` | `0.35` | Odometry health gate: odometry/gyro rotation mismatch summed over 1 s that is a failure [rad]. |
 | `odometry_break_info_scale` | `double` | `1e-5` | Information scale of the adjacent edges spanning an odometry break: weak, so a loop closure or GNSS can undo the jump, but nonzero, so the graph stays connected. |
 | `extrinsic_lidar2base_quat_xyzw_xyz` | `std::vector<double>` | `[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]` | LiDAR-to-base extrinsic of cloud_input, [qx, qy, qz, qw, x, y, z] as in RKO-LIO: its deskewed scan is in the LiDAR frame while the odometry pose is the base frame's (base_from_lidar: p_base = R p_lidar + t). The identity keeps the cloud unchanged. |
 | `degeneracy_diagnostics_csv_path` | `std::string` | `""` |  |
 | `save_degeneracy_report` | `bool` | `false` |  |
 
-170 parameters.
+172 parameters.
