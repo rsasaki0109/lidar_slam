@@ -30,6 +30,7 @@ find_package(rclcpp_components REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
+find_package(diagnostic_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(tf2_eigen REQUIRED)
@@ -271,6 +272,13 @@ if(BUILD_TESTING)
     target_include_directories(test_graph_slam_config PRIVATE src)
     target_link_libraries(test_graph_slam_config graph_slam_config)
     ament_target_dependencies(test_graph_slam_config rclcpp)
+  endif()
+  ament_add_gtest(
+    test_slam_health_monitor
+    test/test_slam_health_monitor.cpp
+  )
+  if(TARGET test_slam_health_monitor)
+    target_include_directories(test_slam_health_monitor PRIVATE include ${EIGEN3_INCLUDE_DIR})
   endif()
   ament_add_gtest(
     test_gnss_weighting
@@ -1169,6 +1177,20 @@ target_link_libraries(graph_based_slam_node
 ament_target_dependencies(graph_based_slam_node
   rclcpp)
 
+# Runtime failure detection (slam_health_monitor.hpp): watches the LiDAR, IMU and
+# odometry topics of a running system and publishes /diagnostics. Eigen only besides ROS.
+add_executable(slam_health_monitor_node
+  src/slam_health_monitor_node.cpp
+)
+target_compile_features(slam_health_monitor_node PRIVATE cxx_std_17)
+target_include_directories(slam_health_monitor_node PRIVATE include ${EIGEN3_INCLUDE_DIR})
+ament_target_dependencies(slam_health_monitor_node
+  rclcpp
+  sensor_msgs
+  nav_msgs
+  diagnostic_msgs
+)
+
 # The offline backend without ROS (offline_pipeline.hpp); graph_slam_offline_runner is its ROS 2
 # shell (parameters, rosbag2 input, logging) and lidarslam_core builds the same sources.
 add_library(graph_slam_offline_pipeline STATIC
@@ -1300,6 +1322,7 @@ install(TARGETS
 install(TARGETS
   graph_based_slam_node
   graph_slam_offline_runner
+  slam_health_monitor_node
   map_quality_report
   map_format_convert
   planar_map_filter

@@ -471,3 +471,23 @@ def test_graph_backend_receives_the_rko_lidar_extrinsic(tmp_path):
         in source
     )
     assert "overrides['extrinsic_lidar2base_quat_xyzw_xyz']" in source
+
+
+def test_health_monitor_is_opt_in_and_watches_the_backend_inputs():
+    """The health monitor only observes, and only when asked to."""
+    module = _parse_launch_ast()
+    source = LAUNCH_PATH.read_text(encoding='utf-8')
+    generate = _find_function(module, 'generate_launch_description')
+    launch_description = next(
+        node.value for node in ast.walk(generate)
+        if isinstance(node, ast.Return)
+    )
+    argument = _find_declare_launch_argument_call(launch_description, 'use_health_monitor')
+    defaults = {
+        keyword.arg: _constant_string(keyword.value) for keyword in argument.keywords
+    }
+    assert defaults['default_value'] == 'false'
+    assert "executable='slam_health_monitor_node'" in source
+    assert "'odom_topic': '/rko_lio/odometry'" in source
+    assert "'lidar_topic': '/rko_lio/frame'" in source
+    assert "condition=IfCondition(LaunchConfiguration('use_health_monitor'))" in source

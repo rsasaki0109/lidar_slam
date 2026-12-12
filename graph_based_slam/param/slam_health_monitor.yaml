@@ -1,0 +1,48 @@
+# Runtime failure detection (slam_health_monitor_node). Every threshold set
+# to 0 (or below) turns that check off. See docs/failure-detection.md.
+slam_health_monitor:
+    ros__parameters:
+      # Topics; an empty topic turns that input off. The launch file sets them.
+      lidar_topic: ""
+      imu_topic: ""
+      odom_topic: ""
+      diagnostics_period_sec: 0.5
+      hardware_id: "lidarslam"
+      # How long an event (e.g. one odometry jump) keeps its check raised.
+      event_hold_sec: 5.0
+
+      lidar:
+        timeout_sec: 1.0
+        min_rate_hz: 5.0
+        gap_factor: 3.0
+        max_latency_sec: 0.0
+        min_valid_points: 100
+        point_drop_ratio: 0.3
+        near_range: 0.5
+        blockage_warn_ratio: 0.3
+        blockage_error_ratio: 0.7
+
+      imu:
+        timeout_sec: 0.5
+        min_rate_hz: 50.0
+        gap_factor: 5.0
+        max_latency_sec: 0.0
+        frozen_samples: 50
+        # In the driver's units (Livox reports acceleration in g).
+        accel_saturation: 0.0
+        gyro_saturation: 0.0
+
+      odom:
+        timeout_sec: 1.0
+        min_rate_hz: 5.0
+        gap_factor: 3.0
+        max_latency_sec: 0.0
+        max_linear_speed: 30.0
+        max_linear_accel: 50.0
+        max_angular_rate: 10.0
+        covariance_ellipse_scale: 3.0
+        covariance_warn_size: 1.2
+        covariance_error_size: 1.5
+        imu_mismatch_window_sec: 1.0
+        imu_mismatch_warn_rad: 0.17
+        imu_mismatch_error_rad: 0.35

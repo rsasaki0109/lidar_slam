@@ -13,6 +13,21 @@
 
 ### Added
 
+- Runtime failure detection: `slam_health_monitor_node` (`graph_based_slam`) watches the LiDAR,
+  IMU and odometry topics of a running system and publishes `/diagnostics`
+  ([docs/failure-detection.md](docs/failure-detection.md)). It only observes.
+  - Stream timeout, low rate, stamp going back, duplicate stamps and stamp gaps (Autoware
+    `topic_state_monitor`).
+  - LiDAR too few points, sudden point drop and near-return blockage (Autoware `blockage_diag`).
+  - IMU non-finite, frozen (stuck driver) and saturated readings.
+  - Odometry non-finite pose, speed above 30 m/s (LIO-SAM `failureDetection()`), acceleration
+    and angular-rate jumps, covariance error ellipse (Autoware `localization_error_monitor`), and
+    odometry rotation against the integrated gyro (after Autoware `pose_instability_detector`;
+    angles only, so no extrinsic is needed).
+  - Every anomaly has a `HEALTH_*` reason code and a run total; level changes are logged once.
+  - `ros2 launch graph_based_slam slam_health_monitor.launch.py`, or
+    `use_health_monitor:=true` on `rko_lio_slam.launch.py` (off by default).
+  `graph_based_slam/test/test_slam_health_monitor.cpp` covers every check.
 - pip package: `python -m lidarslam share-report OUT_DIR [--lang en|ja]` writes the browser app's
   shareable report for a map run (`lidarslam/share_report.py`), as `report.html` (self-contained,
   no scripts) and `report.pdf` (A4, for phones).

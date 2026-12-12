@@ -489,6 +489,14 @@ def generate_launch_description():
         DeclareLaunchArgument('static_tf_qz', default_value='0'),
         DeclareLaunchArgument('static_tf_qw', default_value='1'),
         DeclareLaunchArgument(
+            'use_health_monitor',
+            default_value='false',
+            description=(
+                'Start slam_health_monitor on the RKO-LIO odometry and deskewed scan '
+                '(runtime failure detection on /diagnostics; observes only).'
+            ),
+        ),
+        DeclareLaunchArgument(
             'use_rviz',
             default_value='false',
             description='Start RViz.',
@@ -515,6 +523,25 @@ def generate_launch_description():
                 LaunchConfiguration('static_tf_child'),
             ],
             condition=IfCondition(LaunchConfiguration('publish_static_tf')),
+        ),
+        Node(
+            package='graph_based_slam',
+            executable='slam_health_monitor_node',
+            name='slam_health_monitor',
+            parameters=[
+                os.path.join(
+                    get_package_share_directory('graph_based_slam'),
+                    'param',
+                    'slam_health_monitor.yaml',
+                ),
+                {
+                    'lidar_topic': '/rko_lio/frame',
+                    'odom_topic': '/rko_lio/odometry',
+                    'use_sim_time': LaunchConfiguration('use_sim_time'),
+                },
+            ],
+            condition=IfCondition(LaunchConfiguration('use_health_monitor')),
+            output='screen',
         ),
         Node(
             package='rviz2',
