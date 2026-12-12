@@ -166,6 +166,8 @@
   #measure-mode.on { border-color: #f472b6; color: #fbcfe8; background: rgba(244, 114, 182, 0.12); }
   #select-rect { position: fixed; z-index: 4; pointer-events: none; border: 1.5px dashed #f87171; background: rgba(248, 113, 113, 0.12); border-radius: 2px; }
   .lanes { border: 1px solid var(--line, rgba(255,255,255,0.08)); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
+  .resume { border: 1px solid rgba(56,209,255,0.45); border-radius: 10px; padding: 8px 12px; margin: 0 0 12px; }
+  .resume .geo-note { margin-top: 0; }
   .lanes-head { font-weight: 600; font-size: 13px; margin-bottom: 8px; }
   .lanes input[type=number] { width: 100%; box-sizing: border-box; background: var(--surface-2); color: inherit; font: inherit;
     border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 11px; }
@@ -249,6 +251,7 @@
   <div class="actions">
     <button id="hero-pick" class="primary" data-i18n="hero_pick">Choose a bag…</button>
     <button id="hero-demo" data-i18n="hero_demo">Try a demo drive</button>
+    <button id="hero-resume" hidden data-i18n="resume_open">Carry on</button>
   </div>
   <div class="hint" data-i18n-html="hero_hint">.zip, a bag folder, .db3, .mcap or a ROS 1 .bag (or a saved map) · <a href="#" id="hero-folder">choose a folder</a></div>
 </section>
@@ -257,6 +260,11 @@
   <div class="scroll">
     <section class="step active" id="step-data">
       <div class="step-head"><span class="step-num">1</span><span class="step-title" data-i18n="step_data">Data</span></div>
+      <div id="resume" class="resume" hidden>
+        <div id="resume-text" class="muted geo-note"></div>
+        <div class="row"><button id="resume-open" data-i18n="resume_open">Carry on</button>
+          <button id="resume-forget" data-i18n="resume_forget">Forget it</button></div>
+      </div>
       <div id="pane-demo">
         <div class="row"><select id="dataset" aria-label="Recording" style="width:100%"></select></div>
         <p data-i18n="demo_note">A public Livox MID-360 drive, mapped right here.</p>
@@ -530,6 +538,8 @@
           <div class="muted geo-note" data-i18n="project_hint">The map as edited, the trajectory, the map opened to compare, the control points, the measured points and the settings in one zip. Open it like a map to carry on.</div>
           <div class="row"><button id="project-save" class="wide" data-i18n="project_save">Save the project (.zip)</button></div>
           <div id="project-note" class="muted geo-note"></div>
+          <label class="switch"><input type="checkbox" id="autosave" checked> <span data-i18n="autosave">Keep the work in this browser too</span></label>
+          <div id="autosave-note" class="muted geo-note"></div>
         </div>
       </div>
     </section>
@@ -569,6 +579,7 @@ import { reportPdf } from './report_pdf.js';
 import { projectZip, readProject } from './project.js';
 import { wallsIfc } from './ifc.js';
 import { FLOOR_DEFAULTS } from './floors.js';
+import { forgetWork, keepWork, keptWork } from './autosave.js';
 import {
   applyEdits, complementIndices, measure, pickPoint, remapOffsets, removeIndices, restoreIndices, selectInRect, selectOutsideHeight,
 } from './map_edit.js';
@@ -1338,6 +1349,7 @@ $('start').onclick = () => {
   startDynamic(lidarToBase);
   for (const id of ['start', 'dataset', 'loops', 'tab-demo', 'tab-bag', 'bag-pick', 'bag-pick-dir', 'bag-lidar', 'bag-imu', 'bag-keep', 'bag-sensor']) $(id).disabled = true;
   phase = 'running';
+  hideResume();
   updateStart();
   $('pause').disabled = false;
   $('error').style.display = 'none';
@@ -2701,6 +2713,7 @@ async function openMap(files) {
   $('map-info').hidden = false;
   renderMapInfo();
   phase = 'done';
+  hideResume();
   updateStart();
   $('export').hidden = false;
   renderGeo();
@@ -3366,37 +3379,43 @@ function projectTitle() {
   if (source === 'demo') return t(DATASETS.find((d) => d.id === $('dataset').value).label);
   return lastDoctor ? lastDoctor.name : '';
 }
+// The project: its state (what the page shows besides the points) and its zip.
+function projectState() {
+  const base = baseGeoref();
+  const inputs = {};
+  for (const id of PROJECT_INPUTS) {
+    const el = $(id);
+    if (el) inputs[id] = el.type === 'checkbox' ? el.checked : el.value;
+  }
+  return {
+    title: projectTitle(),
+    created: new Date().toISOString(),
+    stats: { scans: stats.scans ?? null, seconds: stats.time ?? null, distance },
+    geo: base && base.valid ? { yaw: base.yaw, tx: base.tx, ty: base.ty, tz: base.tz || 0, origin: base.origin || null,
+      rms: base.rms ?? null, pairs: base.pairs ?? null, fromFile: !!base.fromFile } : null,
+    gcp: gcpText ? { name: gcpName, text: gcpText, north: $('gcp-north').checked, apply: $('gcp-apply').checked,
+      pairs: gcpPairs.map((g) => ({ name: g.name, map: g.map, check: g.check })) } : null,
+    measure: measurePoints.map((m) => [...m]),
+    section: { path: sectionPath.map((m) => [...m]) },
+    compare: diffSecond ? { name: diffName } : null,
+    inputs,
+  };
+}
+async function buildProject(state = projectState()) {
+  const map = fullMap ? applyEdits(fullMap.points, fullMap.count, editHistory.map((step) => step.op))
+    : positions.slice(0, pointCount * 3);
+  const compare = diffSecond ? (await runTool({ tool: 'getSecond' })).points : null;
+  const trajectory = poseCount ? { times: trackTimes.slice(0, poseCount), poses: trajectoryPoses(null) } : null;
+  return { zip: projectZip({ map, trajectory, compare, state }), points: map.length / 3, state };
+}
 async function saveProject() {
   if (phase !== 'done') return;
   $('project-save').disabled = true;
   $('project-note').textContent = t('project_saving');
   try {
-    const map = fullMap ? applyEdits(fullMap.points, fullMap.count, editHistory.map((step) => step.op))
-      : positions.slice(0, pointCount * 3);
-    const base = baseGeoref();
-    const inputs = {};
-    for (const id of PROJECT_INPUTS) {
-      const el = $(id);
-      if (el) inputs[id] = el.type === 'checkbox' ? el.checked : el.value;
-    }
-    const state = {
-      title: projectTitle(),
-      created: new Date().toISOString(),
-      stats: { scans: stats.scans ?? null, seconds: stats.time ?? null, distance },
-      geo: base && base.valid ? { yaw: base.yaw, tx: base.tx, ty: base.ty, tz: base.tz || 0, origin: base.origin || null,
-        rms: base.rms ?? null, pairs: base.pairs ?? null, fromFile: !!base.fromFile } : null,
-      gcp: gcpText ? { name: gcpName, text: gcpText, north: $('gcp-north').checked, apply: $('gcp-apply').checked,
-        pairs: gcpPairs.map((g) => ({ name: g.name, map: g.map, check: g.check })) } : null,
-      measure: measurePoints.map((m) => [...m]),
-      section: { path: sectionPath.map((m) => [...m]) },
-      compare: diffSecond ? { name: diffName } : null,
-      inputs,
-    };
-    const compare = diffSecond ? (await runTool({ tool: 'getSecond' })).points : null;
-    const trajectory = poseCount ? { times: trackTimes.slice(0, poseCount), poses: trajectoryPoses(null) } : null;
-    const zip = projectZip({ map, trajectory, compare, state });
+    const { zip, points } = await buildProject();
     downloadBlob(new Blob([zip], { type: 'application/zip' }), 'lidarslam_project.zip');
-    $('project-note').textContent = t('project_saved', { n: formatCount(map.length / 3), mb: (zip.length / 1e6).toFixed(1),
+    $('project-note').textContent = t('project_saved', { n: formatCount(points), mb: (zip.length / 1e6).toFixed(1),
       undo: editHistory.length ? ' ' + t('project_saved_edits') : '' });
   } catch (e) {
     $('project-note').textContent = e.message;
@@ -3405,6 +3424,80 @@ async function saveProject() {
   }
 }
 $('project-save').onclick = saveProject;
+
+// The work kept in this browser too (autosave.js): the project, once the map is done and again a
+// few seconds after it changed (an edit, a measured point, a control point, a setting), and offered
+// back on the next visit. Each map state is kept once (its signature: the points, sampled, and the
+// state).
+const AUTOSAVE_MS = 4000;
+let autosaved = null, autosaving = false, pending = null, pendingSince = 0;
+function workSignature() {
+  if (phase !== 'done') return null;
+  const { created, ...state } = projectState();
+  void created;
+  let sample = 0;
+  const n = fullMap ? fullMap.count : pointCount, points = fullMap ? fullMap.points : positions;
+  for (let k = 0; k < n; k += Math.max(1, Math.floor(n / 997))) sample += points[3 * k] + 2 * points[3 * k + 1] + 3 * points[3 * k + 2];
+  return JSON.stringify([n, editHistory.length, sample, poseCount, diffName || '', state]);
+}
+async function autosave() {
+  if (autosaving || !$('autosave').checked) return;
+  const signature = workSignature();
+  if (!signature || signature === autosaved) return;
+  // Kept once the work has stood still a while (not at each of a row of clicks).
+  if (signature !== pending) { pending = signature; pendingSince = performance.now(); return; }
+  if (performance.now() - pendingSince < AUTOSAVE_MS) return;
+  autosaving = true;
+  try {
+    const { zip, points, state } = await buildProject();
+    if (await keepWork({ bytes: zip, title: state.title, saved: state.created, points })) {
+      autosaved = signature;
+      $('autosave-note').textContent = t('autosave_kept', { time: new Date(state.created).toLocaleTimeString(language() === 'ja' ? 'ja-JP' : 'en-US'),
+        mb: (zip.length / 1e6).toFixed(1) });
+    } else {
+      $('autosave-note').textContent = t('autosave_unavailable');
+    }
+  } catch (e) {
+    $('autosave-note').textContent = e.message;
+  } finally {
+    autosaving = false;
+  }
+}
+setInterval(autosave, 1000);
+$('autosave').onchange = () => {
+  try { localStorage.setItem('lidarslam-demo-autosave', $('autosave').checked ? '1' : '0'); } catch (e) { /* private mode */ }
+  autosaved = null;
+  if (!$('autosave').checked) {
+    forgetWork();
+    $('autosave-note').textContent = '';
+  }
+};
+try { if (localStorage.getItem('lidarslam-demo-autosave') === '0') $('autosave').checked = false; } catch (e) { /* private mode */ }
+// The work kept on the last visit, offered until a map is made or opened.
+let keptEntry = null;
+function hideResume() {
+  $('resume').hidden = true;
+  $('hero-resume').hidden = true;
+}
+async function offerResume() {
+  keptEntry = $('autosave').checked ? await keptWork() : null;
+  if (!keptEntry || phase !== 'idle') return;
+  const when = new Date(keptEntry.saved).toLocaleString(language() === 'ja' ? 'ja-JP' : 'en-US');
+  $('resume-text').textContent = t('resume_text', { title: keptEntry.title || '', when, n: formatCount(keptEntry.points || 0) });
+  $('resume').hidden = false;
+  $('hero-resume').hidden = false;
+}
+function openKept() {
+  if (!keptEntry) return;
+  hideResume();
+  selectTab('bag');
+  closeHero();
+  inspectFiles([new File([keptEntry.bytes], 'lidarslam_project.zip', { type: 'application/zip' })]);
+}
+$('resume-open').onclick = openKept;
+$('hero-resume').onclick = openKept;
+$('resume-forget').onclick = () => { forgetWork(); keptEntry = null; hideResume(); };
+offerResume();
 // The state of an opened project, once its map and trajectory are drawn.
 async function applyProject(project) {
   const st = project.state;

@@ -468,6 +468,15 @@ const UI = {
   project_saving: { en: 'Saving the project…', ja: 'プロジェクトを保存しています…' },
   project_saved: { en: 'Saved: {n} points, {mb} MB.{undo}', ja: '保存しました：{n} 点、{mb} MB。{undo}' },
   project_saved_edits: { en: 'The edits are saved done (undo starts afresh when it is opened).', ja: '編集は反映済みで保存しました（開き直すと元に戻す操作はそこから）。' },
+  autosave: { en: 'Keep the work in this browser too', ja: 'このブラウザにも作業を保存' },
+  autosave_kept: {
+    en: 'Kept in this browser at {time} ({mb} MB): offered back the next time this page opens. Nothing leaves the device.',
+    ja: '{time} にこのブラウザへ保存しました（{mb} MB）。次にこのページを開くと続きから開けます。データは端末の外に出ません。',
+  },
+  autosave_unavailable: { en: 'This browser does not keep the work (private browsing?): save the project instead.', ja: 'このブラウザでは保存できません（プライベートモード？）。プロジェクトを保存してください。' },
+  resume_text: { en: 'Your last work: {title} ({n} points, {when}).', ja: '前回の作業：{title}（{n} 点、{when}）' },
+  resume_open: { en: 'Carry on', ja: '続きを開く' },
+  resume_forget: { en: 'Forget it', ja: '消す' },
   project_opened: { en: 'Opened the project "{title}" (saved {date}).', ja: 'プロジェクト「{title}」を開きました（{date} 保存）。' },
   poles_title: { en: 'Poles and trees', ja: '電柱・木' },
   poles_hint: {
