@@ -101,7 +101,11 @@ ppm, not applied). Each point shows its residual, and one well off the others
 stands out. **Make check** leaves a point out of the fit: its error is an
 independent measure of the accuracy. If X and Y the other way round fit far
 better, the note says so. **Residuals (CSV)** saves the table: surveyed and
-fitted coordinates, the differences, the RMSE, the transform.
+fitted coordinates, the differences, the RMSE, the transform. The report (HTML
+and PDF) gets a **Ground control points** section with the same: the fit, the
+check points' RMSE, each point's ΔX/ΔY/ΔZ (X and Y as the points were given),
+the points not picked, and whether the files were saved in the points'
+coordinates.
 
 While **Save in the points' coordinates** is on, every file is saved in that
 frame instead of GNSS's: the map, the trajectory, the drawings, volumes and
