@@ -568,6 +568,7 @@ import { COMPACT_TO, GROW, LiveThinner, VoxelSet, thinRange, thinToFit, voxelKey
 import { reportPdf } from './report_pdf.js';
 import { projectZip, readProject } from './project.js';
 import { wallsIfc } from './ifc.js';
+import { FLOOR_DEFAULTS } from './floors.js';
 import {
   applyEdits, complementIndices, measure, pickPoint, remapOffsets, removeIndices, restoreIndices, selectInRect, selectOutsideHeight,
 } from './map_edit.js';
@@ -1413,29 +1414,66 @@ function clearPlan() {
   planEdgeGeometry.deleteAttribute('position');
   drawnSegments = null;
   $('plan-note').textContent = '';
-  $('plan-floor-field').hidden = true;
-  $('plan-floor').replaceChildren();
 }
-// A building of several storeys: the storeys to choose from (all of them, or one), once per plan.
-function floorChoice(plan) {
-  const select = $('plan-floor'), floors = plan.floors || [];
+// A building of several storeys: its floors (map frame), found in the map as drawn when the
+// Drawings tab opens, once per map state. The storeys to choose from: all of them, or one, which
+// alone is then shown on the map (while the tab is open) and saved.
+let storeys = { revision: -1, floors: [] };
+let storeyGeneration = 0;
+async function findStoreys() {
+  if (phase !== 'done' || storeys.revision === mapRevision) return;
+  const generation = ++storeyGeneration, revision = mapRevision;
+  try {
+    if (sentRevision !== mapRevision) {
+      const points = positions.slice(0, pointCount * 3);
+      await runTool({ tool: 'map', points, revision: mapRevision }, [points.buffer]);
+      sentRevision = revision;
+    }
+    const { floors } = await runTool({ tool: 'floors', revision });
+    if (generation !== storeyGeneration || revision !== mapRevision) return;
+    storeys = { revision, floors };
+    storeyChoice();
+  } catch {
+    // The map changed meanwhile: found again the next time the tab opens.
+  }
+}
+function clearStoreys() {
+  storeys = { revision: -1, floors: [] };
+  storeyGeneration++;
+  $('plan-floor').value = '';
+  storeyChoice();
+}
+// The choice, its heights in the saved frame; the storey chosen kept while there still is one.
+function storeyChoice() {
+  const select = $('plan-floor'), floors = storeys.floors, chosen = select.value;
   $('plan-floor-field').hidden = floors.length < 2;
-  if (select.plan === plan) return;
-  select.plan = plan;
-  select.replaceChildren(...[null, ...floors].map((f, k) => {
+  const tz = (placedFrame() || { tz: 0 }).tz;
+  select.replaceChildren(...(floors.length < 2 ? [] : [null, ...floors]).map((f, k) => {
     const option = document.createElement('option');
     option.value = k ? String(k - 1) : '';
-    option.textContent = f ? t('plan_storey', { n: k, z: f.z.toFixed(2) }) : t('plan_storeys_all', { n: floors.length });
+    option.textContent = f ? t('plan_storey', { n: k, z: (f.z + tz).toFixed(2) }) : t('plan_storeys_all', { n: floors.length });
     return option;
   }));
+  select.value = chosen !== '' && Number(chosen) < floors.length ? chosen : '';
+  applyHeightPreview();
 }
-// The plan chosen: the whole one, or a storey's; its walls (all storeys stacked for the whole).
+// The storey chosen: its index, and the heights its points span (map frame), or null.
+function chosenStorey() {
+  const k = $('plan-floor').value, floors = storeys.floors;
+  if (k === '' || floors.length < 2) return null;
+  const n = Number(k);
+  return { index: n, lo: floors[n].z - FLOOR_DEFAULTS.below, hi: n + 1 < floors.length ? floors[n + 1].z - FLOOR_DEFAULTS.below : Infinity,
+    ceiling: floors[n].ceiling };
+}
+// The plan chosen: the whole one, or a storey's (the plan's floor at the storey's height); its walls
+// (all storeys stacked for the whole).
 function chosenPlan(plan) {
   const floors = plan.floors || [];
-  const k = $('plan-floor').value;
   if (floors.length < 2) return { plan, segments: plan.segments, floor: null };
-  if (k === '') return { plan: plan.storeys, segments: floors.flatMap((f) => f.segments), floor: null, floors };
-  const floor = floors[Number(k)];
+  const storey = chosenStorey();
+  const target = storey ? storeys.floors[storey.index].z + (placedFrame() || { tz: 0 }).tz : 0;
+  const floor = storey ? floors.find((f) => Math.abs(f.z - target) < 0.5) : null;
+  if (!floor) return { plan: plan.storeys, segments: floors.flatMap((f) => f.segments), floor: null, floors };
   return { plan: floor, segments: floor.segments, floor, floors };
 }
 // Draws the walls, given in the export frame (moved by `placed` when the map is georeferenced).
@@ -1775,6 +1813,8 @@ window.addEventListener('keydown', (e) => {
 function clearQuality() {
   editGeneration += 1;
   clearPlan();
+  clearStoreys();
+  if (!$('export').querySelector('[data-panel="draw"]').hidden) findStoreys();
   clearSection();
   clearTerrain();
   clearVolume();
@@ -2176,11 +2216,16 @@ function initHeightRange() {
 }
 // The map is drawn in `world`, which only turns about z and moves sideways (GNSS), so a height in
 // the map is the same height in the scene.
+// A storey chosen in the Drawings tab shows that storey alone, while the tab is open.
 function applyHeightPreview() {
-  const range = $('height-preview').checked ? heightRange() : null;
+  const storey = $('export').querySelector('[data-panel="draw"]').hidden ? null : chosenStorey();
+  // Up to just under the ceiling (its most common height, and half a metre under the next storey,
+  // past a slab), to look in.
+  const top = storey && Math.max(storey.lo + 1.5, Math.min(storey.hi - 0.5, storey.ceiling - 0.2));
+  const range = storey ? [storey.lo, top] : $('height-preview').checked ? heightRange() : null;
   if (range) {
     heightPlanes[0].constant = -range[0];  // keeps z >= lo
-    heightPlanes[1].constant = range[1];  // keeps z <= hi
+    heightPlanes[1].constant = Number.isFinite(range[1]) ? range[1] : 1e9;  // keeps z <= hi
   }
   cloudPoints.material.clippingPlanes = range ? heightPlanes : null;
   cloudPoints.material.needsUpdate = true;
@@ -3042,7 +3087,6 @@ async function savePlan(kind) {
       const trajectory = Float64Array.from(trackPath(placed).flatMap((p) => [p[0], p[1]]));
       planCache = { state, plan: await computePlan(points, trajectory) };
     }
-    floorChoice(planCache.plan);
     const { plan, segments, floor, floors } = showPlan(placed);
     if (!kind) return;
     // A storey's files say which (…_storey2.svg).
@@ -3075,6 +3119,7 @@ function showPlan(placed) {
   return chosen;
 }
 $('plan-floor').onchange = () => {
+  applyHeightPreview();
   if (!planCache || !drawnSegments) return;
   const geo = georef();
   showPlan(geo && geo.valid ? geo : null);
@@ -3731,6 +3776,8 @@ function showTab(name) {
   if (name !== 'measure' && measureMode) setMeasureMode(false);
   if (name !== 'draw' && sectionPick) setSectionPick(false);
   if (name !== 'save' && gcpPick >= 0) { gcpPick = -1; renderGcp(); }
+  if (name === 'draw') { storeyChoice(); findStoreys(); }
+  applyHeightPreview();
 }
 for (const b of document.querySelectorAll('#studio-tabs button')) b.onclick = () => showTab(b.dataset.tab);
 

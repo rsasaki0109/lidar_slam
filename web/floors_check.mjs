@@ -10,10 +10,10 @@ import { wallsIfc } from '../docs/demo/ifc.js';
 
 let seed = 11;
 const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
-function scene({ storeys = 2, street = true } = {}) {
+function scene({ storeys = 2, street = true, H = 2.8 } = {}) {
   const pts = [];
   const add = (x, y, z) => pts.push(x + 0.01 * (random() - 0.5), y + 0.01 * (random() - 0.5), z + 0.01 * (random() - 0.5));
-  const H = 2.8, SLAB = 0.3, W = 20, D = 12;
+  const SLAB = 0.3, W = 20, D = 12;
   const top = storeys * (H + SLAB) - SLAB;
   // Floors and ceilings of each storey.
   for (let s = 0; s < storeys; s++) {
@@ -64,6 +64,8 @@ for (const [k, plan] of plans.entries()) {
   assert.ok(plan.dxf.includes('LINE'), 'DXF');
 }
 assert.equal(plans[0].top, plans[1].z);
+const viewBox = (svg) => svg.match(/viewBox="([^"]+)"/)[1];
+assert.equal(viewBox(plans[0].svg), viewBox(plans[1].svg), 'the storeys at one scale');
 assert.equal(plans[1].top, Infinity);
 
 // All storeys in one: the SVGs side by side, a DXF layer per storey at its height.
@@ -89,6 +91,12 @@ assert.equal(contained.length, 2, 'walls in each storey');
 const wallCount = (l) => l.match(/\(([^()]*)\),#\d+\);$/)[1].split(',').length;
 assert.deepEqual(contained.map(wallCount), plans.map((p) => p.segments.length));
 assert.equal(wallsIfc(all).split('\n').filter((l) => l.includes('IFCBUILDINGSTOREY(')).length, 1, 'one storey without storeys');
+
+// A low ground floor (2.2 m to its ceiling, a basement): its walls are still found (wall bands
+// under its ceiling, not the street's 1.5 m to 3.5 m).
+const low = floorPlans(scene({ H: 2.2 }));
+assert.equal(low.length, 2, 'two floors with a low ground floor');
+assert.ok(Math.abs(low[0].segments.length - plans[0].segments.length) <= 1 && has(low[0].segments, across), `the low storey's walls (${low[0].segments.length})`);
 
 // One storey, and the street alone: no storeys to choose.
 assert.equal(floorPlans(scene({ storeys: 1 })).length, 0, 'one storey');

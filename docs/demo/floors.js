@@ -29,7 +29,8 @@ export const FLOOR_DEFAULTS = {
 
 const key = (i, j) => i * 1048576 + j;
 
-// points: xyz (z up). [{z, area (m²), level (share)}] from the lowest; fewer than two: one storey.
+// points: xyz (z up). [{z, area (m²), level (share), ceiling (its most common height, m)}] from the
+// lowest; fewer than two: one storey.
 export function findFloors(points, options = {}) {
   const o = { ...FLOOR_DEFAULTS, ...options };
   const count = Math.floor(points.length / 3);
@@ -98,24 +99,36 @@ export function findFloors(points, options = {}) {
         ceilings.set(ceiling, (ceilings.get(ceiling) || 0) + 1);
       }
     }
-    let best = 0;
-    for (const b of ceilings.keys()) best = Math.max(best, (ceilings.get(b - 1) || 0) + ceilings.get(b) + (ceilings.get(b + 1) || 0));
+    let best = 0, ceiling = 0;
+    for (const b of ceilings.keys()) {
+      const n = (ceilings.get(b - 1) || 0) + ceilings.get(b) + (ceilings.get(b + 1) || 0);
+      if (n > best || (n === best && b < ceiling)) { best = n; ceiling = b; }
+    }
     if (!on || best / on < o.level) continue;
-    floors.push({ b: c.b, area: c.area, level: best / on, z: zMin + ((weight ? sum / weight : c.b) + 0.5) * o.bin });
+    floors.push({ b: c.b, area: c.area, level: best / on, z: zMin + ((weight ? sum / weight : c.b) + 0.5) * o.bin,
+      ceiling: zMin + (ceiling + 0.5) * o.bin });
   }
   const largest = Math.max(0, ...floors.map((f) => f.area));
   return floors.filter((f) => f.area >= o.minShare * largest).sort((a, b) => a.z - b.z)
-    .map(({ z, area, level }) => ({ z, area, level }));
+    .map(({ z, area, level, ceiling }) => ({ z, area, level, ceiling }));
 }
 
 // A wall plan per storey of a building of two storeys or more: [{z (floor), top (the next floor,
 // or Infinity), segments, svg, dxf}], else []. options.title names the files.
+// The wall bands of a storey `height` high (floor to ceiling): two bands from 1.2 m up to 0.3 m under
+// the ceiling, the street's in a hall.
+export function wallBands(height) {
+  if (!(height > 0) || height >= 3.8) return {};
+  const bandHeight = Math.max(0.25, (height - 0.3 - 1.2) / 2);
+  return { bands: [1.2, 1.2 + bandHeight], bandHeight };
+}
+
 export function floorPlans(points, options = {}) {
   const o = { ...FLOOR_DEFAULTS, ...options };
   const floors = findFloors(points, o);
   if (floors.length < 2) return [];
   const count = Math.floor(points.length / 3);
-  return floors.map((f, k) => {
+  const plans = floors.map((f, k) => {
     const lo = f.z - o.below, hi = k + 1 < floors.length ? floors[k + 1].z - o.below : Infinity;
     let n = 0;
     for (let p = 0; p < count; p++) if (points[3 * p + 2] >= lo && points[3 * p + 2] < hi) n++;
@@ -124,14 +137,24 @@ export function floorPlans(points, options = {}) {
       const z = points[3 * p + 2];
       if (z >= lo && z < hi) { slice[m++] = points[3 * p]; slice[m++] = points[3 * p + 1]; slice[m++] = z; }
     }
-    const plan = sitePlan(slice, options.sitePlan || {});
+    // The walls are looked for between the furniture and the ceiling: in a low storey (a basement
+    // 2.2 m high) the street's bands (1.5 m to 3.5 m above the ground) would be in its ceiling.
+    const plan = sitePlan(slice, { ...wallBands(f.ceiling - f.z), ...(options.sitePlan || {}) });
     // Each wall stands on this floor (moved by `offset`, the points' local origin).
     const [ox, oy] = options.offset || [0, 0];
     const segments = plan.segments.map((s) => ({ ...s, x0: s.x0 + ox, x1: s.x1 + ox, y0: s.y0 + oy, y1: s.y1 + oy, z: f.z, storey: k }));
     const title = `${options.title || 'wall plan'}: storey ${k + 1} (floor at ${f.z.toFixed(2)} m)`;
-    return { z: f.z, top: k + 1 < floors.length ? floors[k + 1].z : Infinity, segments,
-      svg: planSvg(segments, { title, trajectory: options.trajectory || null }), dxf: planDxf(segments) };
+    return { z: f.z, top: k + 1 < floors.length ? floors[k + 1].z : Infinity, segments, title };
   });
+  // Every storey drawn over the walls of all of them: one scale, one place on the page.
+  const extent = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const s of plans.flatMap((p) => p.segments)) {
+    extent.minX = Math.min(extent.minX, s.x0, s.x1); extent.maxX = Math.max(extent.maxX, s.x0, s.x1);
+    extent.minY = Math.min(extent.minY, s.y0, s.y1); extent.maxY = Math.max(extent.maxY, s.y0, s.y1);
+  }
+  return plans.map(({ title, ...p }) => ({ ...p,
+    svg: planSvg(p.segments, { title, trajectory: options.trajectory || null, extent: Number.isFinite(extent.minX) ? extent : null }),
+    dxf: planDxf(p.segments) }));
 }
 
 // All the storeys in one: an SVG of their plans side by side (the lowest first), and a DXF with a
