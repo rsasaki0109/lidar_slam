@@ -445,7 +445,7 @@ def test_height_profile_writes_lowered_submap_poses(tmp_path: Path, monkeypatch)
     live.replay(log, ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'base', store=store_path)
     fits = []
 
-    def lowering(reference, update):
+    def lowering(reference, update, ground=None):
         fits.append(len(update))
         return {'knots': 1, 'compared_submaps': len(update), 'max_abs_offset_m': .2,
                 'p95_abs_dz_before_m': .2, 'p95_abs_dz_after_m': 0.,
@@ -667,3 +667,33 @@ def test_an_export_built_from_an_old_list_is_dropped(tmp_path: Path, monkeypatch
     assert not list((tmp_path / 'store').glob('export.tmp.*'))
     Store.open(tmp_path / 'store').export()
     assert (final / 'sessions.txt').read_text() == '2'
+
+
+def test_ground_differences_compare_where_the_paths_do_not_overlap() -> None:
+    from lidarslam.height_check import (MIN_COMPARED, SHORT_OVERLAP, fit_correction,
+                                        ground_differences)
+    rng = np.random.default_rng(0)
+    # Stored ground: a flat street, z = 0, 0-100 m along x, driven along y = 0.
+    stored = np.c_[rng.uniform(0, 100, 200000), rng.uniform(-10, 10, 200000), np.zeros(200000)]
+    # The update drives along y = 8 (no path within 1.5 m of the stored one), 0.5 m too high.
+    poses = np.repeat(np.eye(4)[None], SHORT_OVERLAP + 10, axis=0)
+    poses[:, 0, 3] = np.linspace(2, 98, len(poses))
+    poses[:, 1, 3], poses[:, 2, 3] = 8.0, 0.5 + 1.8
+    owner = np.repeat(np.arange(len(poses)), 400)
+    update = poses[owner, :3, 3] + np.c_[rng.uniform(-3, 3, (len(owner), 2)),
+                                         -np.full(len(owner), 1.8)]
+    ground = ground_differences(stored, update, owner, poses)
+    assert len(ground) == len(poses)
+    d, index = ground.differences(poses)
+    assert np.allclose(d, 0.5, atol=1e-6) and list(index) == list(range(len(poses)))
+    # The point moves with its submap: lowered by 0.5 m, it is level.
+    lowered, _ = ground.differences(poses, lowering=np.full(len(poses), .5))
+    assert np.allclose(lowered, 0, atol=1e-6)
+    path = np.c_[np.linspace(0, 100, 50), np.zeros(50), np.full(50, 1.8)]
+    assert fit_correction(path, poses[:, :3, 3]) is None  # the paths alone compare nothing
+    fit = fit_correction(path, poses[:, :3, 3], (ground, poses))
+    assert fit['compared_submaps'] >= MIN_COMPARED
+    assert abs(fit['offset_m'] - 0.5) < 0.02 and fit['p95_abs_dz_after_m'] < 0.02
+    # Ground two levels apart (a bridge over the street) is not compared.
+    far = ground_differences(stored - [0, 0, 3.0], update, owner, poses)
+    assert len(far) == 0
