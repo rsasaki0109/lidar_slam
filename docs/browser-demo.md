@@ -272,6 +272,22 @@ logic is in `docs/demo/ifc.js`, checked by `node web/ifc_check.mjs` (and
 checked once with IfcOpenShell 0.9: no schema or rule issues, the geometry
 where it should be).
 
+**Storeys.** In a building of several storeys the plan of the whole would
+mix the walls of every floor, so the floors are found first: level surfaces
+facing up, with nothing above them for half a metre, under a level ceiling 2
+to 6 m higher, over at least 25 m² (a table top is too small, a slab's
+underside has the floor above it too close, the street and the ground under
+a tree have no level ceiling), at least 2.2 m apart. With two floors or more,
+**Storey** lets you choose all the storeys or one: one storey's plan is made
+from the points between just under its floor and just under the next, and
+its SVG / DXF are saved as `…_storey2.svg` and so on; all of them gives the
+storeys' plans side by side in one SVG, a DXF with a layer per storey
+(`WALLS_1`, `WALLS_2`, …) at its floor's height, and an IFC with an
+`IfcBuildingStorey` per floor (at its height) holding its own walls. A street
+or one storey shows no choice. The logic is in `docs/demo/floors.js`, checked
+by `node web/floors_check.mjs` on a made-up two-storey building (a different
+inner wall on each floor, a table) beside a sloping street with a tree.
+
 ## Sections
 
 **Sections** (in **Drawings**) cut the map and save the cut as SVG or DXF:

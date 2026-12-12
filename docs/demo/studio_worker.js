@@ -1,6 +1,8 @@
 // The finishing tools' heavy work off the page's thread (the map can hold millions of points).
 //   in:  {tool: 'plan', points: Float32Array (transferred), trajectory: Float64Array [x, y, ...] | null, title}
-//   out: {segments, mainDirection, svg, dxf}                         the wall plan (site_plan.js)
+//   out: {segments, mainDirection, svg, dxf, floors: [{z, top, segments, svg, dxf}], storeys: {svg, dxf}}
+//        (floors and storeys: a building of several storeys, else [] and null)
+//                                                                    the wall plan (site_plan.js, floors.js)
 //   in:  {tool: 'stray', points, trajectory: Float64Array [x, y, z, ...] | null, level}
 //   out: {flags: Uint8Array}                                         stray points (noise_filter.js)
 //   in:  {tool: 'map', points, revision}                              keep the map for the sections
@@ -24,6 +26,7 @@
 //   in:  {tool: 'merge', points (this map as saved, map frame; transferred), transform, threshold}
 //   out: {points (merged, map frame), fromSecond}                     the two maps as one (map_diff.js)
 //   or {error} for any.
+import { floorPlans, storeysFiles } from './floors.js';
 import { SITE_PLAN_DEFAULTS, groundModel, sitePlan, planSvg, planDxf, topView } from './site_plan.js';
 import { STRAY_LEVELS, strayPointsAlongPath } from './noise_filter.js';
 import { horizontalSlice, sectionDxf, sectionSvg, thinCells, verticalSection } from './sections.js';
@@ -178,6 +181,12 @@ function poles(data) {
   return { items, csv: polesCsv(items, { T: data.placed, frame: data.placed ? 'saved (georeferenced)' : 'map', title: data.title || '' }) };
 }
 
+// A building of several storeys: a plan of each, and all of them in one SVG / DXF.
+function storeys(points, ox, oy, data) {
+  const floors = floorPlans(points, { offset: [ox, oy], trajectory: data.trajectory, title: data.title || '' });
+  return { floors, storeys: floors.length ? storeysFiles(floors) : null };
+}
+
 async function wallPlan(data) {
   // Made about a local origin, the walls and the picture moved back.
   const { points, ox, oy } = aboutLocalOrigin(data.points);
@@ -197,6 +206,7 @@ async function wallPlan(data) {
     mainDirection: plan.mainDirection,
     svg: planSvg(plan.segments, { trajectory: data.trajectory, title: data.title || '', background }),
     dxf: planDxf(plan.segments),
+    ...storeys(points, ox, oy, data),
   };
 }
 

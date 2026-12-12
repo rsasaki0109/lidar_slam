@@ -1,0 +1,155 @@
+// The floors of a building of several storeys, and a wall plan of each (site_plan.js on the points
+// of that storey). Pure JavaScript: web/floors_check.mjs runs it in Node.
+//
+// A floor is a level surface facing up (in a `cell` column, the points at a height with nothing in
+// the `free` above it and almost nothing up to `clear`) under a ceiling (a surface facing down 2 m
+// to 6 m above), over at least `minArea` (and `minShare` of the largest floor), whose ceiling is
+// level (`level` of its columns see it within a bin of the same height). So open ground, a street
+// beside the building or the ground under a tree (its crown is not level) is not a floor, nor is a
+// table top (too small), a slab's underside (the floor above it is too close) or a stair landing
+// (too close to a floor: storeys at least `minStorey` apart). A storey holds the points from just
+// under its floor (`below`) to just under the next floor's.
+
+import { sitePlan, planSvg, planDxf } from './site_plan.js';
+
+export const FLOOR_DEFAULTS = {
+  cell: 0.5,        // m, columns
+  bin: 0.1,         // m, heights
+  free: 0.5,        // m, nothing above a surface facing up...
+  clear: 1.0,       // m, and up to here...
+  clutter: 2,       // ...only this many bins (a table, a person)
+  minArea: 25,      // m²
+  minShare: 0.1,    // of the largest floor
+  minStorey: 2.2,   // m between floors
+  ceilingFrom: 2.0, // m above a floor, a ceiling...
+  ceilingTo: 6.0,   // ...up to here
+  level: 0.5,       // share of a floor's columns that see its ceiling at one height
+  below: 0.3,       // m, a storey starts this far under its floor
+};
+
+const key = (i, j) => i * 1048576 + j;
+
+// points: xyz (z up). [{z, area (m²), level (share)}] from the lowest; fewer than two: one storey.
+export function findFloors(points, options = {}) {
+  const o = { ...FLOOR_DEFAULTS, ...options };
+  const count = Math.floor(points.length / 3);
+  // Each column's occupied height bins.
+  const columns = new Map();
+  let zMin = Infinity;
+  for (let p = 0; p < count; p++) {
+    const z = points[3 * p + 2];
+    if (Number.isFinite(z) && z < zMin) zMin = z;
+  }
+  if (!Number.isFinite(zMin)) return [];
+  for (let p = 0; p < count; p++) {
+    const x = points[3 * p], y = points[3 * p + 1], z = points[3 * p + 2];
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+    const k = key(Math.floor(x / o.cell), Math.floor(y / o.cell));
+    let bins = columns.get(k);
+    if (!bins) { bins = new Set(); columns.set(k, bins); }
+    bins.add(Math.floor((z - zMin) / o.bin));
+  }
+  const clearBins = Math.round(o.clear / o.bin), freeBins = Math.round(o.free / o.bin);
+  const from = Math.round(o.ceilingFrom / o.bin), to = Math.round(o.ceilingTo / o.bin);
+  const area = o.cell * o.cell;
+  // Per column, its floors: surfaces facing up, with the ceiling over each (the lowest surface
+  // facing down from..to bins above). The area of floors per height bin.
+  const floorsOf = new Map();
+  const histogram = new Map();
+  for (const [k, set] of columns) {
+    const bins = [...set].sort((a, b) => a - b);
+    const downs = bins.filter((b, n) => {
+      let below = 0;
+      for (let m = n - 1; m >= 0 && bins[m] >= b - clearBins; m--) below++;
+      return below <= o.clutter && !set.has(b - 1);
+    });
+    const found = [];
+    for (let n = 0; n < bins.length; n++) {
+      const b = bins[n];
+      let near = 0, above = 0;
+      for (let m = n + 1; m < bins.length && bins[m] <= b + clearBins; m++) (bins[m] <= b + freeBins ? near++ : above++);
+      if (near || above > o.clutter) continue;
+      const ceiling = downs.find((d) => d >= b + from && d <= b + to);
+      if (ceiling === undefined) continue;
+      found.push([b, ceiling]);
+      histogram.set(b, (histogram.get(b) || 0) + area);
+    }
+    if (found.length) floorsOf.set(k, found);
+  }
+  // Peaks of the floor area (summed over three bins), the largest first, at least minStorey apart.
+  const smooth = (b) => (histogram.get(b - 1) || 0) + (histogram.get(b) || 0) + (histogram.get(b + 1) || 0);
+  const candidates = [...histogram.keys()].map((b) => ({ b, area: smooth(b) }))
+    .filter((c) => c.area >= smooth(c.b - 1) && c.area >= smooth(c.b + 1) && c.area >= o.minArea)
+    .sort((a, b) => b.area - a.area);
+  const apart = Math.round(o.minStorey / o.bin);
+  const floors = [];
+  for (const c of candidates) {
+    if (floors.some((f) => Math.abs(f.b - c.b) < apart)) continue;
+    // Its columns, its height (weighted), and whether its ceiling is level.
+    const ceilings = new Map();
+    let on = 0, sum = 0, weight = 0;
+    for (const found of floorsOf.values()) {
+      const at = found.filter(([b]) => Math.abs(b - c.b) <= 1);
+      if (!at.length) continue;
+      on++;
+      for (const [b, ceiling] of at) {
+        sum += b * (histogram.get(b) || 0);
+        weight += histogram.get(b) || 0;
+        ceilings.set(ceiling, (ceilings.get(ceiling) || 0) + 1);
+      }
+    }
+    let best = 0;
+    for (const b of ceilings.keys()) best = Math.max(best, (ceilings.get(b - 1) || 0) + ceilings.get(b) + (ceilings.get(b + 1) || 0));
+    if (!on || best / on < o.level) continue;
+    floors.push({ b: c.b, area: c.area, level: best / on, z: zMin + ((weight ? sum / weight : c.b) + 0.5) * o.bin });
+  }
+  const largest = Math.max(0, ...floors.map((f) => f.area));
+  return floors.filter((f) => f.area >= o.minShare * largest).sort((a, b) => a.z - b.z)
+    .map(({ z, area, level }) => ({ z, area, level }));
+}
+
+// A wall plan per storey of a building of two storeys or more: [{z (floor), top (the next floor,
+// or Infinity), segments, svg, dxf}], else []. options.title names the files.
+export function floorPlans(points, options = {}) {
+  const o = { ...FLOOR_DEFAULTS, ...options };
+  const floors = findFloors(points, o);
+  if (floors.length < 2) return [];
+  const count = Math.floor(points.length / 3);
+  return floors.map((f, k) => {
+    const lo = f.z - o.below, hi = k + 1 < floors.length ? floors[k + 1].z - o.below : Infinity;
+    let n = 0;
+    for (let p = 0; p < count; p++) if (points[3 * p + 2] >= lo && points[3 * p + 2] < hi) n++;
+    const slice = new Float32Array(n * 3);
+    for (let p = 0, m = 0; p < count; p++) {
+      const z = points[3 * p + 2];
+      if (z >= lo && z < hi) { slice[m++] = points[3 * p]; slice[m++] = points[3 * p + 1]; slice[m++] = z; }
+    }
+    const plan = sitePlan(slice, options.sitePlan || {});
+    // Each wall stands on this floor (moved by `offset`, the points' local origin).
+    const [ox, oy] = options.offset || [0, 0];
+    const segments = plan.segments.map((s) => ({ ...s, x0: s.x0 + ox, x1: s.x1 + ox, y0: s.y0 + oy, y1: s.y1 + oy, z: f.z, storey: k }));
+    const title = `${options.title || 'wall plan'}: storey ${k + 1} (floor at ${f.z.toFixed(2)} m)`;
+    return { z: f.z, top: k + 1 < floors.length ? floors[k + 1].z : Infinity, segments,
+      svg: planSvg(segments, { title, trajectory: options.trajectory || null }), dxf: planDxf(segments) };
+  });
+}
+
+// All the storeys in one: an SVG of their plans side by side (the lowest first), and a DXF with a
+// layer per storey (WALLS_1, ...), each wall at its floor's height.
+export function storeysFiles(plans) {
+  const sizes = plans.map((p) => {
+    const m = p.svg.match(/width="(\d+)" height="(\d+)"/);
+    return m ? [Number(m[1]), Number(m[2])] : [800, 600];
+  });
+  const gap = 20, width = sizes.reduce((sum, [w]) => sum + w + gap, -gap), height = Math.max(...sizes.map(([, h]) => h));
+  let x = 0;
+  const parts = plans.map((p, k) => {
+    const inner = p.svg.replace(/^<svg /, `<svg x="${x}" y="0" `);
+    x += sizes[k][0] + gap;
+    return inner;
+  });
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
+    `<rect width="${width}" height="${height}" fill="#fff"/>${parts.join('')}</svg>`;
+  const dxf = planDxf(plans.flatMap((p) => p.segments), { layer: (s) => `WALLS_${s.storey + 1}`, stacked: true });
+  return { svg, dxf };
+}

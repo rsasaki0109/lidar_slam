@@ -66,6 +66,7 @@ jobs:
           node web/dynamic_points_check.mjs
           node web/site_plan_check.mjs
           node web/ifc_check.mjs
+          node web/floors_check.mjs
           node web/noise_filter_check.mjs
           node web/sections_check.mjs
           node web/terrain_check.mjs
