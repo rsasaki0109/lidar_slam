@@ -218,6 +218,18 @@ objects deleted are taken into account. The logic is in
 `node web/site_plan_check.mjs` on a synthetic building with a tree, a car and
 a pole beside it.
 
+**IFC (BIM)** saves the same walls as an IFC4 model for BIM tools (Revit,
+ArchiCAD, BlenderBIM, IFC viewers): a project in metres with a site, a
+building and one storey holding an `IfcWall` per wall. Each wall is a
+rectangle of its length and the **wall thickness** (0.2 m by default: a scan
+sees a wall's faces, not its core) along its line, extruded up its measured
+height from the ground at its foot, with its axis line. The walls are in the
+saved frame; with a GNSS origin the site carries its latitude, longitude and
+height. Ids come from the walls, so the same plan gives the same file. The
+logic is in `docs/demo/ifc.js`, checked by `node web/ifc_check.mjs` (and
+checked once with IfcOpenShell 0.9: no schema or rule issues, the geometry
+where it should be).
+
 ## Sections
 
 **Sections** (in **Drawings**) cut the map and save the cut as SVG or DXF:
