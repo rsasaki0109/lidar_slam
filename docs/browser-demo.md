@@ -76,6 +76,34 @@ VLS-128, told apart by the packets, decoded as `velodyne_pointcloud` does).
    another site (openstreetmap.org), and the bag itself never leaves the
    device.
 
+**Ground control points (GCP)**, in **Save**, place the map in a survey's
+coordinates (a national grid such as the Japanese plane rectangular system or
+UTM, or a site grid). **Open the points (CSV)** reads one mark per line, `name,
+X, Y, Z` (or `X, Y, Z`; commas, semicolons, tabs or spaces; a header line is
+skipped). **X is north, Y is east** reads X as the northing, as in the Japanese
+plane rectangular system; it is on by default in Japanese. Pick each mark on the
+map in turn (the next unpicked one follows; **Pick again** corrects one). With
+two or more control points the map is fitted to them by least squares: a turn
+about the vertical, a move and a height shift (the map is level, from the IMU,
+so it is not tilted and not scaled). The note gives the RMSE across and in
+height, the turn and how much the surveyed distances differ from the map's (in
+ppm, not applied). Each point shows its residual, and one well off the others
+stands out. **Make check** leaves a point out of the fit: its error is an
+independent measure of the accuracy. If X and Y the other way round fit far
+better, the note says so. **Residuals (CSV)** saves the table: surveyed and
+fitted coordinates, the differences, the RMSE, the transform.
+
+While **Save in the points' coordinates** is on, every file is saved in that
+frame instead of GNSS's: the map, the trajectory, the drawings, volumes and
+comparisons. Large coordinates keep their millimetres: PCD and PLY switch to
+64-bit floats from 10 km on, and LAS stores them exactly with its offsets. The
+Autoware map stays in 32-bit floats as Autoware reads it, and a map opened in
+the page is held in 32-bit floats, so open a map saved in large coordinates for
+viewing, not for further measuring. The logic is in `docs/demo/gcp.js`,
+checked by `node web/gcp_check.mjs` (a map turned and moved hundreds of
+kilometres, brought back from five marks to the millimetre; picking noise; a
+wrong pick; the files' precision).
+
 The **Clean up** tab deletes points before saving: press **Delete points in a box**,
 then drag a box on the map. Every point whose place on the screen falls in the
 box is deleted, however far back it lies, so orbit first to see what should go

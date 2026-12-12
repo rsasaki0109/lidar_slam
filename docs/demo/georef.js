@@ -121,17 +121,29 @@ export function alignToGnss(fixes, times, xyz, count, options = {}) {
   return { ...fit, origin, pairs: odomXy.length, reason };
 }
 
-// Points [x, y, z, ...] moved by an alignment (a copy; z unchanged).
+// Points [x, y, z, ...] moved by an alignment {yaw, tx, ty, tz (optional, 0)}: a Float64Array copy,
+// so that large saved coordinates (a projected frame from ground control points) keep their
+// millimetres.
 export function transformPoints(points, align) {
-  const out = new Float32Array(points.length);
-  const c = Math.cos(align.yaw), s = Math.sin(align.yaw);
+  const out = new Float64Array(points.length);
+  const c = Math.cos(align.yaw), s = Math.sin(align.yaw), tz = align.tz || 0;
   for (let i = 0; i < points.length; i += 3) {
     const x = points[i], y = points[i + 1];
     out[i] = c * x - s * y + align.tx;
     out[i + 1] = s * x + c * y + align.ty;
-    out[i + 2] = points[i + 2];
+    out[i + 2] = points[i + 2] + tz;
   }
   return out;
+}
+
+// One point [x, y, z] moved by an alignment, and moved back.
+export function placePoint(align, x, y, z = 0) {
+  const c = Math.cos(align.yaw), s = Math.sin(align.yaw);
+  return [c * x - s * y + align.tx, s * x + c * y + align.ty, z + (align.tz || 0)];
+}
+export function unplacePoint(align, x, y, z = 0) {
+  const c = Math.cos(align.yaw), s = Math.sin(align.yaw), dx = x - align.tx, dy = y - align.ty;
+  return [c * dx + s * dy, -s * dx + c * dy, z - (align.tz || 0)];
 }
 
 // map_saver.hpp projectorInfoYaml: LocalCartesian about the GNSS origin, or Local without one.

@@ -6,6 +6,8 @@
 // column (`coverCell` squares seen from above) and the four next to it, so a street driven once is
 // not all "removed". Pure JavaScript: web/map_diff_check.mjs runs it in Node.
 
+import { DOUBLE_FROM } from './map_export.js';
+
 export const DIFF_DEFAULTS = {
   threshold: 0.2,   // m, farther than this from the other map is a change
   coverCell: 1,     // m, squares (seen from above) where a map has points count as seen by it
@@ -94,7 +96,7 @@ export function compose(A, B) {  // A after B
   return { R, t: apply(A, ...B.t) };
 }
 export function transformCloud(T, points) {
-  const out = new Float32Array(points.length);
+  const out = new Float64Array(points.length);  // 64-bit: a saved frame's coordinates may be large
   for (let p = 0; p < points.length; p += 3) out.set(apply(T, points[p], points[p + 1], points[p + 2]), p);
   return out;
 }
@@ -363,16 +365,23 @@ export function diffPly(first, second, removed, added) {
   const rows = [];
   for (let p = 0; p < removed.length; p++) rows.push([3 * p, first, removed[p] === 1 ? [220, 38, 38] : removed[p] === 2 ? [90, 90, 90] : [170, 170, 170]]);
   for (let p = 0; p < added.length; p++) if (added[p] === 1) rows.push([3 * p, second, [22, 163, 74]]);
-  const header = `ply\nformat binary_little_endian 1.0\ncomment lidarslam map comparison: grey kept, red removed, green added, dark grey seen once\nelement vertex ${rows.length}\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n`;
+  // Coordinates from DOUBLE_FROM metres on (a projected frame) in 64-bit floats, as map_export.js.
+  let wide = false;
+  for (const [k, cloud] of rows) if (Math.max(Math.abs(cloud[k]), Math.abs(cloud[k + 1]), Math.abs(cloud[k + 2])) >= DOUBLE_FROM) { wide = true; break; }
+  const type = wide ? 'double' : 'float', size = wide ? 8 : 4, stride = 3 * size + 3;
+  const header = `ply\nformat binary_little_endian 1.0\ncomment lidarslam map comparison: grey kept, red removed, green added, dark grey seen once\nelement vertex ${rows.length}\nproperty ${type} x\nproperty ${type} y\nproperty ${type} z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n`;
   const head = new TextEncoder().encode(header);
-  const out = new Uint8Array(head.length + rows.length * 15);
+  const out = new Uint8Array(head.length + rows.length * stride);
   out.set(head);
   const view = new DataView(out.buffer);
   let at = head.length;
   for (const [k, cloud, rgb] of rows) {
-    view.setFloat32(at, cloud[k], true); view.setFloat32(at + 4, cloud[k + 1], true); view.setFloat32(at + 8, cloud[k + 2], true);
-    out[at + 12] = rgb[0]; out[at + 13] = rgb[1]; out[at + 14] = rgb[2];
-    at += 15;
+    for (let a = 0; a < 3; a++) {
+      if (wide) view.setFloat64(at + 8 * a, cloud[k + a], true);
+      else view.setFloat32(at + 4 * a, cloud[k + a], true);
+    }
+    out[at + 3 * size] = rgb[0]; out[at + 3 * size + 1] = rgb[1]; out[at + 3 * size + 2] = rgb[2];
+    at += stride;
   }
   return out;
 }

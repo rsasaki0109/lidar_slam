@@ -33,6 +33,7 @@ holds what it is built from:
 | `report_pdf_check.mjs` | the report as PDF (`docs/demo/report_pdf.js`): layout in both languages (word / character wrapping, no line starting with 、。）, pages numbered, inside the margins), the OpenStreetMap link annotation, a valid PDF xref |
 | `report_check.mjs` | the shareable result report (`docs/demo/report.js`): all sections in both languages, bag text escaped, data-URL images only, no scripts |
 | `sensor_presets_check.js` | the sensor presets equal their `lidarslam/param/rko_lio_*.yaml` files; the sensor guess |
+| `gcp_check.mjs` | ground control points (`docs/demo/gcp.js`): CSV reading (X north or east), the fit (a turn, a move and a height shift) of a map moved hundreds of kilometres back to the millimetre, picking noise and a wrong pick in the residuals, the residual report; PCD / PLY in 64-bit floats and LAS keeping the millimetres in large coordinates |
 | `i18n_check.mjs` | every label and doctor finding of the page has English and Japanese text (`docs/demo/i18n.js`) |
 
 The page's own scripts under `docs/demo/`: `slam_worker.js` (the odometry module, feeding the
