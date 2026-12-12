@@ -83,6 +83,17 @@ backend_core::LoopSearchConfig makeLoopSearchConfig(const GraphSlamConfig & conf
     config.three_d_bbs_translation_search_margin_m_;
   result.three_d_bbs_roll_pitch_search_deg = config.three_d_bbs_roll_pitch_search_deg_;
   result.three_d_bbs_yaw_search_deg = config.three_d_bbs_yaw_search_deg_;
+  backend_core::RelocalizationConfig & reloc = result.relocalization;
+  reloc.enable = config.relocalization_enable_;
+  reloc.target_radius_m = config.relocalization_target_radius_m_;
+  reloc.max_target_submaps = config.relocalization_max_target_submaps_;
+  reloc.search_margin_m = config.relocalization_search_margin_m_;
+  reloc.source_submap_num = config.relocalization_source_submap_num_;
+  reloc.score_threshold_percentage = config.relocalization_score_threshold_percentage_;
+  reloc.min_overlap_ratio = config.relocalization_min_overlap_ratio_;
+  reloc.max_refinement_shift_m = config.relocalization_max_refinement_shift_m_;
+  reloc.timeout_msec = config.relocalization_timeout_msec_;
+  reloc.max_attempts = config.relocalization_max_attempts_;
 
   candidate_aggregator::Config & aggregator = result.aggregator;
   aggregator.debug = config.debug_flag_;

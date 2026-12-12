@@ -231,6 +231,30 @@ struct GraphSlamConfig
   double three_d_bbs_roll_pitch_search_deg_ {10.0};
   double three_d_bbs_yaw_search_deg_ {180.0};
 
+  // Relocalization after an odometry failure (needs odometry_health_gate_enable): the first
+  // relocalization_max_attempts submaps after a break are searched for in the map before it with
+  // 3D-BBS (whole heading range) and refined with the loop registration, until one is found; it
+  // becomes a loop edge that moves the weakly linked segment into place.
+  bool relocalization_enable_ {false};
+  // Relocalization: earlier submaps whose stored position is within this [m] form the target.
+  double relocalization_target_radius_m_ {40.0};
+  // Relocalization: at most this many of them (the nearest).
+  int relocalization_max_target_submaps_ {60};
+  // Relocalization: 3D-BBS translation window around the stored position, per axis [m].
+  double relocalization_search_margin_m_ {15.0};
+  // Relocalization: the source is the query submap and up to this many before it (after the break).
+  int relocalization_source_submap_num_ {3};
+  // Relocalization: 3D-BBS acceptance (fraction of source points in occupied target voxels).
+  double relocalization_score_threshold_percentage_ {0.5};
+  // Relocalization: the source is the query submap and up to this many before it, after the break.
+  double relocalization_min_overlap_ratio_ {0.5};
+  // Relocalization: most the refinement may move the 3D-BBS pose [m].
+  double relocalization_max_refinement_shift_m_ {3.0};
+  // Relocalization: 3D-BBS timeout [ms]; 0 = none (offline runs then repeat exactly).
+  int relocalization_timeout_msec_ {0};
+  // Relocalization: submaps after a break tried before giving up.
+  int relocalization_max_attempts_ {10};
+
   // Map filtering, storage and export.
   // When the map is saved, drops voxels that too few submaps saw within a short index window
   // (transient objects). Not applied to the published map.

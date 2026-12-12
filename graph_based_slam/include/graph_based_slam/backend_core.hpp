@@ -46,6 +46,7 @@
 #include <cstdlib>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -113,6 +114,9 @@ struct SubmapMeta
   // cache.  Shells must change it whenever the submap cloud content changes;
   // zero intentionally selects the historical uncached path.
   std::uint64_t content_revision{0};
+  // The odometry failed just before this submap (SubmapNode::odometry_break_before); the live
+  // shell's relocalization searches from here.
+  bool odometry_break_before{false};
 };
 
 struct LoopEdgeProposal
@@ -133,6 +137,35 @@ struct LoopSearchOutput
 {
   LoopEdgeProposal proposal;
   std::vector<candidate_aggregator::LogLine> logs;
+};
+
+// Relocalization after an odometry failure (BackendCore::relocalizeSubmap):
+// the submaps after a break are searched for globally in the map built
+// before it with 3D-BBS (branch-and-bound over the whole rotation and a
+// translation window), then refined with the loop registration.
+struct RelocalizationConfig
+{
+  bool enable{false};
+  // Submaps before the break whose stored position lies within this of the
+  // query's are the target (the nearest max_target_submaps of them).
+  double target_radius_m{40.0};
+  int max_target_submaps{60};
+  // 3D-BBS translation window around the query's stored position, per axis.
+  double search_margin_m{15.0};
+  // Source: the query submap and up to this many before it, after the break.
+  int source_submap_num{3};
+  // 3D-BBS acceptance (fraction of source points in occupied target voxels).
+  double score_threshold_percentage{0.5};
+  // After refinement, at least this fraction of the source must have a target
+  // point within the loop gates' overlap_max_distance_m.
+  double min_overlap_ratio{0.5};
+  // And the refinement may not move the 3D-BBS pose by more than this [m] (3D-BBS works on
+  // three_d_bbs_min_level_res voxels, and its heading steps move far points by more).
+  double max_refinement_shift_m{3.0};
+  // 0 = no timeout, so offline runs repeat exactly.
+  int timeout_msec{0};
+  // The shell tries this many submaps after a break before it gives up.
+  int max_attempts{10};
 };
 
 struct LoopSearchConfig
@@ -165,6 +198,7 @@ struct LoopSearchConfig
   double three_d_bbs_yaw_search_deg{180.0};
   candidate_aggregator::Config aggregator;
   loop_verifier::GateConfig gates;
+  RelocalizationConfig relocalization;
 };
 
 // Registration output is already expressed in the target/world frame.
@@ -1064,6 +1098,205 @@ public:
     transformation_line << best_candidate.final_transformation;
     output.logs.push_back({false, transformation_line.str()});
 
+    return output;
+  }
+
+  // Relocalization after an odometry failure: submaps [segment_start, latest_idx] follow a break
+  // (their stored poses may be off by metres and degrees), submaps before segment_start are the
+  // map to find latest_idx in. A found proposal links the stored-pose-nearest earlier submap to
+  // latest_idx like a loop edge, so the weakly linked segment moves into place.
+  LoopSearchOutput relocalizeSubmap(
+    const std::vector<SubmapMeta> & submaps,
+    int latest_idx,
+    int segment_start,
+    const LoopSearchConfig & search_config,
+    const LocalSubmapProvider & raw_cloud_provider,
+    lidarslam::plugins::registration::RegistrationPlugin & registration,
+    pcl::VoxelGrid<pcl::PointXYZI> & voxelgrid,
+    ThreeDBBSLoopVerifier & three_d_bbs_verifier)
+  {
+    const RelocalizationConfig & cfg = search_config.relocalization;
+    LoopSearchOutput output;
+    const int num_submaps = static_cast<int>(submaps.size());
+    if (segment_start <= 0 || latest_idx < segment_start || latest_idx >= num_submaps) {
+      return output;
+    }
+    char log_buffer[512];
+    const Eigen::Affine3d & latest_affine = submaps[latest_idx].pose;
+
+    // Source in the world frame of the stored poses (as the loop search registers).
+    CloudPtr source_world(new pcl::PointCloud<pcl::PointXYZI>);
+    const int source_begin =
+      std::max(segment_start, latest_idx - std::max(0, cfg.source_submap_num));
+    for (int idx = source_begin; idx <= latest_idx; ++idx) {
+      const CloudPtr cloud = raw_cloud_provider(idx);
+      if (!cloud || cloud->empty()) {
+        continue;
+      }
+      pcl::PointCloud<pcl::PointXYZI> transformed;
+      pcl::transformPointCloud(*cloud, transformed, submaps[idx].pose.matrix().cast<float>());
+      *source_world += transformed;
+    }
+    // Target: the nearest earlier submaps, in the world frame of the stored poses.
+    std::vector<std::pair<double, int>> nearby;
+    for (int idx = 0; idx < segment_start; ++idx) {
+      const double distance =
+        (submaps[idx].pose.translation() - latest_affine.translation()).norm();
+      if (distance <= cfg.target_radius_m) {
+        nearby.emplace_back(distance, idx);
+      }
+    }
+    std::sort(nearby.begin(), nearby.end());
+    if (static_cast<int>(nearby.size()) > std::max(1, cfg.max_target_submaps)) {
+      nearby.resize(static_cast<std::size_t>(std::max(1, cfg.max_target_submaps)));
+    }
+    CloudPtr target_world(new pcl::PointCloud<pcl::PointXYZI>);
+    for (const auto & entry : nearby) {
+      const CloudPtr cloud = raw_cloud_provider(entry.second);
+      if (!cloud || cloud->empty()) {
+        continue;
+      }
+      pcl::PointCloud<pcl::PointXYZI> transformed;
+      pcl::transformPointCloud(
+        *cloud, transformed, submaps[entry.second].pose.matrix().cast<float>());
+      *target_world += transformed;
+    }
+    if (source_world->empty() || target_world->empty()) {
+      std::snprintf(
+        log_buffer, sizeof(log_buffer),
+        "[relocalization] submap %d: no %s cloud (%zu earlier submaps within %.1f m)",
+        latest_idx, source_world->empty() ? "source" : "target", nearby.size(),
+        cfg.target_radius_m);
+      output.logs.push_back({true, std::string(log_buffer)});
+      return output;
+    }
+
+    // Global search: 3D-BBS over the full yaw range and the translation window.
+    pcl::VoxelGrid<pcl::PointXYZI> bbs_voxelgrid;
+    const float bbs_leaf = static_cast<float>(search_config.three_d_bbs_voxel_leaf_size);
+    bbs_voxelgrid.setLeafSize(bbs_leaf, bbs_leaf, bbs_leaf);
+    // 3D-BBS takes the source in its own frame and returns that frame's pose.
+    CloudPtr source_local(new pcl::PointCloud<pcl::PointXYZI>);
+    pcl::transformPointCloud(
+      *source_world, *source_local, latest_affine.inverse().matrix().cast<float>());
+    CloudPtr bbs_source(new pcl::PointCloud<pcl::PointXYZI>);
+    CloudPtr bbs_target(new pcl::PointCloud<pcl::PointXYZI>);
+    bbs_voxelgrid.setInputCloud(source_local);
+    bbs_voxelgrid.filter(*bbs_source);
+    bbs_voxelgrid.setInputCloud(target_world);
+    bbs_voxelgrid.filter(*bbs_target);
+    ThreeDBBSLoopVerifierConfig bbs_config;
+    bbs_config.min_level_res = search_config.three_d_bbs_min_level_res;
+    bbs_config.max_level = search_config.three_d_bbs_max_level;
+    bbs_config.score_threshold_percentage = cfg.score_threshold_percentage;
+    bbs_config.timeout_msec = cfg.timeout_msec;
+    bbs_config.num_threads = search_config.three_d_bbs_num_threads;
+    bbs_config.translation_search_margin_m = cfg.search_margin_m;
+    bbs_config.roll_pitch_search_deg = search_config.three_d_bbs_roll_pitch_search_deg;
+    bbs_config.yaw_search_deg = 180.0;
+    // Centre the rotation window on level ground: the stored heading is what may be wrong.
+    Eigen::Isometry3d search_center = Eigen::Isometry3d::Identity();
+    search_center.translation() = latest_affine.translation();
+    const ThreeDBBSLoopVerification bbs = three_d_bbs_verifier.localize(
+      bbs_source, bbs_target, Eigen::Isometry3d(latest_affine.matrix()), search_center,
+      bbs_config);
+    if (!bbs.available || !bbs.localized) {
+      std::snprintf(
+        log_buffer, sizeof(log_buffer),
+        "[relocalization] submap %d: 3D-BBS %s (score %.3f, %zu source / %zu target points, "
+        "%zu earlier submaps)",
+        latest_idx, bbs.available ? "found no pose" : "is not built in", bbs.score_percentage,
+        bbs_source->size(), bbs_target->size(), nearby.size());
+      output.logs.push_back({true, std::string(log_buffer)});
+      return output;
+    }
+
+    // Refinement with the loop registration from the 3D-BBS correction.
+    CloudPtr filtered_source(new pcl::PointCloud<pcl::PointXYZI>);
+    CloudPtr filtered_target(new pcl::PointCloud<pcl::PointXYZI>);
+    voxelgrid.setInputCloud(source_world);
+    voxelgrid.filter(*filtered_source);
+    voxelgrid.setInputCloud(target_world);
+    voxelgrid.filter(*filtered_target);
+    std::string target_error;
+    if (!registration.setInputTarget(filtered_target, &target_error)) {
+      output.logs.push_back(
+        {true, "[relocalization] registration target setup failed: " + target_error});
+      return output;
+    }
+    lidarslam::plugins::registration::AlignmentRequest request;
+    request.source = filtered_source;
+    request.initial_guess_enabled = true;
+    request.initial_guess = bbs.correction_guess;
+    const auto alignment = registration.align(request);
+    if (alignment.failure != lidarslam::plugins::registration::FailureCode::kNone ||
+      !alignment.converged || !alignment.aligned_source)
+    {
+      std::snprintf(
+        log_buffer, sizeof(log_buffer),
+        "[relocalization] submap %d: refinement did not converge (3D-BBS score %.3f)",
+        latest_idx, bbs.score_percentage);
+      output.logs.push_back({true, std::string(log_buffer)});
+      return output;
+    }
+    const Eigen::Affine3d bbs_pose(bbs.correction_guess.cast<double>() * latest_affine.matrix());
+    const Eigen::Affine3d refined_pose(
+      alignment.final_transformation.cast<double>() * latest_affine.matrix());
+    const double refinement_shift = (refined_pose.translation() - bbs_pose.translation()).norm();
+    const RegistrationOverlapMetrics overlap = registrationOverlapMetrics(
+      *alignment.aligned_source, *filtered_target, search_config.gates.overlap_max_distance_m,
+      false);
+    const double fitness_threshold = search_config.gates.generic_score_threshold;
+    const bool fitness_ok = !(fitness_threshold > 0.0) ||
+      alignment.fitness_score < fitness_threshold;
+    if (!fitness_ok || overlap.source_to_target < cfg.min_overlap_ratio ||
+      refinement_shift > cfg.max_refinement_shift_m)
+    {
+      std::snprintf(
+        log_buffer, sizeof(log_buffer),
+        "[relocalization] submap %d: rejected (3D-BBS score %.3f, fitness %.4f / %.4f, overlap "
+        "%.3f / %.3f, refinement shift %.2f / %.2f m)",
+        latest_idx, bbs.score_percentage, alignment.fitness_score, fitness_threshold,
+        overlap.source_to_target, cfg.min_overlap_ratio, refinement_shift,
+        cfg.max_refinement_shift_m);
+      output.logs.push_back({true, std::string(log_buffer)});
+      return output;
+    }
+
+    // The earlier submap nearest the relocalized pose anchors the edge.
+    int anchor = nearby.front().second;
+    double anchor_distance = std::numeric_limits<double>::max();
+    for (const auto & entry : nearby) {
+      const double distance =
+        (submaps[entry.second].pose.translation() - refined_pose.translation()).norm();
+      if (distance < anchor_distance) {
+        anchor_distance = distance;
+        anchor = entry.second;
+      }
+    }
+    output.proposal.found = true;
+    output.proposal.pair_id = std::make_pair(anchor, latest_idx);
+    output.proposal.relative_pose = loop_verifier::composeLoopRelativePose(
+      submaps[anchor].pose, latest_affine, alignment.final_transformation);
+    output.proposal.fitness_score = alignment.fitness_score;
+    loop_information::Matrix6d registration_hessian;
+    if (alignment.diagnostics.covariance_valid &&
+      loop_information::invertPositiveDefinite(
+        alignment.diagnostics.covariance, &registration_hessian))
+    {
+      output.proposal.registration_information_valid = true;
+      output.proposal.registration_information = loop_information::relativePoseInformation(
+        Eigen::Isometry3d(latest_affine.matrix()), registration_hessian);
+    }
+    const Eigen::Affine3d correction = refined_pose * latest_affine.inverse();
+    std::snprintf(
+      log_buffer, sizeof(log_buffer),
+      "[relocalization] submap %d re-anchored on submap %d: correction %.2f m / %.1f deg "
+      "(3D-BBS score %.3f in %.0f ms, fitness %.4f, overlap %.3f)",
+      latest_idx, anchor, correction.translation().norm(),
+      Eigen::AngleAxisd(correction.rotation()).angle() * 180.0 / M_PI, bbs.score_percentage,
+      bbs.elapsed_msec, alignment.fitness_score, overlap.source_to_target);
+    output.logs.push_back({true, std::string(log_buffer)});
     return output;
   }
 

@@ -51,6 +51,14 @@
   optimized again, if without it the other loops fit better and at least one fits; up to
   `loop_prune_max_rounds` (3) per optimization, never a lone loop. Logged as `[loop_prune]`.
   `test_pose_graph_optimization` covers one and two wrong loops among right ones.
+- Relocalization after an odometry failure (`relocalization_enable`, off by default; needs the
+  odometry health gate; live node and offline runner): the first `relocalization_max_attempts`
+  submaps after a break are searched for in the map before it with 3D-BBS (whole heading range,
+  ±`relocalization_search_margin_m`), refined with the loop registration, and, when fitness,
+  overlap and refinement shift pass, linked to it as a loop edge that moves the weakly linked
+  segment into place. On the synthetic jump bag the error drops from RMSE 0.035 m to 0.010 m; on a
+  23° heading failure, with loop pruning dropping the two wrong loops the drift produced, from
+  2.181 m to 0.009 m. `test_backend_core` covers it.
 - pip package: `python -m lidarslam share-report OUT_DIR [--lang en|ja]` writes the browser app's
   shareable report for a map run (`lidarslam/share_report.py`), as `report.html` (self-contained,
   no scripts) and `report.pdf` (A4, for phones).

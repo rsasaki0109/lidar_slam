@@ -661,5 +661,135 @@ TEST(BackendCoreSearch, EmptyCloudsReturnNoProposalAndNoLogs)
   EXPECT_TRUE(output.logs.empty());
 }
 
+// An asymmetric 24 x 16 m room: walls, floor patches and boxes, in the world frame.
+CloudPtr makeRoomCloud()
+{
+  CloudPtr cloud(new pcl::PointCloud<pcl::PointXYZI>);
+  std::mt19937 rng(7);
+  std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+  const auto add_box = [&](float x0, float y0, float x1, float y1, float height, int count) {
+      for (int k = 0; k < count; ++k) {
+        pcl::PointXYZI pt;
+        const float t = unit(rng);
+        const int side = k % 4;
+        // Around the box: bottom, right, top and left edges in turn.
+        const float along_x = side == 0 ? t : side == 2 ? 1.0f - t : (side == 1 ? 1.0f : 0.0f);
+        const float along_y = side == 1 ? t : side == 3 ? 1.0f - t : (side == 2 ? 1.0f : 0.0f);
+        pt.x = x0 + along_x * (x1 - x0);
+        pt.y = y0 + along_y * (y1 - y0);
+        pt.z = unit(rng) * height;
+        pt.intensity = 1.0f;
+        cloud->push_back(pt);
+      }
+    };
+  add_box(-12.0f, -8.0f, 12.0f, 8.0f, 3.0f, 2400);
+  add_box(-9.0f, -6.0f, -6.0f, -2.0f, 1.5f, 300);
+  add_box(3.0f, 2.0f, 4.0f, 6.5f, 2.0f, 300);
+  add_box(7.0f, -6.5f, 10.0f, -5.0f, 1.0f, 200);
+  add_box(-3.0f, 4.0f, -1.0f, 5.0f, 2.5f, 200);
+  return cloud;
+}
+
+Eigen::Affine3d planarPose(double x, double y, double yaw)
+{
+  return Eigen::Affine3d(
+    Eigen::Translation3d(x, y, 0.0) * Eigen::AngleAxisd(yaw, Eigen::Vector3d::UnitZ()));
+}
+
+struct RelocalizationScene
+{
+  std::vector<Eigen::Affine3d> truth;
+  std::vector<backend_core::SubmapMeta> stored;
+  CloudPtr room;
+
+  // Submaps 0-2 before the break are where they are stored; submap 3, after it, is stored
+  // 2.5 m and 25 degrees away from where it is.
+  RelocalizationScene()
+  : room(makeRoomCloud())
+  {
+    truth = {planarPose(-6.0, 0.0, 0.0), planarPose(-3.0, 0.5, 0.1), planarPose(0.0, 1.0, 0.2),
+      planarPose(3.0, 0.0, 0.0)};
+    for (std::size_t i = 0; i < truth.size(); ++i) {
+      backend_core::SubmapMeta meta;
+      meta.pose = truth[i];
+      meta.travel_distance = 3.0 * static_cast<double>(i);
+      stored.push_back(meta);
+    }
+    stored[3].pose = planarPose(4.5, 2.0, 0.0) * Eigen::AngleAxisd(0.44, Eigen::Vector3d::UnitZ());
+    stored[3].odometry_break_before = true;
+  }
+
+  BackendCore::LocalSubmapProvider provider() const
+  {
+    return [this](int idx) -> CloudPtr {
+             CloudPtr local(new pcl::PointCloud<pcl::PointXYZI>);
+             pcl::transformPointCloud(
+               *room, *local,
+               truth[static_cast<std::size_t>(idx)].inverse().matrix().cast<float>());
+             return local;
+           };
+  }
+};
+
+backend_core::LoopSearchConfig makeRelocalizationConfig()
+{
+  backend_core::LoopSearchConfig config;
+  config.gates.generic_score_threshold = 10.0;
+  config.three_d_bbs_voxel_leaf_size = 0.5;
+  config.three_d_bbs_min_level_res = 0.5;
+  config.three_d_bbs_max_level = 3;
+  config.three_d_bbs_num_threads = 1;
+  config.relocalization.enable = true;
+  config.relocalization.search_margin_m = 4.0;
+  config.relocalization.source_submap_num = 0;
+  return config;
+}
+
+TEST(BackendCoreRelocalization, FindsASubmapStoredFarFromWhereItIs)
+{
+  RelocalizationScene scene;
+  SearchHarness harness;
+  harness.voxelgrid.setLeafSize(0.3f, 0.3f, 0.3f);
+  const auto output = harness.core.relocalizeSubmap(
+    scene.stored, 3, 3, makeRelocalizationConfig(), scene.provider(),
+    harness.registration_plugin, harness.voxelgrid, harness.bbs_verifier);
+  if (output.logs.size() == 1U && output.logs[0].text.find("not built in") != std::string::npos) {
+    GTEST_SKIP() << "built without 3D-BBS";
+  }
+  ASSERT_TRUE(output.proposal.found) << (output.logs.empty() ? "" : output.logs.back().text);
+  EXPECT_EQ(output.proposal.pair_id.second, 3);
+  ASSERT_GE(output.proposal.pair_id.first, 0);
+  ASSERT_LT(output.proposal.pair_id.first, 3);
+  const Eigen::Isometry3d expected(
+    (scene.truth[static_cast<std::size_t>(output.proposal.pair_id.first)].inverse() *
+    scene.truth[3]).matrix());
+  const Eigen::Isometry3d error = expected.inverse() * output.proposal.relative_pose;
+  EXPECT_LT(error.translation().norm(), 0.1);
+  EXPECT_LT(Eigen::AngleAxisd(error.rotation()).angle(), 0.02);
+  ASSERT_FALSE(output.logs.empty());
+  EXPECT_NE(output.logs.back().text.find("re-anchored"), std::string::npos);
+}
+
+TEST(BackendCoreRelocalization, NothingBeforeTheBreakWithinReachFindsNothing)
+{
+  RelocalizationScene scene;
+  SearchHarness harness;
+  auto config = makeRelocalizationConfig();
+  config.relocalization.target_radius_m = 1.0;
+  const auto output = harness.core.relocalizeSubmap(
+    scene.stored, 3, 3, config, scene.provider(), harness.registration_plugin,
+    harness.voxelgrid, harness.bbs_verifier);
+  EXPECT_FALSE(output.proposal.found);
+  ASSERT_EQ(output.logs.size(), 1U);
+  EXPECT_NE(output.logs[0].text.find("no target cloud"), std::string::npos);
+
+  // No break before the query: nothing to do.
+  const auto no_break = harness.core.relocalizeSubmap(
+    scene.stored, 3, 0, makeRelocalizationConfig(), scene.provider(),
+    harness.registration_plugin, harness.voxelgrid, harness.bbs_verifier);
+  EXPECT_FALSE(no_break.proposal.found);
+  EXPECT_TRUE(no_break.logs.empty());
+}
+
 }  // namespace
 }  // namespace graphslam

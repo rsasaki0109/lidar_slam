@@ -436,6 +436,14 @@ GraphBasedSlamComponent::Impl::searchPendingLoopQueries(GraphStateStore::Snapsho
       meta.travel_distance = submap.distance;
       ordered_submaps.push_back(meta);
     }
+    {
+      std::lock_guard<std::mutex> lock(odometry_break_mtx_);
+      for (const int index : odometry_break_indices_) {
+        if (index < num_submaps) {
+          ordered_submaps[static_cast<std::size_t>(index)].odometry_break_before = true;
+        }
+      }
+    }
     const auto raw_cloud_provider =
       [this, &snapshot](int idx) -> pcl::PointCloud<pcl::PointXYZI>::Ptr {
         return loadSubmapCloud(snapshot.clouds, idx);

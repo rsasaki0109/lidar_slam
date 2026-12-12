@@ -137,6 +137,21 @@ the header, then run the script; a test fails while the page is out of date.
 | `three_d_bbs_roll_pitch_search_deg` | `double` | `10.0` |  |
 | `three_d_bbs_yaw_search_deg` | `double` | `180.0` |  |
 
+## Relocalization after an odometry failure (needs odometry_health_gate_enable): the first
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `relocalization_enable` | `bool` | `false` | relocalization_max_attempts submaps after a break are searched for in the map before it with 3D-BBS (whole heading range) and refined with the loop registration, until one is found; it becomes a loop edge that moves the weakly linked segment into place. |
+| `relocalization_target_radius_m` | `double` | `40.0` | Relocalization: earlier submaps whose stored position is within this [m] form the target. |
+| `relocalization_max_target_submaps` | `int` | `60` | Relocalization: at most this many of them (the nearest). |
+| `relocalization_search_margin_m` | `double` | `15.0` | Relocalization: 3D-BBS translation window around the stored position, per axis [m]. |
+| `relocalization_source_submap_num` | `int` | `3` | Relocalization: the source is the query submap and up to this many before it (after the break). |
+| `relocalization_score_threshold_percentage` | `double` | `0.5` | Relocalization: 3D-BBS acceptance (fraction of source points in occupied target voxels). |
+| `relocalization_min_overlap_ratio` | `double` | `0.5` | Relocalization: the source is the query submap and up to this many before it, after the break. |
+| `relocalization_max_refinement_shift_m` | `double` | `3.0` | Relocalization: most the refinement may move the 3D-BBS pose [m]. |
+| `relocalization_timeout_msec` | `int` | `0` | Relocalization: 3D-BBS timeout [ms]; 0 = none (offline runs then repeat exactly). |
+| `relocalization_max_attempts` | `int` | `10` | Relocalization: submaps after a break tried before giving up. |
+
 ## Map filtering, storage and export
 
 | Parameter | Type | Default | Description |
@@ -215,4 +230,4 @@ the header, then run the script; a test fails while the page is out of date.
 | `degeneracy_diagnostics_csv_path` | `std::string` | `""` |  |
 | `save_degeneracy_report` | `bool` | `false` |  |
 
-176 parameters.
+186 parameters.

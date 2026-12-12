@@ -194,6 +194,16 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
     "three_d_bbs_translation_search_margin_m");
   LOAD(three_d_bbs_roll_pitch_search_deg_, "three_d_bbs_roll_pitch_search_deg");
   LOAD(three_d_bbs_yaw_search_deg_, "three_d_bbs_yaw_search_deg");
+  LOAD(relocalization_enable_, "relocalization_enable");
+  LOAD(relocalization_target_radius_m_, "relocalization_target_radius_m");
+  LOAD(relocalization_max_target_submaps_, "relocalization_max_target_submaps");
+  LOAD(relocalization_search_margin_m_, "relocalization_search_margin_m");
+  LOAD(relocalization_source_submap_num_, "relocalization_source_submap_num");
+  LOAD(relocalization_score_threshold_percentage_, "relocalization_score_threshold_percentage");
+  LOAD(relocalization_min_overlap_ratio_, "relocalization_min_overlap_ratio");
+  LOAD(relocalization_max_refinement_shift_m_, "relocalization_max_refinement_shift_m");
+  LOAD(relocalization_timeout_msec_, "relocalization_timeout_msec");
+  LOAD(relocalization_max_attempts_, "relocalization_max_attempts");
   LOAD(use_dynamic_object_filter_, "use_dynamic_object_filter");
   LOAD(dynamic_object_filter_voxel_size_, "dynamic_object_filter_voxel_size");
   LOAD(dynamic_object_filter_min_observations_, "dynamic_object_filter_min_observations");
@@ -521,6 +531,26 @@ ConfigNormalization normalizeGraphSlamConfig(GraphSlamConfig & config)
     config.three_d_bbs_roll_pitch_search_deg_, 10.0,
     "three_d_bbs_roll_pitch_search_deg");
   positiveOr(config.three_d_bbs_yaw_search_deg_, 180.0, "three_d_bbs_yaw_search_deg");
+  positiveOr(config.relocalization_target_radius_m_, 40.0, "relocalization_target_radius_m");
+  positiveOr(config.relocalization_search_margin_m_, 15.0, "relocalization_search_margin_m");
+  positiveOr(
+    config.relocalization_max_refinement_shift_m_, 3.0, "relocalization_max_refinement_shift_m");
+  if (config.relocalization_max_target_submaps_ < 1) {
+    warn("relocalization_max_target_submaps", "must be at least 1; reset to 60");
+    config.relocalization_max_target_submaps_ = 60;
+  }
+  if (config.relocalization_source_submap_num_ < 0) {
+    warn("relocalization_source_submap_num", "must be non-negative; reset to 3");
+    config.relocalization_source_submap_num_ = 3;
+  }
+  if (config.relocalization_timeout_msec_ < 0) {
+    warn("relocalization_timeout_msec", "must be non-negative; reset to 0");
+    config.relocalization_timeout_msec_ = 0;
+  }
+  if (config.relocalization_max_attempts_ < 0) {
+    warn("relocalization_max_attempts", "must be non-negative; reset to 10");
+    config.relocalization_max_attempts_ = 10;
+  }
 
   positiveOr(
     config.dynamic_object_filter_voxel_size_, 0.3,

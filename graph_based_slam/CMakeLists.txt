@@ -510,6 +510,10 @@ if(BUILD_TESTING)
     target_link_libraries(
       test_backend_core ${PCL_LIBRARIES} graph_based_slam_3d_bbs_vendor
     )
+    if(GRAPH_BASED_SLAM_HAVE_3D_BBS)
+      # The relocalization tests run the real 3D-BBS search.
+      target_compile_definitions(test_backend_core PRIVATE GRAPH_BASED_SLAM_HAVE_3D_BBS)
+    endif()
   endif()
   ament_add_gtest(
     test_graph_slam_application

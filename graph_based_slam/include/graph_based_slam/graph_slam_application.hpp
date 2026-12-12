@@ -144,6 +144,11 @@ public:
   DeterministicArtifacts deterministicArtifacts(const ArtifactRequest & request) const;
 
 private:
+  // Relocalization after an odometry break (backend_core::RelocalizationConfig), engine mutex held.
+  void relocalizeQuery(
+    const std::vector<backend_core::SubmapMeta> & ordered_submaps,
+    const LocalSubmapProvider & raw_cloud_provider, LoopSearchEvent & event);
+
   class Engine;
   std::unique_ptr<Engine> engine_;
 };

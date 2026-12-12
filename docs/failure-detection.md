@@ -196,7 +196,8 @@ failing scans, but the trajectory improves little: the loops found after the
 failure start from the drifted odometry, and NDT converges next to the
 truth, not on it (against the ground truth, 11-44 is off by 6 m and 17°,
 12-31 by 1.1 m and 14°). Re-anchoring a segment after a failure needs a
-global search rather than a local registration.
+global search rather than a local registration: see
+[relocalization](#relocalization-after-a-failure) below.
 
 A loop can only undo a jump that its own acceptance limits allow:
 `loop_max_translation_delta` / `loop_max_rotation_delta_deg` reject a loop
@@ -242,11 +243,71 @@ byte-identical with it on). It cannot tell which loop is right when all are
 wrong: in the rotation-failure run both loops are off, it drops the less
 wrong one, and the error stays where it was (RMSE 2.26 m against 2.18 m).
 
+## Relocalization after a failure
+
+With the gate on, the segment after a failure hangs on weak edges until a
+loop or GNSS places it. `relocalization_enable: true` places it itself
+(`BackendCore::relocalizeSubmap` in `backend_core.hpp`, live node and
+offline runner): the first `relocalization_max_attempts` (10) submaps after
+a break are, one by one until one is found, searched for in the map built
+before the break.
+
+1. Source: the submap and up to `relocalization_source_submap_num` (3)
+   before it, after the break. Target: the nearest
+   `relocalization_max_target_submaps` (60) earlier submaps within
+   `relocalization_target_radius_m` (40 m) of its stored position.
+2. 3D-BBS (the vendored `Thirdparty/3d_bbs`, the same one
+   `use_3d_bbs_for_scan_context` uses) searches the whole heading range and
+   a ±`relocalization_search_margin_m` (15 m) translation window around the
+   stored position, at the `three_d_bbs_min_level_res` /
+   `three_d_bbs_max_level` resolution. The rotation window is centred on
+   level ground, not on the stored heading, which is what may be wrong.
+3. The loop registration refines that pose. It is accepted when the fitness
+   is under `threshold_loop_closure_score`, at least
+   `relocalization_min_overlap_ratio` (0.5) of the source has a target point
+   within `loop_overlap_max_distance_m`, and the refinement moved the
+   3D-BBS pose by at most `relocalization_max_refinement_shift_m` (3 m).
+4. The earlier submap nearest the found pose and the query become a loop
+   edge; across the weak break edges it moves the whole segment.
+
+The log shows `[relocalization] submap N re-anchored on submap M:
+correction X m / Y deg (...)`, or why an attempt failed. With
+`relocalization_timeout_msec: 0` (the default) offline runs stay
+byte-identical.
+
+All four together on the two synthetic bags (graphbasedslam.yaml, NDT):
+
+| Bag | Run | Position RMSE | Max error |
+| --- | --- | --- | --- |
+| 2.5 m / 14° jump | gate | 0.035 m | 0.066 m |
+| | gate + relocalization | **0.010 m** | **0.017 m** |
+| 23° heading failure | gate + gyro | 2.181 m | 5.949 m |
+| | gate + gyro + relocalization | 1.920 m | 4.679 m |
+| | gate + gyro + relocalization + loop pruning | **0.009 m** | **0.048 m** |
+
+Relocalization finds the failure exactly (submap 30: 3.84 m / 22.9°, the
+injected heading error is 22.9°; jump: 2.50 m / 14.3°). On the heading
+failure the two wrong loops the drifted odometry produced still pull the
+segment; loop pruning then drops both (12-31 and 11-44), because the
+relocalization edge and the odometry disagree with them.
+
+3D-BBS is the cost: with `three_d_bbs_num_threads: 1` (graphbasedslam.yaml)
+one search took 14 s on the heading bag and 30 s on the jump bag (whole
+heading range, ±15 m). Live, it runs in the loop search worker, so mapping
+goes on, but loop search waits; give it more threads, a smaller window or
+a `relocalization_timeout_msec` there.
+
 ## Limits
 
 - The monitor node only reports; the gate repeats the kinematic and (with
   `odometry_health_gate_use_imu`) gyro checks itself. A slow drift that
-  stays under every limit is not caught by either.
+  stays under every limit is not caught by either, and relocalization only
+  runs after a break the gate made.
+- Relocalization looks for the segment within the search window around
+  its stored position; a robot whose odometry is off by more than
+  `relocalization_search_margin_m`, or back in a place it has not mapped
+  before the failure, is not relocalized (the segment then stays as the
+  odometry put it, on weak edges).
 - The blockage check counts near returns. On a deskewed or range-cropped
   cloud (such as `/rko_lio/frame`, which drops points under `min_range`)
   only the point count checks apply; point the monitor at the raw driver

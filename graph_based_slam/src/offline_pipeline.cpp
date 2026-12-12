@@ -1019,6 +1019,21 @@ void readLoopSearchConfig(const RunnerParameters & node, RunnerConfig & config)
     search_config.three_d_bbs_roll_pitch_search_deg, 10.0);
   node.get_parameter_or(
     "three_d_bbs_yaw_search_deg", search_config.three_d_bbs_yaw_search_deg, 180.0);
+  {
+    graphslam::backend_core::RelocalizationConfig & reloc = search_config.relocalization;
+    node.get_parameter_or("relocalization_enable", reloc.enable, false);
+    node.get_parameter_or("relocalization_target_radius_m", reloc.target_radius_m, 40.0);
+    node.get_parameter_or("relocalization_max_target_submaps", reloc.max_target_submaps, 60);
+    node.get_parameter_or("relocalization_search_margin_m", reloc.search_margin_m, 15.0);
+    node.get_parameter_or("relocalization_source_submap_num", reloc.source_submap_num, 3);
+    node.get_parameter_or(
+      "relocalization_score_threshold_percentage", reloc.score_threshold_percentage, 0.5);
+    node.get_parameter_or("relocalization_min_overlap_ratio", reloc.min_overlap_ratio, 0.5);
+    node.get_parameter_or(
+      "relocalization_max_refinement_shift_m", reloc.max_refinement_shift_m, 3.0);
+    node.get_parameter_or("relocalization_timeout_msec", reloc.timeout_msec, 0);
+    node.get_parameter_or("relocalization_max_attempts", reloc.max_attempts, 10);
+  }
 
   graphslam::candidate_aggregator::Config & aggregator = search_config.aggregator;
   aggregator.debug = config.debug_flag;
@@ -1754,6 +1769,9 @@ struct BagPass
   Eigen::Vector3d last_position = Eigen::Vector3d::Zero();
   double accumulated_distance = 0.0;
   graphslam::odometry_gate::OdometryHealthGate odometry_gate {config.odometry_gate};
+  // Relocalization: the break (submap index) whose segment is already re-anchored. Only the loop
+  // search (one job at a time) touches it.
+  int relocalized_segment_start = -1;
   int next_query_idx = 1;
   std::size_t paired_count = 0;
 
@@ -2558,9 +2576,21 @@ struct BagPass
       next_idx = num_submaps;
       return;
     }
+    const auto emit = [&](const graphslam::candidate_aggregator::LogLine & line) {
+        if (deferred != nullptr) {
+          deferred->push_back({line.via_logger, line.text});
+        } else if (line.via_logger) {
+          GRAPHSLAM_LOG_INFO(logger, "%s", line.text.c_str());
+        } else {
+          std::cout << line.text << std::endl;
+        }
+      };
     while (next_idx < num_submaps) {
       const int query_idx = next_idx;
       backend.core.ingestDescriptors(query_idx + 1, filtered_local_provider);
+      if (config.search_config.relocalization.enable) {
+        relocalizeQuery(records, query_idx, raw_cloud_provider, edges_changed, emit);
+      }
       if (!graphslam::loop_search_schedule::shouldSearch(
           query_idx, config.loop_search_query_stride))
       {
@@ -2610,6 +2640,58 @@ struct BagPass
         }
       }
       next_idx = query_idx + 1;
+    }
+  }
+
+  // Relocalization after an odometry break (backend_core::RelocalizationConfig): the first
+  // max_attempts submaps after a break are searched for in the map before it until one is found.
+  template<typename Provider, typename Emit>
+  void relocalizeQuery(
+    const std::vector<SubmapRecord> & records, int query_idx, const Provider & raw_cloud_provider,
+    bool & edges_changed, const Emit & emit)
+  {
+    int segment_start = -1;
+    for (int i = query_idx; i > 0; --i) {
+      if (records[i].odometry_break_before) {
+        segment_start = i;
+        break;
+      }
+    }
+    const auto & reloc = config.search_config.relocalization;
+    if (segment_start <= 0 || segment_start == relocalized_segment_start ||
+      query_idx - segment_start >= reloc.max_attempts)
+    {
+      return;
+    }
+    std::vector<graphslam::backend_core::SubmapMeta> visible;
+    visible.reserve(query_idx + 1);
+    for (int i = 0; i <= query_idx; ++i) {
+      visible.push_back(records[i].meta);
+    }
+    std::unique_ptr<RegistrationPluginSessionAdapter> session_adapter;
+    RegistrationPlugin * plugin = registration.plugin;
+    if (registration.session != nullptr) {
+      session_adapter.reset(new RegistrationPluginSessionAdapter(*registration.session));
+      plugin = session_adapter.get();
+    }
+    const graphslam::backend_core::LoopSearchOutput output = backend.core.relocalizeSubmap(
+      visible, query_idx, segment_start, config.search_config, raw_cloud_provider, *plugin,
+      backend.voxelgrid, backend.bbs_verifier);
+    for (const auto & line : output.logs) {
+      emit(line);
+    }
+    if (!output.proposal.found) {
+      return;
+    }
+    graphslam::backend_core::LoopEdgeSet::Edge edge;
+    edge.pair_id = output.proposal.pair_id;
+    edge.relative_pose = output.proposal.relative_pose;
+    edge.fitness_score = output.proposal.fitness_score;
+    edge.registration_information_valid = output.proposal.registration_information_valid;
+    edge.registration_information = output.proposal.registration_information;
+    if (bag.edge_set.upsert(edge)) {
+      edges_changed = true;
+      relocalized_segment_start = segment_start;
     }
   }
 
