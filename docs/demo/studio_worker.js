@@ -19,6 +19,8 @@
 //         ply, csv, objectsCsv (saved frame)}                         (map_diff.js)
 //   in:  {tool: 'las', points (as saved; transferred), placed (the saved frame) | null}
 //   out: {bytes (LAS 1.2, each point classed), counts}                (classify.js)
+//   in:  {tool: 'poles', revision, placed, title}
+//   out: {items: [{kind, x, y, z (map frame), height, width}], csv (saved frame)}   poles and trees (poles.js)
 //   in:  {tool: 'merge', points (this map as saved, map frame; transferred), transform, threshold}
 //   out: {points (merged, map frame), fromSecond}                     the two maps as one (map_diff.js)
 //   or {error} for any.
@@ -28,6 +30,7 @@ import { horizontalSlice, sectionDxf, sectionSvg, thinCells, verticalSection } f
 import { changeObjects, compareMaps, compose, diffCsv, diffPly, mergeMaps, objectsCsv, transformCloud } from './map_diff.js';
 import { measureVolume, thicknessRange, volumeCsv, volumeSvg } from './volume.js';
 import { classifyPoints } from './classify.js';
+import { findPoles, polesCsv } from './poles.js';
 import { encodeLas } from './map_export.js';
 import { aboutLocalOrigin, unplacePoint } from './georef.js';
 import { contourInterval, contours, contoursDxf, contoursSvg, hillshade, terrainAsc, terrainGrid } from './terrain.js';
@@ -166,6 +169,15 @@ function mapFrame(points, placed) {
   return out;
 }
 
+// Poles and trees, found about a local origin (a far opened map) and moved back; the CSV in the
+// saved frame.
+function poles(data) {
+  const map = keptMap(data.revision);
+  const { points, ox, oy } = aboutLocalOrigin(map.points);
+  const items = findPoles(points).items.map((it) => ({ ...it, x: it.x + ox, y: it.y + oy }));
+  return { items, csv: polesCsv(items, { T: data.placed, frame: data.placed ? 'saved (georeferenced)' : 'map', title: data.title || '' }) };
+}
+
 async function wallPlan(data) {
   // Made about a local origin, the walls and the picture moved back.
   const { points, ox, oy } = aboutLocalOrigin(data.points);
@@ -213,6 +225,8 @@ self.onmessage = async ({ data }) => {
       const { classes, counts } = classifyPoints(data.placed ? mapFrame(data.points, data.placed) : aboutLocalOrigin(data.points).points);
       const bytes = encodeLas(data.points, 0.001, classes);
       self.postMessage({ bytes, counts }, [bytes.buffer]);
+    } else if (data.tool === 'poles') {
+      self.postMessage(poles(data));
     } else if (data.tool === 'merge') {
       if (!secondMap) throw new Error('open a map to compare');
       const r = mergeMaps(data.points, secondMap, data.transform, { threshold: data.threshold });

@@ -449,6 +449,21 @@ const UI = {
     en: 'Placed by {n} ground control points (RMSE {h} cm across, {v} cm in height). Files are saved in their coordinates.',
     ja: '基準点 {n} 点で座標を合わせました（RMSE 水平 {h} cm、高さ {v} cm）。ファイルは基準点の座標で保存します。',
   },
+  poles_title: { en: 'Poles and trees', ja: '電柱・木' },
+  poles_hint: {
+    en: 'Lamp and utility poles, sign posts and trees standing in the map: where each stands and how tall it is.',
+    ja: '地図に立っている電柱・街灯・標識の柱と木：それぞれの位置と高さ。',
+  },
+  poles_run: { en: 'Find poles and trees', ja: '電柱・木を探す' },
+  poles_running: { en: 'Looking for poles and trees…', ja: '電柱・木を探しています…' },
+  poles_note: {
+    en: '{poles} poles and {trees} trees, 2.5 m tall or more (tallest first; click one to look). Thin and standing alone: a pole in a hedge or a trunk among cars may be missed, and the kind is a guess from the shape.',
+    ja: '電柱など {poles} 本、木 {trees} 本（高さ 2.5 m 以上、高い順。クリックでその場所へ）。細く単独で立つものを探すため、生け垣の中の柱や車に囲まれた幹は漏れることがあり、種類は形からの推定です。',
+  },
+  poles_item: { en: '{kind} {k}: {h} m tall, stem {w} m', ja: '{kind} {k}：高さ {h} m、幹・柱の太さ {w} m' },
+  poles_pole: { en: 'Pole', ja: '柱' },
+  poles_tree: { en: 'Tree', ja: '木' },
+  poles_none: { en: 'No poles or trees found.', ja: '電柱・木は見つかりませんでした。' },
   gcp_title: { en: 'Ground control points (GCP)', ja: '基準点（GCP）' },
   gcp_hint: {
     en: 'Open the surveyed coordinates of marks seen in the map (name, X, Y, Z per line), then pick each mark on the map: the files are saved in the survey\'s coordinates. Points made check points are not fitted and tell the accuracy.',
