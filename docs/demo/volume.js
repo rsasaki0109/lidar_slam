@@ -35,12 +35,12 @@ export function polygonArea(polygon) {
 
 // The top surface inside the polygon: {minX, minY, cell, width, height, inside: Uint8Array,
 // z: Float32Array (NaN where unknown), edge: Uint8Array (inside squares on the polygon's edge)}.
-// With `placed` ({yaw, tx, ty}), the points are moved by it first: the polygon and the grid are in
-// that frame (the georeferenced one the page saves in).
+// With `placed` ({yaw, tx, ty, tz (optional)}), the points are moved by it first: the polygon and
+// the grid are in that frame (the georeferenced one the page saves in).
 export function surfaceGrid(points, count, polygon, options = {}) {
   const o = { ...VOLUME_DEFAULTS, ...options };
   const pc = o.placed ? Math.cos(o.placed.yaw) : 1, ps = o.placed ? Math.sin(o.placed.yaw) : 0;
-  const ptx = o.placed ? o.placed.tx : 0, pty = o.placed ? o.placed.ty : 0;
+  const ptx = o.placed ? o.placed.tx : 0, pty = o.placed ? o.placed.ty : 0, ptz = (o.placed && o.placed.tz) || 0;
   if (!polygon || polygon.length < 3) return null;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const [x, y] of polygon) { minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); }
@@ -59,12 +59,12 @@ export function surfaceGrid(points, count, polygon, options = {}) {
   };
   const top = new Float32Array(W * H).fill(-Infinity);
   for (let k = 0; k < count; k++) {
-    const s = square(k), z = points[3 * k + 2];
+    const s = square(k), z = points[3 * k + 2] + ptz;
     if (s >= 0 && Number.isFinite(z) && z > top[s]) top[s] = z;
   }
   const sum = new Float64Array(W * H), n = new Uint32Array(W * H);
   for (let k = 0; k < count; k++) {
-    const s = square(k), z = points[3 * k + 2];
+    const s = square(k), z = points[3 * k + 2] + ptz;
     if (s >= 0 && z >= top[s] - o.topBand) { sum[s] += z; n[s]++; }
   }
   let z = new Float32Array(W * H).fill(NaN);

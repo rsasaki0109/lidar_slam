@@ -15,19 +15,19 @@ export const TERRAIN_DEFAULTS = {
 
 const fmt = (v) => (Math.round(v * 1000) / 1000).toString();
 
-// The DTM of points (xyz) with ground z(x, y), in the frame moved by `placed` ({yaw, tx, ty},
+// The DTM of points (xyz) with ground z(x, y), in the frame moved by `placed` ({yaw, tx, ty, tz},
 // optional): {minX, minY, cell, width, height, z: Float32Array (row 0 at minY; NaN where unknown)}.
 export function terrainGrid(points, count, ground, options = {}) {
   const o = { ...TERRAIN_DEFAULTS, ...options };
   const c = o.placed ? Math.cos(o.placed.yaw) : 1, s = o.placed ? Math.sin(o.placed.yaw) : 0;
-  const tx = o.placed ? o.placed.tx : 0, ty = o.placed ? o.placed.ty : 0;
+  const tx = o.placed ? o.placed.tx : 0, ty = o.placed ? o.placed.ty : 0, tz = (o.placed && o.placed.tz) || 0;
   const ground3 = [];
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (let p = 0; p < count; p++) {
     const x = points[3 * p], y = points[3 * p + 1], z = points[3 * p + 2];
     if (!(Math.abs(z - ground(x, y)) <= o.groundBand)) continue;
     const u = c * x - s * y + tx, v = s * x + c * y + ty;
-    ground3.push(u, v, z);
+    ground3.push(u, v, z + tz);
     if (u < minX) minX = u; if (u > maxX) maxX = u; if (v < minY) minY = v; if (v > maxY) maxY = v;
   }
   if (!ground3.length) return null;

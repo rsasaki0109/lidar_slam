@@ -499,6 +499,17 @@
           </div>
           <label class="switch"><input type="checkbox" id="lane-show" checked> <span data-i18n="lanes_show">Show the lanes on the map</span></label>
         </div>
+        <div class="lanes" id="gcp-panel">
+          <div class="lanes-head" data-i18n="gcp_title">Ground control points (GCP)</div>
+          <div class="muted geo-note" data-i18n="gcp_hint">Open the surveyed coordinates of marks seen in the map (name, X, Y, Z per line), then pick each mark on the map: the files are saved in the survey's coordinates. Points marked "check" are not fitted and tell the accuracy.</div>
+          <div class="row"><button id="gcp-open" data-i18n="gcp_open">Open the points (CSV)</button>
+            <input type="file" id="gcp-file" accept=".csv,.txt,.tsv" hidden></div>
+          <label class="switch"><input type="checkbox" id="gcp-north"> <span data-i18n="gcp_north">X is north, Y is east (Japanese plane rectangular system)</span></label>
+          <ul id="gcp-list" class="loop-list"></ul>
+          <label class="switch"><input type="checkbox" id="gcp-apply" checked> <span data-i18n="gcp_apply">Save in the points' coordinates</span></label>
+          <div class="row"><button id="gcp-csv" disabled data-i18n="gcp_csv">Residuals (CSV)</button><button id="gcp-clear" disabled data-i18n="gcp_clear">Clear the points</button></div>
+          <div id="gcp-note" class="muted geo-note"></div>
+        </div>
         <div id="export-geo" class="muted geo-note" hidden></div>
         <div id="osm-row" hidden>
           <label class="switch"><input type="checkbox" id="osm-show"> <span data-i18n="osm_show">Show on OpenStreetMap</span></label>
@@ -536,6 +547,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FORMATS, autowareMapFiles, encodeTum, voxelDownsample, zipFiles } from './map_export.js';
 import { LANGUAGES, doctorText, language, setLanguage, t } from './i18n.js';
 import { alignToGnss, lanelet2Lines, lanelet2Osm, projectorInfoYaml, transformPoints } from './georef.js';
+import { fitGcp, gcpCsv, parseGcpCsv } from './gcp.js';
 import { tilesForBounds } from './osm_tiles.js';
 import { isMapUpload, openMapFiles } from './map_import.js';
 import { LOD_IDLE_MS, PointLod } from './lod.js';
@@ -890,6 +902,7 @@ function applyLanguage(lang) {
   renderReport();
   renderLoops();
   renderDiffObjects();
+  renderGcp();
   renderMapInfo();
   $('guide-link').href = guideUrl();
   if (phase === 'done') updateLanes();
@@ -1393,7 +1406,7 @@ function drawPlan(segments, placed) {
   // Two triangles and four edges per wall; the tops are set by `rise`.
   const vertices = new Float32Array(segments.length * 18), edges = new Float32Array(segments.length * 24);
   segments.forEach((w, k) => {
-    const [x0, y0] = back(w.x0, w.y0), [x1, y1] = back(w.x1, w.y1), lo = w.z;
+    const [x0, y0] = back(w.x0, w.y0), [x1, y1] = back(w.x1, w.y1), lo = w.z - ((placed && placed.tz) || 0);
     vertices.set([x0, y0, lo, x1, y1, lo, x1, y1, lo, x0, y0, lo, x1, y1, lo, x0, y0, lo], k * 18);
     edges.set([x0, y0, lo, x1, y1, lo, x0, y0, lo, x1, y1, lo, x0, y0, lo, x0, y0, lo, x1, y1, lo, x1, y1, lo], k * 24);
   });
@@ -1411,7 +1424,7 @@ function drawPlan(segments, placed) {
     segments.forEach((w, k) => {
       const u = (now - start - 900 * k / Math.max(1, n)) / 800;
       if (u < 1) done = false;
-      const z = w.z + height(w) * easeOut(u);
+      const z = w.z - ((placed && placed.tz) || 0) + height(w) * easeOut(u);
       for (const v of tops) vertices[k * 18 + v * 3 + 2] = z;
       for (const v of edgeTops) edges[k * 24 + v * 3 + 2] = z;
     });
@@ -2162,7 +2175,7 @@ world.add(volumeCloud);
 // drawings; the squares shown are moved back.
 function placedFrame() {
   const geo = georef();
-  return geo && geo.valid ? { yaw: geo.yaw, tx: geo.tx, ty: geo.ty } : null;
+  return geo && geo.valid ? { yaw: geo.yaw, tx: geo.tx, ty: geo.ty, tz: geo.tz || 0 } : null;
 }
 function volumeKey() {
   const base = $('vol-base').value, placed = placedFrame();
@@ -2184,6 +2197,7 @@ function showVolume(r, placed = null) {
     colors.set([c.r, c.g, c.b], 3 * k);
   }
   position.set(r.xyz);
+  const tz = (placed && placed.tz) || 0;  // heights in the saved frame, shown in the map's
   if (placed) {  // back into the map frame
     const c = Math.cos(placed.yaw), s = Math.sin(placed.yaw);
     for (let k = 0; k < n; k++) {
@@ -2198,7 +2212,7 @@ function showVolume(r, placed = null) {
   const rise = (now) => {
     if (volumeCloud.geometry !== geometry) return false;
     const u = easeOut((now - start) / 1200);
-    for (let k = 0; k < n; k++) position[3 * k + 2] = r.baseZ[k] + (r.xyz[3 * k + 2] - r.baseZ[k]) * u;
+    for (let k = 0; k < n; k++) position[3 * k + 2] = r.baseZ[k] - tz + (r.xyz[3 * k + 2] - r.baseZ[k]) * u;
     attribute.needsUpdate = true;
     return u < 1;
   };
@@ -2304,10 +2318,14 @@ $('measure-mode').onclick = () => setMeasureMode(!measureMode);
 $('measure-back').onclick = () => { measurePoints.pop(); renderMeasure(); };
 $('measure-clear').onclick = () => { measurePoints.length = 0; renderMeasure(); };
 let measureDown = null;
-renderer.domElement.addEventListener('pointerdown', (e) => { measureDown = measureMode || sectionPick ? [e.clientX, e.clientY] : null; });
+renderer.domElement.addEventListener('pointerdown', (e) => { measureDown = measureMode || sectionPick || gcpPick >= 0 ? [e.clientX, e.clientY] : null; });
 renderer.domElement.addEventListener('pointerup', (e) => {
-  if (!(measureMode || sectionPick) || !measureDown || Math.hypot(e.clientX - measureDown[0], e.clientY - measureDown[1]) > 5) return;
+  if (!(measureMode || sectionPick || gcpPick >= 0) || !measureDown || Math.hypot(e.clientX - measureDown[0], e.clientY - measureDown[1]) > 5) return;
   const p = pickAt(e);
+  if (gcpPick >= 0) {
+    pickGcp(p);
+    return;
+  }
   if (sectionPick) {
     if (p) addSectionPoint(p);
     else $('sec-note').textContent = t('measure_miss');
@@ -2604,6 +2622,8 @@ function renderMapInfo() {
 const gnssFixes = [];
 let geoCache = null;
 function georef() {
+  const gcp = gcpGeo();
+  if (gcp) return gcp;
   if (loadedMap && loadedMap.origin) {  // an opened map already in its LocalCartesian frame
     return { valid: true, fromFile: true, yaw: 0, tx: 0, ty: 0, origin: loadedMap.origin, rms: 0, pairs: 0 };
   }
@@ -2614,12 +2634,188 @@ function georef() {
 function renderGeo() {
   const g = georef();
   $('export-geo').hidden = !g;
-  $('osm-row').hidden = !(g && g.valid);
+  $('osm-row').hidden = !(g && g.valid && g.origin);
   if (!g) return;
-  $('export-geo').textContent = g.fromFile ? t('geo_from_file', { lat: g.origin.latitude.toFixed(6), lon: g.origin.longitude.toFixed(6) }) : g.valid ?
+  $('export-geo').textContent = g.gcp ? t('geo_gcp', { n: g.controls, h: (100 * g.control.horizontal).toFixed(1), v: (100 * g.control.vertical).toFixed(1) }) : g.fromFile ? t('geo_from_file', { lat: g.origin.latitude.toFixed(6), lon: g.origin.longitude.toFixed(6) }) : g.valid ?
     t('geo_placed', { lat: g.origin.latitude.toFixed(6), lon: g.origin.longitude.toFixed(6), rms: g.rms.toFixed(2), n: g.pairs }) :
     t(`geo_${g.reason}`);
 }
+// ------------------------------------------------------------------ ground control points ---
+// Surveyed marks (gcp.js), each picked on the map: their fit moves every saved file into the
+// survey's frame (a turn, a move and a height shift), ahead of GNSS. Check points are not fitted
+// and tell the accuracy. The picks are in the map frame, so deleting points keeps them.
+let gcpText = '', gcpName = '';
+let gcpPairs = [];  // [{name, e, n, z, map: [x, y, z] (map frame) | null, check}]
+let gcpFit = null;  // fitGcp's result
+let gcpPick = -1;   // the point being picked
+let gcpNorthSet = false;
+const gcpMarkers = new THREE.Group();
+gcpMarkers.renderOrder = 5;
+world.add(gcpMarkers);
+function gcpGeo() {
+  if (!gcpFit || !gcpFit.valid || !$('gcp-apply').checked) return null;
+  return { ...gcpFit, gcp: true, origin: null, rms: gcpFit.control.horizontal };
+}
+// A name on the map, always facing the view and the same size on the screen.
+function labelSprite(text, color) {
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  ctx.font = '600 28px Inter, system-ui, sans-serif';
+  canvas.width = Math.ceil(ctx.measureText(text).width) + 16;
+  canvas.height = 40;
+  ctx.font = '600 28px Inter, system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(7, 9, 14, 0.75)';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = color;
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 8, 21);
+  const material = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), depthTest: false, sizeAttenuation: false });
+  const sprite = new THREE.Sprite(material);
+  sprite.scale.set((0.035 * canvas.width) / canvas.height, 0.035, 1);
+  sprite.center.set(-0.1, -0.3);
+  return sprite;
+}
+function renderGcp() {
+  for (const m of [...gcpMarkers.children]) {
+    gcpMarkers.remove(m);
+    m.geometry?.dispose();
+    m.material.map?.dispose();
+    m.material.dispose();
+  }
+  const residual = new Map(gcpFit && gcpFit.valid ? gcpFit.residuals.map((r) => [r.name, r]) : []);
+  const north = $('gcp-north').checked;
+  const f3 = (v) => v.toFixed(3);
+  const dots = [], colors = [];
+  const items = gcpPairs.map((p, k) => {
+    const color = p.check ? '#38bdf8' : '#facc15';
+    if (p.map) {
+      dots.push(...p.map);
+      colors.push(...new THREE.Color(k === gcpPick ? '#ffffff' : color).toArray());
+      const label = labelSprite(p.name, color);
+      label.position.set(...p.map);
+      gcpMarkers.add(label);
+    }
+    const li = document.createElement('li');
+    li.className = k === gcpPick ? 'selected' : '';
+    const label = document.createElement('span');
+    label.textContent = `${p.name}${p.check ? ` (${t('gcp_check')})` : ''}`;
+    label.style.color = color;
+    const detail = document.createElement('small');
+    const [x, y] = north ? [p.n, p.e] : [p.e, p.n];
+    const r = residual.get(p.name);
+    detail.textContent = `X ${f3(x)}  Y ${f3(y)}  Z ${f3(p.z)}` + (r ? ` · ${t('gcp_residual', { h: (100 * r.horizontal).toFixed(1), v: (100 * r.dz).toFixed(1) })}`
+      : p.map ? '' : ` · ${t('gcp_unpicked')}`);
+    if (r && gcpFit.controls >= 3 && !r.check && r.horizontal > Math.max(0.1, 3 * gcpFit.control.horizontal)) detail.className = 'big';
+    label.append(document.createElement('br'), detail);
+    label.onclick = () => { if (p.map) focusPoint(p.map); };
+    const pick = document.createElement('button');
+    pick.textContent = t(k === gcpPick ? 'gcp_picking_short' : p.map ? 'gcp_repick' : 'gcp_pick');
+    pick.onclick = () => { gcpPick = gcpPick === k ? -1 : k; renderGcp(); };
+    const check = document.createElement('button');
+    check.textContent = t(p.check ? 'gcp_make_control' : 'gcp_make_check');
+    check.onclick = () => { p.check = !p.check; refitGcp(); };
+    li.append(label, pick, check);
+    return li;
+  });
+  $('gcp-list').replaceChildren(...items);
+  if (dots.length) {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(dots), 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(colors), 3));
+    const points = new THREE.Points(geometry, new THREE.PointsMaterial({ size: 11, sizeAttenuation: false, vertexColors: true, depthTest: false }));
+    points.renderOrder = 5;
+    gcpMarkers.add(points);
+  }
+  $('gcp-csv').disabled = !(gcpFit && gcpFit.valid);
+  $('gcp-clear').disabled = !gcpPairs.length;
+  const picked = gcpPairs.filter((p) => p.map).length;
+  const notes = [];
+  if (gcpPairs.length) notes.push(t('gcp_read', { name: gcpName, n: gcpPairs.length, picked }));
+  if (gcpPick >= 0) notes.push(t('gcp_picking', { name: gcpPairs[gcpPick].name }));
+  else if (gcpFit && gcpFit.valid) {
+    notes.push(t('gcp_fit', { n: gcpFit.controls, h: (100 * gcpFit.control.horizontal).toFixed(1), v: (100 * gcpFit.control.vertical).toFixed(1),
+      deg: ((gcpFit.yaw * 180) / Math.PI).toFixed(3), ppm: Math.round(gcpFit.scalePpm) }));
+    if (gcpFit.check) notes.push(t('gcp_checks', { n: gcpFit.checks, h: (100 * gcpFit.check.horizontal).toFixed(1), v: (100 * gcpFit.check.vertical).toFixed(1) }));
+    // X and Y the other way round fitting far better: the switch is likely wrong.
+    if (gcpFit.controls >= 3 && gcpFit.control.horizontal > 0.2) {
+      const swapped = fitGcp(gcpPairs.map((p) => ({ ...p, e: p.n, n: p.e })));
+      if (swapped.valid && swapped.control.horizontal < gcpFit.control.horizontal / 5) notes.push(t('gcp_swapped'));
+    }
+  } else if (gcpPairs.length) notes.push(t(gcpFit && gcpFit.reason === 'close' ? 'gcp_close' : 'gcp_few'));
+  $('gcp-note').textContent = notes.join(' ');
+}
+// The fit again (a pick, a check point, the switch); the saved frame follows it.
+function refitGcp() {
+  // OpenStreetMap needs a GNSS origin, which the survey's frame has not: put the map back first.
+  if ($('osm-show').checked) { $('osm-show').checked = false; showOnOsm(false); }
+  gcpFit = gcpPairs.length ? fitGcp(gcpPairs) : null;
+  renderGcp();
+  renderGeo();
+}
+// Flies the view to a point of the map frame.
+function focusPoint(p) {
+  world.updateMatrixWorld();
+  const target = new THREE.Vector3(...p).applyMatrix4(world.matrixWorld);
+  $('follow').checked = false;
+  controls.target.copy(target);
+  camera.position.set(target.x - 6, target.y - 10, target.z + 12);
+  controls.update();
+}
+function readGcp() {
+  const { points, skipped } = parseGcpCsv(gcpText, { northFirst: $('gcp-north').checked });
+  if (!points.length) throw new Error(t('gcp_empty'));
+  // Picks and roles kept by name when the points are read again (the X / Y switch).
+  const before = new Map(gcpPairs.map((p) => [p.name, p]));
+  gcpPairs = points.map((p) => ({ ...p, map: before.get(p.name)?.map || null, check: before.get(p.name)?.check || false }));
+  return skipped;
+}
+$('gcp-open').onclick = () => $('gcp-file').click();
+$('gcp-file').onchange = async () => {
+  const file = $('gcp-file').files[0];
+  $('gcp-file').value = '';
+  if (!file) return;
+  // X north by default in Japanese (the plane rectangular system), until the switch is used.
+  if (!gcpNorthSet) { $('gcp-north').checked = language() === 'ja'; gcpNorthSet = true; }
+  try {
+    gcpText = await file.text();
+    gcpName = file.name;
+    // Marks already picked keep their picks by name (corrected coordinates, a second list).
+    const skipped = readGcp();
+    gcpPick = gcpPairs.findIndex((p) => !p.map);
+    refitGcp();
+    if (skipped.length) $('gcp-note').textContent += ' ' + t('gcp_skipped', { lines: skipped.slice(0, 8).join(', ') });
+  } catch (e) {
+    $('gcp-note').textContent = e.message;
+  }
+};
+$('gcp-north').onchange = () => {
+  gcpNorthSet = true;
+  if (!gcpText) return;
+  try { readGcp(); refitGcp(); } catch (e) { $('gcp-note').textContent = e.message; }
+};
+$('gcp-apply').onchange = refitGcp;
+$('gcp-clear').onclick = () => {
+  gcpText = ''; gcpName = ''; gcpPairs = []; gcpPick = -1;
+  refitGcp();
+};
+$('gcp-csv').onclick = () => {
+  if (!gcpFit || !gcpFit.valid) return;
+  const csv = gcpCsv(gcpPairs, gcpFit, { northFirst: $('gcp-north').checked, title: `lidarslam ground control points: ${gcpName}` });
+  downloadBlob(new Blob([csv], { type: 'text/csv' }), 'lidarslam_gcp_residuals.csv');
+};
+// A click on the map while picking: that point is the mark; then the next one not yet picked.
+function pickGcp(p) {
+  if (!p) { $('gcp-note').textContent = t('measure_miss'); return; }
+  gcpPairs[gcpPick].map = p;
+  const k = gcpPick;
+  gcpPick = -1;
+  for (let step = 1; step < gcpPairs.length; step++) {
+    const next = (k + step) % gcpPairs.length;
+    if (!gcpPairs[next].map) { gcpPick = next; break; }
+  }
+  refitGcp();
+}
+
 // OpenStreetMap under the map (opt-in: the tiles come from openstreetmap.org): the map is moved
 // into the GNSS east-north frame and the tiles covering it are laid at its ground height.
 let osmGroup = null;
@@ -2729,7 +2925,7 @@ $('export-save').onclick = async () => {
         try {
           // A copy to send: with no voxel filter and no georeference `points` is the map drawn.
           const sent = points.slice();
-          const r = await runTool({ tool: 'las', points: sent }, [sent.buffer]);
+          const r = await runTool({ tool: 'las', points: sent, placed: placedFrame() }, [sent.buffer]);
           bytes = r.bytes;
           const f = (v) => formatCount(v);
           $('export-note').textContent = t('points_saved', { n }) + ' ' + t('las_classes_note', {
@@ -2768,7 +2964,7 @@ async function savePlan(kind) {
   const geo = georef();
   const placed = geo && geo.valid ? geo : null;
   const state = JSON.stringify([mapRevision, pointCount, fullMap ? fullMap.count : 0, editHistory.length,
-    placed ? [placed.yaw, placed.tx, placed.ty] : null]);
+    placed ? [placed.yaw, placed.tx, placed.ty, placed.tz || 0] : null]);
   for (const id of ['plan-svg', 'plan-dxf', 'plan-ifc']) $(id).disabled = true;
   $('plan-note').textContent = t('plan_running');
   try {
@@ -2864,11 +3060,10 @@ function clearSection() {
   for (const id of ['sec-slice-svg', 'sec-slice-dxf', 'sec-elev-svg', 'sec-elev-dxf']) $(id).disabled = true;
 }
 function sectionKey(kind) {
-  const geo = georef();
-  const placed = geo && geo.valid ? { yaw: geo.yaw, tx: geo.tx, ty: geo.ty } : null;
+  const placed = placedFrame();
   return kind === 'slice'
     ? { kind, revision: mapRevision, height: Number($('sec-height').value) || 0, thickness: Math.max(0.02, Number($('sec-thickness').value) || 0.1), placed }
-    : { kind, revision: mapRevision, path: sectionPath.map((p) => [p[0], p[1]]), width: Math.max(0.05, Number($('sec-width').value) || 0.3) };
+    : { kind, revision: mapRevision, path: sectionPath.map((p) => [p[0], p[1]]), width: Math.max(0.05, Number($('sec-width').value) || 0.3), placed };
 }
 async function runSection(kind) {
   const key = sectionKey(kind);
@@ -2937,8 +3132,7 @@ const terrainLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THRE
 terrainLines.renderOrder = 3;
 world.add(terrainLines);
 function terrainKey() {
-  const geo = georef();
-  const placed = geo && geo.valid ? { yaw: geo.yaw, tx: geo.tx, ty: geo.ty } : null;
+  const placed = placedFrame();
   return { revision: mapRevision, interval: Number($('ter-interval').value) || 0, placed };
 }
 // Shows contours given in the saved frame (moved back by `placed`), lowest level first.
@@ -2956,7 +3150,8 @@ function showTerrain(lines, placed) {
     const col = l.index ? major : minor;
     for (let p = 0; p + 3 < l.points.length; p += 2) {
       const [x0, y0] = back(l.points[p], l.points[p + 1]), [x1, y1] = back(l.points[p + 2], l.points[p + 3]);
-      vertices.set([x0, y0, l.level + 0.05, x1, y1, l.level + 0.05], k * 6);
+      const z = l.level - ((placed && placed.tz) || 0) + 0.05;
+      vertices.set([x0, y0, z, x1, y1, z], k * 6);
       colors.set([col.r, col.g, col.b, col.r, col.g, col.b], k * 6);
       k++;
     }
@@ -3241,6 +3436,7 @@ function showTab(name) {
   if (name !== 'clean' && boxMode) setBoxMode(false);
   if (name !== 'measure' && measureMode) setMeasureMode(false);
   if (name !== 'draw' && sectionPick) setSectionPick(false);
+  if (name !== 'save' && gcpPick >= 0) { gcpPick = -1; renderGcp(); }
 }
 for (const b of document.querySelectorAll('#studio-tabs button')) b.onclick = () => showTab(b.dataset.tab);
 

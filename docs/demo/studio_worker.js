@@ -17,7 +17,7 @@
 //   in:  {tool: 'diff', revision, threshold, transform | null, placed, title}
 //   out: {T, inliers, rms, yaw, counts, removedXyz, addedXyz, objects {removed, added} (map frame),
 //         ply, csv, objectsCsv (saved frame)}                         (map_diff.js)
-//   in:  {tool: 'las', points (as saved; transferred)}
+//   in:  {tool: 'las', points (as saved; transferred), placed (the saved frame) | null}
 //   out: {bytes (LAS 1.2, each point classed), counts}                (classify.js)
 //   in:  {tool: 'merge', points (this map as saved, map frame; transferred), transform, threshold}
 //   out: {points (merged, map frame), fromSecond}                     the two maps as one (map_diff.js)
@@ -29,6 +29,7 @@ import { changeObjects, compareMaps, compose, diffCsv, diffPly, mergeMaps, objec
 import { measureVolume, thicknessRange, volumeCsv, volumeSvg } from './volume.js';
 import { classifyPoints } from './classify.js';
 import { encodeLas } from './map_export.js';
+import { aboutLocalOrigin, unplacePoint } from './georef.js';
 import { contourInterval, contours, contoursDxf, contoursSvg, hillshade, terrainAsc, terrainGrid } from './terrain.js';
 
 // The map kept for the sections, with its ground model once one is needed.
@@ -38,10 +39,11 @@ function keptMap(revision) {
   if (kept.revision !== revision || !kept.points) throw new Error('the map changed: try again');
   return kept;
 }
-// xy of `cells` ([x, y, ...], map frame) moved by `placed` ({yaw, tx, ty}) into the saved frame.
+// xy of `cells` ([x, y, ...], map frame) moved by `placed` ({yaw, tx, ty, tz}) into the saved
+// frame, in 64-bit floats (a projected frame's coordinates are large).
 function placeCells(cells, placed) {
   if (!placed) return cells;
-  const c = Math.cos(placed.yaw), s = Math.sin(placed.yaw), out = new Float32Array(cells.length);
+  const c = Math.cos(placed.yaw), s = Math.sin(placed.yaw), out = new Float64Array(cells.length);
   for (let k = 0; k < cells.length; k += 2) {
     out[k] = c * cells[k] - s * cells[k + 1] + placed.tx;
     out[k + 1] = s * cells[k] + c * cells[k + 1] + placed.ty;
@@ -65,6 +67,9 @@ function slice(data) {
 function elevation(data) {
   const map = keptMap(data.revision);
   const { uv, xyz, legs } = verticalSection(map.points, map.points.length / 3, data.path, data);
+  // Heights in the saved frame (a ground-control fit shifts them).
+  const tz = (data.placed && data.placed.tz) || 0;
+  if (tz) for (let k = 1; k < uv.length; k += 2) uv[k] += tz;
   const cells = thinCells(uv, data.cell);
   const marks = [];
   for (let k = 0, s = 0; k + 1 < legs.length; k++) marks.push((s += legs[k]));
@@ -111,7 +116,7 @@ function diff(data) {
   if (!r) throw new Error('too few points to align the maps');
   const P = data.placed ? {
     R: [Math.cos(data.placed.yaw), -Math.sin(data.placed.yaw), 0, Math.sin(data.placed.yaw), Math.cos(data.placed.yaw), 0, 0, 0, 1],
-    t: [data.placed.tx, data.placed.ty, 0],
+    t: [data.placed.tx, data.placed.ty, data.placed.tz || 0],
   } : null;
   const pick = (cloud, flags) => {
     let n = 0;
@@ -148,21 +153,32 @@ function volume(data) {
   }
   return {
     fill: v.fill, cut: v.cut, net: v.net, area: v.area, known: v.known, maxUp: v.maxUp, maxDown: v.maxDown, base, cell: grid.cell, range: thicknessRange(v.thickness),
-    xyz: Float32Array.from(xyz), baseZ: Float32Array.from(baseZ), thickness: Float32Array.from(thickness),
+    // 64-bit: the saved frame's coordinates may be large (a ground-control fit into a national grid).
+    xyz: Float64Array.from(xyz), baseZ: Float32Array.from(baseZ), thickness: Float32Array.from(thickness),
     csv: volumeCsv(v, data.polygon, { title: data.title, frame: data.placed ? 'saved (georeferenced)' : 'map' }), svg: volumeSvg(v, data.polygon, { title: data.title }),
   };
 }
 
+// Points of the saved frame moved back by `placed` into the map frame (a Float32Array).
+function mapFrame(points, placed) {
+  const out = new Float32Array(points.length);
+  for (let i = 0; i < points.length; i += 3) out.set(unplacePoint(placed, points[i], points[i + 1], points[i + 2]), i);
+  return out;
+}
+
 async function wallPlan(data) {
-  const plan = sitePlan(data.points);
+  // Made about a local origin, the walls and the picture moved back.
+  const { points, ox, oy } = aboutLocalOrigin(data.points);
+  const plan = sitePlan(points);
+  for (const s of plan.segments) { s.x0 += ox; s.x1 += ox; s.y0 += oy; s.y1 += oy; }
   let background = null;
-  const view = topView(data.points);
+  const view = topView(points);
   if (view && typeof OffscreenCanvas !== 'undefined') {
     const canvas = new OffscreenCanvas(view.width, view.height);
     canvas.getContext('2d').putImageData(new ImageData(view.data, view.width, view.height), 0, 0);
     const blob = await canvas.convertToBlob({ type: 'image/png' });
     const href = new FileReaderSync().readAsDataURL(blob);
-    background = { href, minX: view.minX, minY: view.minY, maxX: view.maxX, maxY: view.maxY };
+    background = { href, minX: view.minX + ox, minY: view.minY + oy, maxX: view.maxX + ox, maxY: view.maxY + oy };
   }
   return {
     segments: plan.segments,
@@ -192,7 +208,9 @@ self.onmessage = async ({ data }) => {
       const r = diff(data);
       self.postMessage(r, [r.removedXyz.buffer, r.addedXyz.buffer, r.ply.buffer]);
     } else if (data.tool === 'las') {
-      const { classes, counts } = classifyPoints(data.points);
+      // Classed in the map frame (the same classes whatever frame the file is saved in: the grids
+      // are square to the axes), about a local origin for a far opened map.
+      const { classes, counts } = classifyPoints(data.placed ? mapFrame(data.points, data.placed) : aboutLocalOrigin(data.points).points);
       const bytes = encodeLas(data.points, 0.001, classes);
       self.postMessage({ bytes, counts }, [bytes.buffer]);
     } else if (data.tool === 'merge') {
