@@ -582,13 +582,15 @@ export function planSvg(segments, { trajectory = null, labelLength = 8, title = 
 
 // The same walls as a DXF (R12, metres): one LINE per segment on layer WALLS, its thickness the
 // wall's height (when known), so that a CAD program can show the walls standing.
-export function planDxf(segments) {
+// layer: a segment's layer (WALLS); stacked: each wall at its height z (the storeys of a building).
+export function planDxf(segments, { layer = () => 'WALLS', stacked = false } = {}) {
   const out = ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '6', '0', 'ENDSEC',
     '0', 'SECTION', '2', 'ENTITIES'];
   for (const s of segments) {
-    out.push('0', 'LINE', '8', 'WALLS');
+    out.push('0', 'LINE', '8', layer(s));
     if (s.height) out.push('39', fmt(s.height));  // thickness: CAD shows the wall extruded this high
-    out.push('10', fmt(s.x0), '20', fmt(s.y0), '30', '0', '11', fmt(s.x1), '21', fmt(s.y1), '31', '0');
+    const z = stacked ? fmt(s.z || 0) : '0';
+    out.push('10', fmt(s.x0), '20', fmt(s.y0), '30', z, '11', fmt(s.x1), '21', fmt(s.y1), '31', z);
   }
   out.push('0', 'ENDSEC', '0', 'EOF');
   return out.join('\n') + '\n';

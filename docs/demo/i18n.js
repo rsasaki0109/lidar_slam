@@ -256,6 +256,13 @@ const UI = {
     ja: '長さ {m} m の線に沿った幅 {w} m の点 {n} 点。SVG / DXF は線に沿って展開し、5 cm 四方に 1 点で保存します。',
   },
   plan_running: { en: 'Finding walls…', ja: '壁を検出中…' },
+  plan_floor: { en: 'Storey', ja: '階' },
+  plan_storeys_all: { en: 'All {n} storeys', ja: '全 {n} 階' },
+  plan_storey: { en: 'Storey {n} (floor at {z} m)', ja: '{n} 階（床 {z} m）' },
+  plan_floors_note: {
+    en: 'A building of {n} storeys (floors at {z} m): choose one to save its plan; IFC of all of them has a storey each.',
+    ja: '{n} 階建て（床 {z} m）。階を選ぶとその階の平面図を保存します。全階の IFC は階ごとに分かれます。',
+  },
   plan_note: {
     en: '{walls} walls, {length} m in all (white on the map, as high as their points go). Facades and room walls standing from 1.5 m to 3.5 m above the ground, at least 4 m long.',
     ja: '壁 {walls} 本、合計 {length} m（地図に白で表示。高さは壁の点の高さまで）。地面から 1.5〜3.5 m の高さに立つ、長さ 4 m 以上の外壁・室内の壁です。',

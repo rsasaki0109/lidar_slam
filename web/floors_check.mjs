@@ -1,0 +1,98 @@
+// Checks the floors and per-storey wall plans (docs/demo/floors.js) on a made-up two-storey
+// building beside a sloping street with a tree: two floors found at their heights (not the street,
+// the tree's shade or a table top); each storey's plan holds the outer walls and its own inner wall,
+// not the other storey's; a one-storey hall and the street alone give no storeys.
+//
+//   node web/floors_check.mjs
+import assert from 'node:assert/strict';
+import { findFloors, floorPlans, storeysFiles } from '../docs/demo/floors.js';
+import { wallsIfc } from '../docs/demo/ifc.js';
+
+let seed = 11;
+const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+function scene({ storeys = 2, street = true } = {}) {
+  const pts = [];
+  const add = (x, y, z) => pts.push(x + 0.01 * (random() - 0.5), y + 0.01 * (random() - 0.5), z + 0.01 * (random() - 0.5));
+  const H = 2.8, SLAB = 0.3, W = 20, D = 12;
+  const top = storeys * (H + SLAB) - SLAB;
+  // Floors and ceilings of each storey.
+  for (let s = 0; s < storeys; s++) {
+    const floor = s * (H + SLAB);
+    for (let x = 0.1; x < W; x += 0.1) for (let y = 0.1; y < D; y += 0.1) { add(x, y, floor); add(x, y, floor + H); }
+  }
+  // Outer walls, full height.
+  for (let z = 0; z < top; z += 0.1) {
+    for (let x = 0; x <= W; x += 0.1) { add(x, 0, z); add(x, D, z); }
+    for (let y = 0; y <= D; y += 0.1) { add(0, y, z); add(W, y, z); }
+  }
+  // Inner walls: across at x = 8 on the ground floor, along at y = 6 upstairs.
+  for (let z = 0; z < H; z += 0.1) for (let y = 0; y <= D; y += 0.1) add(8, y, z);
+  if (storeys > 1) for (let z = H + SLAB; z < 2 * H + SLAB; z += 0.1) for (let x = 0; x <= W; x += 0.1) add(x, 6, z);
+  // A table on the ground floor (1.6 m x 0.8 m at 0.75 m).
+  for (let x = 14; x < 15.6; x += 0.05) for (let y = 3; y < 3.8; y += 0.05) add(x, y, 0.75);
+  if (street) {
+    // The street: 40 m x 30 m sloping 3 m down, beside the building.
+    for (let x = -10; x < 30; x += 0.15) for (let y = -32; y < -2; y += 0.15) add(x, y, -0.075 * (x + 10));
+    // A tree on it: trunk and crown.
+    for (let z = 0; z < 4; z += 0.05) for (let a = 0; a < 6.3; a += 0.4) add(5 + 0.2 * Math.cos(a), -15 + 0.2 * Math.sin(a), z);
+    for (let k = 0; k < 5000; k++) {
+      const u = random() * 2 * Math.PI, v = Math.acos(2 * random() - 1), r = 2.5 * Math.cbrt(random());
+      add(5 + r * Math.sin(v) * Math.cos(u), -15 + r * Math.sin(v) * Math.sin(u), 6 + r * Math.cos(v));
+    }
+  }
+  return Float32Array.from(pts);
+}
+
+const points = scene();
+const floors = findFloors(points);
+assert.equal(floors.length, 2, `two floors: ${JSON.stringify(floors)}`);
+assert.ok(Math.abs(floors[0].z - 0) < 0.1 && Math.abs(floors[1].z - 3.1) < 0.1, `floor heights ${floors.map((f) => f.z.toFixed(2))}`);
+assert.ok(floors.every((f) => f.level > 0.9), 'both under a level ceiling');
+
+const plans = floorPlans(points, { title: 'test' });
+assert.equal(plans.length, 2);
+const has = (segments, fn) => segments.some(fn);
+const across = (s) => Math.abs(s.x0 - 8) < 0.3 && Math.abs(s.x1 - 8) < 0.3 && Math.hypot(s.x1 - s.x0, s.y1 - s.y0) > 8;
+const along = (s) => Math.abs(s.y0 - 6) < 0.3 && Math.abs(s.y1 - 6) < 0.3 && Math.hypot(s.x1 - s.x0, s.y1 - s.y0) > 15;
+const outer = (s) => (Math.abs(s.y0) < 0.3 && Math.abs(s.y1) < 0.3) || (Math.abs(s.y0 - 12) < 0.3 && Math.abs(s.y1 - 12) < 0.3);
+for (const [k, plan] of plans.entries()) {
+  assert.ok(plan.segments.filter(outer).length >= 2, `storey ${k + 1}: the outer walls`);
+  assert.equal(has(plan.segments, across), k === 0, `storey ${k + 1}: the wall at x = 8 only downstairs`);
+  assert.equal(has(plan.segments, along), k === 1, `storey ${k + 1}: the wall at y = 6 only upstairs`);
+  assert.ok(plan.segments.every((s) => s.z === plan.z), 'walls stand on their floor');
+  assert.ok(plan.svg.includes('<svg') && plan.svg.includes(`storey ${k + 1}`), 'SVG titled by storey');
+  assert.ok(plan.dxf.includes('LINE'), 'DXF');
+}
+assert.equal(plans[0].top, plans[1].z);
+assert.equal(plans[1].top, Infinity);
+
+// All storeys in one: the SVGs side by side, a DXF layer per storey at its height.
+const both = storeysFiles(plans);
+assert.equal((both.svg.match(/<svg /g) || []).length, 3, 'one SVG holding both');
+assert.ok(both.svg.includes('storey 1') && both.svg.includes('storey 2'));
+assert.ok(both.dxf.includes('WALLS_1') && both.dxf.includes('WALLS_2'), 'a layer each');
+assert.ok(both.dxf.includes(`\n30\n${Math.round(plans[1].z * 1000) / 1000}\n`), 'upstairs at its height');
+
+// Moved by an offset (a far map found about a local origin).
+const moved = floorPlans(points, { offset: [1000, 2000] });
+assert.ok(Math.abs(moved[0].segments[0].x0 - plans[0].segments[0].x0 - 1000) < 1e-6 &&
+  Math.abs(moved[0].segments[0].y1 - plans[0].segments[0].y1 - 2000) < 1e-6, 'offset');
+
+// IFC: a storey each, at its floor's height, holding its own walls.
+const all = plans.flatMap((p) => p.segments);
+const ifc = wallsIfc(all, { storeys: plans.map((p) => p.z) });
+const storeyLines = ifc.split('\n').filter((l) => l.includes('IFCBUILDINGSTOREY('));
+assert.equal(storeyLines.length, 2, 'two IfcBuildingStorey');
+assert.ok(storeyLines[1].includes("'Storey 2'") && storeyLines[1].includes(`,${plans[1].z.toFixed(4).replace(/0+$/, '')})`), storeyLines[1]);
+const contained = ifc.split('\n').filter((l) => l.includes('IFCRELCONTAINEDINSPATIALSTRUCTURE('));
+assert.equal(contained.length, 2, 'walls in each storey');
+const wallCount = (l) => l.match(/\(([^()]*)\),#\d+\);$/)[1].split(',').length;
+assert.deepEqual(contained.map(wallCount), plans.map((p) => p.segments.length));
+assert.equal(wallsIfc(all).split('\n').filter((l) => l.includes('IFCBUILDINGSTOREY(')).length, 1, 'one storey without storeys');
+
+// One storey, and the street alone: no storeys to choose.
+assert.equal(floorPlans(scene({ storeys: 1 })).length, 0, 'one storey');
+assert.ok(findFloors(scene({ storeys: 1 })).length === 1, 'the hall\'s floor');
+assert.equal(findFloors(new Float32Array(0)).length, 0);
+console.log(`floors OK: floors at ${floors.map((f) => f.z.toFixed(2)).join(' and ')} m (${floors.map((f) => f.area.toFixed(0)).join(', ')} m²); ` +
+  `storey plans of ${plans.map((p) => p.segments.length).join(' and ')} walls with their own inner walls; one storey gives none`);
