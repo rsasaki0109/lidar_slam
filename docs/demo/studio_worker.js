@@ -15,7 +15,8 @@
 //         baseZ, thickness (per square), csv, svg}                   the volume (volume.js)
 //   in:  {tool: 'second', points}                                   keep another map to compare
 //   in:  {tool: 'diff', revision, threshold, transform | null, placed, title}
-//   out: {T, inliers, rms, yaw, counts, removedXyz, addedXyz (map frame), ply, csv (saved frame)}   (map_diff.js)
+//   out: {T, inliers, rms, yaw, counts, removedXyz, addedXyz, objects {removed, added} (map frame),
+//         ply, csv, objectsCsv (saved frame)}                         (map_diff.js)
 //   in:  {tool: 'las', points (as saved; transferred)}
 //   out: {bytes (LAS 1.2, each point classed), counts}                (classify.js)
 //   in:  {tool: 'merge', points (this map as saved, map frame; transferred), transform, threshold}
@@ -24,7 +25,7 @@
 import { SITE_PLAN_DEFAULTS, groundModel, sitePlan, planSvg, planDxf, topView } from './site_plan.js';
 import { STRAY_LEVELS, strayPointsAlongPath } from './noise_filter.js';
 import { horizontalSlice, sectionDxf, sectionSvg, thinCells, verticalSection } from './sections.js';
-import { compareMaps, compose, diffCsv, diffPly, mergeMaps, transformCloud } from './map_diff.js';
+import { changeObjects, compareMaps, compose, diffCsv, diffPly, mergeMaps, objectsCsv, transformCloud } from './map_diff.js';
 import { measureVolume, thicknessRange, volumeCsv, volumeSvg } from './volume.js';
 import { classifyPoints } from './classify.js';
 import { encodeLas } from './map_export.js';
@@ -119,8 +120,11 @@ function diff(data) {
     for (let p = 0, k = 0; p < flags.length; p++) if (flags[p] === 1) out.set(cloud.subarray(3 * p, 3 * p + 3), 3 * k++);
     return out;
   };
+  // The changes gathered into objects (a car gone, a container set down), each a box.
+  const objects = { removed: changeObjects(map.points, r.removed), added: changeObjects(r.aligned, r.added) };
   return {
-    T: r.T, inliers: r.inliers, rms: r.rms, yaw: r.yaw, counts: r.counts,
+    T: r.T, inliers: r.inliers, rms: r.rms, yaw: r.yaw, counts: r.counts, objects,
+    objectsCsv: objectsCsv(objects.removed, objects.added, { T: P, frame: P ? 'saved (georeferenced)' : 'map' }),
     removedXyz: pick(map.points, r.removed), addedXyz: pick(r.aligned, r.added),
     // The files in the saved frame when georeferenced: the clouds moved, the transform led on into it.
     ply: P ? diffPly(transformCloud(P, map.points), transformCloud(P, r.aligned), r.removed, r.added) : diffPly(map.points, r.aligned, r.removed, r.added),

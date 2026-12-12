@@ -458,8 +458,11 @@
         </div>
         <label class="switch"><input type="checkbox" id="diff-same"> <span data-i18n="diff_same">Already in the same frame (no alignment)</span></label>
         <label class="switch"><input type="checkbox" id="diff-only"> <span data-i18n="diff_only">Show only the changes</span></label>
-        <div class="row"><button id="diff-ply" disabled data-i18n="diff_ply">Coloured PLY</button><button id="diff-csv" disabled>CSV</button></div>
+        <div class="row"><button id="diff-ply" disabled data-i18n="diff_ply">Coloured PLY</button><button id="diff-csv" disabled>CSV</button>
+          <button id="diff-objects-csv" disabled data-i18n="diff_objects_csv">Objects CSV</button></div>
         <div id="diff-note" class="muted geo-note"></div>
+        <div id="diff-objects-box" hidden><div class="muted" data-i18n="diff_objects">Changed objects (largest first; click to look)</div>
+          <ul id="diff-objects" class="loop-list"></ul></div>
         <div class="edit-head" data-i18n="merge_title" style="margin-top:14px">Merge</div>
         <div class="muted geo-note" data-i18n="merge_hint">Save this map and the other as one map: all of this map, and of the other (aligned) only what this map lacks, so the overlap is not doubled.</div>
         <div class="row" style="align-items:flex-end">
@@ -886,6 +889,7 @@ function applyLanguage(lang) {
   renderQuality();
   renderReport();
   renderLoops();
+  renderDiffObjects();
   renderMapInfo();
   $('guide-link').href = guideUrl();
   if (phase === 'done') updateLanes();
@@ -3040,6 +3044,72 @@ const diffRemoved = new THREE.Points(new THREE.BufferGeometry(), new THREE.Point
 const diffAdded = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: 0x22c55e, size: 3, sizeAttenuation: false }));
 diffRemoved.renderOrder = diffAdded.renderOrder = 3;
 world.add(diffRemoved, diffAdded);
+// The changed objects' boxes (red removed, green added; the one looked at brighter) and the list.
+const diffBoxes = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false }));
+diffBoxes.renderOrder = 4;
+world.add(diffBoxes);
+let diffObjects = null;  // [{kind, object}] removed then added, each largest first
+let diffPicked = -1;
+const BOX_EDGES = [[0, 1], [1, 3], [3, 2], [2, 0], [4, 5], [5, 7], [7, 6], [6, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
+function drawDiffBoxes() {
+  const xyz = [], rgb = [];
+  (diffObjects || []).forEach(({ kind, object: o }, k) => {
+    const c = k === diffPicked ? [1, 1, 1] : kind === 'removed' ? [0.94, 0.27, 0.27] : [0.13, 0.77, 0.37];
+    const corner = (n) => [n & 1 ? o.max[0] : o.min[0], n & 2 ? o.max[1] : o.min[1], n & 4 ? o.max[2] : o.min[2]];
+    for (const [a, b] of BOX_EDGES) { xyz.push(...corner(a), ...corner(b)); rgb.push(...c, ...c); }
+  });
+  diffBoxes.geometry.dispose();
+  diffBoxes.geometry = new THREE.BufferGeometry();
+  diffBoxes.geometry.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(xyz), 3));
+  diffBoxes.geometry.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(rgb), 3));
+  diffBoxes.visible = xyz.length > 0;
+}
+function renderDiffObjects() {
+  drawDiffBoxes();
+  $('diff-objects-box').hidden = !diffObjects;
+  if (!diffObjects) { $('diff-objects').replaceChildren(); return; }
+  const counts = { removed: 0, added: 0 };
+  const items = diffObjects.map(({ kind, object: o }, k) => {
+    const li = document.createElement('li');
+    li.className = k === diffPicked ? 'selected' : '';
+    const label = document.createElement('span');
+    label.textContent = t('diff_object_item', { kind: t(kind === 'removed' ? 'diff_removed' : 'diff_added'), k: ++counts[kind],
+      x: o.size[0].toFixed(1), y: o.size[1].toFixed(1), z: o.size[2].toFixed(1) });
+    label.style.color = k === diffPicked ? '' : kind === 'removed' ? '#f87171' : '#4ade80';
+    const detail = document.createElement('small');
+    detail.textContent = t('diff_object_detail', { area: o.footprint.toFixed(1), n: formatCount(o.count) });
+    label.append(document.createElement('br'), detail);
+    label.onclick = () => focusDiffObject(k);
+    li.append(label);
+    return li;
+  });
+  if (!items.length) {
+    const li = document.createElement('li');
+    li.textContent = t('diff_objects_none');
+    items.push(li);
+  }
+  $('diff-objects').replaceChildren(...items);
+}
+// Flies the view to an object, from above at an angle, farther back for a big one.
+function focusDiffObject(k) {
+  diffPicked = k;
+  renderDiffObjects();
+  const o = diffObjects[k].object;
+  world.updateMatrixWorld();
+  const target = new THREE.Vector3(...o.centre).applyMatrix4(world.matrixWorld);
+  const far = Math.max(0.4, Math.hypot(...o.size) / 12);
+  $('follow').checked = false;
+  const fromTarget = controls.target.clone(), fromCamera = camera.position.clone();
+  const toCamera = new THREE.Vector3(target.x - 12 * far, target.y - 20 * far, target.z + 25 * far);
+  const start = performance.now();
+  tweens.add((now) => {
+    const u = easeOut((now - start) / 600);
+    controls.target.lerpVectors(fromTarget, target, u);
+    camera.position.lerpVectors(fromCamera, toCamera, u);
+    controls.update();
+    return u < 1;
+  });
+}
 function setDiffClouds(removed, added) {
   for (const [cloud, xyz] of [[diffRemoved, removed], [diffAdded, added]]) {
     cloud.geometry.dispose();
@@ -3054,7 +3124,10 @@ function clearDiff() {
   diffResult = null;
   clearTimeout(diffTimer);
   setDiffClouds(null, null);
-  for (const id of ['diff-ply', 'diff-csv', 'merge-save']) $(id).disabled = true;
+  diffObjects = null;
+  diffPicked = -1;
+  renderDiffObjects();
+  for (const id of ['diff-ply', 'diff-csv', 'diff-objects-csv', 'merge-save']) $(id).disabled = true;
   if (diffSecond) $('diff-note').textContent = t('diff_loaded', { name: diffName, n: formatCount(diffSecond) });
 }
 // Compares again with the alignment found (`keepTransform`), or aligns anew.
@@ -3075,7 +3148,11 @@ async function runDiff(keepTransform = false) {
     if (generation !== diffGeneration) return null;
     diffResult = { key: diffKey(), result };
     setDiffClouds(result.removedXyz, result.addedXyz);
-    for (const id of ['diff-ply', 'diff-csv', 'merge-save']) $(id).disabled = false;
+    diffObjects = [...result.objects.removed.map((object) => ({ kind: 'removed', object })),
+      ...result.objects.added.map((object) => ({ kind: 'added', object }))];
+    diffPicked = -1;
+    renderDiffObjects();
+    for (const id of ['diff-ply', 'diff-csv', 'diff-objects-csv', 'merge-save']) $(id).disabled = false;
     const c = result.counts;
     $('diff-note').textContent = t('diff_note', {
       removed: formatCount(c.removed), added: formatCount(c.added), th: threshold,
@@ -3083,7 +3160,7 @@ async function runDiff(keepTransform = false) {
     }) + ' ' + (same ? t('diff_same_note', { rms: (100 * result.rms).toFixed(1) }) : t('diff_align_note', {
       yaw: ((result.yaw * 180) / Math.PI).toFixed(1), x: result.T.t[0].toFixed(2), y: result.T.t[1].toFixed(2), z: result.T.t[2].toFixed(2),
       rms: (100 * result.rms).toFixed(1),
-    }));
+    })) + ' ' + t('diff_objects_note', { removed: result.objects.removed.length, added: result.objects.added.length });
     return diffResult;
   } catch (e) {
     if (generation === diffGeneration) $('diff-note').textContent = e.message;
@@ -3125,6 +3202,7 @@ async function saveDiff(format) {
   // Placed since (or the map changed): the same alignment, the files in the frame now.
   if (diffResult.key !== diffKey() && !(await runDiff(true))) return;
   const r = diffResult.result;
+  if (format === 'objects') { downloadBlob(new Blob([r.objectsCsv], { type: 'text/csv' }), 'lidarslam_changed_objects.csv'); return; }
   downloadBlob(new Blob([format === 'ply' ? r.ply : r.csv], { type: format === 'ply' ? 'application/octet-stream' : 'text/csv' }), `lidarslam_compare.${format}`);
 }
 // The merged map: this map as saved (every point of an opened file, with its edits) and the other
@@ -3153,6 +3231,7 @@ async function saveMerged() {
 $('merge-save').onclick = saveMerged;
 $('diff-ply').onclick = () => saveDiff('ply');
 $('diff-csv').onclick = () => saveDiff('csv');
+$('diff-objects-csv').onclick = () => saveDiff('objects');
 
 // ------------------------------------------------------------------------------- studio tabs ---
 // Step 3's tabs: one panel at a time; leaving a tab ends its way of clicking on the map.
