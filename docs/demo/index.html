@@ -524,6 +524,12 @@
         <div id="export-note" class="muted" style="font-size:12px"></div>
         <div class="row" style="margin-top:8px"><button id="report-save" class="wide" data-i18n="rep_save">Save a report to share (HTML)</button></div>
         <div class="row" style="margin-top:6px"><button id="report-pdf" class="wide" data-i18n="rep_save_pdf">Save the report as PDF (opens on any phone)</button></div>
+        <div class="lanes" style="margin-top:12px">
+          <div class="lanes-head" data-i18n="project_title">Save the work (project)</div>
+          <div class="muted geo-note" data-i18n="project_hint">The map as edited, the trajectory, the map opened to compare, the control points, the measured points and the settings in one zip. Open it like a map to carry on.</div>
+          <div class="row"><button id="project-save" class="wide" data-i18n="project_save">Save the project (.zip)</button></div>
+          <div id="project-note" class="muted geo-note"></div>
+        </div>
       </div>
     </section>
   </div>
@@ -559,6 +565,7 @@ import { LOD_IDLE_MS, PointLod } from './lod.js';
 import { buildReportHtml, reportContent } from './report.js';
 import { COMPACT_TO, GROW, LiveThinner, VoxelSet, thinRange, thinToFit, voxelKey } from './voxel_thin.js';
 import { reportPdf } from './report_pdf.js';
+import { projectZip, readProject } from './project.js';
 import { wallsIfc } from './ifc.js';
 import {
   applyEdits, complementIndices, measure, pickPoint, remapOffsets, removeIndices, restoreIndices, selectInRect, selectOutsideHeight,
@@ -2565,9 +2572,16 @@ async function openMap(files) {
   $('start').disabled = true;
   $('start').textContent = t('opening_map');
   $('error').style.display = 'none';
-  let r;
+  let r, project = null;
   try {
-    r = await openMapFiles(files);
+    // A project (project.js): its map and trajectory, then its state once drawn.
+    if (files.length === 1 && /\.zip$/i.test(files[0].name || '') && files[0].arrayBuffer) {
+      project = await readProject(new Uint8Array(await files[0].arrayBuffer()));
+    }
+    r = project ? {
+      points: project.map, sources: [files[0].name], trajectory: project.trajectory, lanelet2: null, skipped: [],
+      origin: project.state.geo && project.state.geo.fromFile ? project.state.geo.origin : null,
+    } : await openMapFiles(files);
   } catch (e) {
     r = { points: new Float32Array(0), skipped: [{ reason: e.message }] };
   }
@@ -2600,7 +2614,8 @@ async function openMap(files) {
     const m = Math.min(r.trajectory.times.length, MAX_POSES);
     for (let i = 0; i < m; i++) {
       const p = r.trajectory.positions.subarray(i * 3, i * 3 + 3);
-      rawTrack.set([p[0], p[1], p[2], 0, 0, 0, 1], i * 7);
+      // Orientations kept by a project's trajectory; a TUM file's are not read.
+      rawTrack.set(r.trajectory.poses ? r.trajectory.poses.subarray(i * 7, i * 7 + 7) : [p[0], p[1], p[2], 0, 0, 0, 1], i * 7);
       trackTimes[i] = r.trajectory.times[i];
       trackSubmap[i] = -1;
       if (i) distance += Math.hypot(p[0] - rawTrack[i * 7 - 7], p[1] - rawTrack[i * 7 - 6], p[2] - rawTrack[i * 7 - 5]);
@@ -2622,11 +2637,13 @@ async function openMap(files) {
   updateLanes();
   initHeightRange();
   fitView();
+  if (project && first) await applyProject(project);
 }
 function renderMapInfo() {
   if (!loadedMap) return;
   const locale = language() === 'ja' ? 'ja-JP' : 'en-US';
-  $('map-info').textContent = t('map_opened', { n: loadedMap.total.toLocaleString(locale), files: loadedMap.files }) +
+  $('map-info').textContent = (loadedMap.project ? t('project_opened', { title: loadedMap.project.title || '', date: loadedMap.project.created || '' })
+    : t('map_opened', { n: loadedMap.total.toLocaleString(locale), files: loadedMap.files })) +
     (loadedMap.voxel ? ' ' + t('map_thinned', { cm: (loadedMap.voxel * 100).toFixed(1), n: pointCount.toLocaleString(locale) }) : '') +
     (loadedMap.lanelet2 ? ' ' + t('map_has_lanelet') : '');
 }
@@ -2637,8 +2654,12 @@ function renderMapInfo() {
 const gnssFixes = [];
 let geoCache = null;
 function georef() {
-  const gcp = gcpGeo();
-  if (gcp) return gcp;
+  return gcpGeo() || baseGeoref();
+}
+// Where the map is without control points: a project's placing, an opened map's origin, or the
+// trajectory fitted to the GNSS fixes.
+function baseGeoref() {
+  if (loadedMap && loadedMap.geo) return loadedMap.geo;
   if (loadedMap && loadedMap.origin) {  // an opened map already in its LocalCartesian frame
     return { valid: true, fromFile: true, yaw: 0, tx: 0, ty: 0, origin: loadedMap.origin, rms: 0, pairs: 0 };
   }
@@ -2889,6 +2910,28 @@ function trackPath(g) {
   for (let i = 0; i < poseCount; i++) out.push([p[i * 3], p[i * 3 + 1], p[i * 3 + 2]]);
   return out;
 }
+// The trajectory as drawn: every odometry pose moved by its submap's correction (7 per pose), in
+// the saved frame when `placed`.
+function trajectoryPoses(placed) {
+  const poses = new Float64Array(poseCount * 7);
+  for (let i = 0; i < poseCount; i++) {
+    poses.set(trackPositions.subarray(i * 3, i * 3 + 3), i * 7);
+    const q = new THREE.Quaternion(rawTrack[i * 7 + 3], rawTrack[i * 7 + 4], rawTrack[i * 7 + 5], rawTrack[i * 7 + 6]);
+    const s = trackSubmap[i];
+    if (s >= 0) {
+      const c = corrections.subarray(s * 12, s * 12 + 12);
+      q.premultiply(new THREE.Quaternion().setFromRotationMatrix(
+        new THREE.Matrix4().set(c[0], c[1], c[2], 0, c[4], c[5], c[6], 0, c[8], c[9], c[10], 0, 0, 0, 0, 1)));
+    }
+    if (placed) q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), placed.yaw));
+    poses.set([q.x, q.y, q.z, q.w], i * 7 + 3);
+  }
+  if (placed) {
+    const moved = transformPoints(trackPositions.subarray(0, poseCount * 3), placed);
+    for (let i = 0; i < poseCount; i++) poses.set(moved.subarray(i * 3, i * 3 + 3), i * 7);
+  }
+  return poses;
+}
 $('export-save').onclick = async () => {
   const key = $('export-format').value;
   const format = FORMATS[key];
@@ -2896,25 +2939,7 @@ $('export-save').onclick = async () => {
   const placed = geo && geo.valid ? geo : null;
   let bytes;
   if (format.trajectory) {
-    // The trajectory as drawn: every odometry pose moved by its submap's correction.
-    const poses = new Float64Array(poseCount * 7);
-    for (let i = 0; i < poseCount; i++) {
-      poses.set(trackPositions.subarray(i * 3, i * 3 + 3), i * 7);
-      const q = new THREE.Quaternion(rawTrack[i * 7 + 3], rawTrack[i * 7 + 4], rawTrack[i * 7 + 5], rawTrack[i * 7 + 6]);
-      const s = trackSubmap[i];
-      if (s >= 0) {
-        const c = corrections.subarray(s * 12, s * 12 + 12);
-        q.premultiply(new THREE.Quaternion().setFromRotationMatrix(
-          new THREE.Matrix4().set(c[0], c[1], c[2], 0, c[4], c[5], c[6], 0, c[8], c[9], c[10], 0, 0, 0, 0, 1)));
-      }
-      if (placed) q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), placed.yaw));
-      poses.set([q.x, q.y, q.z, q.w], i * 7 + 3);
-    }
-    if (placed) {
-      const moved = transformPoints(trackPositions.subarray(0, poseCount * 3), placed);
-      for (let i = 0; i < poseCount; i++) poses.set(moved.subarray(i * 3, i * 3 + 3), i * 7);
-    }
-    bytes = encodeTum(trackTimes.subarray(0, poseCount), poses);
+    bytes = encodeTum(trackTimes.subarray(0, poseCount), trajectoryPoses(placed));
   } else {
     // An opened map that was thinned to fit: every point of the file, with the edits made since.
     const drawn = fullMap ? applyEdits(fullMap.points, fullMap.count, editHistory.map((s) => s.op))
@@ -3240,6 +3265,114 @@ $('ter-svg').onclick = () => saveTerrain('svg');
 $('ter-dxf').onclick = () => saveTerrain('dxf');
 $('ter-asc').onclick = () => saveTerrain('asc');
 $('ter-interval').onchange = () => { if (terrain) runTerrain(); };
+
+// --------------------------------------------------------------------------------- project ---
+// The work saved in one zip (project.js) and opened again: the map as edited (all the points of an
+// opened map thinned to fit), the trajectory, the other map opened to compare (from the studio
+// worker, which keeps it), and the state: where the map is (GNSS or a project's placing; an opened
+// map's origin), the control points with their picks, the measured points, the section line and
+// the tools' settings. Edits are saved done: their undo is not kept.
+const PROJECT_INPUTS = ['export-format', 'export-voxel', 'las-classes', 'lane-width', 'lane-speed', 'lane-segment', 'lane-from',
+  'lane-to', 'lane-show', 'lane-replace', 'plan-thickness', 'plan-show', 'sec-height', 'sec-thickness', 'sec-width', 'ter-interval',
+  'vol-base', 'vol-height', 'diff-threshold', 'diff-same'];
+function projectTitle() {
+  if (loadedMap) return loadedMap.project ? loadedMap.project.title : t('rep_opened_map', { n: loadedMap.files });
+  if (source === 'demo') return t(DATASETS.find((d) => d.id === $('dataset').value).label);
+  return lastDoctor ? lastDoctor.name : '';
+}
+async function saveProject() {
+  if (phase !== 'done') return;
+  $('project-save').disabled = true;
+  $('project-note').textContent = t('project_saving');
+  try {
+    const map = fullMap ? applyEdits(fullMap.points, fullMap.count, editHistory.map((step) => step.op))
+      : positions.slice(0, pointCount * 3);
+    const base = baseGeoref();
+    const inputs = {};
+    for (const id of PROJECT_INPUTS) {
+      const el = $(id);
+      if (el) inputs[id] = el.type === 'checkbox' ? el.checked : el.value;
+    }
+    const state = {
+      title: projectTitle(),
+      created: new Date().toISOString(),
+      stats: { scans: stats.scans ?? null, seconds: stats.time ?? null, distance },
+      geo: base && base.valid ? { yaw: base.yaw, tx: base.tx, ty: base.ty, tz: base.tz || 0, origin: base.origin || null,
+        rms: base.rms ?? null, pairs: base.pairs ?? null, fromFile: !!base.fromFile } : null,
+      gcp: gcpText ? { name: gcpName, text: gcpText, north: $('gcp-north').checked, apply: $('gcp-apply').checked,
+        pairs: gcpPairs.map((g) => ({ name: g.name, map: g.map, check: g.check })) } : null,
+      measure: measurePoints.map((m) => [...m]),
+      section: { path: sectionPath.map((m) => [...m]) },
+      compare: diffSecond ? { name: diffName } : null,
+      inputs,
+    };
+    const compare = diffSecond ? (await runTool({ tool: 'getSecond' })).points : null;
+    const trajectory = poseCount ? { times: trackTimes.slice(0, poseCount), poses: trajectoryPoses(null) } : null;
+    const zip = projectZip({ map, trajectory, compare, state });
+    downloadBlob(new Blob([zip], { type: 'application/zip' }), 'lidarslam_project.zip');
+    $('project-note').textContent = t('project_saved', { n: formatCount(map.length / 3), mb: (zip.length / 1e6).toFixed(1),
+      undo: editHistory.length ? ' ' + t('project_saved_edits') : '' });
+  } catch (e) {
+    $('project-note').textContent = e.message;
+  } finally {
+    $('project-save').disabled = false;
+  }
+}
+$('project-save').onclick = saveProject;
+// The state of an opened project, once its map and trajectory are drawn.
+async function applyProject(project) {
+  const st = project.state;
+  loadedMap.project = { title: st.title || '', created: st.created ? new Date(st.created).toLocaleString(language() === 'ja' ? 'ja-JP' : 'en-US') : '' };
+  if (st.geo && !st.geo.fromFile) loadedMap.geo = { ...st.geo, valid: true };
+  if (st.stats) {
+    if (st.stats.scans != null) stats.scans = st.stats.scans;
+    if (st.stats.seconds != null) stats.time = st.stats.seconds;
+    renderStats();
+  }
+  for (const [id, v] of Object.entries(st.inputs || {})) {
+    const el = $(id);
+    if (!el || !PROJECT_INPUTS.includes(id)) continue;
+    if (el.type === 'checkbox') el.checked = !!v;
+    else if (el.tagName !== 'SELECT' || [...el.options].some((o) => o.value === String(v))) el.value = String(v);
+  }
+  $('export-format').onchange();
+  $('vol-base').onchange();
+  if (st.gcp && st.gcp.text) {
+    gcpText = st.gcp.text;
+    gcpName = st.gcp.name || '';
+    $('gcp-north').checked = !!st.gcp.north;
+    gcpNorthSet = true;
+    try {
+      readGcp();
+      const saved = new Map((st.gcp.pairs || []).map((g) => [g.name, g]));
+      for (const g of gcpPairs) {
+        const q = saved.get(g.name);
+        if (q) { g.map = q.map; g.check = !!q.check; }
+      }
+    } catch (e) { /* the note says what could not be read */ }
+    $('gcp-apply').checked = st.gcp.apply !== false;
+    gcpPick = -1;
+    refitGcp();
+  }
+  if (Array.isArray(st.measure) && st.measure.length) {
+    measurePoints.push(...st.measure);
+    renderMeasure();
+  }
+  if (st.section && Array.isArray(st.section.path) && st.section.path.length) {
+    sectionPath.push(...st.section.path);
+    drawSectionPath();
+  }
+  updateLanes();
+  renderGeo();
+  renderMapInfo();
+  if (project.compare && project.compare.length) {
+    diffName = (st.compare && st.compare.name) || 'compare.pcd';
+    diffSecond = project.compare.length / 3;
+    clearDiff();
+    await runTool({ tool: 'second', points: project.compare }, [project.compare.buffer]);
+    await runDiff();
+  }
+}
 
 // -------------------------------------------------------------------------- poles and trees ---
 // Poles and trees standing in the map (poles.js, in the studio worker): each a line from the ground

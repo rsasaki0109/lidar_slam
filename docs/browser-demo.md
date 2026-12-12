@@ -323,6 +323,26 @@ georeferenced (heights are not moved), and the CSV says which. The logic is in `
 by `node web/volume_check.mjs` on a cone-shaped pile (78.54 m³) and pit on a
 slope.
 
+## Projects
+
+**Save the project (.zip)** (in **Save**) keeps the work to carry on later or
+hand over: one zip with the map as edited (`map.pcd`, in the map's own frame;
+all the points of an opened map that was thinned to fit), the trajectory with
+its orientations (`trajectory.tum`), the map opened to compare
+(`compare.pcd`) and `lidarslam_project.json`. The JSON holds:
+- where the map is on the globe (the GNSS fit, or an opened map's origin);
+- the ground control points with their picks, check points and switches;
+- the measured points and the section line;
+- the tools' settings (format, voxel, LAS classes, lanes, sections, contours,
+  volume base, comparison).
+
+Open the zip like a map (**Choose file…** or drop it) and the page is as it
+was: the files save in the same frame, byte for byte. The edits are saved done,
+so undo starts afresh. Loops cannot be edited after reopening, as with any
+opened map. The logic is in `docs/demo/project.js`, checked by
+`node web/project_check.mjs`; `web/studio_e2e.mjs` saves a project with a
+measured area and a comparison, opens it in a fresh page and finds both back.
+
 ## Poles and trees
 
 **Poles and trees** (in **Measure**) lists the lamp and utility poles, sign
