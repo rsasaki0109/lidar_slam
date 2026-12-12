@@ -316,6 +316,25 @@ georeferenced (heights are not moved), and the CSV says which. The logic is in `
 by `node web/volume_check.mjs` on a cone-shaped pile (78.54 m³) and pit on a
 slope.
 
+## Poles and trees
+
+**Poles and trees** (in **Measure**) lists the lamp and utility poles, sign
+posts and trees standing in the map, tallest first, each with where it stands
+(the ground at its foot), how tall it is and how thick its stem (to 0.1 m).
+Stems are found in the band 0.5–2 m above the ground (walls of the site plan
+left out): a patch of points at most 0.7 m across, seen through most of the
+band, with almost nothing else around it. The height follows the points up
+from the stem (widening above 2 m, for a crown) until a 1 m gap; 2.5 m or
+taller counts. A crown spreading every way makes a tree; a lamp's arm or a sign,
+reaching out one way, leaves a pole. Each shows on the map as a line from the
+ground to its top (blue poles, green trees); clicking one in the list flies the
+view to it. **CSV** saves the list, in the saved frame when the map is
+georeferenced. Limits: a pole in a hedge or among parked cars, or a trunk in
+low branches, can be missed; posts closer than 1 m count as one; the kind is a
+guess from the shape. The logic is in `docs/demo/poles.js`, checked by
+`node web/poles_check.mjs` on a made-up street (a pole, a lamp post with an
+arm, a tree; a wall, a car, a person, a hedge and a fence that are not).
+
 ## Ground and contours
 
 **Ground and contours** (in **Drawings**) models the bare ground and draws its

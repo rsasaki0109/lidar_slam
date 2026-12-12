@@ -397,6 +397,11 @@
         <div class="row"><button id="vol-run" data-i18n="vol_run" disabled>Volume inside</button>
           <button id="vol-csv" disabled>CSV</button><button id="vol-svg" disabled>SVG</button></div>
         <div id="vol-note" class="muted geo-note"></div>
+        <div class="edit-head" data-i18n="poles_title" style="margin-top:14px">Poles and trees</div>
+        <div class="muted geo-note" data-i18n="poles_hint">Lamp and utility poles, sign posts and trees standing in the map: where each stands and how tall it is.</div>
+        <div class="row"><button id="poles-run" data-i18n="poles_run">Find poles and trees</button><button id="poles-csv" disabled>CSV</button></div>
+        <div id="poles-note" class="muted geo-note"></div>
+        <ul id="poles-list" class="loop-list" hidden></ul>
         <div class="quality">
           <div class="row" style="align-items:center"><button id="quality-run" data-i18n="quality_run">Check map quality</button>
             <span id="quality-badge" class="badge" hidden></span></div>
@@ -606,6 +611,10 @@ cloudGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).s
 cloudGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3).setUsage(THREE.DynamicDrawUsage));
 cloudGeometry.setDrawRange(0, 0);
 const cloudPoints = new THREE.Points(cloudGeometry, new THREE.PointsMaterial({ size: 0.12, vertexColors: true }));
+// Always drawn: the bounding sphere three.js culls by is worked out once, while the buffer is still
+// empty (a point at the origin), so a view not taking in the origin (a close look at a far corner)
+// would lose the whole map. The same for the trajectory.
+cloudPoints.frustumCulled = false;
 world.add(cloudPoints);
 // Large maps draw every s-th point while the view moves (docs/demo/lod.js).
 const cloudLod = new PointLod(cloudGeometry, MAX_POINTS, (array) => new THREE.BufferAttribute(array, 1).setUsage(THREE.DynamicDrawUsage));
@@ -617,7 +626,9 @@ const trackPositions = new Float32Array(MAX_POSES * 3);
 const trackGeometry = new THREE.BufferGeometry();
 trackGeometry.setAttribute('position', new THREE.BufferAttribute(trackPositions, 3).setUsage(THREE.DynamicDrawUsage));
 trackGeometry.setDrawRange(0, 0);
-world.add(new THREE.Line(trackGeometry, new THREE.LineBasicMaterial({ color: 0xffd166 })));
+const trackLine = new THREE.Line(trackGeometry, new THREE.LineBasicMaterial({ color: 0xffd166 }));
+trackLine.frustumCulled = false;
+world.add(trackLine);
 const loopGeometry = new THREE.BufferGeometry();
 world.add(new THREE.LineSegments(loopGeometry, new THREE.LineBasicMaterial({ color: 0x34d399 })));
 // The two submaps of each loop closure, drawn at a fixed screen size (a loop edge can be shorter
@@ -902,6 +913,7 @@ function applyLanguage(lang) {
   renderReport();
   renderLoops();
   renderDiffObjects();
+  renderPoles();
   renderGcp();
   renderMapInfo();
   $('guide-link').href = guideUrl();
@@ -1735,6 +1747,7 @@ function clearQuality() {
   clearTerrain();
   clearVolume();
   clearDiff();
+  clearPoles();
   if (!qualityReport && !qualityCloud) return;
   qualityReport = null;
   qualityYaml = '';
@@ -3227,6 +3240,107 @@ $('ter-dxf').onclick = () => saveTerrain('dxf');
 $('ter-asc').onclick = () => saveTerrain('asc');
 $('ter-interval').onchange = () => { if (terrain) runTerrain(); };
 
+// -------------------------------------------------------------------------- poles and trees ---
+// Poles and trees standing in the map (poles.js, in the studio worker): each a line from the ground
+// to its top (blue poles, green trees, the one looked at white), listed tallest first; the CSV in
+// the saved frame.
+let polesResult = null;  // { key, result }
+let polesGeneration = 0;
+let polesPicked = -1;
+const polesLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false }));
+polesLines.renderOrder = 4;
+world.add(polesLines);
+const polesKey = () => JSON.stringify({ revision: mapRevision, placed: placedFrame() });
+function drawPoles() {
+  const xyz = [], rgb = [];
+  ((polesResult && polesResult.result.items) || []).forEach((it, k) => {
+    const c = k === polesPicked ? [1, 1, 1] : it.kind === 'tree' ? [0.29, 0.87, 0.5] : [0.22, 0.74, 0.97];
+    const top = it.z + it.height, r = 0.4;
+    xyz.push(it.x, it.y, it.z, it.x, it.y, top, it.x - r, it.y, top, it.x + r, it.y, top, it.x, it.y - r, top, it.x, it.y + r, top);
+    for (let n = 0; n < 6; n++) rgb.push(...c);
+  });
+  polesLines.geometry.dispose();
+  polesLines.geometry = new THREE.BufferGeometry();
+  polesLines.geometry.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(xyz), 3));
+  polesLines.geometry.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(rgb), 3));
+  polesLines.visible = xyz.length > 0;
+}
+function renderPoles() {
+  drawPoles();
+  const items = polesResult ? polesResult.result.items : null;
+  $('poles-list').hidden = !items;
+  if (!items) { $('poles-list').replaceChildren(); return; }
+  const counts = { pole: 0, tree: 0 };
+  const rows = items.map((it, k) => {
+    const li = document.createElement('li');
+    li.className = k === polesPicked ? 'selected' : '';
+    const label = document.createElement('span');
+    label.textContent = t('poles_item', { kind: t(it.kind === 'tree' ? 'poles_tree' : 'poles_pole'), k: ++counts[it.kind],
+      h: it.height.toFixed(1), w: it.width.toFixed(1) });
+    label.style.color = k === polesPicked ? '' : it.kind === 'tree' ? '#4ade80' : '#38bdf8';
+    label.onclick = () => focusPole(k);
+    li.append(label);
+    return li;
+  });
+  if (!rows.length) {
+    const li = document.createElement('li');
+    li.textContent = t('poles_none');
+    rows.push(li);
+  }
+  $('poles-list').replaceChildren(...rows);
+}
+function focusPole(k) {
+  polesPicked = k;
+  renderPoles();
+  const it = polesResult.result.items[k];
+  flyTo([it.x, it.y, it.z + it.height / 2], Math.max(0.4, it.height / 10));
+}
+function clearPoles() {
+  polesGeneration += 1;
+  polesResult = null;
+  polesPicked = -1;
+  renderPoles();
+  $('poles-csv').disabled = true;
+  $('poles-note').textContent = '';
+}
+async function runPoles() {
+  const key = polesKey();
+  const generation = ++polesGeneration;
+  $('poles-run').disabled = true;
+  $('poles-note').textContent = t('poles_running');
+  try {
+    if (sentRevision !== mapRevision) {
+      const points = positions.slice(0, pointCount * 3);
+      await runTool({ tool: 'map', points, revision: mapRevision }, [points.buffer]);
+      sentRevision = mapRevision;
+    }
+    const result = await runTool({ tool: 'poles', revision: sentRevision, placed: placedFrame(), title: 'lidarslam poles and trees' });
+    if (generation !== polesGeneration) return null;
+    polesResult = { key, result };
+    polesPicked = -1;
+    renderPoles();
+    $('poles-csv').disabled = false;
+    const n = (kind) => result.items.filter((it) => it.kind === kind).length;
+    $('poles-note').textContent = t('poles_note', { poles: n('pole'), trees: n('tree') });
+    return polesResult;
+  } catch (e) {
+    if (generation === polesGeneration) $('poles-note').textContent = e.message;
+    if (/map changed/.test(e.message)) sentRevision = -1;
+    return null;
+  } finally {
+    $('poles-run').disabled = false;
+  }
+}
+// Placed since (or the map changed): found again, the CSV in the frame now.
+async function savePoles() {
+  if (!polesResult || polesResult.key !== polesKey()) {
+    if (!(await runPoles())) return;
+  }
+  downloadBlob(new Blob([polesResult.result.csv], { type: 'text/csv' }), 'lidarslam_poles_trees.csv');
+}
+$('poles-run').onclick = () => runPoles();
+$('poles-csv').onclick = () => savePoles();
+
 // --------------------------------------------------------------------------- map comparison ---
 // Another map of the same place, opened here, compared with this one (map_diff.js, in the studio
 // worker, which keeps it): aligned onto this map unless it is already in its frame, then the points
@@ -3292,9 +3406,12 @@ function focusDiffObject(k) {
   diffPicked = k;
   renderDiffObjects();
   const o = diffObjects[k].object;
+  flyTo(o.centre, Math.max(0.4, Math.hypot(...o.size) / 12));
+}
+// Flies the view to a point of the map frame, from above at an angle, `far` times a base distance.
+function flyTo(centre, far) {
   world.updateMatrixWorld();
-  const target = new THREE.Vector3(...o.centre).applyMatrix4(world.matrixWorld);
-  const far = Math.max(0.4, Math.hypot(...o.size) / 12);
+  const target = new THREE.Vector3(...centre).applyMatrix4(world.matrixWorld);
   $('follow').checked = false;
   const fromTarget = controls.target.clone(), fromCamera = camera.position.clone();
   const toCamera = new THREE.Vector3(target.x - 12 * far, target.y - 20 * far, target.z + 25 * far);

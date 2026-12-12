@@ -27,13 +27,14 @@ export const CLASSIFY_DEFAULTS = {
 };
 
 // points: Float32Array xyz (z up). segments: the site plan's walls, made here when not given.
-// {classes: Uint8Array (one LAS class per point), counts: {ground, building, noise, unclassified}}.
+// {classes: Uint8Array (one LAS class per point), counts: {ground, building, noise, unclassified},
+// ground: (x, y) -> the terrain's height there (NaN where unknown)}.
 export function classifyPoints(points, options = {}) {
   const o = { ...CLASSIFY_DEFAULTS, ...options };
   const count = Math.floor(points.length / 3);
   const classes = new Uint8Array(count).fill(LAS_CLASS.unclassified);
   const counts = { ground: 0, building: 0, noise: 0, unclassified: count };
-  if (!count) return { classes, counts };
+  if (!count) return { classes, counts, ground: () => NaN };
   const floor = aboveFloor(points, count, o.below);
   // The coarse ground: the lowest of each 2 m square (reflections under it already left out), not a
   // low quantile, which a square seen mostly on a tall wall would put up on the wall.
@@ -65,7 +66,7 @@ export function classifyPoints(points, options = {}) {
     counts.unclassified--;
     counts[c === LAS_CLASS.ground ? 'ground' : c === LAS_CLASS.noise ? 'noise' : 'building']++;
   }
-  return { classes, counts };
+  return { classes, counts, ground };
 }
 
 // The points above the floor of their `SQUARE` column: the floor is the lowest point unless at most

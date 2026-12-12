@@ -164,6 +164,14 @@ await step('measure', async () => {
   check(/cut|fill/i.test(csv) && csv.split('\n').length > 3, 'the volume CSV');
   check(utf8((await save('vol-svg', 'volume.svg')).bytes).includes('<svg'), 'the volume SVG');
   await page.click('#measure-clear');
+  await page.click('#poles-run');
+  await enabled('poles-csv');
+  const poles = utf8((await save('poles-csv', 'poles_trees.csv')).bytes).trim().split('\n');
+  const kinds = poles.slice(3).map((l) => l.split(',')[1]);
+  check(poles[2] === 'id,kind,x,y,ground_z,height,stem_width' && kinds.includes('pole') && kinds.includes('tree'),
+    `poles and trees: ${await text('poles-note')}`);
+  await page.click('#poles-list li:first-child span');
+  check((await page.$$('#poles-list li.selected')).length === 1, 'the tallest one looked at');
   await page.click('#quality-run');
   await page.waitForFunction(() => document.getElementById('quality-badge').textContent.trim().length > 0, null, { timeout: 300000 });
   check(utf8((await save('quality-yaml', 'quality.yaml', 60000)).bytes).includes(':'), `the map quality check: ${await text('quality-badge')}`);
