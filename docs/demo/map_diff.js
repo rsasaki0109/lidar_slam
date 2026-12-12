@@ -410,3 +410,64 @@ export function mergeMaps(first, second, T, { threshold = DIFF_DEFAULTS.threshol
   for (let p = 0, at = first.length; p < keep.length; p++) if (keep[p]) { points.set(aligned.subarray(3 * p, 3 * p + 3), at); at += 3; }
   return { points, fromSecond: n };
 }
+
+// The changed points (flag 1) gathered into objects: `voxel` cubes holding changed points, joined
+// when they touch (26 neighbours); objects of fewer than `minPoints` points or smaller than
+// `minSize` across are left out (stray changes). [{count, min: [x, y, z], max, centre, size: [dx,
+// dy, dz], footprint (m², the cubes' columns seen from above)}], largest (most points) first.
+export function changeObjects(points, flags, { voxel = 0.25, minPoints = 20, minSize = 0.3 } = {}) {
+  const cubes = new Map();  // key -> cube number
+  const cubeOf = new Int32Array(flags.length).fill(-1);
+  const keys = [];
+  for (let p = 0; p < flags.length; p++) {
+    if (flags[p] !== 1) continue;
+    const key = cubeKey(points[3 * p], points[3 * p + 1], points[3 * p + 2], voxel);
+    let c = cubes.get(key);
+    if (c === undefined) { c = keys.length; cubes.set(key, c); keys.push(key); }
+    cubeOf[p] = c;
+  }
+  const parent = new Int32Array(keys.length).map((_, k) => k);
+  const find = (k) => { while (parent[k] !== k) { parent[k] = parent[parent[k]]; k = parent[k]; } return k; };
+  for (let c = 0; c < keys.length; c++) {
+    for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) for (let dk = -1; dk <= 1; dk++) {
+      const other = cubes.get(keys[c] + (di * SPAN + dj) * SPAN + dk);
+      if (other !== undefined && other > c) { const a = find(c), b = find(other); if (a !== b) parent[b] = a; }
+    }
+  }
+  const objects = new Map();
+  for (let p = 0; p < flags.length; p++) {
+    if (cubeOf[p] < 0) continue;
+    const root = find(cubeOf[p]);
+    let o = objects.get(root);
+    if (!o) { o = { count: 0, min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity], sum: [0, 0, 0], columns: new Set() }; objects.set(root, o); }
+    o.count++;
+    for (let a = 0; a < 3; a++) {
+      const v = points[3 * p + a];
+      if (v < o.min[a]) o.min[a] = v;
+      if (v > o.max[a]) o.max[a] = v;
+      o.sum[a] += v;
+    }
+    o.columns.add(Math.floor(points[3 * p] / voxel) * SPAN + Math.floor(points[3 * p + 1] / voxel));
+  }
+  const out = [];
+  for (const o of objects.values()) {
+    const size = o.max.map((v, a) => v - o.min[a]);
+    if (o.count < minPoints || Math.max(...size) < minSize) continue;
+    out.push({ count: o.count, min: o.min, max: o.max, centre: o.sum.map((v) => v / o.count), size, footprint: o.columns.size * voxel * voxel });
+  }
+  return out.sort((a, b) => b.count - a.count);
+}
+
+// The objects as CSV, removed and added, moved by `T` (a rigid transform into the saved frame) when
+// given: the centre moved, the sizes as measured (along the map's axes).
+export function objectsCsv(removed, added, { T = null, frame = 'map' } = {}) {
+  const f = (v, d = 3) => (Math.round(v * 10 ** d) / 10 ** d).toString();
+  const rows = [['change', 'id', 'centre x', 'centre y', 'centre z', 'size x', 'size y', 'size z', 'footprint m2', 'points', 'frame']];
+  for (const [kind, list] of [['removed', removed], ['added', added]]) {
+    list.forEach((o, k) => {
+      const c = T ? apply(T, ...o.centre) : o.centre;
+      rows.push([kind, String(k + 1), f(c[0]), f(c[1]), f(c[2]), f(o.size[0], 2), f(o.size[1], 2), f(o.size[2], 2), f(o.footprint, 2), String(o.count), frame]);
+    });
+  }
+  return rows.map((r) => r.join(',')).join('\n') + '\n';
+}

@@ -5,7 +5,7 @@
 // little else; the part the second visit did not reach is "not seen", not "removed".
 //
 //   node web/map_diff_check.mjs
-import { IDENTITY, PointIndex, alignMaps, apply, compareMaps, compose, diffCsv, diffPly, downsample, mergeMaps, transformCloud } from '../docs/demo/map_diff.js';
+import { IDENTITY, PointIndex, alignMaps, apply, changeObjects, compareMaps, objectsCsv, compose, diffCsv, diffPly, downsample, mergeMaps, transformCloud } from '../docs/demo/map_diff.js';
 
 const failures = [];
 const check = (ok, what) => { if (!ok) failures.push(what); };
@@ -100,6 +100,21 @@ const val = (name) => Number(savedCsv.split('\n').find((l) => l.startsWith(name 
 const Rs = [11, 12, 13, 21, 22, 23, 31, 32, 33].map((k) => val(`rotation r${k}`)), ts = ['x', 'y', 'z'].map((k) => val(`translation ${k}`));
 const probe = [20, 10, 5], landed = apply({ R: Rs, t: ts }, ...apply(truth, ...probe)), want = apply(P, ...probe);
 check(savedCsv.includes('frame,saved (georeferenced),') && Math.hypot(...landed.map((v, k) => v - want[k])) < 0.06, 'the CSV transform leads into the saved frame');
+// The changes as objects: one removed (the car, 4.5 x 1.8 x 1.5 m) and one added (the container,
+// 6 x 2.5 x 2.6 m), nothing else of size.
+const gone = changeObjects(first, r.removed), came = changeObjects(r.aligned, r.added);
+const near2 = (a, b, tol) => a.every((v, k) => Math.abs(v - b[k]) <= tol);
+check(gone.length === 1 && near2(gone[0].size, [4.5, 1.8, 1.25], 0.35) && near2(gone[0].centre.slice(0, 2), [12.25, 0.9], 0.3),
+  `the gone car is one removed object (${gone.map((o) => o.size.map((v) => v.toFixed(2)).join(' x ')).join('; ')})`);
+check(came.length === 1 && near2(came[0].size, [6, 2.5, 2.35], 0.35) && near2(came[0].centre.slice(0, 2), [-2, -10.75], 0.3),
+  `the container is one added object (${came.map((o) => o.size.map((v) => v.toFixed(2)).join(' x ')).join('; ')})`);
+check(Math.abs(gone[0].footprint - 4.5 * 1.8) < 0.3 * 4.5 * 1.8, `the car's footprint (${gone[0].footprint.toFixed(1)} m²)`);
+const lone = new Float32Array([0, 0, 0, 5, 5, 5]);
+check(changeObjects(lone, new Uint8Array([1, 1])).length === 0, 'stray changed points are no object');
+const ocsv = objectsCsv(gone, came, { T: { R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [100, 0, 0] }, frame: 'saved (georeferenced)' }).split('\n');
+const cell = (row, k) => Number(ocsv[row].split(',')[k]);
+check(ocsv[0].startsWith('change,id,centre x') && ocsv[1].startsWith('removed,1,') && Math.abs(cell(1, 2) - (gone[0].centre[0] + 100)) < 1e-3 &&
+  ocsv[2].startsWith('added,1,') && Math.abs(cell(2, 2) - (came[0].centre[0] + 100)) < 1e-3 && ocsv[1].endsWith(',saved (georeferenced)'), 'the objects CSV, moved into the saved frame');
 // The files.
 const ply = diffPly(first, r.aligned, r.removed, r.added);
 const head = new TextDecoder().decode(ply.subarray(0, 400));
