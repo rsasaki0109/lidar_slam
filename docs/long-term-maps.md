@@ -135,23 +135,43 @@ python -m lidarslam store assess STORE --out assess    # the latest session; --s
 
 Compares a committed session with the map as it was before it, per 20 m floor cell
 (`--cell-m`), in the 0.15 m voxels of the change evidence: what the session saw again
-(within 0.3 m of the old map), what it added, and what its change evidence removed. Each cell
-is `keep`, `update` (at least 15% of what the session saw there is new, or at least 10% of the
-old map there was removed, and at least 50 voxels), `new_area` (the map had almost nothing
-there) or `unseen` (the session saw too little of it to judge). The session gets one
-recommendation:
+(within 0.3 m of the old map), what it added, and what its change evidence removed. A new voxel
+counts as added only where the earlier sessions saw free space: their stored scans, traced from
+their submap origins, passed through it and did not hit it (the removal rule of the change
+evidence, the other way round). New structure where the map never looked (another viewpoint, a
+longer range) is reported as "not seen before" and does not count. Each cell is `keep`,
+`update` (at least 10% of what the session saw there was added, or at least 10% of the old map
+there was removed, and at least 50 voxels), `new_area` (the map had almost nothing there) or
+`unseen` (the session saw too little of it to judge). The session gets one recommendation:
 
 | Recommendation | When | Next |
 | --- | --- | --- |
-| `keep` | No cell changed and no new area | The map is current; `store rollback` keeps the map version unchanged |
-| `update` | Some cells changed or are new | Review them (`store candidates`, `store review-pack`), export, check the map for localization again |
+| `keep` | No new area, and fewer than 5% of the cells it saw changed | The map is current; `store rollback` keeps the map version unchanged |
+| `update` | At least 5% of the cells changed, or some are new | Review them (`store candidates`, `store review-pack`), export, check the map for localization again |
 | `remap` | More than half of the cells the session saw changed | Map the place again as a new store |
 | `inspect` | Fewer than a quarter of the overlapping cells confirm half of what the session saw | The session does not fit the map (anchor, height fit, drift): roll it back and look at it |
 
 `assess` writes `report.md` (the recommendation and the cells to update), `summary.json` and
 `cells.csv` to `--out`. Without change evidence (a session added without `--detect-changes`)
-removals are not assessed and the report says so. The thresholds are set on synthetic stores
-and have not been compared on NCLT yet.
+removals are not assessed and the report says so.
+
+On NCLT (sessions placed from the dataset's ground truth at the start, `--detect-changes
+--refine-visibility`), and on the same stores with the update moved by 1 m and 3°:
+
+| Pair | Recommendation | Overlap cells changed | Moved by 1 m, 3° |
+| --- | --- | --- | --- |
+| 2012-11-16 → 11-17 (one day) | `update` (15 new cells) | 6 of 73 | `inspect` |
+| 2012-01-15 → 11-16 (ten months) | `update` (22 new cells) | 13 of 62 | `inspect` |
+
+Comparing the maps alone (every new voxel away from the old map counted as added) called both
+pairs `remap`, the one-day pair with more additions than the ten-month pair: 74% of what the
+session saw in the median cell. The same happened with the maps placed from ground truth, and
+at every voxel size and match distance tried (0.15-0.5 m, 0.3-2 m), so it is the viewpoint, not
+the placement. With the visibility check, 4% of those voxels count as added (9,013 of 204,329 one day
+apart). Two pairs are
+too few to calibrate the thresholds; they are set to separate these two, and both updates came
+from new area. Removals separate the pairs by themselves (cells with 10% or more of the old map
+removed: 3% one day apart, 16% ten months apart).
 
 `live` can do this at the end of a session. With `--assess-update` it writes the same report to
 `OUT/update_assessment/` and the recommendation to its summary (`store_update`). With
@@ -171,6 +191,11 @@ After an `update`, check the exported map with the localizer before using it:
 with the localizer's own registration and reports where it would not hold.
 
 ## Limits
+
+- **The update check traces submaps, not scans.** Each earlier submap is traced from its
+  origin, so a point the submap took from elsewhere in it can mark space free that was not; the
+  removal rule (several separated views, almost no hit) keeps this rare, but the added counts
+  are approximate.
 
 - **The change evidence makes mistakes.** On NCLT, 17-19% of the removals a later session
   decided were kept by it. Most are removals decided closest to the rule, and some are real

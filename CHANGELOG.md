@@ -19,7 +19,11 @@
   session with the map before it: what it saw again, what it added and what its change evidence
   removed, and it decides `keep`, `update`, `new_area` or `unseen`; the session gets `keep`,
   `update`, `remap` or `inspect` (the session does not fit the map). It writes `report.md`,
-  `summary.json` and `cells.csv`. Thresholds are set on synthetic stores only so far.
+  `summary.json` and `cells.csv`. A new voxel counts as added only where the earlier sessions'
+  scans saw free space: on NCLT, comparing the maps alone called a one-day revisit `remap`
+  (viewpoint, not change). With the check, one day and ten months apart are both `update`
+  (new area; 6 of 73 against 13 of 62 overlapping cells changed), and the same sessions moved
+  by 1 m and 3° are `inspect`. Two pairs are too few to calibrate the thresholds.
   `live --store` runs it at the end of a session with `--assess-update`, and with
   `--rollback-unless-update` takes the session off the map again when it is `keep` or `inspect`.
 - pip package: `python -m lidarslam share-report OUT_DIR [--lang en|ja]` writes the browser app's

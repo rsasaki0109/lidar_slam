@@ -122,7 +122,38 @@ def test_without_change_evidence_removals_are_not_assessed():
     after = points((old, 0, KEPT), (old, 1, KEPT))
     summary = ua.assess_points(before, after, 1, {'id': '0001'})
     assert summary['recommendation'] == 'keep'
-    assert summary['notes'] and 'change evidence' in summary['notes'][0]
+    assert any('no change evidence' in note for note in summary['notes'])
+
+
+def test_new_structure_where_the_map_never_looked_is_not_a_change():
+    old = scene()
+    before = points((old, 0, KEPT))
+    # The session sees the old walls and, 10.5 m behind them, walls the map never saw.
+    after = points((old, 0, KEPT),
+                   (np.concatenate([old] + [wall(c, offset=80) for c in range(4)]), 1, KEPT))
+    unseen = ua.assess_points(before, after, 1, ENTRY,
+                              seen_free=lambda v: np.zeros(len(v), dtype=bool))
+    assert unseen['recommendation'] == 'keep'
+    assert unseen['voxels']['added'] == 0
+    assert unseen['voxels']['unverified'] == 4 * len(wall(0))
+    # Where the earlier sessions saw free space (here: cell 1 only), they are changes.
+    in_cell_1 = ua.assess_points(
+        before, after, 1, ENTRY,
+        seen_free=lambda v: (v[:, 0] * VOXEL_M >= 20) & (v[:, 0] * VOXEL_M < 40))
+    assert by_cell(in_cell_1) == {(0, 0): 'keep', (1, 0): 'update', (2, 0): 'keep',
+                                  (3, 0): 'keep'}
+    assert in_cell_1['recommendation'] == 'update'
+    assert ua.assess_points(before, after, 1, ENTRY)['notes'][0].startswith('Added voxels')
+
+
+def test_a_few_changed_cells_among_many_keep_the_map():
+    old = scene(25)
+    before = points((old, 0, KEPT))
+    after = points((old, 0, KEPT), (np.concatenate([old, wall(1, offset=80)]), 1, KEPT))
+    summary = ua.assess_points(before, after, 1, ENTRY)
+    assert summary['recommendation'] == 'keep'
+    assert '1 of the 25 cells' in summary['reasons'][0]
+    assert [(c['cell_x'], c['decision']) for c in summary['changed_cells']] == [(1, 'update')]
 
 
 def test_report_files(tmp_path: Path):
@@ -147,6 +178,8 @@ if hasattr(core, 'store_points'):
         assert summary['session'] == store.sessions[-1]['id']
         assert summary['voxels']['removed'] > 0
         assert summary['voxels']['new'] > 0
+        assert 'unverified' in summary['voxels']
+        assert not any(n.startswith('Added voxels') for n in summary['notes'])
         assert summary['recommendation'] in ua.RECOMMENDATIONS
         with pytest.raises(ValueError):
             ua.assess(store, store.sessions[0]['id'])
