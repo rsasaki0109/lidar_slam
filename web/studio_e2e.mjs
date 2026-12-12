@@ -123,6 +123,10 @@ await step('save', async () => {
   const las = await save('export-save', 'map.las');
   check(utf8(las.bytes.subarray(0, 4)) === 'LASF' && las.bytes.readUInt32LE(107) > 0 && las.bytes.readUInt32LE(107) < mapPoints,
     `the LAS file, voxel-filtered (${las.bytes.readUInt32LE(107)} points)`);
+  // Its classes (point format 0: 20-byte records from the offset at byte 96, the class at byte 15).
+  const classCounts = {};
+  for (let o = las.bytes.readUInt32LE(96); o + 20 <= las.bytes.length; o += 20) classCounts[las.bytes[o + 15]] = (classCounts[las.bytes[o + 15]] || 0) + 1;
+  check([1, 2, 5, 6].every((c) => classCounts[c] > 0), `the LAS classes: ground, building, trees and other (${JSON.stringify(classCounts)})`);
   await page.selectOption('#export-format', 'tum');
   const tum = utf8((await save('export-save', 'trajectory.tum')).bytes).trim().split('\n');
   check(tum.length > 100 && tum.every((l) => l.split(' ').length === 8), `the TUM trajectory (${tum.length} poses)`);
@@ -233,6 +237,31 @@ await step('compare', async () => {
   const merged = await save('merge-save', 'merged.pcd');
   check(parsePcd(new Uint8Array(merged.bytes)).length / 3 > 0, `the merged map: ${await text('merge-note')}`);
   await shot('tab_compare');
+});
+
+await step('project', async () => {
+  // Saved with a measured area and the comparison, then opened in a fresh page: the same map, the
+  // area and the comparison back.
+  await page.click('[data-tab="measure"]');
+  await page.click('#measure-mode');
+  await clickMap([[600, 560], [700, 600], [780, 520]]);
+  await page.click('#measure-mode');
+  const measured = await text('measure-note');
+  const points = await text('s-points');
+  await page.click('[data-tab="save"]');
+  const project = await save('project-save', 'project.zip');
+  check(/\d/.test(await text('project-note')), `the project saved: ${await text('project-note')}`);
+  await page.goto(`${base}?lang=ja`, { waitUntil: 'networkidle' });
+  await page.setInputFiles('#bag-file', project.path);
+  await page.waitForFunction(() => /\d/.test(document.getElementById('diff-note').textContent) &&
+    !document.getElementById('diff-csv').disabled, null, { timeout: 300000 });
+  check(/プロジェクト/.test(await text('map-info')), `opened as a project: ${await text('map-info')}`);
+  check(await text('s-points') === points, `the same map (${await text('s-points')} points)`);
+  await page.click('[data-tab="measure"]');
+  check(await text('measure-note') === measured, `the measured area back: ${await text('measure-note')}`);
+  await page.click('[data-tab="compare"]');
+  check(/減った物 [1-9]/.test(await text('diff-note')), `the comparison back: ${(await text('diff-note')).slice(0, 120)}`);
+  await shot('project_opened');
 });
 
 await step('languages', async () => {

@@ -16,11 +16,12 @@
 //   out: {fill, cut, net, area, known, maxUp, maxDown, base, range (colour scale), xyz (square centres on the surface, saved frame),
 //         baseZ, thickness (per square), csv, svg}                   the volume (volume.js)
 //   in:  {tool: 'second', points}                                   keep another map to compare
+//   in:  {tool: 'getSecond'}  out: {points}                          a copy of it (a project saves it)
 //   in:  {tool: 'diff', revision, threshold, transform | null, placed, title}
 //   out: {T, inliers, rms, yaw, counts, removedXyz, addedXyz, objects {removed, added} (map frame),
 //         ply, csv, objectsCsv (saved frame)}                         (map_diff.js)
 //   in:  {tool: 'las', points (as saved; transferred), placed (the saved frame) | null}
-//   out: {bytes (LAS 1.2, each point classed), counts}                (classify.js)
+//   out: {bytes (LAS 1.2, each point classed), counts, trees}         (classify.js, poles.js)
 //   in:  {tool: 'poles', revision, placed, title}
 //   out: {items: [{kind, x, y, z (map frame), height, width}], csv (saved frame)}   poles and trees (poles.js)
 //   in:  {tool: 'merge', points (this map as saved, map frame; transferred), transform, threshold}
@@ -33,7 +34,7 @@ import { horizontalSlice, sectionDxf, sectionSvg, thinCells, verticalSection } f
 import { changeObjects, compareMaps, compose, diffCsv, diffPly, mergeMaps, objectsCsv, transformCloud } from './map_diff.js';
 import { measureVolume, thicknessRange, volumeCsv, volumeSvg } from './volume.js';
 import { classifyPoints } from './classify.js';
-import { findPoles, polesCsv } from './poles.js';
+import { classTrees, findPoles, polesCsv } from './poles.js';
 import { encodeLas } from './map_export.js';
 import { aboutLocalOrigin, unplacePoint } from './georef.js';
 import { contourInterval, contours, contoursDxf, contoursSvg, hillshade, terrainAsc, terrainGrid } from './terrain.js';
@@ -226,15 +227,22 @@ self.onmessage = async ({ data }) => {
     } else if (data.tool === 'second') {
       secondMap = data.points;
       self.postMessage({});
+    } else if (data.tool === 'getSecond') {
+      if (!secondMap) throw new Error('no map to compare');
+      const points = secondMap.slice();
+      self.postMessage({ points }, [points.buffer]);
     } else if (data.tool === 'diff') {
       const r = diff(data);
       self.postMessage(r, [r.removedXyz.buffer, r.addedXyz.buffer, r.ply.buffer]);
     } else if (data.tool === 'las') {
       // Classed in the map frame (the same classes whatever frame the file is saved in: the grids
       // are square to the axes), about a local origin for a far opened map.
-      const { classes, counts } = classifyPoints(data.placed ? mapFrame(data.points, data.placed) : aboutLocalOrigin(data.points).points);
+      const frame = data.placed ? mapFrame(data.points, data.placed) : aboutLocalOrigin(data.points).points;
+      const classified = classifyPoints(frame);
+      const trees = classTrees(frame, classified);
+      const { classes, counts } = classified;
       const bytes = encodeLas(data.points, 0.001, classes);
-      self.postMessage({ bytes, counts }, [bytes.buffer]);
+      self.postMessage({ bytes, counts, trees }, [bytes.buffer]);
     } else if (data.tool === 'poles') {
       self.postMessage(poles(data));
     } else if (data.tool === 'merge') {

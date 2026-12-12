@@ -64,13 +64,20 @@ VLS-128, told apart by the packets, decoded as `velodyne_pointcloud` does).
    **LAS 1.2** or an **Autoware map** (optionally voxel-filtered, 0.2 m by
    default), or the trajectory as **TUM** text. A LAS map carries each point's
    ASPRS class unless **Class the points** is off: ground (2), building (6),
-   low noise (7) and unclassified (1) for the rest (`docs/demo/classify.js`,
-   checked by `node web/classify_check.mjs`). Ground is within 0.2 m of a
+   high vegetation (5), low noise (7) and unclassified (1) for the rest
+   (`docs/demo/classify.js`, checked by `node web/classify_check.mjs`). Ground is within 0.2 m of a
    terrain model (0.5 m squares) made from the points above each 2 m column's
    floor, so a few reflections under the ground do not pull it down; points
    more than 0.5 m under it are noise; building points lie within 0.3 m of a
    wall of the site plan, up to its height (the lowest few decimetres of a
-   wall go with the ground). The classes are found in the map's own frame, so
+   wall go with the ground). High vegetation is the trees found as in **Poles
+   and trees** (`classTrees` in `docs/demo/poles.js`, checked by
+   `node web/poles_check.mjs`): each tree's stem and column, grown through the
+   unclassified points touching them above 40 % of its height and out to half
+   its height from the stem, so a wide crown is taken whole but not a fence or a
+   low roof beside the trunk. Poles stay unclassified (LAS 1.2 has no class for
+   them), and a hedge or a bush not found as a tree stays unclassified too. The
+   classes are found in the map's own frame, so
    they are the same whatever frame the file is saved in (GNSS or ground
    control points). The map is the points the page
    keeps, in the optimized frame: one point per 5 cm cube among the scans of
@@ -331,6 +338,26 @@ thickness map with its legend. Both are in the saved frame when the map is
 georeferenced (heights are not moved), and the CSV says which. The logic is in `docs/demo/volume.js`, checked
 by `node web/volume_check.mjs` on a cone-shaped pile (78.54 m³) and pit on a
 slope.
+
+## Projects
+
+**Save the project (.zip)** (in **Save**) keeps the work to carry on later or
+hand over: one zip with the map as edited (`map.pcd`, in the map's own frame;
+all the points of an opened map that was thinned to fit), the trajectory with
+its orientations (`trajectory.tum`), the map opened to compare
+(`compare.pcd`) and `lidarslam_project.json`. The JSON holds:
+- where the map is on the globe (the GNSS fit, or an opened map's origin);
+- the ground control points with their picks, check points and switches;
+- the measured points and the section line;
+- the tools' settings (format, voxel, LAS classes, lanes, sections, contours,
+  volume base, comparison).
+
+Open the zip like a map (**Choose file…** or drop it) and the page is as it
+was: the files save in the same frame, byte for byte. The edits are saved done,
+so undo starts afresh. Loops cannot be edited after reopening, as with any
+opened map. The logic is in `docs/demo/project.js`, checked by
+`node web/project_check.mjs`; `web/studio_e2e.mjs` saves a project with a
+measured area and a comparison, opens it in a fresh page and finds both back.
 
 ## Poles and trees
 
