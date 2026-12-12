@@ -697,3 +697,11 @@ def test_ground_differences_compare_where_the_paths_do_not_overlap() -> None:
     # Ground two levels apart (a bridge over the street) is not compared.
     far = ground_differences(stored - [0, 0, 3.0], update, owner, poses)
     assert len(far) == 0
+    # Walls and trees stand at every height: ground 1.5 m off still finds stored points at its
+    # height, but compares with the stored ground only.
+    clutter = np.c_[rng.uniform(0, 100, 200000), rng.uniform(-10, 10, 200000),
+                    rng.uniform(0.5, 4, 200000)]
+    off = update + [0, 0, 1.0]
+    cluttered = ground_differences(np.r_[stored, clutter], off, owner, poses)
+    d, _ = cluttered.differences(poses)
+    assert len(cluttered) == len(poses) and np.allclose(d, 1.5, atol=1e-6)

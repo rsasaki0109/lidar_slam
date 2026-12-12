@@ -31,10 +31,12 @@ Paths overlap little when a session drives other streets than the store: on NCLT
 sessions that overlapped the base path in 0-2 submaps went in uncorrected and unchecked, one
 3.35 m off. :func:`ground_reference` therefore also compares the ground each submap saw with
 the stored ground under it, wherever the two saw the same ground: the submap's points within
-GROUND_BAND_M of the lowest in their GROUND_COLUMN_M column, each against the stored point
-within GROUND_RADIUS_M across nearest in height (a level LEVEL_GAP_M or more away is another
-level), give the submap one height difference (their median, from GROUND_MIN_POINTS). The fits
-and the check use these with the path differences.
+GROUND_BAND_M of the lowest in their GROUND_COLUMN_M column, each against the stored ground
+point (taken the same way) within GROUND_RADIUS_M across nearest in height (a level LEVEL_GAP_M
+or more away is another level), give the submap one height difference (their median, from
+GROUND_MIN_POINTS). The fits and the check use these with the path differences. Against all the
+stored points instead, ground a session put metres off found walls and trees at its height: on
+the NCLT lifelong chain that fitted 2012-03-31 to the wrong tilt and let it in 6 m off.
 """
 
 from __future__ import annotations
@@ -164,10 +166,22 @@ class GroundReference:
         return z - self.height, self.index
 
 
+def ground_points(points: np.ndarray) -> np.ndarray:
+    """Mask of the ``points`` within GROUND_BAND_M of the lowest in their GROUND_COLUMN_M
+    column."""
+    column = np.floor(points[:, :2] / GROUND_COLUMN_M).astype(np.int64)
+    _, inverse = np.unique(column, axis=0, return_inverse=True)
+    inverse = inverse.ravel()
+    low = np.full(inverse.max() + 1, np.inf)
+    np.minimum.at(low, inverse, points[:, 2])
+    return points[:, 2] < low[inverse] + GROUND_BAND_M
+
+
 def ground_differences(stored: np.ndarray, update: np.ndarray, submap: np.ndarray,
                        poses: np.ndarray) -> GroundReference:
     """:class:`GroundReference` of an update session from its points (``update``, store frame,
-    from submap ``submap``, placed at ``poses``) against the stored points (``stored``)."""
+    from submap ``submap``, placed at ``poses``) against the stored points (``stored``): ground
+    against ground."""
     from scipy.spatial import cKDTree
 
     stored = np.asarray(stored, dtype=float).reshape(-1, 3)
@@ -175,15 +189,12 @@ def ground_differences(stored: np.ndarray, update: np.ndarray, submap: np.ndarra
     empty = GroundReference(np.zeros(0), np.zeros((0, 3)), np.zeros(0))
     if not len(stored) or not len(update):
         return empty
-    column = np.floor(update[:, :2] / GROUND_COLUMN_M).astype(np.int64)
-    _, inverse = np.unique(column, axis=0, return_inverse=True)
-    inverse = inverse.ravel()
-    low = np.full(inverse.max() + 1, np.inf)
-    np.minimum.at(low, inverse, update[:, 2])
-    ground = update[:, 2] < low[inverse] + GROUND_BAND_M
+    ground = ground_points(update)
     points, owner = update[ground], np.asarray(submap)[ground]
     lo, hi = points[:, :2].min(axis=0) - 1.0, points[:, :2].max(axis=0) + 1.0
     stored = stored[np.all((stored[:, :2] >= lo) & (stored[:, :2] <= hi), axis=1)]
+    if len(stored):
+        stored = stored[ground_points(stored)]
     if not len(stored):
         return empty
     tree = cKDTree(stored[:, :2])
