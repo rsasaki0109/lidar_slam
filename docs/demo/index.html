@@ -475,6 +475,7 @@
             <option value="0" data-i18n="voxel_none">None</option><option value="0.1">0.1 m</option>
             <option value="0.2" selected>0.2 m</option><option value="0.5">0.5 m</option></select></label>
         </div>
+        <label class="switch" id="las-classes-row" hidden><input type="checkbox" id="las-classes" checked> <span data-i18n="las_classes">Class the points (ground, building, noise)</span></label>
         <div id="lane-panel" class="lanes" hidden>
           <div class="lanes-head" data-i18n="lanes_title">Lanes for Autoware (lanelet2_map.osm)</div>
           <div id="lane-kept" class="muted geo-note" hidden>
@@ -1329,6 +1330,7 @@ for (const key of Object.keys(FORMATS)) {
 }
 $('export-format').onchange = () => {
   $('export-voxel').disabled = !!FORMATS[$('export-format').value].trajectory;
+  $('las-classes-row').hidden = $('export-format').value !== 'las';
   updateLanes();
 };
 
@@ -2672,7 +2674,7 @@ function trackPath(g) {
   for (let i = 0; i < poseCount; i++) out.push([p[i * 3], p[i * 3 + 1], p[i * 3 + 2]]);
   return out;
 }
-$('export-save').onclick = () => {
+$('export-save').onclick = async () => {
   const key = $('export-format').value;
   const format = FORMATS[key];
   const geo = georef();
@@ -2716,6 +2718,21 @@ $('export-save').onclick = () => {
         const tiles = files.filter((f) => /^pointcloud_map\/.*\.pcd$/.test(f.name)).length;
         $('export-note').textContent = t('autoware_note', { n, tiles }) +
           (lanelet.kept ? ' ' + t('lanelet_kept_note') : lanelet.xml ? ' ' + t('lanelet_note', { lanelets: lanelet.lanelets }) : '');
+      } else if (key === 'las' && $('las-classes').checked) {
+        // Each point classed (classify.js, in the studio worker): ground, building, low noise.
+        $('export-save').disabled = true;
+        $('export-note').textContent = t('las_classing');
+        try {
+          // A copy to send: with no voxel filter and no georeference `points` is the map drawn.
+          const sent = points.slice();
+          const r = await runTool({ tool: 'las', points: sent }, [sent.buffer]);
+          bytes = r.bytes;
+          const f = (v) => formatCount(v);
+          $('export-note').textContent = t('points_saved', { n }) + ' ' + t('las_classes_note', {
+            ground: f(r.counts.ground), building: f(r.counts.building), noise: f(r.counts.noise), other: f(r.counts.unclassified) });
+        } finally {
+          $('export-save').disabled = false;
+        }
       } else {
         bytes = format.encode(points);
         $('export-note').textContent = t('points_saved', { n });
