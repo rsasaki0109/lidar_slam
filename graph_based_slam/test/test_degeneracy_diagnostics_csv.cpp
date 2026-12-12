@@ -43,6 +43,7 @@ namespace
 {
 
 using graphslam::degeneracy::analyzeLocalizability;
+using graphslam::degeneracy::analyzeTranslationObservability;
 using graphslam::degeneracy::BoxFixtureConfig;
 using graphslam::degeneracy::buildGaussNewtonSystem;
 using graphslam::degeneracy::CovarianceLocalizabilityResult;
@@ -71,12 +72,16 @@ TEST(DegeneracyDiagnosticsCsv, HeaderHasExpectedColumnCount)
   const std::vector<std::string> columns = splitCsv(degeneracyDiagnosticsCsvHeaderLine());
   // stamp_sec, diagnostics_available, 6 eigenvalues, 6 categories,
   // well/degenerate/non_observable counts, condition_number, 6x6
-  // eigenvector components = 54.
-  EXPECT_EQ(columns.size(), 54u);
+  // eigenvector components, then 6 translation-observability columns = 60.
+  EXPECT_EQ(columns.size(), 60u);
   EXPECT_EQ(columns.front(), "stamp_sec");
   EXPECT_EQ(columns[17], "condition_number");
   EXPECT_EQ(columns[18], "eigenvector_0_tx");
-  EXPECT_EQ(columns.back(), "eigenvector_5_rz");
+  EXPECT_EQ(columns[53], "eigenvector_5_rz");
+  EXPECT_EQ(columns[54], "translation_valid");
+  EXPECT_EQ(columns[55], "translation_weakest_ratio");
+  EXPECT_EQ(columns[56], "translation_weak");
+  EXPECT_EQ(columns.back(), "translation_weak_direction_z");
 }
 
 TEST(DegeneracyDiagnosticsCsv, UnavailableRowHasSameColumnCountAsHeaderAndBlankFields)
@@ -101,6 +106,7 @@ TEST(DegeneracyDiagnosticsCsv, AvailableRowHasSameColumnCountAsHeaderAndPopulate
   CovarianceLocalizabilityResult result;
   result.diagnostics_available = true;
   result.report = analyzeLocalizability(system.h, system.b);
+  result.translation = analyzeTranslationObservability(system.h);
 
   const std::string row = degeneracyDiagnosticsCsvRowLine(3.0, result);
   const std::vector<std::string> header_columns = splitCsv(degeneracyDiagnosticsCsvHeaderLine());
@@ -127,6 +133,33 @@ TEST(DegeneracyDiagnosticsCsv, AvailableRowHasSameColumnCountAsHeaderAndPopulate
         std::stod(row_columns[static_cast<size_t>(18 + 6 * i + a)]),
         result.report.directions[i].eigenvector(a)) << i << "," << a;
     }
+  }
+
+  // Columns 54..59: translation observability (box: valid, not weak).
+  EXPECT_EQ(row_columns[54], "1");
+  EXPECT_DOUBLE_EQ(std::stod(row_columns[55]), result.translation.weakest_ratio);
+  EXPECT_EQ(row_columns[56], "0");
+  for (int a = 0; a < 3; ++a) {
+    EXPECT_DOUBLE_EQ(
+      std::stod(row_columns[static_cast<size_t>(57 + a)]),
+      result.translation.weakest_direction(a)) << a;
+  }
+}
+
+TEST(DegeneracyDiagnosticsCsv, InvalidTranslationLeavesItsColumnsBlank)
+{
+  const auto fixture = makeBoxFixture(BoxFixtureConfig());
+  const auto system = buildGaussNewtonSystem(fixture.correspondences);
+  CovarianceLocalizabilityResult result;
+  result.diagnostics_available = true;
+  result.report = analyzeLocalizability(system.h, system.b);  // translation left invalid
+
+  const std::vector<std::string> row_columns =
+    splitCsv(degeneracyDiagnosticsCsvRowLine(3.0, result));
+  ASSERT_EQ(row_columns.size(), splitCsv(degeneracyDiagnosticsCsvHeaderLine()).size());
+  EXPECT_EQ(row_columns[54], "0");
+  for (size_t i = 55; i < row_columns.size(); ++i) {
+    EXPECT_EQ(row_columns[i], "") << i;
   }
 }
 

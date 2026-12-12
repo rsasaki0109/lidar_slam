@@ -491,3 +491,53 @@ def test_health_monitor_is_opt_in_and_watches_the_backend_inputs():
     assert "'odom_topic': '/rko_lio/odometry'" in source
     assert "'lidar_topic': '/rko_lio/frame'" in source
     assert "condition=IfCondition(LaunchConfiguration('use_health_monitor'))" in source
+
+
+def _load_launch_functions(*names: str) -> dict:
+    """Execute only the named pure helper functions of the launch file (no ROS imports)."""
+    module = _parse_launch_ast()
+    body = [node for node in module.body
+            if isinstance(node, ast.FunctionDef) and node.name in names]
+    namespace = {'yaml': yaml}
+    exec(compile(ast.Module(body=body, type_ignores=[]), str(LAUNCH_PATH), 'exec'), namespace)
+    return namespace
+
+
+def test_point_to_plane_diagnostics_auto_follows_backend_degeneracy_output(tmp_path):
+    """Turn RKO-LIO's point-to-plane covariance on (auto) only when the backend reads it."""
+    functions = _load_launch_functions(
+        '_parse_bool_arg', 'backend_reads_degeneracy', 'point_to_plane_diagnostics_enabled')
+    resolve = functions['point_to_plane_diagnostics_enabled']
+
+    def params(**values):
+        path = tmp_path / f'p{len(list(tmp_path.iterdir()))}.yaml'
+        path.write_text(yaml.safe_dump(
+            {'graph_based_slam': {'ros__parameters': values}}), encoding='utf-8')
+        return str(path)
+
+    plain = params(use_odom_input=True)
+    report = params(save_degeneracy_report=True)
+    csv_path = params(degeneracy_diagnostics_csv_path='/tmp/degeneracy.csv')
+    report_off = params(save_degeneracy_report=False, degeneracy_diagnostics_csv_path='')
+
+    assert resolve('auto', plain) is False
+    assert resolve('auto', report) is True
+    assert resolve('auto', csv_path) is True
+    assert resolve('auto', report_off) is False
+    assert resolve('auto', str(tmp_path / 'missing.yaml')) is False
+    assert resolve('true', plain) is True
+    assert resolve('false', report) is False
+
+    module = _parse_launch_ast()
+    generate = _find_function(module, 'generate_launch_description')
+    return_stmt = next(node for node in generate.body if isinstance(node, ast.Return))
+    call = _find_declare_launch_argument_call(return_stmt.value, 'point_to_plane_diagnostics')
+    default_kw = next(kw for kw in call.keywords if kw.arg == 'default_value')
+    assert _constant_string(default_kw.value) == 'auto'
+
+
+def test_default_parameters_keep_point_to_plane_diagnostics_off():
+    """The default lidarslam.yaml asks for no degeneracy output, so auto adds no ICP cost."""
+    functions = _load_launch_functions('backend_reads_degeneracy')
+    default = REPO_ROOT / 'lidarslam' / 'param' / 'lidarslam.yaml'
+    assert functions['backend_reads_degeneracy'](str(default)) is False

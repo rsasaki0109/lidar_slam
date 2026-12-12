@@ -111,10 +111,89 @@ The same exp07 run with the option on, classified by the backend's
   direction of travel.
 - **The share no longer collapses with distance.** It stays between 1e-4
   and 6e-3.
-- **The threshold has to be calibrated anew.** exp07's lowest share is
-  1.0e-4, seven times the 1.5e-5 threshold, so nothing is flagged. A new
-  threshold needs this signal on sequences with and without degeneracy,
-  such as exp01 against a long tunnel.
+- **A new threshold on the same share is not enough.** exp07's lowest share
+  is 1.0e-4, seven times the 1.5e-5 threshold, so nothing is flagged. The
+  next section shows that the share overlaps between exp01 and exp07 at any
+  threshold, and replaces it with a translation-only metric.
+
+## A translation-only metric, calibrated on exp01 and exp07
+
+`lambda_i / trace(H)` mixes two units. The translation block of a
+point-to-plane `H` comes from unit normals; the rotation block comes from
+moment arms in metres. The rotation block dominates the trace, and by an
+amount that depends on how far the walls are. So the share moves with the
+size of the scene as well as with its geometry.
+
+`analyzeTranslationObservability` (`localizability_analysis.hpp`) keeps the
+units apart:
+
+- **Marginalize the rotation.** It takes the Schur complement
+  `S = H_tt - H_tr H_rr^-1 H_rt`: the information left on the translation
+  once the rotation absorbs what it can. `S` does not change when the
+  rotation is measured in other units.
+- **Normalize by the translation block.** The metric is
+  `lambda_min(S) / trace(H_tt)`. For unit normals, that is the share of the
+  normals' weight that still constrains the weakest translation direction:
+  1/3 at most (a closed room), near 0 along an ideal corridor.
+- **Flag it.** The scan is translation-weak below
+  `LocalizabilityThresholds::translation_weak_ratio`.
+
+The backend computes it next to the six-direction classification, in
+`analyzeOdometryCovariance`. The CSV gains six columns (`translation_valid`,
+`translation_weakest_ratio`, `translation_weak` and the direction), and the
+report gains `translation_valid_scans`, `translation_weak_scans` and
+`translation_weak_ratio`. `scripts/summarize_degeneracy_csv.py` reads both
+the old 54-column and the new 60-column CSV.
+
+**Calibration.** RKO-LIO with `point_to_plane_diagnostics` on, on two HILTI
+2022 sequences:
+
+- **exp01:** construction site, 2276 scans, 168 m, the feature-rich control.
+- **exp07:** the long corridor, 1321 scans, 123 m.
+
+| | exp01 | exp07 | exp07, middle third of the path |
+|---|---:|---:|---:|
+| `lambda / trace(H)`: lowest / 1 % / median | 1.95e-4 / 2.23e-4 / 6.24e-4 | 1.02e-4 / 1.30e-4 / 4.88e-4 | median 2.23e-4 |
+| translation metric: lowest / 1 % / median | 0.079 / 0.094 / 0.20 | 0.0036 / 0.0064 / 0.052 | — |
+
+- **The six-direction share overlaps.** Half of exp07 lies above exp01's
+  lowest value. The best cut, 2.0e-4, flags 0.04 % of exp01 but only 14 % of
+  exp07 (43 % of its middle third).
+- **The translation metric separates the two.** exp01 never goes below
+  0.079.
+
+| `translation_weak_ratio` | exp01 flagged | exp07 flagged | exp07 middle third |
+|---:|---:|---:|---:|
+| 0.03 | 0 % | 24 % | 31 % |
+| 0.05 | 0 % | 49 % | 79 % |
+| **0.06 (default)** | **0 %** | **56 %** | **90 %** |
+| 0.07 | 0 % | 61 % | 95 % |
+| 0.08 | 0.04 % | 66 % | 96 % |
+| 0.10 | 2.3 % | 78 % | 97 % |
+
+- **The default is 0.06.** It leaves a factor of 1.3 below exp01's lowest
+  value and flags 90 % of exp07's middle third.
+- **The weak direction is the corridor's.** On the moving scans flagged
+  weak, the median `|cos|` between the weak direction and the direction of
+  travel is 0.77 (world axes). Some spans of exp07 are weak along `z`
+  instead: the floor or ceiling then gives little support.
+- **It needs the option.** With RKO-LIO's default point-to-point
+  covariance, the metric again follows the distance from the origin
+  (correlation with distance −0.79, against −0.16 with the option on).
+- **Not yet checked:** a third sequence, a tunnel, or another LiDAR.
+  GEODE's tunnel sequences were not reachable when this was measured.
+
+**Enabling it.** `rko_lio_slam.launch.py` has a `point_to_plane_diagnostics`
+argument (`auto` by default). `auto` turns the option on only when
+`main_param_dir` asks `graph_based_slam` for `save_degeneracy_report` or a
+`degeneracy_diagnostics_csv_path`, because the diagnostics cost ICP time:
+
+| | ICP time a scan, option off | option on |
+|---|---:|---:|
+| exp07 | 2.70 ms | 4.05 ms |
+| exp01 | 10.1 ms | 21.0 ms |
+
+The poses are byte-identical with and without the option on both sequences.
 
 ## Reproduce
 
@@ -138,6 +217,10 @@ python3 tools/readme_media/degeneracy_demo/render_degeneracy_real_demo.py \
   path's summary.
 - **With the option on.** Add `--rko-param point_to_plane_diagnostics=true`
   and use another `--out`, since `odometry.npz` is cached per directory.
+  With `--source covariance` the summary and the video then show the
+  translation-only metric (`--metric full` for the six-direction one).
+- **exp01.** `--sequence exp01` in the download, the same commands on
+  `exp01_construction_ground_level.bag`.
 - **The table** was computed from those two CSVs and the poses.
 - **The odometry** takes about 50 s on 4 cores, and the point-to-plane
   analysis about 70 s.

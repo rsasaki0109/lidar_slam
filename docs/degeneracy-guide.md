@@ -181,8 +181,14 @@ environment.
   weak direction is perpendicular to the corridor. The 1.5e-5 threshold was
   calibrated on this signal. Set `point_to_plane_diagnostics: true` in
   RKO-LIO to fill the covariance from a point-to-plane Hessian instead (no
-  estimate changes). Its weak direction is then the corridor's. On exp07 it
-  stays above the threshold, which has not been calibrated for it yet. See
+  estimate changes; ICP takes up to about twice as long).
+  `rko_lio_slam.launch.py` does this by itself (`point_to_plane_diagnostics:=auto`)
+  when the backend is asked for a degeneracy report or CSV. Then read the
+  report's `translation_weak_*` fields, not the six-direction categories:
+  the translation-only metric (`analyzeTranslationObservability`,
+  threshold 0.06) flags 90 % of exp07's mid-corridor scans and none of
+  exp01, while the six-direction share overlaps between the two. It is
+  calibrated on those two sequences only. See
   [the research note](research/rko-lio-covariance-degeneracy-confound-2026-12.md).
 - **Intensity gate applicability is narrow and unforgiving.** It only helps
   when geometry is self-similar but reflectivity texture is distinctive

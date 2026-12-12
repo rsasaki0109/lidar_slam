@@ -148,3 +148,31 @@ def test_wrong_header_fails_with_error(tmp_path: Path) -> None:
     result = _run(['--csv', str(csv_path)])
     assert result.returncode == 1
     assert 'unexpected CSV header' in result.stderr
+
+
+TRANSLATION_HEADER = HEADER + (
+    ',translation_valid,translation_weakest_ratio,translation_weak,'
+    'translation_weak_direction_x,translation_weak_direction_y,translation_weak_direction_z')
+
+
+def test_translation_columns_are_counted(tmp_path: Path) -> None:
+    """A 60-column CSV adds translation-weak counts; 54-column CSVs still load."""
+    rows = [
+        _row(0.0, True, 6, 0, 0) + ',1,0.01,1,1,0,0',
+        _row(1.0, True, 6, 0, 0) + ',1,0.2,0,0,1,0',
+        _row(2.0, True, 6, 0, 0) + ',0,,,,,',
+        _row(3.0, False, 0, 0, 0) + ',' * 6,
+    ]
+    csv_path = tmp_path / 'translation.csv'
+    csv_path.write_text('\n'.join([TRANSLATION_HEADER] + rows) + '\n', encoding='utf-8')
+    json_path = tmp_path / 'summary.json'
+    md_path = tmp_path / 'summary.md'
+    result = _run(['--csv', str(csv_path), '--write-json', str(json_path),
+                   '--write-md', str(md_path)])
+    assert result.returncode == 0, result.stderr
+    data = json.loads(json_path.read_text(encoding='utf-8'))
+    assert data['total_scans'] == 4
+    assert data['translation_valid_scans'] == 2
+    assert data['translation_weak_scans'] == 1
+    assert data['translation_weak_ratio'] == 0.5
+    assert 'translation weak: 1 of 2 scans (50.0%)' in md_path.read_text(encoding='utf-8')

@@ -238,6 +238,38 @@ TEST(DegeneracyReportSummary, YamlLinesForEmptyRunOmitIntervalDetails)
   EXPECT_FALSE(contains("start_stamp_sec"));
 }
 
+TEST(DegeneracyReportSummary, CountsTranslationWeakScans)
+{
+  std::vector<DegeneracyScanSample> samples;
+  CovarianceLocalizabilityResult weak = makeResult(6, 0, 0);
+  weak.translation.valid = true;
+  weak.translation.weak = true;
+  CovarianceLocalizabilityResult strong = makeResult(6, 0, 0);
+  strong.translation.valid = true;
+  samples.push_back({0.0, weak});
+  samples.push_back({1.0, strong});
+  samples.push_back({2.0, weak});
+  samples.push_back({3.0, makeResult(6, 0, 0)});  // translation not computed
+  samples.push_back({4.0, makeUnavailable()});
+
+  const DegeneracyReportSummary summary = summarizeDegeneracyScans(samples);
+  EXPECT_EQ(summary.translation_valid_scans, 3u);
+  EXPECT_EQ(summary.translation_weak_scans, 2u);
+  EXPECT_DOUBLE_EQ(summary.translationWeakRatio(), 2.0 / 3.0);
+  EXPECT_DOUBLE_EQ(summarizeDegeneracyScans({}).translationWeakRatio(), 0.0);
+
+  const std::vector<std::string> lines = degeneracyReportYamlLines(summary);
+  const auto contains = [&lines](const std::string & needle) {
+      for (const auto & line : lines) {
+        if (line.find(needle) != std::string::npos) {return true;}
+      }
+      return false;
+    };
+  EXPECT_TRUE(contains("translation_valid_scans: 3"));
+  EXPECT_TRUE(contains("translation_weak_scans: 2"));
+  EXPECT_TRUE(contains("translation_weak_ratio: 0.666667"));
+}
+
 TEST(DegeneracyReportSummary, SameInputTwiceProducesIdenticalYaml)
 {
   std::vector<DegeneracyScanSample> samples;

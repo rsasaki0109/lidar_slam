@@ -39,6 +39,8 @@
 //   stdin:  "frame c0 ... c35" per scan (row-major [x y z rx ry rz] covariance)
 // stdout: one CSV row per frame (header first). In --covariance mode `points` is 1 when the scan
 // had diagnostics, else 0.
+// Both modes end each row with the translation-only observability (analyzeTranslationObservability):
+// t_valid, t_ratio (weakest translation information / trace(H_tt)), t_weak, t_dir0..2.
 
 #include <array>
 #include <iomanip>
@@ -67,13 +69,14 @@ void printHeader()
       std::cout << ",v" << i << "_" << k;
     }
   }
-  std::cout << ",condition_number,consecutive,confirmed\n";
+  std::cout << ",condition_number,consecutive,confirmed"
+            << ",t_valid,t_ratio,t_weak,t_dir0,t_dir1,t_dir2\n";
   std::cout << std::setprecision(10);
 }
 
 void printRow(
   int frame, size_t points, const dg::LocalizabilityReport & report,
-  const dg::PersistentWeakDirectionState & state)
+  const dg::PersistentWeakDirectionState & state, const dg::TranslationObservability & translation)
 {
   std::cout << frame << ',' << points;
   for (const auto & direction : report.directions) {
@@ -84,7 +87,12 @@ void printRow(
     }
   }
   std::cout << ',' << report.condition_number << ',' << state.consecutive_scans << ','
-            << (state.confirmed ? 1 : 0) << '\n';
+            << (state.confirmed ? 1 : 0) << ',' << (translation.valid ? 1 : 0) << ','
+            << translation.weakest_ratio << ',' << (translation.weak ? 1 : 0);
+  for (int k = 0; k < 3; ++k) {
+    std::cout << ',' << translation.weakest_direction(k);
+  }
+  std::cout << '\n';
 }
 
 int runCovariance()
@@ -112,7 +120,8 @@ int runCovariance()
     }
     const dg::PersistentWeakDirectionState state =
       result.diagnostics_available ? tracker.observe(result.report) : tracker.state();
-    printRow(frame, result.diagnostics_available ? 1 : 0, result.report, state);
+    printRow(
+      frame, result.diagnostics_available ? 1 : 0, result.report, state, result.translation);
   }
   return 0;
 }
@@ -143,7 +152,9 @@ int main(int argc, char ** argv)
   for (const auto & entry : frames) {
     const dg::GaussNewtonSystem system = dg::buildGaussNewtonSystem(entry.second);
     const dg::LocalizabilityReport report = dg::analyzeLocalizability(system.h, system.b);
-    printRow(entry.first, system.residual_count, report, tracker.observe(report));
+    printRow(
+      entry.first, system.residual_count, report, tracker.observe(report),
+      dg::analyzeTranslationObservability(system.h));
   }
   return 0;
 }

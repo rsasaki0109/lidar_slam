@@ -42,6 +42,10 @@ starts in an open hall and goes down a long corridor. Three stages:
    and classifies it with graph_based_slam's own headers, as the backend
    does with ``use_odom_input``: ``odometry_covariance_localizability.hpp``,
    ``localizability_analysis.hpp`` and ``persistent_weak_direction.hpp``.
+   With ``--source covariance`` the video shows the translation-only
+   observability (``analyzeTranslationObservability``), which is meaningful
+   when RKO-LIO runs with ``--rko-param point_to_plane_diagnostics=true``;
+   ``--metric full`` shows the six-direction classification instead.
 3. **Render.** One frame per ``--stride`` scans, then an MP4 and a GIF.
 
 Reproduce::
@@ -74,6 +78,8 @@ AXIS = '#c2c2c2'
 MAP = '#b4b4b4'
 LINE = '#257de0'
 WELL_CONDITIONED_RATIO = 1.5e-5  # LocalizabilityThresholds::well_conditioned_ratio
+TRANSLATION_WEAK_RATIO = 0.06  # LocalizabilityThresholds::translation_weak_ratio
+CONFIRM_SCANS = 3  # weak scans in a row before a translation-weak axis counts as confirmed
 
 REPO = Path(__file__).resolve().parents[3]
 DEFAULT_PARAMS = REPO / 'configs' / 'hilti2022' / 'rko_lio_hilti2022_pandar.yaml'
@@ -202,10 +208,36 @@ def run_detector(tool, odom, out_dir, source, max_points=3000, map_scans=40, see
                 'vector': np.array([float(row[f'v{i}_{k}']) for k in range(6)]),
             })
         available = row['points'] == '1' if source == 'covariance' else int(row['points']) > 100
+        translation = {
+            'valid': available and row['t_valid'] == '1',
+            'ratio': float(row['t_ratio']),
+            'weak': row['t_weak'] == '1',
+            'direction': np.array([float(row[f't_dir{k}']) for k in range(3)]),
+        }
         frames.append({'available': available, 'directions': directions,
                        'consecutive': int(row['consecutive']),
-                       'confirmed': row['confirmed'] == '1'})
+                       'confirmed': row['confirmed'] == '1',
+                       'translation': translation})
+    run = 0
+    for frame in frames:
+        t = frame['translation']
+        run = run + 1 if t['valid'] and t['weak'] else 0
+        t['consecutive'] = run
+        t['confirmed'] = run >= CONFIRM_SCANS
     return frames
+
+
+def translation_spectrum(covariance):
+    """Return the rotation-marginalized translation spectrum of ``H = covariance^-1``.
+
+    All three eigenvalues (over trace(H_tt)) and eigenvectors, weakest first. The detector
+    only reports the weakest; the bar panel shows all three.
+    """
+    h = np.linalg.inv(np.asarray(covariance, float).reshape(6, 6))
+    h = 0.5 * (h + h.T)
+    schur = h[:3, :3] - h[:3, 3:] @ np.linalg.solve(h[3:, 3:], h[3:, :3])
+    values, vectors = np.linalg.eigh(0.5 * (schur + schur.T))
+    return np.maximum(values, 0.0) / np.trace(h[:3, :3]), vectors
 
 
 # ---------------------------------------------------------------------------
@@ -272,10 +304,13 @@ def flat_map(points, z_lo, z_hi, cell=0.1):
     return band[np.sort(first), :2]
 
 
-def render(out_dir, odom, frames, stride, title_note, compare=None):
+def render(out_dir, odom, frames, stride, title_note, compare=None, metric='translation'):
     """Draw one PNG per rendered scan; return the frame directory.
 
     ``compare``: frames of the other Hessian source, drawn as a grey line on the timeline.
+    ``metric``: ``translation`` shows the rotation-marginalized translation observability
+    (``analyzeTranslationObservability``, needs the covariance source); ``full`` shows the
+    six-direction ``lambda / trace(H)`` classification.
     """
     import matplotlib
     matplotlib.use('Agg')
@@ -294,10 +329,19 @@ def render(out_dir, odom, frames, stride, title_note, compare=None):
 
     path = to_view(positions[:, :2])
     times = (odom['time_ns'] - odom['time_ns'][0]) * 1e-9
-    available = np.array([f['available'] for f in frames])
-    min_contrib = np.array([max(f['directions'][0]['contrib'], 1e-12) if f['available']
-                            else np.nan for f in frames])
-    confirmed = np.array([f['confirmed'] for f in frames])
+    translation = metric == 'translation'
+    if translation:
+        available = np.array([f['translation']['valid'] for f in frames])
+        min_contrib = np.array([max(f['translation']['ratio'], 1e-12) if f['translation']['valid']
+                                else np.nan for f in frames])
+        confirmed = np.array([f['translation']['confirmed'] for f in frames])
+        threshold, threshold_text = TRANSLATION_WEAK_RATIO, 'threshold 0.06'
+    else:
+        available = np.array([f['available'] for f in frames])
+        min_contrib = np.array([max(f['directions'][0]['contrib'], 1e-12) if f['available']
+                                else np.nan for f in frames])
+        confirmed = np.array([f['confirmed'] for f in frames])
+        threshold, threshold_text = WELL_CONDITIONED_RATIO, 'threshold 1.5e-5'
     other = None
     if compare is not None:
         other = np.array([max(f['directions'][0]['contrib'], 1e-12) if f['available']
@@ -331,7 +375,8 @@ def render(out_dir, odom, frames, stride, title_note, compare=None):
         grid = fig.add_gridspec(2, 2, height_ratios=[1.0, 1.15], width_ratios=[1, 1.25],
                                 left=0.06, right=0.98, top=0.85, bottom=0.08,
                                 hspace=0.42, wspace=0.22)
-        fig.text(0.06, 0.957, 'Eigenvalue-based degeneracy detection on a real corridor',
+        fig.text(0.06, 0.957, 'Eigenvalue-based degeneracy detection on a real corridor'
+                 + (': translation observability' if translation else ''),
                  fontsize=18, color=INK, weight='bold')
         fig.text(0.06, 0.92, title_note, fontsize=11, color=INK_2)
 
@@ -340,7 +385,35 @@ def render(out_dir, odom, frames, stride, title_note, compare=None):
             ax.scatter(grown[:, 0], grown[:, 1], s=1.2, color=MAP, linewidths=0, zorder=1)
         ax.plot(path[:k + 1, 0], path[:k + 1, 1], color=INK_2, lw=2, zorder=2)
         here = path[k]
-        if frame['available']:
+        if translation and frame['translation']['valid']:
+            t = frame['translation']
+            direction = t['direction']
+            # Each point's normal along the weak translation direction: how much that point
+            # constrains it.
+            pts = scans[k]
+            pts = pts[np.linalg.norm(pts - positions[k], axis=1) < 25.0]
+            if len(pts) > 20:
+                along = np.abs(estimate_normals(pts) @ direction)
+                wall = (pts[:, 2] > positions[k, 2] - 0.3) & (pts[:, 2] < positions[k, 2] + 1.5)
+                xy = to_view(pts[wall, :2])
+                order = np.argsort(along[wall])
+                ax.scatter(xy[order, 0], xy[order, 1], s=6,
+                           c=cmap(0.3 + 0.7 * np.clip(along[wall][order], 0, 1)),
+                           linewidths=0, zorder=3)
+            category = 1 if t['weak'] else 0
+            if t['weak'] and np.linalg.norm(direction[:2]) > 0.5:
+                d = rot @ direction[:2]
+                d = d / max(np.linalg.norm(d), 1e-9) * 5.0
+                for sign in (1, -1):
+                    ax.add_patch(FancyArrowPatch(
+                        (here[0], here[1]), (here[0] + sign * d[0], here[1] + sign * d[1]),
+                        arrowstyle='-|>', mutation_scale=18, lw=2.5,
+                        color=CATEGORY_COLORS[1], zorder=6))
+            axis = 'xyz'[int(np.argmax(np.abs(direction)))]
+            label = (f'TRANSLATION WEAK along {axis} ({t["ratio"]:.3f})'
+                     if t['weak'] else 'translation constrained in every direction')
+            status_color = CATEGORY_COLORS[category]
+        elif not translation and frame['available']:
             weakest = frame['directions'][0]
             category = weakest['category']
             axis_name, share = dominant_axis(weakest['vector'])
@@ -382,21 +455,24 @@ def render(out_dir, odom, frames, stride, title_note, compare=None):
         ax.set_ylabel('[m]')
         ax.text(0.0, 1.035, label, transform=ax.transAxes, fontsize=13, weight='bold',
                 color=status_color)
-        if frame['confirmed']:
-            confirm = f'confirmed weak axis ({frame["consecutive"]} scans in a row)'
-        elif frame['consecutive'] > 0:
-            confirm = f'candidate weak axis ({frame["consecutive"]}/3 scans)'
+        gate = frame['translation'] if translation else frame
+        if gate['confirmed']:
+            confirm = f'confirmed weak axis ({gate["consecutive"]} scans in a row)'
+        elif gate['consecutive'] > 0:
+            confirm = f'candidate weak axis ({gate["consecutive"]}/{CONFIRM_SCANS} scans)'
         else:
             confirm = 'no weak axis to confirm'
         ax.text(1.0, 1.035, confirm, transform=ax.transAxes, ha='right', fontsize=12,
-                color=INK if frame['confirmed'] else INK_2,
-                weight='bold' if frame['confirmed'] else 'normal')
+                color=INK if gate['confirmed'] else INK_2,
+                weight='bold' if gate['confirmed'] else 'normal')
         ax.text(0.995, 0.04, 'scan: darker = constrains the weakest direction more;'
                 '  grey: map so far', transform=ax.transAxes, ha='right', fontsize=9,
                 color=INK_2)
 
         bx = fig.add_subplot(grid[1, 0])
-        if frame['available']:
+        if translation:
+            draw_translation_bars(bx, odom['covariance'][k] if available[k] else None)
+        elif frame['available']:
             contribs = [max(d['contrib'], 1e-12) for d in frame['directions']]
             colors = [CATEGORY_COLORS[d['category']] for d in frame['directions']]
             labels = []
@@ -411,22 +487,25 @@ def render(out_dir, odom, frames, stride, title_note, compare=None):
             bx.set_xticklabels(labels, fontsize=9)
         else:
             bx.set_xticks([])
-        bx.axhline(WELL_CONDITIONED_RATIO, color=INK, lw=1.2, ls='--')
-        bx.text(5.45, WELL_CONDITIONED_RATIO * 1.8, 'threshold 1.5e-5', ha='right',
-                fontsize=9, color=INK,
-                bbox={'facecolor': 'white', 'edgecolor': 'none', 'pad': 1.0}, zorder=4)
-        bx.set_xlim(-0.6, 5.6)
-        bx.set_yscale('log')
-        bx.set_ylim(1e-9, 1e2)
-        bx.set_yticks([1e-8, 1e-6, 1e-4, 1e-2, 1])
-        bx.set_ylabel('eigenvalue / trace(H)')
-        bx.set_title('Eigen-directions of H, weakest first (dominant axis, share)',
-                     fontsize=11, color=INK, loc='left')
+        if not translation:
+            bx.axhline(WELL_CONDITIONED_RATIO, color=INK, lw=1.2, ls='--')
+            bx.text(5.45, WELL_CONDITIONED_RATIO * 1.8, threshold_text, ha='right',
+                    fontsize=9, color=INK,
+                    bbox={'facecolor': 'white', 'edgecolor': 'none', 'pad': 1.0}, zorder=4)
+            bx.set_xlim(-0.6, 5.6)
+            bx.set_yscale('log')
+            bx.set_ylim(1e-9, 1e2)
+            bx.set_yticks([1e-8, 1e-6, 1e-4, 1e-2, 1])
+            bx.set_ylabel('eigenvalue / trace(H)')
+            bx.set_title('Eigen-directions of H, weakest first (dominant axis, share)',
+                         fontsize=11, color=INK, loc='left')
         bx.grid(axis='y', color=GRID, lw=0.8)
         bx.set_axisbelow(True)
         for spine in ('top', 'right'):
             bx.spines[spine].set_visible(False)
-        for c, name in enumerate(CATEGORY_NAMES):
+        for c, name in enumerate(CATEGORY_NAMES[:2] if translation else CATEGORY_NAMES):
+            if translation:
+                name = ['observed', 'weak'][c]
             bx.text(0.02 + 0.33 * c, 0.97, '■', transform=bx.transAxes,
                     color=CATEGORY_COLORS[c], fontsize=11, va='top')
             bx.text(0.06 + 0.33 * c, 0.97, name, transform=bx.transAxes,
@@ -451,12 +530,13 @@ def render(out_dir, odom, frames, stride, title_note, compare=None):
         if available[k]:
             tx.scatter([times[k]], [min_contrib[k]], s=60, color=LINE, zorder=5,
                        edgecolors='white', linewidths=2)
-        tx.axhline(WELL_CONDITIONED_RATIO, color=INK, lw=1.2, ls='--')
+        tx.axhline(threshold, color=INK, lw=1.2, ls='--')
         tx.set_yscale('log')
-        tx.set_ylim(1e-8, 1e-2)
+        tx.set_ylim(*((3e-3, 0.5) if translation else (1e-8, 1e-2)))
         tx.set_xlim(times[0] - 1, times[-1] + 1)
         tx.set_xlabel('time [s]')
-        tx.set_ylabel('weakest eigenvalue / trace(H)')
+        tx.set_ylabel('weakest translation info / trace(H_tt)' if translation
+                      else 'weakest eigenvalue / trace(H)')
         tx.set_title('Weakest direction over the walk (shaded: confirmed weak axis)',
                      fontsize=11, color=INK, loc='left')
         tx.grid(axis='y', color=GRID, lw=0.8)
@@ -468,6 +548,33 @@ def render(out_dir, odom, frames, stride, title_note, compare=None):
         plt.close(fig)
         rendered += 1
     return frame_dir
+
+
+def draw_translation_bars(bx, covariance):
+    """Bar panel of the translation metric: the three directions, weakest first."""
+    if covariance is None:
+        bx.set_xticks([])
+    else:
+        values, vectors = translation_spectrum(covariance)
+        colors = [CATEGORY_COLORS[1 if v < TRANSLATION_WEAK_RATIO else 0] for v in values]
+        labels = []
+        for i in range(3):
+            shares = vectors[:, i] ** 2
+            labels.append(f'{"xyz"[int(np.argmax(shares))]}\n{shares.max():.0%}')
+        bars = bx.bar(range(3), np.maximum(values, 1e-6), color=colors, width=0.6)
+        for bar in bars:
+            bar.set_edgecolor('white')
+            bar.set_linewidth(2)
+        bx.set_xticks(range(3))
+        bx.set_xticklabels(labels, fontsize=9)
+    bx.axhline(TRANSLATION_WEAK_RATIO, color=INK, lw=1.2, ls='--')
+    bx.text(2.45, TRANSLATION_WEAK_RATIO * 1.15, 'threshold 0.06', ha='right', fontsize=9,
+            color=INK, bbox={'facecolor': 'white', 'edgecolor': 'none', 'pad': 1.0}, zorder=4)
+    bx.set_xlim(-0.6, 2.6)
+    bx.set_ylim(0, 1.0)
+    bx.set_ylabel('information / trace(H_tt)')
+    bx.set_title('Translation directions after marginalizing rotation, weakest first',
+                 fontsize=11, color=INK, loc='left')
 
 
 def encode(frame_dir, out_dir, fps, name, colors):
@@ -485,6 +592,32 @@ def encode(frame_dir, out_dir, fps, name, colors):
                     f'max_colors={colors}:stats_mode=diff[p];[b][p]paletteuse=dither=none'
                     ':diff_mode=rectangle',
                     str(out_dir / f'{name}.gif')], check=True)
+
+
+def summarize_translation(odom, frames):
+    """Print the translation metric: one line per confirmed span, and the totals."""
+    times = (odom['time_ns'] - odom['time_ns'][0]) * 1e-9
+    t = [f['translation'] for f in frames]
+    valid = [x for x in t if x['valid']]
+    conf = [x['confirmed'] for x in t]
+    print(f'{len(frames)} scans, {len(valid)} with translation observability, '
+          f'{sum(x["weak"] for x in valid)} translation-weak, {sum(conf)} confirmed')
+    k = 0
+    while k < len(t):
+        if conf[k]:
+            j = k
+            while j + 1 < len(t) and conf[j + 1]:
+                j += 1
+            axes = sorted({'xyz'[int(np.argmax(np.abs(t[i]['direction'])))]
+                           for i in range(k, j + 1)})
+            print(f'  confirmed {times[k]:6.1f} .. {times[j]:6.1f} s ({j - k + 1} scans), '
+                  f'axes {axes}')
+            k = j + 1
+        else:
+            k += 1
+    ratios = np.array([x['ratio'] for x in valid])
+    print(f'  weakest translation ratio {ratios.min():.3e} .. {ratios.max():.3e}, '
+          f'median {np.median(ratios):.3e}')
 
 
 def summarize(odom, frames):
@@ -540,8 +673,17 @@ def main(argv=None):
                         "the inverse of RKO-LIO's pose covariance")
     parser.add_argument('--compare-covariance', action='store_true',
                         help='also draw the covariance-source curve on the timeline')
+    parser.add_argument('--metric', choices=['translation', 'full'], default=None,
+                        help='translation (default with --source covariance): '
+                        'rotation-marginalized translation observability, meaningful with '
+                        'RKO-LIO point_to_plane_diagnostics; full (default with --source plane): '
+                        'the six-direction lambda / trace(H) classification')
     parser.add_argument('--summary-only', action='store_true')
     args = parser.parse_args(argv)
+    if args.metric is None:
+        args.metric = 'translation' if args.source == 'covariance' else 'full'
+    if args.metric == 'translation' and args.source != 'covariance':
+        parser.error('--metric translation needs --source covariance')
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     cache = out_dir / 'odometry.npz'
@@ -553,12 +695,14 @@ def main(argv=None):
     if len(frames) != len(odom['time_ns']):
         raise RuntimeError(f'{len(frames)} detector rows for {len(odom["time_ns"])} scans')
     summarize(odom, frames)
+    if args.metric == 'translation':
+        summarize_translation(odom, frames)
     if args.summary_only:
         return 0
     compare = None
     if args.compare_covariance and args.source == 'plane':
         compare = run_detector(args.tool, odom, out_dir / 'covariance', 'covariance')
-    frame_dir = render(out_dir, odom, frames, args.stride, args.title_note, compare)
+    frame_dir = render(out_dir, odom, frames, args.stride, args.title_note, compare, args.metric)
     encode(frame_dir, out_dir, args.fps, args.name, args.gif_colors)
     return 0
 

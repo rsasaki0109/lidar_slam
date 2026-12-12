@@ -173,6 +173,11 @@ struct CovarianceLocalizabilityResult
   /// eigenstructure classification `analyzeLocalizability` would produce
   /// from the original `H`, up to the fork's documented eigenvalue floor.
   LocalizabilityReport report;
+
+  /// Translation-only observability of the same `H'`
+  /// (`analyzeTranslationObservability`). Only meaningful when RKO-LIO fills
+  /// the covariance from a point-to-plane `H` (`point_to_plane_diagnostics`).
+  TranslationObservability translation;
 };
 
 /// Classify a `nav_msgs/Odometry.pose.covariance`-shaped array. Report-only,
@@ -209,6 +214,7 @@ inline CovarianceLocalizabilityResult analyzeOdometryCovariance(
 
   result.diagnostics_available = true;
   result.report = analyzeLocalizability(h_prime, Vector6d::Zero(), thresholds);
+  result.translation = analyzeTranslationObservability(h_prime, thresholds);
   return result;
 }
 
