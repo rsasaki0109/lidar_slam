@@ -47,9 +47,11 @@ Hessian gates are built on runs on them unchanged:
   (Jacobian rows `[n, p x n]`).
 - `localizability_analysis.hpp` eigen-decomposes `H` (Zhang, Kaess & Singh,
   ICRA 2016) and divides each eigenvalue by `trace(H)`. Below 1.5e-5 (the
-  threshold calibrated on HILTI 2022 exp01 / exp07) a direction is
-  *degenerate*. Two or more equally weak directions are *non-observable*
-  (X-ICP's categories).
+  threshold calibrated on HILTI 2022 exp01 / exp07, from RKO-LIO's
+  covariance; see the first item under
+  [Honest limitations](#honest-limitations)) a direction is *degenerate*.
+  Two or more equally weak directions are *non-observable* (X-ICP's
+  categories).
 - `persistent_weak_direction.hpp` confirms a weak translation axis only
   after it holds for 3 scans in a row.
 
@@ -170,6 +172,16 @@ environment.
 
 ## Honest limitations
 
+- **RKO-LIO's pose covariance does not show corridor degeneracy.** RKO-LIO's
+  ICP is point-to-point, so the translation block of its Hessian is always
+  the identity. Its rotation block grows with the distance from the
+  odometry origin. The backend's classification of that covariance (the
+  degeneracy report and the covariance-weighted adjacent edges) therefore
+  follows the distance from the start, not the scene. On HILTI exp07 its
+  weak direction is perpendicular to the corridor. The 1.5e-5 threshold was
+  calibrated on this signal. A point-to-plane Hessian of the same scans
+  finds the corridor axis but stays above the threshold. See
+  [the research note](research/rko-lio-covariance-degeneracy-confound-2026-12.md).
 - **Intensity gate applicability is narrow and unforgiving.** It only helps
   when geometry is self-similar but reflectivity texture is distinctive
   (the NTNU tunnel). It is *harmful* when the texture is also
