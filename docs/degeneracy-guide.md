@@ -181,7 +181,7 @@ environment.
   weak direction is perpendicular to the corridor. The 1.5e-5 threshold was
   calibrated on this signal. Set `point_to_plane_diagnostics: true` in
   RKO-LIO to fill the covariance from a point-to-plane Hessian instead (no
-  estimate changes; ICP takes up to about twice as long).
+  estimate changes; ICP takes about a quarter longer).
   `rko_lio_slam.launch.py` does this by itself (`point_to_plane_diagnostics:=auto`)
   when the backend is asked for a degeneracy report or CSV. Then read the
   report's `translation_weak_*` fields, not the six-direction categories:

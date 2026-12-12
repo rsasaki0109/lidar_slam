@@ -139,8 +139,8 @@ def create_rko_offline_node(context, *args, **kwargs):
         # Fill the pose covariance from a point-to-plane Hessian, so the backend's degeneracy
         # report follows the scene; the default point-to-point one follows the distance from the
         # odometry origin (docs/research/rko-lio-covariance-degeneracy-confound-2026-12.md).
-        # Poses are unchanged; ICP takes up to about twice as long. An rko_param_file value
-        # still wins.
+        # Poses are unchanged; ICP takes about a quarter longer (HILTI exp01). An
+        # rko_param_file value still wins.
         'point_to_plane_diagnostics': point_to_plane_diagnostics_enabled(
             LaunchConfiguration('point_to_plane_diagnostics').perform(context),
             LaunchConfiguration('main_param_dir').perform(context),
@@ -538,7 +538,7 @@ def generate_launch_description():
             description=(
                 'RKO-LIO fills the pose covariance from a point-to-plane Hessian '
                 '(true/false). auto: on when main_param_dir asks graph_based_slam for a '
-                'degeneracy report or CSV. Poses are unchanged; ICP takes up to ~2x as long.'
+                'degeneracy report or CSV. Poses are unchanged; ICP takes ~25% longer.'
             ),
         ),
         DeclareLaunchArgument(

@@ -188,12 +188,19 @@ argument (`auto` by default). `auto` turns the option on only when
 `main_param_dir` asks `graph_based_slam` for `save_degeneracy_report` or a
 `degeneracy_diagnostics_csv_path`, because the diagnostics cost ICP time:
 
-| | ICP time a scan, option off | option on |
-|---|---:|---:|
-| exp07 | 2.70 ms | 4.05 ms |
-| exp01 | 10.1 ms | 21.0 ms |
+| | ICP time a scan, option off | option on (serial) | option on (parallel) |
+|---|---:|---:|---:|
+| exp07 | 2.70 ms | 4.05 ms | not measured |
+| exp01 | 10.1 ms | 21.0 ms | 12.4 ms (off: 10.0 ms) |
 
-The poses are byte-identical with and without the option on both sequences.
+- **Parallel since the first version.** The Hessian's nearest-neighbour
+  search first ran serially after the ICP. It now runs in parallel over fixed
+  chunks of 256 points, summed in chunk order, so the result does not depend
+  on the thread count.
+- **Poses unchanged.** They are byte-identical with and without the option
+  on both sequences.
+- **Covariance nearly unchanged.** It differs from the serial version by at
+  most 8.7e-9 (relative), and the calibration numbers above are unchanged.
 
 ## Reproduce
 
