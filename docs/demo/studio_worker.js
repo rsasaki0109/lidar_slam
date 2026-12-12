@@ -17,6 +17,8 @@
 //   in:  {tool: 'diff', revision, threshold, transform | null, placed, title}
 //   out: {T, inliers, rms, yaw, counts, removedXyz, addedXyz, objects {removed, added} (map frame),
 //         ply, csv, objectsCsv (saved frame)}                         (map_diff.js)
+//   in:  {tool: 'las', points (as saved; transferred)}
+//   out: {bytes (LAS 1.2, each point classed), counts}                (classify.js)
 //   in:  {tool: 'merge', points (this map as saved, map frame; transferred), transform, threshold}
 //   out: {points (merged, map frame), fromSecond}                     the two maps as one (map_diff.js)
 //   or {error} for any.
@@ -25,6 +27,8 @@ import { STRAY_LEVELS, strayPointsAlongPath } from './noise_filter.js';
 import { horizontalSlice, sectionDxf, sectionSvg, thinCells, verticalSection } from './sections.js';
 import { changeObjects, compareMaps, compose, diffCsv, diffPly, mergeMaps, objectsCsv, transformCloud } from './map_diff.js';
 import { measureVolume, thicknessRange, volumeCsv, volumeSvg } from './volume.js';
+import { classifyPoints } from './classify.js';
+import { encodeLas } from './map_export.js';
 import { contourInterval, contours, contoursDxf, contoursSvg, hillshade, terrainAsc, terrainGrid } from './terrain.js';
 
 // The map kept for the sections, with its ground model once one is needed.
@@ -187,6 +191,10 @@ self.onmessage = async ({ data }) => {
     } else if (data.tool === 'diff') {
       const r = diff(data);
       self.postMessage(r, [r.removedXyz.buffer, r.addedXyz.buffer, r.ply.buffer]);
+    } else if (data.tool === 'las') {
+      const { classes, counts } = classifyPoints(data.points);
+      const bytes = encodeLas(data.points, 0.001, classes);
+      self.postMessage({ bytes, counts }, [bytes.buffer]);
     } else if (data.tool === 'merge') {
       if (!secondMap) throw new Error('open a map to compare');
       const r = mergeMaps(data.points, secondMap, data.transform, { threshold: data.threshold });
