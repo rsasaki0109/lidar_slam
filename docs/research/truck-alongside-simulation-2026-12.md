@@ -23,6 +23,10 @@ graph_based_slam.
   - *Sector consistency* (`tools/rne_active_slam_env/sector_consistency.py`). It needs no IMU and
     raises no false alarm on four real runs (8000 scans). It fires on the two moving trucks and
     not on the parked one. It warns early in the slip, not during its bulk.
+  - The sector check now also runs inside RKO-LIO (fork branch `claude/sector-consistency`, with
+    `point_to_plane_diagnostics`), and the Python odometry output carries it as
+    `sector_disagreement`. It separates as the prototype does: both trucks 0.18 m, three real
+    runs at most 0.077 m. See [Inside RKO-LIO](#inside-rko-lio).
   - Neither is in the health checks yet.
 
 ## The simulator: moving boxes
@@ -151,6 +155,51 @@ cache. `run_truck_scenario.py` now also writes `odometry.npz`, the format of the
   neighbours). In the frontend it would reuse the correspondences that
   `point_to_plane_diagnostics` already computes, and only add four 3x3 accumulations per scan.
 
+## Inside RKO-LIO
+
+The fork's `point_to_plane_diagnostics` (branch `claude/sector-consistency`, pinned in
+`Thirdparty/rko_lio`) now keeps per-sector sums next to the point-to-plane Hessian it already
+computes, and reports the scan's largest sector disagreement. `OdometryDriver.take_outputs` gives it
+as `sector_disagreement` (NaN with the diagnostics off). It is diagnostic only: the four scenarios'
+trajectories are the same with it on.
+
+The first version read about half of the prototype's value on the trucks (0.10 m on `alongside`,
+0.08 m on `overtake`), too close to the real runs to set a threshold. Two suspects were wrong:
+
+- *The correspondence gate.* The Mid-360 walking preset's ICP gate is 0.25 m. The sector sums now
+  have their own, `sector_consistency_max_correspondence_distance` (default 0.5 m), and points the
+  3x3x3 voxel search leaves farther than a voxel get the widened search, which a 0.5 m gate on
+  0.25 m voxels needs. Neither changed the values by more than 0.01 m. They are kept: they match
+  the prototype, and the second is needed for the first to take effect.
+- *The map's length.* The prototype with a 100-scan local map instead of 10 reads the same.
+
+The cause was the normals. An offline emulation of RKO-LIO's map (0.25 m voxels, the first 20
+points of each voxel, all history) reads 0.101 m on `alongside` with the voxels' normals, the
+built-in value, and 0.186 m with normals fitted to the 10 nearest map points, as the prototype
+does. A voxel's normal stays that of its first points once the voxel is full, and on a moving
+object's trail those are the wrong ones. The sector sums now use `VoxelHashMap::local_normal`
+(10 nearest points in the 3x3x3 voxels, planarity (mid - smallest) / largest at least 0.5); the
+Hessian keeps the voxels' normals.
+
+| run | scans | 1 s median, largest | time above 0.12 m |
+|---|---:|---:|---:|
+| sim `none` | 898 | 0.021 m | 0 % |
+| sim `parked` | 898 | 0.017 m | 0 % |
+| sim `overtake` | 898 | **0.179 m** | 4.9 % |
+| sim `alongside` | 898 | **0.182 m** | 9.2 % |
+| HILTI exp01 | 2275 | 0.031 m | 0 % |
+| HILTI exp07 (corridor) | 1320 | 0.077 m | 0 % |
+| GEODE `tunnel4_gamma` (Livox Avia) | 2236 | 0.044 m | 0 % |
+
+- **When it fires in `alongside`.** 1.3–8.8 s, while the truck closes in (error 0.37 m at 6 s,
+  0.53 m at 8 s), and again at 53.9–59.0 s as it pulls away. As with the prototype, not during
+  the bulk of the slip (9–12 s).
+- **Margin.** A threshold of 0.12 m is 1.6 times exp07's largest value and below both trucks'. The
+  normals and the threshold were chosen on these runs.
+- **Not rerun.** GEODE `tunnel4_beta` (its bag was deleted after the earlier check).
+- **Cost.** RKO-LIO's ICP stage (which includes the diagnostics) took 28.8 ms a scan on average
+  against 20.6 ms with the voxel normals, measured with seven runs sharing four cores.
+
 ## Not done
 
 - A real recording of a vehicle beside the robot. The scenario's numbers are from simulation
@@ -158,8 +207,8 @@ cache. `run_truck_scenario.py` now also writes `odometry.npz`, the format of the
 - Other geometries: a truck on the left, a smaller gap, a bus that stops, several vehicles.
 - Removing dynamic points before registration, the usual remedy, is not tried here. The
   sector check names the sector that disagrees, which a remedy could down-weight.
-- The sector check inside RKO-LIO (per-sector sums in `point_to_plane_diagnostics`) and as a
-  health check.
+- The sector check as a health check (a ROS topic and a check in lidar_slam's health monitor),
+  and down-weighting the sector it names. The fork branch has no pull request yet.
 
 ## Reproduce
 
@@ -180,3 +229,13 @@ of the [covariance note](rko-lio-covariance-degeneracy-confound-2026-12.md):
 python3 tools/rne_active_slam_env/sector_consistency.py /tmp/truck_alongside/odometry.npz \
   /tmp/truck_alongside/sector_consistency.csv
 ```
+
+The check inside RKO-LIO (rebuild `lidarslam_core` after updating the submodule):
+
+```bash
+python3 tools/rne_active_slam_env/run_truck_scenario.py --scenario alongside --sector-check \
+  --out /tmp/truck_alongside_rko   # writes sector.csv
+```
+
+On a recording, run the odometry with `point_to_plane_diagnostics: true` and read
+`sector_disagreement` from each output of `lidarslam.odometry.drive`.

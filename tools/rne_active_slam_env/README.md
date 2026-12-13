@@ -21,7 +21,8 @@ a robot explores a world while lidar_slam chooses where it goes next.
   (a `movers` box in the world file, timed per ray) comes up from behind and drives beside it.
   It compares the live odometry with the truth and writes the run's `odometry.npz`;
   `sector_consistency.py` measures, per scan, how much the scan's sectors disagree about the
-  pose (an IMU-free check for a moving object that drags the registration). See
+  pose (an IMU-free check for a moving object that drags the registration). With
+  `--sector-check` the run also records RKO-LIO's own version of that check (`sector.csv`). See
   `docs/research/truck-alongside-simulation-2026-12.md`.
 
 This is a prototype kept here while it settles; the simulator part belongs in
