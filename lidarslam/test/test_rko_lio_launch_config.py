@@ -490,6 +490,7 @@ def test_health_monitor_is_opt_in_and_watches_the_backend_inputs():
     assert "executable='slam_health_monitor_node'" in source
     assert "'odom_topic': '/rko_lio/odometry'" in source
     assert "'lidar_topic': '/rko_lio/frame'" in source
+    assert "'sector_topic': '/rko_lio/sector_consistency'" in source
     assert "condition=IfCondition(LaunchConfiguration('use_health_monitor'))" in source
 
 
@@ -527,6 +528,9 @@ def test_point_to_plane_diagnostics_auto_follows_backend_degeneracy_output(tmp_p
     assert resolve('auto', str(tmp_path / 'missing.yaml')) is False
     assert resolve('true', plain) is True
     assert resolve('false', report) is False
+    # The health monitor's sector consistency check needs it too.
+    assert resolve('auto', plain, True) is True
+    assert resolve('false', plain, True) is False
 
     module = _parse_launch_ast()
     generate = _find_function(module, 'generate_launch_description')

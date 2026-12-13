@@ -85,10 +85,14 @@ def backend_reads_degeneracy(main_param_path):
             bool(params.get('degeneracy_diagnostics_csv_path')))
 
 
-def point_to_plane_diagnostics_enabled(setting, main_param_path):
-    """Resolve the ``point_to_plane_diagnostics`` launch argument (true, false or auto)."""
+def point_to_plane_diagnostics_enabled(setting, main_param_path, health_monitor=False):
+    """Resolve the ``point_to_plane_diagnostics`` launch argument (true, false or auto).
+
+    auto turns it on when the backend reads the degeneracy output, or when the health monitor
+    runs (its sector consistency check needs it).
+    """
     if setting.strip().lower() == 'auto':
-        return backend_reads_degeneracy(main_param_path)
+        return health_monitor or backend_reads_degeneracy(main_param_path)
     return _parse_bool_arg(setting)
 
 
@@ -144,6 +148,7 @@ def create_rko_offline_node(context, *args, **kwargs):
         'point_to_plane_diagnostics': point_to_plane_diagnostics_enabled(
             LaunchConfiguration('point_to_plane_diagnostics').perform(context),
             LaunchConfiguration('main_param_dir').perform(context),
+            _parse_bool_arg(LaunchConfiguration('use_health_monitor').perform(context)),
         ),
     })
 
@@ -529,16 +534,18 @@ def generate_launch_description():
             default_value='false',
             description=(
                 'Start slam_health_monitor on the RKO-LIO odometry and deskewed scan '
-                '(runtime failure detection on /diagnostics; observes only).'
+                '(runtime failure detection on /diagnostics; observes only). With '
+                'point_to_plane_diagnostics it also checks the sector consistency.'
             ),
         ),
         DeclareLaunchArgument(
             'point_to_plane_diagnostics',
             default_value='auto',
             description=(
-                'RKO-LIO fills the pose covariance from a point-to-plane Hessian '
-                '(true/false). auto: on when main_param_dir asks graph_based_slam for a '
-                'degeneracy report or CSV. Poses are unchanged; ICP takes ~25% longer.'
+                'RKO-LIO fills the pose covariance from a point-to-plane Hessian and '
+                'publishes the sector consistency (true/false). auto: on when main_param_dir '
+                'asks graph_based_slam for a degeneracy report or CSV, or with '
+                'use_health_monitor. Poses are unchanged; ICP takes ~25-40% longer.'
             ),
         ),
         DeclareLaunchArgument(
@@ -582,6 +589,9 @@ def generate_launch_description():
                 {
                     'lidar_topic': '/rko_lio/frame',
                     'odom_topic': '/rko_lio/odometry',
+                    # Published only with point_to_plane_diagnostics; the check stays OK
+                    # (and says so) without it.
+                    'sector_topic': '/rko_lio/sector_consistency',
                     'use_sim_time': LaunchConfiguration('use_sim_time'),
                 },
             ],

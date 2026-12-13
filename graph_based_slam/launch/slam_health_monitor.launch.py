@@ -67,6 +67,14 @@ def generate_launch_description():
             description='nav_msgs/Odometry topic to check (empty = off).',
         ),
         DeclareLaunchArgument(
+            'sector_topic',
+            default_value='',
+            description=(
+                "RKO-LIO's sector consistency (geometry_msgs/Vector3Stamped, published with "
+                'point_to_plane_diagnostics; empty = off).'
+            ),
+        ),
+        DeclareLaunchArgument(
             'use_sim_time',
             default_value='false',
             description='Use simulation time (/clock).',
@@ -81,6 +89,7 @@ def generate_launch_description():
                     'lidar_topic': LaunchConfiguration('lidar_topic'),
                     'imu_topic': LaunchConfiguration('imu_topic'),
                     'odom_topic': LaunchConfiguration('odom_topic'),
+                    'sector_topic': LaunchConfiguration('sector_topic'),
                     'use_sim_time': LaunchConfiguration('use_sim_time'),
                 },
             ],

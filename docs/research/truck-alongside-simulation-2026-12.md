@@ -27,7 +27,10 @@ graph_based_slam.
     `point_to_plane_diagnostics`), and the Python odometry output carries it as
     `sector_disagreement`. It separates as the prototype does: both trucks 0.18 m, three real
     runs at most 0.077 m. See [Inside RKO-LIO](#inside-rko-lio).
-  - Neither is in the health checks yet.
+  - The sector check is now a health check: `slam_health_monitor` raises
+    `HEALTH_SECTOR_DISAGREEMENT` at a 1 s median of 0.12 m
+    ([failure detection](../failure-detection.md#moving-objects-sector-consistency)). The
+    accelerometer check is not.
 
 ## The simulator: moving boxes
 
@@ -207,8 +210,8 @@ Hessian keeps the voxels' normals.
 - Other geometries: a truck on the left, a smaller gap, a bus that stops, several vehicles.
 - Removing dynamic points before registration, the usual remedy, is not tried here. The
   sector check names the sector that disagrees, which a remedy could down-weight.
-- The sector check as a health check (a ROS topic and a check in lidar_slam's health monitor),
-  and down-weighting the sector it names. The fork branch has no pull request yet.
+- Down-weighting the sector the check names. The fork branch has no pull request yet.
+- The health check has not run on a recording of a real vehicle alongside.
 
 ## Reproduce
 

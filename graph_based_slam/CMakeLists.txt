@@ -1199,6 +1199,7 @@ ament_target_dependencies(slam_health_monitor_node
   rclcpp
   sensor_msgs
   nav_msgs
+  geometry_msgs
   diagnostic_msgs
 )
 

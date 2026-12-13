@@ -918,6 +918,147 @@ private:
   std::uint64_t imu_steps_uncovered_ {0};
 };
 
+// ---------------------------------------------------------------------------
+// Sector consistency (RKO-LIO's point_to_plane_diagnostics, topic
+// rko_lio/sector_consistency): per scan, how far apart the translation corrections of the
+// scan's azimuth sectors are, in metres along the directions both observe. A moving object
+// that fills part of the scan (a truck alongside) pulls its sector one way and the static
+// scene another. The check reads the median over window_sec, so single scans do not raise it.
+// It warns early in such a slip, not during its bulk, and does not measure the error. See
+// docs/research/truck-alongside-simulation-2026-12.md.
+
+struct SectorConfig
+{
+  double window_sec {1.0};
+  // Median over the window [m]; 0 turns the level off. 0.12 m: both simulated trucks reach
+  // 0.18 m; HILTI exp01/exp07 and GEODE tunnel4_gamma stay at or below 0.077 m.
+  double warn_m {0.12};
+  double error_m {0.0};
+  // Fewer samples in the window than this: no judgement yet.
+  int min_samples {3};
+  double event_hold_sec {5.0};
+};
+
+class SectorConsistencyMonitor
+{
+public:
+  explicit SectorConsistencyMonitor(const SectorConfig & config)
+  : config_(config), events_(config.event_hold_sec) {}
+
+  // `sector`: the sector that disagrees most (-1: none could be compared).
+  void onSample(double now, double stamp, double disagreement, int sector)
+  {
+    if (!std::isfinite(disagreement) || !std::isfinite(stamp)) {
+      return;
+    }
+    if (!window_.empty() && stamp < window_.back().first) {
+      window_.clear();  // time went back (a bag restarted): start over
+    }
+    window_.emplace_back(stamp, disagreement);
+    while (!window_.empty() && window_.front().first < stamp - config_.window_sec) {
+      window_.pop_front();
+    }
+    ++count_;
+    last_ = disagreement;
+    last_sector_ = sector;
+    const Level level = currentLevel();
+    if (severity(level) > severity(previous_level_)) {
+      // Counted once per rise; evaluate() applies the live level and the hold.
+      events_.record(now, level, "HEALTH_SECTOR_DISAGREEMENT", detail());
+    }
+    if (level != Level::kOk) {
+      if (now - last_raised_time_ > config_.event_hold_sec ||
+        severity(level) >= severity(held_level_))
+      {
+        held_level_ = level;
+        held_detail_ = detail();
+      }
+      last_raised_time_ = now;
+    }
+    previous_level_ = level;
+  }
+
+  CheckStatus evaluate(double now) const
+  {
+    CheckStatus status;
+    status.name = "sector_consistency";
+    if (count_ == 0) {
+      // Not stale: RKO-LIO publishes it only with point_to_plane_diagnostics, which the
+      // launch file cannot always tell (a parameter file may set it).
+      status.message = "no sector consistency received (RKO-LIO needs point_to_plane_diagnostics)";
+      return status;
+    }
+    for (const auto & entry : events_.counts()) {
+      status.add("events." + entry.first, std::to_string(entry.second));
+    }
+    const Level level = currentLevel();
+    if (level != Level::kOk) {
+      status.escalate(level, "HEALTH_SECTOR_DISAGREEMENT: " + detail());
+    } else if (held_level_ != Level::kOk && now - last_raised_time_ <= config_.event_hold_sec) {
+      // Kept for event_hold_sec after the last scan that raised it.
+      status.escalate(held_level_, "HEALTH_SECTOR_DISAGREEMENT: " + held_detail_);
+    }
+    status.add("median_m", formatDouble(windowMedian(), 3));
+    status.add("last_m", formatDouble(last_, 3));
+    status.add("last_sector", std::to_string(last_sector_));
+    status.add("samples", std::to_string(count_));
+    return status;
+  }
+
+  const EventLatch & events() const {return events_;}
+
+private:
+  double windowMedian() const
+  {
+    std::vector<double> values;
+    values.reserve(window_.size());
+    for (const auto & entry : window_) {
+      values.push_back(entry.second);
+    }
+    if (values.empty()) {
+      return 0.0;
+    }
+    // The mean of the two middle values for an even count: median() takes the upper one, so
+    // two spikes among four scans would read as the median.
+    std::sort(values.begin(), values.end());
+    const std::size_t mid = values.size() / 2;
+    return values.size() % 2 == 1 ? values[mid] : 0.5 * (values[mid - 1] + values[mid]);
+  }
+
+  Level currentLevel() const
+  {
+    if (static_cast<int>(window_.size()) < config_.min_samples) {
+      return Level::kOk;
+    }
+    const double value = windowMedian();
+    if (config_.error_m > 0.0 && value >= config_.error_m) {
+      return Level::kError;
+    }
+    if (config_.warn_m > 0.0 && value >= config_.warn_m) {
+      return Level::kWarn;
+    }
+    return Level::kOk;
+  }
+
+  std::string detail() const
+  {
+    return "scan sectors disagree by " + formatDouble(windowMedian(), 3) + " m (median over " +
+           formatDouble(config_.window_sec, 2) + " s; last sector " +
+           std::to_string(last_sector_) + "): a moving object may be pulling the registration";
+  }
+
+  SectorConfig config_;
+  EventLatch events_;
+  std::deque<std::pair<double, double>> window_;  // (stamp, disagreement)
+  std::uint64_t count_ {0};
+  double last_ {0.0};
+  int last_sector_ {-1};
+  Level previous_level_ {Level::kOk};
+  Level held_level_ {Level::kOk};
+  std::string held_detail_;
+  double last_raised_time_ {-1e300};
+};
+
 // Worst level over all checks, naming every check that is not OK.
 inline CheckStatus summarize(const std::vector<CheckStatus> & checks)
 {

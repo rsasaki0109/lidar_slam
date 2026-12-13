@@ -462,6 +462,79 @@ TEST(OdometryMonitor, UncoveredImuIntervalsAreSkipped)
 
 // ------------------------------------------------------------------ summary
 
+TEST(SectorConsistencyMonitor, NothingReceivedIsOkNotStale)
+{
+  SectorConsistencyMonitor monitor(SectorConfig{});
+  const CheckStatus status = monitor.evaluate(0.0);
+  EXPECT_EQ(status.level, Level::kOk);
+  EXPECT_NE(status.message.find("point_to_plane_diagnostics"), std::string::npos);
+}
+
+TEST(SectorConsistencyMonitor, ReadsTheMedianSoSingleScansDoNotRaiseIt)
+{
+  SectorConsistencyMonitor monitor(SectorConfig{});
+  // 10 Hz, 0.03 m with every third scan (from the third) at 0.5 m: the median stays low.
+  for (int i = 0; i < 30; ++i) {
+    const double t = 0.1 * i;
+    monitor.onSample(t, t, i % 3 == 2 ? 0.5 : 0.03, 1);
+  }
+  const CheckStatus status = monitor.evaluate(3.0);
+  EXPECT_EQ(status.level, Level::kOk);
+  EXPECT_EQ(eventCount(monitor.events(), "HEALTH_SECTOR_DISAGREEMENT"), 0U);
+  EXPECT_TRUE(hasValue(status, "median_m"));
+}
+
+TEST(SectorConsistencyMonitor, ASustainedDisagreementWarnsOnceAndHolds)
+{
+  SectorConfig config;
+  config.event_hold_sec = 5.0;
+  SectorConsistencyMonitor monitor(config);
+  double t = 0.0;
+  for (; t < 2.0; t += 0.1) {
+    monitor.onSample(t, t, 0.03, 0);
+  }
+  for (; t < 6.0; t += 0.1) {  // a truck closing in: 0.18 m for 4 s
+    monitor.onSample(t, t, 0.18, 3);
+  }
+  CheckStatus status = monitor.evaluate(t);
+  EXPECT_EQ(status.level, Level::kWarn);
+  EXPECT_NE(status.message.find("HEALTH_SECTOR_DISAGREEMENT"), std::string::npos);
+  EXPECT_NE(status.message.find("sector 3"), std::string::npos);
+  // One rise, one event, however many scans it lasted.
+  EXPECT_EQ(eventCount(monitor.events(), "HEALTH_SECTOR_DISAGREEMENT"), 1U);
+  for (; t < 8.0; t += 0.1) {
+    monitor.onSample(t, t, 0.03, 0);
+  }
+  // Below again, but the check holds for event_hold_sec after the last scan that raised it...
+  EXPECT_EQ(monitor.evaluate(t).level, Level::kWarn);
+  // ...and then clears.
+  for (; t < 12.5; t += 0.1) {
+    monitor.onSample(t, t, 0.03, 0);
+  }
+  EXPECT_EQ(monitor.evaluate(t).level, Level::kOk);
+}
+
+TEST(SectorConsistencyMonitor, ErrorLevelNonFiniteSamplesAndTimeGoingBack)
+{
+  SectorConfig config;
+  config.error_m = 0.3;
+  SectorConsistencyMonitor monitor(config);
+  for (int i = 0; i < 10; ++i) {
+    monitor.onSample(0.1 * i, 0.1 * i, 0.4, 2);
+    monitor.onSample(0.1 * i, 0.1 * i, std::nan(""), 2);  // ignored
+  }
+  EXPECT_EQ(monitor.evaluate(1.0).level, Level::kError);
+  // A restarted bag: the window starts over, and too few samples give no judgement.
+  SectorConfig quiet;
+  quiet.event_hold_sec = 0.0;
+  SectorConsistencyMonitor restarted(quiet);
+  for (int i = 0; i < 10; ++i) {
+    restarted.onSample(0.1 * i, 100.0 + 0.1 * i, 0.4, 2);
+  }
+  restarted.onSample(2.0, 0.0, 0.01, 0);
+  EXPECT_EQ(restarted.evaluate(2.0).level, Level::kOk);
+}
+
 TEST(Summary, ReportsTheWorstCheck)
 {
   CheckStatus ok;

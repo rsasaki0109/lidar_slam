@@ -2,7 +2,8 @@
 
 `slam_health_monitor_node` (package `graph_based_slam`) watches a running SLAM
 system and reports on `/diagnostics` (`diagnostic_msgs/DiagnosticArray`) when
-a sensor stops, a scan is blocked, the IMU freezes, or the odometry diverges.
+a sensor stops, a scan is blocked, the IMU freezes, the odometry diverges, or a
+moving object starts to pull the scan matching.
 It only observes: it never changes the SLAM pipeline, so it can run next to
 any frontend (RKO-LIO, scanmatcher, small_gicp odometry) and backend.
 
@@ -29,6 +30,11 @@ not on a topic there):
 ```bash
 ros2 launch lidarslam rko_lio_slam.launch.py bag_path:=... use_health_monitor:=true
 ```
+
+There it also watches `/rko_lio/sector_consistency`, and `use_health_monitor:=true` turns on
+RKO-LIO's `point_to_plane_diagnostics`, which publishes it (unless
+`point_to_plane_diagnostics:=false`). The diagnostics leave the poses unchanged and make ICP
+about a quarter to two fifths slower.
 
 An empty topic turns that input off. Thresholds are in
 [`graph_based_slam/param/slam_health_monitor.yaml`](https://github.com/rsasaki0109/lidar_slam/blob/main/graph_based_slam/param/slam_health_monitor.yaml);
@@ -67,6 +73,7 @@ an offline or unattended run keeps a record.
 | `odometry` | `HEALTH_ODOM_ANGULAR_RATE` | ERROR | Implied angular rate above `max_angular_rate` (10 rad/s) |
 | `odometry` | `HEALTH_ODOM_COVARIANCE` | WARN / ERROR | `3 x sqrt(largest x-y covariance eigenvalue)` at least 1.2 / 1.5 m (skipped when the covariance is all zero) |
 | `odometry` | `HEALTH_ODOM_IMU_ROTATION_MISMATCH` | WARN / ERROR | Odometry and gyro rotation differ by at least 0.17 / 0.35 rad summed over 1 s |
+| `sector_consistency` | `HEALTH_SECTOR_DISAGREEMENT` | WARN (ERROR off) | Median over 1 s of the scan sectors' disagreement at least `sector.warn_m` (0.12 m); see [Moving objects](#moving-objects-sector-consistency) |
 
 ## Where the checks come from
 
@@ -91,6 +98,35 @@ the IMU buffer does not cover are skipped and counted
 (`imu_uncovered_steps`), never compared. A tightly coupled LIO uses the same
 IMU, so on a LIO this cross-check mostly catches gross failures (map-matching
 jumps); on a LiDAR-only odometry it is an independent sensor.
+
+### Moving objects: sector consistency
+
+A large vehicle beside the robot can drag a LiDAR odometry along with it: in
+[simulation](research/truck-alongside-simulation-2026-12.md) a truck that comes up from behind
+and keeps pace costs RKO-LIO 2.6 m of an 86 m drive. None of the checks above sees it: the
+slip is a slow pure translation, and the gyro agrees.
+
+With `point_to_plane_diagnostics`, the RKO-LIO fork splits each registered scan into four
+azimuth sectors, computes each sector's point-to-plane translation correction against the map
+and that of the rest of the scan, and publishes the largest difference, in metres along the
+directions both observe, on `rko_lio/sector_consistency` (`geometry_msgs/Vector3Stamped`:
+`vector.x` the disagreement, `vector.y` the sector, -1 for none). A moving object pulls its
+sector one way and the static scene another. The monitor (`sector_topic`) reads the median over
+`sector.window_sec` (1 s), so single scans do not raise it; a rise counts one event, and the
+check stays raised for `event_hold_sec` after the last scan above the threshold. With nothing
+received the check stays OK and says so.
+
+| Run (1 s median, largest) | Value | Warned |
+| --- | ---: | ---: |
+| Simulated truck alongside | 0.18 m | 0.9–13.9 s (slip at 8–12 s) and 53.9–64.0 s (truck pulling away) |
+| Simulated truck overtaking | 0.18 m | 18.6–25.4 s and 33.7–43.9 s |
+| Simulated street, no truck / parked truck | 0.02 m | never |
+| HILTI exp01 / exp07 (corridor) | 0.03 / 0.08 m | never |
+| GEODE `tunnel4_gamma` (Livox Avia) | 0.04 m | never |
+
+It is an early warning: it fires while the truck closes in, before and (with the hold) through
+the slip, not a measure of the error, which it does not estimate. The threshold was chosen on
+these runs, and no real recording of a vehicle alongside was available.
 
 ## Protecting the map: the odometry health gate
 
@@ -312,6 +348,8 @@ a `relocalization_timeout_msec` there.
   cloud (such as `/rko_lio/frame`, which drops points under `min_range`)
   only the point count checks apply; point the monitor at the raw driver
   topic to check for blockage.
+- The sector consistency check needs the RKO-LIO fork with `point_to_plane_diagnostics`;
+  other frontends do not publish it. It has only been seen to fire on simulated trucks.
 - Rates are measured on receive time, so offline playback faster than real
   time never reads as too slow, and the end of a bag reads as a timeout.
 

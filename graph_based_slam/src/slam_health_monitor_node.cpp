@@ -28,12 +28,14 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 // ROS 2 shell around graph_based_slam/slam_health_monitor.hpp: subscribes to
-// the LiDAR, IMU and odometry topics of a running SLAM system and publishes
+// the LiDAR, IMU and odometry topics of a running SLAM system (and RKO-LIO's
+// sector consistency) and publishes
 // the health checks on /diagnostics (diagnostic_msgs/DiagnosticArray).  It
 // only observes; it never changes the SLAM pipeline.  An empty topic
 // parameter turns that input off.
 
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -43,6 +45,7 @@
 #include <diagnostic_msgs/msg/diagnostic_array.hpp>
 #include <diagnostic_msgs/msg/diagnostic_status.hpp>
 #include <diagnostic_msgs/msg/key_value.hpp>
+#include <geometry_msgs/msg/vector3_stamped.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/imu.hpp>
@@ -69,6 +72,7 @@ public:
     const std::string lidar_topic = declare_parameter("lidar_topic", std::string(""));
     const std::string imu_topic = declare_parameter("imu_topic", std::string(""));
     const std::string odom_topic = declare_parameter("odom_topic", std::string(""));
+    const std::string sector_topic = declare_parameter("sector_topic", std::string(""));
 
     if (!lidar_topic.empty()) {
       StreamConfig stream = declareStream("lidar", 1.0, 5.0, 3.0, event_hold_sec);
@@ -128,10 +132,27 @@ public:
         odom_topic, rclcpp::SensorDataQoS().keep_last(50),
         [this](nav_msgs::msg::Odometry::ConstSharedPtr msg) {onOdometry(*msg);});
     }
-    if (lidar_topic.empty() && imu_topic.empty() && odom_topic.empty()) {
+    if (!sector_topic.empty()) {
+      SectorConfig sector;
+      sector.window_sec = declare_parameter("sector.window_sec", sector.window_sec);
+      sector.warn_m = declare_parameter("sector.warn_m", sector.warn_m);
+      sector.error_m = declare_parameter("sector.error_m", sector.error_m);
+      sector.min_samples =
+        static_cast<int>(declare_parameter("sector.min_samples", sector.min_samples));
+      sector.event_hold_sec = event_hold_sec;
+      sector_ = std::make_unique<SectorConsistencyMonitor>(sector);
+      sector_sub_ = create_subscription<geometry_msgs::msg::Vector3Stamped>(
+        sector_topic, rclcpp::SensorDataQoS().keep_last(50),
+        [this](geometry_msgs::msg::Vector3Stamped::ConstSharedPtr msg) {
+          sector_->onSample(
+            nowSec(), stampSec(msg->header.stamp), msg->vector.x,
+            static_cast<int>(std::lround(msg->vector.y)));
+        });
+    }
+    if (lidar_topic.empty() && imu_topic.empty() && odom_topic.empty() && sector_topic.empty()) {
       RCLCPP_WARN(
         get_logger(),
-        "lidar_topic, imu_topic and odom_topic are all empty: nothing to monitor");
+        "lidar_topic, imu_topic, odom_topic and sector_topic are all empty: nothing to monitor");
     }
 
     diagnostics_pub_ =
@@ -141,8 +162,8 @@ public:
       rclcpp::Duration::from_seconds(period_sec > 0.0 ? period_sec : 0.5),
       [this]() {publishDiagnostics();});
     RCLCPP_INFO(
-      get_logger(), "monitoring lidar='%s' imu='%s' odom='%s' -> /diagnostics",
-      lidar_topic.c_str(), imu_topic.c_str(), odom_topic.c_str());
+      get_logger(), "monitoring lidar='%s' imu='%s' odom='%s' sector='%s' -> /diagnostics",
+      lidar_topic.c_str(), imu_topic.c_str(), odom_topic.c_str(), sector_topic.c_str());
   }
 
   ~SlamHealthMonitorNode() override
@@ -161,6 +182,7 @@ public:
     if (imu_) {append("imu_data", imu_->events());}
     if (odom_stream_) {append("odom_stream", odom_stream_->events());}
     if (odom_) {append("odometry", odom_->events());}
+    if (sector_) {append("sector_consistency", sector_->events());}
     RCLCPP_INFO(
       get_logger(), "health events over the run:%s",
       totals.empty() ? " none" : totals.c_str());
@@ -259,6 +281,7 @@ private:
     if (imu_) {checks.push_back(imu_->evaluate(now_sec));}
     if (odom_stream_) {checks.push_back(odom_stream_->evaluate(now_sec));}
     if (odom_) {checks.push_back(odom_->evaluate(now_sec));}
+    if (sector_) {checks.push_back(sector_->evaluate(now_sec));}
     checks.insert(checks.begin(), summarize(checks));
 
     diagnostic_msgs::msg::DiagnosticArray array;
@@ -319,9 +342,11 @@ private:
   std::unique_ptr<ImuMonitor> imu_;
   std::unique_ptr<StreamMonitor> odom_stream_;
   std::unique_ptr<OdometryMonitor> odom_;
+  std::unique_ptr<SectorConsistencyMonitor> sector_;
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr lidar_sub_;
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
+  rclcpp::Subscription<geometry_msgs::msg::Vector3Stamped>::SharedPtr sector_sub_;
   rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr diagnostics_pub_;
   rclcpp::TimerBase::SharedPtr timer_;
   std::map<std::string, Level> last_levels_;

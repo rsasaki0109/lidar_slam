@@ -144,7 +144,8 @@ inline AdjacentEdgeCovarianceWeightingResult weightAdjacentEdgeFromCovariance(
     if (!translation.valid || !translation.weak) {
       return result;
     }
-    const Eigen::Vector3d direction = (edge_from_world * translation.weakest_direction).normalized();
+    const Eigen::Vector3d direction =
+      (edge_from_world * translation.weakest_direction).normalized();
     if (!direction.allFinite()) {
       return result;
     }
