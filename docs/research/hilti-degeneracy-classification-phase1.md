@@ -263,7 +263,8 @@ recurring structural direction).
 > covariance (RKO-LIO `point_to_plane_diagnostics`). It replaces the
 > six-direction share with a translation-only metric,
 > `translation_weak_ratio` = 0.06, which flags 90 % of exp07's mid-corridor
-> scans and none of exp01.
+> scans and none of exp01. Checked afterwards on GEODE `tunnel4_beta` (an
+> Ouster OS1-64 in a metro tunnel): 78 % flagged, along the tunnel axis.
 
 **Limitation, stated honestly.** A direct check against the odometry's own
 world/map-frame direction of travel (net displacement between trajectory

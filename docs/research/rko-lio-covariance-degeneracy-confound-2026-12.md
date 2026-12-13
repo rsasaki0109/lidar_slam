@@ -180,8 +180,8 @@ the old 54-column and the new 60-column CSV.
 - **It needs the option.** With RKO-LIO's default point-to-point
   covariance, the metric again follows the distance from the origin
   (correlation with distance −0.79, against −0.16 with the option on).
-- **Not yet checked:** a third sequence, a tunnel, or another LiDAR.
-  GEODE's tunnel sequences were not reachable when this was measured.
+- **Checked afterwards on a tunnel and another LiDAR.** See the next
+  section: GEODE Metro Tunneling `tunnel4_beta`, Ouster OS1-64.
 
 **Enabling it.** `rko_lio_slam.launch.py` has a `point_to_plane_diagnostics`
 argument (`auto` by default). `auto` turns the option on only when
@@ -201,6 +201,63 @@ argument (`auto` by default). `auto` turns the option on only when
   on both sequences.
 - **Covariance nearly unchanged.** It differs from the serial version by at
   most 8.7e-9 (relative), and the calibration numbers above are unchanged.
+
+## Check on a tunnel: GEODE `tunnel4_beta`
+
+The threshold was set on two HILTI sequences, both recorded with one LiDAR.
+To test it on another sensor and another kind of scene, it was run on GEODE's
+Metro Tunneling `tunnel4_beta`:
+
+- **The sequence.** 232 s, 2317 scans, an Ouster OS1-64 on a UGV. The UGV
+  drives about 100 m into a metro tunnel under construction, turns at the
+  far end, and drives back.
+- **The setup.** RKO-LIO with `point_to_plane_diagnostics` on, and the
+  plain configuration `configs/geode/rko_lio_beta_degeneracy_diagnostics.yaml`
+  (the HILTI setup with the β extrinsics). The threshold stays at 0.06, as
+  calibrated on HILTI.
+- **The odometry tracks.** ATE 0.38 m RMSE (0.78 m at most) over 207 m
+  against `Tunneling_tunnel4.txt`, after an SE(3) alignment without scale.
+  A metric measured on a diverged run would say little.
+
+| span | what the LiDAR sees | translation metric: 10 % / median / 90 % | flagged at 0.06 |
+|---|---|---:|---:|
+| 0–87 s | the tunnel, driving in | 0.034 / 0.046 / 0.051 | nearly all |
+| 87–137 s | the far end of the tunnel: the turn | 0.069 / 0.112 / 0.146 | none confirmed |
+| 137–232 s | the tunnel, driving back, then standing at the start | 0.033 / 0.038 / 0.044 | nearly all |
+
+- **The whole run.** 1808 of 2316 scans are flagged (78 %), and 1789 of
+  them stay flagged for at least 3 scans in a row. The confirmed spans are
+  2.2–86.8 s and 138.3–231.6 s, plus two short ones of 2 and 6 scans.
+- **The direction is the tunnel's.** On the 1703 scans that move faster than
+  0.3 m/s, the median `|cos|` between the weak direction and the direction of
+  travel is 0.99; it exceeds 0.9 on 94 % of them. On exp07 the median was
+  0.77.
+- **The far end clears it.** Where the end of the tunnel is in view, the
+  metric rises to 0.07–0.15 and the scans are not flagged. On the way back
+  it falls below 0.06 again from 137.4 s, about 77 m from the start.
+- **Margin.** The tunnel's 90 % quantile, 0.051, is below the threshold, and
+  exp01's lowest value, 0.079, is above it. The same 0.06 serves both
+  LiDARs.
+
+| `translation_weak_ratio` | `tunnel4_beta` flagged |
+|---:|---:|
+| 0.03 | 3 % |
+| 0.04 | 37 % |
+| 0.05 | 71 % |
+| **0.06 (default)** | **78 %** |
+
+- **Not checked:** a Livox (non-repetitive) scan pattern, and outdoor scenes
+  that are open rather than enclosed.
+- **Data.** GEODE is not redistributed here. The numbers above come from the
+  `localizability.csv` and `odometry.npz` that the command below writes.
+
+```bash
+python3 tools/readme_media/degeneracy_demo/render_degeneracy_real_demo.py \
+  --bag Tunneling_tunnel4_beta.bag --tool /tmp/localizability_frames --out /tmp/t4b \
+  --params configs/geode/rko_lio_beta_degeneracy_diagnostics.yaml \
+  --lidar-topic /ouster/points --imu-topic /imu/data \
+  --rko-param point_to_plane_diagnostics=true --source covariance --summary-only
+```
 
 ## Reproduce
 
