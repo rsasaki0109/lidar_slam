@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { buildingPlans, findFloors, floorPlans, storeysFiles } from '../docs/demo/floors.js';
 import { wallsIfc } from '../docs/demo/ifc.js';
 import { roomsCsv } from '../docs/demo/rooms.js';
+import { findOpenings } from '../docs/demo/openings.js';
 
 let seed = 11;
 const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
@@ -141,7 +142,16 @@ assert.ok(/<polygon /.test(plans[0].svg) && plans[0].svg.includes(`${plans[0].ro
 assert.ok(plans[0].dxf.includes('POLYLINE') && plans[0].dxf.includes('ROOMS_NAMES'), 'rooms in the DXF');
 assert.ok(both.dxf.includes('ROOMS_2'), 'a room layer per storey');
 const csv = roomsCsv(plans.flatMap((p) => p.rooms)).trim().split('\n');
-assert.equal(csv[0], 'storey,room,area_m2,floor_z,x,y');
+assert.equal(csv[0], 'storey,room,area_m2,height_m,floor_z,x,y');
+assert.equal(csv[1].split(',')[3], plans[0].rooms[0].height.toFixed(2), 'its height in the CSV');
+// Each room's height: floor to the ceiling over it; on the plan under its area. Every wall from 1 m
+// long has a dimension line (a line and two ticks, its length), in the SVG and on its storey's DXF layer.
+assert.ok(plans.every((p) => p.rooms.every((r) => Math.abs(r.height - 2.8) < 0.05)), `rooms 2.8 m high: ${plans.map((p) => p.rooms.map((r) => r.height))}`);
+assert.ok(plans[0].svg.includes(`h ${plans[0].rooms[0].height.toFixed(2)} m`), 'the height on the plan');
+const dimmed = plans[0].segments.filter((w) => Math.hypot(w.x1 - w.x0, w.y1 - w.y0) >= 1);
+for (const w of dimmed) assert.ok(plans[0].svg.includes(`>${Math.hypot(w.x1 - w.x0, w.y1 - w.y0).toFixed(2)} m</text>`), 'a wall dimensioned');
+assert.equal((plans[0].dxf.match(/\nDIMENSIONS\n/g) || []).length, dimmed.length * 4, 'line, two ticks and text per wall in the DXF');
+assert.ok(both.dxf.includes('\nDIMENSIONS_2\n'), 'a dimension layer per storey');
 assert.equal(csv.length, 5);
 assert.ok(csv[3].startsWith('2,1,'), csv[3]);
 // Doors and windows (openings.js): the door in the wall at x = 8 and the window downstairs, on the
@@ -192,6 +202,21 @@ assert.equal(buildingPlans(scene({ building: false })).floors.length, 0);
   assert.equal(drawn.floors[0].rooms.length, 2, `two rooms with a wall drawn: ${areas(drawn.floors[0])}`);
   assert.ok(near(drawn.floors[0].rooms[0].area, 168, 0.04) && near(drawn.floors[0].rooms[1].area, 72, 0.04), `168 and 72 m²: ${areas(drawn.floors[0])}`);
   assert.ok(drawn.floors[0].segments.some((w) => w.x0 === 14 && w.storey === 0 && w.z === drawn.floors[0].z), 'the drawn wall on the plan');
+}
+// A thick wall found as its two faces (0.3 m apart), a doorway through both: one door. A gap
+// smaller than 0.6 m either way with a sill is no window.
+{
+  const pts = [];
+  for (const y of [0, 0.3]) for (let x = 0; x <= 8; x += 0.05) for (let h = 0; h <= 2.6; h += 0.05) {
+    if (x > 3 && x < 4 && h < 2.1) continue;  // the doorway
+    if (x > 6 && x < 6.5 && h > 1 && h < 1.5) continue;  // a 0.5 m hole
+    pts.push(x, y, h);
+  }
+  const faces = [{ x0: 0, y0: 0, x1: 8, y1: 0 }, { x0: 0, y0: 0.3, x1: 8, y1: 0.3 }];
+  const found = findOpenings(Float32Array.from(pts), faces, 0, 2.6, { reach: 0.1 });
+  assert.equal(found.length, 1, `one opening in a thick wall: ${JSON.stringify(found)}`);
+  assert.equal(found[0].kind, 'door');
+  assert.ok(Math.abs((found[0].s0 + found[0].s1) / 2 - 3.5) < 0.15, 'the doorway');
 }
 console.log(`floors OK: floors at ${floors.map((f) => f.z.toFixed(2)).join(' and ')} m (${floors.map((f) => f.area.toFixed(0)).join(', ')} m²); ` +
   `storey plans of ${plans.map((p) => p.segments.length).join(' and ')} walls with their own inner walls; ` +

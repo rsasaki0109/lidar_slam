@@ -228,7 +228,8 @@ install, and holds:
 - what may have gone wrong while mapping, with a close-up of each place;
 - the LiDAR model and the settings used;
 - the GNSS origin with a link to OpenStreetMap;
-- the rooms with their areas (each storey's total, then each room as numbered
+- the wall plan (rooms numbered with their areas, doors and windows), the
+  rooms with their areas (each storey's total, then each room as numbered
   on the plan, at most 60), and how many doors and windows, once a wall plan
   of the map as it is was made in **Drawings** (of the storey chosen there);
 - what the Autoware export holds.
@@ -343,9 +344,23 @@ puts the wall.
 from the largest, each drawn in a pale colour with its number and floor
 area, as a closed outline in the DXF (layer `ROOMS`, names on
 `ROOMS_NAMES`; `ROOMS_1`, `ROOMS_2`, … for all the storeys), as an
-`IfcSpace` in the IFC (its outline extruded from the floor to the ceiling,
+`IfcSpace` in the IFC (its outline extruded from the floor to its ceiling,
 with its `NetFloorArea`), and listed by **Rooms and areas (CSV)** (storey,
-room, area, floor height, a point inside it). The floor is where the
+room, area, height, floor height, a point inside it). A room's height is
+floor to ceiling over it: the median, over its 10 cm squares, of the
+highest point more than 1.9 m above the floor (the storey's ceiling height
+when under 30 % of its squares saw one); it is under the area on the plan.
+Against the ceilings of the ISPRS reference models (their undersides over
+each room) the heights of 49 rooms are 3.3 cm off at the median, 7 cm at
+the 90th percentile, a lowered ceiling and the full height beside it told
+apart (TUB2's ground floor: 3.05 m and 3.54 m).
+
+**Dimensions.** Inside a building every wall from 1 m long has a dimension
+line on the plan: parallel to it, 0.5 m off on the side away from the
+middle of the plan (outside, for the walls round the building), with a
+tick at each end and its length to the centimetre; in the DXF a line, the
+ticks and the length as text on layer `DIMENSIONS` (`DIMENSIONS_1`, … per
+storey). A street's plan keeps the length labels of its longer walls. The floor is where the
 storey's points lie at its floor's height (on 10 cm squares, gaps under
 20 cm closed, holes under furniture up to 4 m² filled, within 1 m of the
 floor found); the walls cut it, and so does whatever stands between 1.0 m
@@ -392,7 +407,7 @@ and open areas, which the reference walls do not close in.
 points within 20 cm of it, on 10 cm squares along it and up from its floor
 to its ceiling. A hole there, nearly rectangular, inside the wall, is an
 opening: standing on the floor, 0.6–2.5 m wide and at least 1.8 m high, a
-door; with a sill at least 0.3 m up and at least 0.4 m by 0.4 m, a window.
+door; with a sill at least 0.3 m up and at least 0.6 m by 0.6 m, a window.
 A gap of 0.4–4 m between two walls in line (a window or door taller than
 the height the walls are found at parts the wall's line) is looked at the
 same way. Something in front of the wall (a cupboard) fills the hole, so it
@@ -401,8 +416,8 @@ window whose glass the scanner saw shows no hole either, but in an outer
 wall (the storey's floor on one side of it only) what was seen through it
 lies just outside: a part of the wall over a sill with points 0.3–1 m
 beyond it (a light well, the sill outside, the ground) is a window too, as
-large as what was seen through it (each point grown by 20 cm, so a little
-larger than the window). On the plan a door is a gap with its
+large as what was seen through it (each point grown by 20 cm; against the
+reference, as wide as the window within 0.2 m). On the plan a door is a gap with its
 leaf and swing, a window a gap with two thin lines; the DXF has a line
 across each on `DOORS` / `WINDOWS` (`DOORS_1`, … per storey) at its sill,
 as high as it is; the IFC has an `IfcOpeningElement` voiding the wall,
@@ -417,15 +432,18 @@ found when its centre is within 0.6 m of one of theirs):
 
 | Data set | Storey | Doors: reference / ours / found | Windows: reference / ours / found |
 |---|---|---|---|
-| TUB1 | 1 | 24 / 12 / 9 | 7 / 6 / 5 |
-| TUB2 | basement | 23 / 20 / 14 | 9 / 8 / 7 |
-| TUB2 | ground | 30 / 23 / 18 | 14 / 11 / 5 |
-| UoM | 1 | 14 / 3 / 2 | 0 / 2 / 0 |
+| TUB1 | 1 | 24 / 12 / 9 | 7 / 5 / 5 |
+| TUB2 | basement | 23 / 18 / 14 | 9 / 6 / 6 |
+| TUB2 | ground | 30 / 20 / 18 | 14 / 9 / 5 |
+| UoM | 1 | 14 / 3 / 2 | 0 / 0 / 0 |
 
-Three doors in four of ours are real, and about half the doors are found.
-Of the windows 17 of 30 are found (6 by their holes alone), and 17 of the
-27 ours are real; most of the others are pieces of a real window seen
-obliquely, a metre off it. Windows in inner walls, and behind blinds, are
+Four doors in five of ours are real, and about half the doors are found.
+Of the windows 16 of 30 are found, and 16 of the 20 ours are real; the
+others are a piece of a real window seen obliquely, a metre off it, and
+holes in an inner wall. A hole smaller than 0.6 m either way is not taken
+for a window (most such were gaps between things, not windows), and an
+opening seen in both faces of a thick wall (two walls under 0.6 m apart)
+counts once. Windows in inner walls, and behind blinds, are
 missed. A door found is 0.2 m narrower than the reference's (which
 counts the frame) and its centre within 0.2 m.
 

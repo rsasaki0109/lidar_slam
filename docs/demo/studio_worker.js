@@ -33,7 +33,7 @@
 //   in:  {tool: 'merge', points (this map as saved, map frame; transferred), transform, threshold}
 //   out: {points (merged, map frame), fromSecond}                     the two maps as one (map_diff.js)
 //   or {error} for any.
-import { buildingPlans, findFloors, storeysFiles } from './floors.js';
+import { buildingPlans, findFloors, STOREY_DEFAULTS, storeysFiles } from './floors.js';
 import { SITE_PLAN_DEFAULTS, groundModel, sitePlan, planSvg, planDxf, topView } from './site_plan.js';
 import { STRAY_LEVELS, strayPointsAlongPath } from './noise_filter.js';
 import { horizontalSlice, sectionDxf, sectionSvg, thinCells, verticalSection } from './sections.js';
@@ -224,11 +224,13 @@ function planResult(building, street, ox, oy, data, background) {
   // The rooms: of the building of one storey, else of every storey (none in a street).
   const rooms = building.building ? building.building.rooms : building.floors.flatMap((f) => f.rooms);
   const openings = building.building ? building.building.openings : building.floors.flatMap((f) => f.openings);
+  // A building's walls get dimension lines; a street's keep their length labels.
+  const dimensions = building.building ? STOREY_DEFAULTS.dimensions : null;
   return {
     segments: plan.segments,
     mainDirection: plan.mainDirection,
-    svg: planSvg(plan.segments, { trajectory: data.trajectory, title: data.title || '', background, rooms, openings }),
-    dxf: planDxf(plan.segments, { rooms, openings }),
+    svg: planSvg(plan.segments, { trajectory: data.trajectory, title: data.title || '', background, rooms, openings, dimensions }),
+    dxf: planDxf(plan.segments, { rooms, openings, dimensions }),
     rooms,
     openings,
     indoor: !!building.building,
