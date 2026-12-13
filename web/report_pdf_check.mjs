@@ -47,6 +47,12 @@ const data = {
   overview: image,
   origin: { latitude: 35.681236, longitude: 139.767125 },
   autoware: { lanes: 7, width: 3.5, speed: 10 },
+  gcp: { name: 'site<b>.csv', applied: true, northFirst: true, controls: 3, checks: 1, yaw: 2.1537, scalePpm: 41.6,
+    control: { horizontal: 0.0123, vertical: 0.0071 }, check: { horizontal: 0.0345, vertical: 0.0212 },
+    residuals: [{ name: 'K1', check: false, de: 0.0102, dn: -0.0041, dz: 0.0063, horizontal: 0.011 },
+      { name: 'K2', check: false, de: -0.0089, dn: 0.0112, dz: -0.0078, horizontal: 0.0143 },
+      { name: 'K3', check: false, de: -0.0013, dn: -0.0071, dz: 0.0015, horizontal: 0.0072 },
+      { name: 'C1', check: true, de: 0.0201, dn: 0.028, dz: -0.0212, horizontal: 0.0345 }], unpicked: ['K4'] },
 };
 let lastPdf = null;
 for (const lang of ['en', 'ja']) {
@@ -55,7 +61,8 @@ for (const lang of ['en', 'ja']) {
   const pages = layoutReport(content, measure, imageSize);
   const texts = pages.flatMap((p) => p.ops.filter((o) => o.t === 'text').map((o) => o.text)).join('\n');
   for (const s of content.sections) assert.ok(texts.includes(s.heading), `${lang}: heading ${s.heading}`);
-  for (const must of ['1,682,312', '177.9 m', 'Issue 6', t('quality_badge', { verdict: t(`quality_${data.quality.verdict}`), profile: 'indoor_construction' }), 'OpenStreetMap']) {
+  for (const must of ['1,682,312', '177.9 m', 'Issue 6', t('quality_badge', { verdict: t(`quality_${data.quality.verdict}`), profile: 'indoor_construction' }), 'OpenStreetMap', t('gcp_title'), `C1 (${t('gcp_check')})`,
+    t('rep_gcp_residual', { dx: '+2.8', dy: '+2.0', dz: '−2.1', h: '3.5' })]) {
     assert.ok(texts.includes(must), `${lang}: ${must}`);
   }
   assert.ok(pages.length >= 2, `${lang}: 6 issues with images take more than one page`);

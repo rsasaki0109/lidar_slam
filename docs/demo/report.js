@@ -5,6 +5,7 @@
 // - what may have gone wrong while mapping (with a close-up of each place);
 // - the sensor and settings;
 // - the GNSS origin;
+// - the ground control points: each point's residual and the RMSE of the control and check points;
 // - what the Autoware export holds.
 // The page gathers the values and renders the images (index.html); this builds the text, in the
 // page's language, for the HTML page here and for the PDF (report_pdf.js).
@@ -13,7 +14,10 @@
 //     data: { title, created (ISO), source: { kind, name, topics }, sensor, settings: {key: value},
 //       stats: { scans, seconds, distance, points, submaps, loops, drift }, quality: { verdict, profile?, lines[] } | null,
 //       issues: [{ text, next, image }], overview (data URL) | null, origin: { latitude, longitude } | null,
-//       autoware: { lanes, width, speed } | null }
+//       autoware: { lanes, width, speed } | null,
+//       gcp: { name, applied, northFirst, controls, checks, control, check, yaw, scalePpm,
+//         residuals: [{ name, check, de, dn, dz, horizontal }], unpicked: [name] } | null }
+//       (gcp: fitGcp's result in gcp.js, metres and radians)
 //     t(key, params): the page's translations (i18n.js)
 
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -66,6 +70,8 @@ export function reportContent(data, t, lang = 'en') {
       label: 'OpenStreetMap', href: `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=18/${lat}/${lon}` }] });
   }
 
+  if (data.gcp) sections.push({ heading: t('gcp_title'), blocks: gcpBlocks(data.gcp, t) });
+
   if (data.autoware) {
     sections.push({ heading: t('rep_autoware'), blocks: [{ kind: 'text', text: t('rep_autoware_text', {
       lanes: data.autoware.lanes, width: data.autoware.width, speed: data.autoware.speed }) }] });
@@ -82,6 +88,24 @@ export function reportContent(data, t, lang = 'en') {
     footer: `${t('rep_footer')} — https://rsasaki0109.github.io/lidar_slam/`,
     sections,
   };
+}
+
+// The GCP section: the fit, each point's residual (X and Y as the points were given) and whether
+// the saved files are in the points' coordinates.
+function gcpBlocks(g, t) {
+  const cm = (v) => (100 * Number(v)).toFixed(1);
+  const signed = (v) => `${Number(cm(v)) < 0 ? '−' : '+'}${cm(Math.abs(v))}`; // no "−0.0"
+  const blocks = [{ kind: 'text', text: t('gcp_fit', { n: g.controls, h: cm(g.control.horizontal), v: cm(g.control.vertical),
+    deg: ((Number(g.yaw) * 180) / Math.PI).toFixed(3), ppm: Math.round(Number(g.scalePpm)) }) }];
+  if (g.check) blocks.push({ kind: 'text', text: t('gcp_checks', { n: g.checks, h: cm(g.check.horizontal), v: cm(g.check.vertical) }) });
+  blocks.push({ kind: 'rows', rows: (g.residuals || []).map((r) => {
+    const [dx, dy] = g.northFirst ? [r.dn, r.de] : [r.de, r.dn];
+    return [`${r.name} (${t(r.check ? 'gcp_check' : 'gcp_control')})`,
+      t('rep_gcp_residual', { dx: signed(dx), dy: signed(dy), dz: signed(r.dz), h: cm(r.horizontal) })];
+  }) });
+  if (g.unpicked && g.unpicked.length) blocks.push({ kind: 'note', text: t('rep_gcp_unpicked', { names: g.unpicked.join(', ') }) });
+  blocks.push({ kind: 'note', text: t(g.applied ? 'rep_gcp_applied' : 'rep_gcp_not_applied', { name: g.name || '' }) });
+  return blocks;
 }
 
 function blockHtml(b) {

@@ -57,11 +57,29 @@ VLS-128, told apart by the packets, decoded as `velodyne_pointcloud` does).
    closures corrected.
 3. **Finish the map.** When the run ends (or a saved map is opened), this step
    has four tabs, one for each kind of work after mapping: **Clean up**
-   (deleting points), **Measure** (distances, areas and the map quality
-   check), **Drawings** (the wall plan) and **Save** (the files and the
+   (deleting points), **Measure** (distances, areas, volumes and the map
+   quality check), **Drawings** (the wall plan, sections, ground and contours), **Compare**
+   (another map of the same place) and **Save** (the files and the
    report), open first. In **Save**, download the map as **PCD**, **PLY**,
    **LAS 1.2** or an **Autoware map** (optionally voxel-filtered, 0.2 m by
-   default), or the trajectory as **TUM** text. The map is the points the page
+   default), or the trajectory as **TUM** text. A LAS map carries each point's
+   ASPRS class unless **Class the points** is off: ground (2), building (6),
+   high vegetation (5), low noise (7) and unclassified (1) for the rest
+   (`docs/demo/classify.js`, checked by `node web/classify_check.mjs`). Ground is within 0.2 m of a
+   terrain model (0.5 m squares) made from the points above each 2 m column's
+   floor, so a few reflections under the ground do not pull it down; points
+   more than 0.5 m under it are noise; building points lie within 0.3 m of a
+   wall of the site plan, up to its height (the lowest few decimetres of a
+   wall go with the ground). High vegetation is the trees found as in **Poles
+   and trees** (`classTrees` in `docs/demo/poles.js`, checked by
+   `node web/poles_check.mjs`): each tree's stem and column, grown through the
+   unclassified points touching them above 40 % of its height and out to half
+   its height from the stem, so a wide crown is taken whole but not a fence or a
+   low roof beside the trunk. Poles stay unclassified (LAS 1.2 has no class for
+   them), and a hedge or a bush not found as a tree stays unclassified too. The
+   classes are found in the map's own frame, so
+   they are the same whatever frame the file is saved in (GNSS or ground
+   control points). The map is the points the page
    keeps, in the optimized frame: one point per 5 cm cube among the scans of
    each few seconds (repeats of the same wall from consecutive scans are
    merged; a place seen again later is kept, so loop closure can move it). A
@@ -74,6 +92,38 @@ VLS-128, told apart by the packets, decoded as `velodyne_pointcloud` does).
    3D view. This is opt-in: the tiles are the only thing the page loads from
    another site (openstreetmap.org), and the bag itself never leaves the
    device.
+
+**Ground control points (GCP)**, in **Save**, place the map in a survey's
+coordinates (a national grid such as the Japanese plane rectangular system or
+UTM, or a site grid). **Open the points (CSV)** reads one mark per line, `name,
+X, Y, Z` (or `X, Y, Z`; commas, semicolons, tabs or spaces; a header line is
+skipped). **X is north, Y is east** reads X as the northing, as in the Japanese
+plane rectangular system; it is on by default in Japanese. Pick each mark on the
+map in turn (the next unpicked one follows; **Pick again** corrects one). With
+two or more control points the map is fitted to them by least squares: a turn
+about the vertical, a move and a height shift (the map is level, from the IMU,
+so it is not tilted and not scaled). The note gives the RMSE across and in
+height, the turn and how much the surveyed distances differ from the map's (in
+ppm, not applied). Each point shows its residual, and one well off the others
+stands out. **Make check** leaves a point out of the fit: its error is an
+independent measure of the accuracy. If X and Y the other way round fit far
+better, the note says so. **Residuals (CSV)** saves the table: surveyed and
+fitted coordinates, the differences, the RMSE, the transform. The report (HTML
+and PDF) gets a **Ground control points** section with the same: the fit, the
+check points' RMSE, each point's ΔX/ΔY/ΔZ (X and Y as the points were given),
+the points not picked, and whether the files were saved in the points'
+coordinates.
+
+While **Save in the points' coordinates** is on, every file is saved in that
+frame instead of GNSS's: the map, the trajectory, the drawings, volumes and
+comparisons. Large coordinates keep their millimetres: PCD and PLY switch to
+64-bit floats from 10 km on, and LAS stores them exactly with its offsets. The
+Autoware map stays in 32-bit floats as Autoware reads it, and a map opened in
+the page is held in 32-bit floats, so open a map saved in large coordinates for
+viewing, not for further measuring. The logic is in `docs/demo/gcp.js`,
+checked by `node web/gcp_check.mjs` (a map turned and moved hundreds of
+kilometres, brought back from five marks to the millimetre; picking noise; a
+wrong pick; the files' precision).
 
 The **Clean up** tab deletes points before saving: press **Delete points in a box**,
 then drag a box on the map. Every point whose place on the screen falls in the
@@ -216,6 +266,305 @@ objects deleted are taken into account. The logic is in
 `docs/demo/site_plan.js` (it runs in a worker), checked by
 `node web/site_plan_check.mjs` on a synthetic building with a tree, a car and
 a pole beside it.
+
+**IFC (BIM)** saves the same walls as an IFC4 model for BIM tools (Revit,
+ArchiCAD, BlenderBIM, IFC viewers): a project in metres with a site, a
+building and one storey holding an `IfcWall` per wall. Each wall is a
+rectangle of its length and the **wall thickness** (0.2 m by default: a scan
+sees a wall's faces, not its core) along its line, extruded up its measured
+height from the ground at its foot, with its axis line. The walls are in the
+saved frame; with a GNSS origin the site carries its latitude, longitude and
+height. Ids come from the walls, so the same plan gives the same file. The
+logic is in `docs/demo/ifc.js`, checked by `node web/ifc_check.mjs` (and
+checked once with IfcOpenShell 0.9: no schema or rule issues, the geometry
+where it should be).
+
+**Storeys.** In a building of several storeys the plan of the whole would
+mix the walls of every floor, so the floors are found first: level surfaces
+facing up, with nothing above them for half a metre, under a level ceiling 2
+to 6 m higher, over at least 25 m² (a table top is too small, a slab's
+underside has the floor above it too close, the street and the ground under
+a tree have no level ceiling), at least 2.2 m apart; they are looked for when
+the Drawings tab opens (again after an edit). With two floors or more,
+**Storey** lets you choose all the storeys or one. One storey is shown alone
+on the map while the tab is open (from just under its floor to just under
+its ceiling, so you can look in; the Clean up tab's height range is set aside
+meanwhile),
+and its plan is made from its points (from just under its floor to just under
+the next), its walls looked for from 1.2 m above the floor to 0.3 m under its
+ceiling in a storey lower than 3.8 m (a basement 2.2 m high has no wall 2.5 m
+up); its SVG / DXF are saved as `…_storey2.svg` and so on; all of them gives the
+storeys' plans side by side in one SVG, a DXF with a layer per storey
+(`WALLS_1`, `WALLS_2`, …) at its floor's height, and an IFC with an
+`IfcBuildingStorey` per floor (at its height) holding its own walls. A street
+or one storey shows no choice. The logic is in `docs/demo/floors.js`, checked
+by `node web/floors_check.mjs` on a made-up two-storey building (a different
+inner wall on each floor, a table) beside a sloping street with a tree, and a
+low ground floor. On the ISPRS indoor modelling benchmark's TUB2 (Zeb-Revo,
+two floors joined by a staircase, 4.3 million points) it finds the floors
+2.5 m apart and about 200 m of walls on each, in 2.5 s.
+
+**Inside a building.** When the map is a building, the walls are looked for
+as inside one: with two storeys or more, or one floor under a level ceiling
+over at least a tenth of the map (one storey inside; a street has none), a
+wall stands from 1.2 m above the floor to just under the ceiling, over at
+least 2 m, and only on the floor (within 1 m of it, so a wall seen through a
+window from outside drops out); a slanted wall (more than 8° off the plan's
+main direction or square to it) has to run at least 4 m, as furniture and
+clutter seldom do. Each floor's height is the median of the points within
+a few centimetres of the level surface found. The note under the plan says
+which rule was used.
+
+Checked against the reference building models (IFC) of the ISPRS benchmark
+on indoor modelling, measuring how far our walls lie from the reference
+walls' bodies (sampled every 10 cm along ours) and how much of the reference
+walls' axes ours cover (within half the wall's thickness plus 20 cm). The
+benchmark data are for research only and are not part of this repository;
+these numbers can be checked by downloading them.
+
+| Data set | Storey | Walls | Median | Within 10 cm | Within 20 cm | Covered | Floor (ours / IFC) |
+|---|---|---|---|---|---|---|---|
+| TUB1 (one storey) | 1 | 21 | 0.0 cm | 86 % | 93 % | 65 % | −1.247 / −1.254 m |
+| TUB2 | basement | 28 | 1.7 cm | 82 % | 95 % | 80 % | −0.830 / −0.865 m |
+| TUB2 | ground | 34 | 1.7 cm | 84 % | 91 % | 90 % | 1.647 / 1.610 m |
+| UoM (one storey) | 1 | 22 | 10.3 cm | 49 % | 70 % | 55 % | −0.626 / −0.618 m |
+
+Before these rules TUB1 gave no wall at all (as a street, its walls were
+under 1.5 m from the ground model), the TUB2 basement was 72 % covered with
+88 % of ours within 20 cm, and UoM 40 % covered with half of ours within
+20 cm. Most of UoM's misses are walls found 0.2–0.5 m beside the reference
+one, parallel to it: the faces the scanner saw are not where the model
+puts the wall.
+
+**Rooms.** Inside a building the plan is also split into rooms, numbered
+from the largest, each drawn in a pale colour with its number and floor
+area, as a closed outline in the DXF (layer `ROOMS`, names on
+`ROOMS_NAMES`; `ROOMS_1`, `ROOMS_2`, … for all the storeys), as an
+`IfcSpace` in the IFC (its outline extruded from the floor to the ceiling,
+with its `NetFloorArea`), and listed by **Rooms and areas (CSV)** (storey,
+room, area, floor height, a point inside it). The floor is where the
+storey's points lie at its floor's height (on 10 cm squares, gaps under
+20 cm closed, holes under furniture up to 4 m² filled, within 1 m of the
+floor found); the walls cut it, and so does whatever stands between 1.0 m
+and 1.9 m above the floor (a wall not found as a line, a cupboard; under a
+door's head, so doorways stay open). A gap narrower than 0.9 m is taken for
+a door: the floor farther than 0.45 m from any wall or edge makes the
+rooms' cores, apart at doors, and each core grows back over the floor
+round it, under the furniture and up to the walls' lines. A room is at
+least 1.5 m². The logic is in `docs/demo/rooms.js`; `node
+web/floors_check.mjs` checks that a made-up building's inner wall, with a
+door in it, parts each storey into its two rooms at their areas.
+
+Checked against the rooms the reference walls of the ISPRS benchmark close
+in (their footprints' holes; doors close them, as the walls run over
+them), counting a reference room found when one of ours overlaps it with
+an intersection over union of 0.7 or more:
+
+| Data set | Storey | Reference rooms | Ours | Found | Area error (median, found ones) |
+|---|---|---|---|---|---|
+| TUB1 | 1 | 9 | 10 | 5 | 9.5 % |
+| TUB2 | basement | 13 | 20 | 8 | 2.9 % |
+| TUB2 | ground | 9 | 12 | 7 | 5.3 % |
+| UoM | 1 | 7 | 14 | 3 | 4.5 % |
+
+The rooms missed are mostly ones whose walls were not found (two rooms
+taken as one) or small rooms behind a narrow gap; ours include corridors
+and open areas, which the reference walls do not close in.
+
+**Doors and windows.** Each wall is also looked at face on: the storey's
+points within 20 cm of it, on 10 cm squares along it and up from its floor
+to its ceiling. A hole there, nearly rectangular, inside the wall, is an
+opening: standing on the floor, 0.6–2.5 m wide and at least 1.8 m high, a
+door; with a sill at least 0.3 m up and at least 0.4 m by 0.4 m, a window.
+A gap of 0.4–4 m between two walls in line (a window or door taller than
+the height the walls are found at parts the wall's line) is looked at the
+same way. Something in front of the wall (a cupboard) fills the hole, so it
+is not taken for one; a closed door, and a window whose glass the scanner
+saw, look like wall and are missed. On the plan a door is a gap with its
+leaf and swing, a window a gap with two thin lines; the DXF has a line
+across each on `DOORS` / `WINDOWS` (`DOORS_1`, … per storey) at its sill,
+as high as it is; the IFC has an `IfcOpeningElement` voiding the wall,
+filled by an `IfcDoor` or `IfcWindow` of its measured size (checked with
+IfcOpenShell: every wall voided by its openings). The logic is in
+`docs/demo/openings.js`; `node web/floors_check.mjs` finds the made-up
+building's door and window.
+
+Against the doors and windows of the ISPRS reference models (one of ours
+found when its centre is within 0.6 m of one of theirs):
+
+| Data set | Storey | Doors: reference / ours / found | Windows: reference / ours / found |
+|---|---|---|---|
+| TUB1 | 1 | 24 / 12 / 9 | 7 / 0 / 0 |
+| TUB2 | basement | 23 / 20 / 14 | 9 / 1 / 1 |
+| TUB2 | ground | 30 / 23 / 18 | 14 / 5 / 5 |
+| UoM | 1 | 14 / 3 / 2 | 0 / 2 / 0 |
+
+Three doors in four of ours are real, and about half the doors are found;
+most windows are missed (their glass, blinds or the light well behind them
+return points). A door found is 0.2 m narrower than the reference's (which
+counts the frame) and its centre within 0.2 m.
+
+## Sections
+
+**Sections** (in **Drawings**) cut the map and save the cut as SVG or DXF:
+- **Cut across** keeps the points at a height above the local ground (1.2 m
+  and 0.1 m thick by default; the same ground model as the wall plan, so
+  the cut follows a slope). Indoors this is the classic floor plan at
+  window height; outdoors, the outline of what stands there. Changing the
+  height or the thickness redraws it.
+- **Draw a line**, then click two or more points on the map: the points
+  within the width (0.3 m) of the vertical planes through the line are the
+  section, unfolded along the line (distance along it, height), with dashed
+  marks at its bends.
+
+The cut shows on the map in cyan; **Show only the section** hides the rest
+of the map. The drawings keep one point per 5 cm square: the SVG draws them
+(with a scale bar, and height lines for an upright section), the DXF has a
+`POINT` each on layer `SECTION` (a horizontal cut at its height, in the saved
+frame when the map is georeferenced; an upright one standing in the x-z
+plane). The logic is in `docs/demo/sections.js` (in the worker, which keeps
+a copy of the map so a new height redraws quickly), checked by
+`node web/sections_check.mjs` on a synthetic room with a table.
+
+## Volume
+
+**Volume** (in **Measure**) gives the volume inside the area measured around a
+pile or a pit (three points or more, seen from above). The top surface is a
+grid of 0.25 m squares inside the area: each takes the mean height of its
+points within 0.2 m of its highest one, and squares without points are filled
+from their neighbours. The base is one of:
+- **The ground along the line** (default): a plane fitted to the surface along
+  the area's edge, so a pile on a slope is measured on its slope;
+- **Level at its lowest point**: level at the edge's lowest height;
+- **Level at a height**: level at a height you give (in the map's frame; it
+  starts at the last base's height).
+
+The volume above the base is fill, below it cut, and their difference the
+net. The squares show on the map, rising from the base, red above it and blue
+below. Moving the measured points or changing the base measures again. **CSV**
+saves the totals, the base plane and the area's corners; **SVG** the
+thickness map with its legend. Both are in the saved frame when the map is
+georeferenced (heights are not moved), and the CSV says which. The logic is in `docs/demo/volume.js`, checked
+by `node web/volume_check.mjs` on a cone-shaped pile (78.54 m³) and pit on a
+slope.
+
+## Projects
+
+**Save the project (.zip)** (in **Save**) keeps the work to carry on later or
+hand over: one zip with the map as edited (`map.pcd`, in the map's own frame;
+all the points of an opened map that was thinned to fit), the trajectory with
+its orientations (`trajectory.tum`), the map opened to compare
+(`compare.pcd`) and `lidarslam_project.json`. The JSON holds:
+- where the map is on the globe (the GNSS fit, or an opened map's origin);
+- the ground control points with their picks, check points and switches;
+- the measured points and the section line;
+- the tools' settings (format, voxel, LAS classes, lanes, sections, contours,
+  volume base, comparison).
+
+Open the zip like a map (**Choose file…** or drop it) and the page is as it
+was: the files save in the same frame, byte for byte. The edits are saved done,
+so undo starts afresh. Loops cannot be edited after reopening, as with any
+opened map. The logic is in `docs/demo/project.js`, checked by
+`node web/project_check.mjs`; `web/studio_e2e.mjs` saves a project with a
+measured area and a comparison, opens it in a fresh page and finds both back.
+
+**Keep the work in this browser too** (on by default) also keeps the project in
+the browser's own storage (IndexedDB): once the map is done, and again once the
+work has stood still for 4 seconds after a change (an edit, a measured point, a
+control point, a setting). The next time the page opens, **Carry on** (on the
+first screen and in step 1) opens it as the project file would; **Forget it**
+deletes it. Only the last work is kept, it never leaves the device, and turning
+the switch off deletes it (the choice is remembered). Browsers that keep
+nothing (some private modes) say so under the switch. The logic is in
+`docs/demo/autosave.js`; `web/studio_e2e.mjs` checks the last work is offered
+in a fresh page.
+
+## Poles and trees
+
+**Poles and trees** (in **Measure**) lists the lamp and utility poles, sign
+posts and trees standing in the map, tallest first, each with where it stands
+(the ground at its foot), how tall it is and how thick its stem (to 0.1 m).
+Stems are found in the band 0.5–2 m above the ground (walls of the site plan
+left out): a patch of points at most 0.7 m across, seen through most of the
+band, with almost nothing else around it. The height follows the points up
+from the stem (widening above 2 m, for a crown) until a 1 m gap; 2.5 m or
+taller counts. A crown spreading every way makes a tree; a lamp's arm or a sign,
+reaching out one way, leaves a pole. Each shows on the map as a line from the
+ground to its top (blue poles, green trees); clicking one in the list flies the
+view to it. **CSV** saves the list, in the saved frame when the map is
+georeferenced. Limits: a pole in a hedge or among parked cars, or a trunk in
+low branches, can be missed; posts closer than 1 m count as one; the kind is a
+guess from the shape. The logic is in `docs/demo/poles.js`, checked by
+`node web/poles_check.mjs` on a made-up street (a pole, a lamp post with an
+arm, a tree; a wall, a car, a person, a hedge and a fence that are not).
+
+## Ground and contours
+
+**Ground and contours** (in **Drawings**) models the bare ground and draws its
+contour lines. The ground points are those within 0.3 m of the local ground
+(the wall plan's ground model, so roofs and tree crowns are left out); each
+0.5 m square takes their mean height, squares without any (under a building,
+a parked car) are filled from their neighbours up to 5 m away, and the grid is
+smoothed once. Contours come from marching squares, joined into lines; every
+5th is an index contour. The interval is automatic (about 30 lines over the
+relief between the 1st and 99th percentile of the ground's heights) or 0.25,
+0.5, 1 or 2 m.
+
+The contours show on the map at their height, rising from the lowest one.
+**SVG** draws them over a hillshade with the index heights and a scale bar;
+**DXF** has a 3-D polyline each (layers `CONTOUR` and `CONTOUR_INDEX`);
+**DTM (.asc)** saves the ground grid as an ESRI ASCII grid (for QGIS and other
+GIS, `-9999` where unknown). All three are in the saved frame when the map is
+georeferenced. The logic is in `docs/demo/terrain.js`, checked by
+`node web/terrain_check.mjs` on a synthetic slope with a hill, a building and a
+tree.
+
+## Comparing two maps
+
+**Compare** opens another map of the same place (PCD, PLY, LAS or an Autoware
+zip: an earlier survey, the site before the works) and compares it with the
+map shown:
+1. **Alignment**: the other map is moved onto this one, unless **Already in
+   the same frame** is on. What stands at least 0.5 m above the ground (walls,
+   poles, cars), seen from above on 2 m squares, is matched over 36 headings
+   and every offset; the best few matches are refined by ICP on those points,
+   the best of them by ICP on all the points (0.3 m voxels).
+2. **Changes**: a point of this map with no point of the other within the
+   threshold (0.2 m) is **removed** (red); a point of the other map with none
+   of this one is **added** (green). Only where both maps saw the place: a
+   point counts when the other map has points in its 1 m column and the four
+   next to it, so a street driven only once is "not seen", not removed.
+
+The note gives the counts, the share of this map the other did not see, the
+alignment (turn and move) and the RMS distance of the unchanged points.
+**Show only the changes** hides the rest of the map; a new threshold compares
+again with the same alignment. **Coloured PLY** saves this map (grey, darker
+where not seen, red removed) with the added points (green), for CloudCompare
+and other viewers; **CSV** the counts and the transform that takes the other
+map into this one. Both are in the saved frame when the map is georeferenced,
+like the other drawings, and the CSV says which.
+
+**Changed objects**: the changed points are gathered into objects (0.25 m
+cubes, joined when they touch; fewer than 20 points or under 0.3 m across is
+left out as scattered points), each boxed on the map (red removed, green
+added) and listed largest first with its size, the area it covers seen from
+above and its points; a click flies the view to it. **Objects CSV** saves the
+list (change, centre, size, area, points), in the saved frame when the map is
+georeferenced.
+The logic is in `docs/demo/map_diff.js`, checked by
+`node web/map_diff_check.mjs` on a synthetic site whose second visit was mapped
+in its own frame, covers part of it, has a car gone and a container added
+(each found as one object of its size).
+
+**Save the merged map** (under **Merge**, once the maps are compared) saves the
+two as one map, in PCD, PLY or LAS: all of this map (every point of an opened
+file, with its edits) and, moved by the alignment found, the other map's points
+with none of this map within the threshold: the places only the other saw and
+what was added there, so the overlap is not doubled. It is in the saved frame
+when the map is georeferenced, thinned by the Save tab's voxel filter; open the
+file to go on working on the merged map. Checked in
+`node web/map_diff_check.mjs` (the container comes in, a map merged with itself
+adds nothing).
 
 ## Opening a saved map
 

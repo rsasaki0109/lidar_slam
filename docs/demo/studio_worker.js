@@ -1,28 +1,221 @@
 // The finishing tools' heavy work off the page's thread (the map can hold millions of points).
 //   in:  {tool: 'plan', points: Float32Array (transferred), trajectory: Float64Array [x, y, ...] | null, title}
-//   out: {segments, mainDirection, svg, dxf}                         the wall plan (site_plan.js)
+//   out: {segments, mainDirection, svg, dxf, rooms, openings, floors: [{z, top, segments, rooms, openings, svg, dxf}],
+//         storeys: {svg, dxf}}
+//        (floors and storeys: a building of several storeys, else [] and null; indoor: the walls of a
+//        building of one storey, found as a storey's; rooms: [{name, area, x, y, outline, z, height,
+//        storey}] of the building, rooms.js; openings: its doors and windows, openings.js)
+//                                                                    the wall plan (site_plan.js, floors.js)
 //   in:  {tool: 'stray', points, trajectory: Float64Array [x, y, z, ...] | null, level}
 //   out: {flags: Uint8Array}                                         stray points (noise_filter.js)
-//   or {error} for either.
-import { sitePlan, planSvg, planDxf, topView } from './site_plan.js';
+//   in:  {tool: 'map', points, revision}                              keep the map for the sections
+//   in:  {tool: 'floors', revision}   out: {floors: [{z, area, level}]}  a building's floors (floors.js)
+//   in:  {tool: 'slice', revision, height, thickness, cell, placed, title}
+//   in:  {tool: 'elevation', revision, path: [[x, y], ...], width, cell, title}
+//   out: {xyz (map frame, to show), count (cells), svg, dxf} (sections.js); 'map' answers {}
+//   in:  {tool: 'terrain', revision, interval (m, 0 = automatic), placed, title}
+//   out: {lines: [{level, index, points}] (saved frame), interval, width, height, cell, svg, dxf, asc}
+//                                                                    the ground and its contours (terrain.js)
+//   in:  {tool: 'volume', revision, polygon: [[x, y], ...] (saved frame), base: 'edge' | 'lowest' | 'height', height, placed, title}
+//   out: {fill, cut, net, area, known, maxUp, maxDown, base, range (colour scale), xyz (square centres on the surface, saved frame),
+//         baseZ, thickness (per square), csv, svg}                   the volume (volume.js)
+//   in:  {tool: 'second', points}                                   keep another map to compare
+//   in:  {tool: 'getSecond'}  out: {points}                          a copy of it (a project saves it)
+//   in:  {tool: 'diff', revision, threshold, transform | null, placed, title}
+//   out: {T, inliers, rms, yaw, counts, removedXyz, addedXyz, objects {removed, added} (map frame),
+//         ply, csv, objectsCsv (saved frame)}                         (map_diff.js)
+//   in:  {tool: 'las', points (as saved; transferred), placed (the saved frame) | null}
+//   out: {bytes (LAS 1.2, each point classed), counts, trees}         (classify.js, poles.js)
+//   in:  {tool: 'poles', revision, placed, title}
+//   out: {items: [{kind, x, y, z (map frame), height, width}], csv (saved frame)}   poles and trees (poles.js)
+//   in:  {tool: 'merge', points (this map as saved, map frame; transferred), transform, threshold}
+//   out: {points (merged, map frame), fromSecond}                     the two maps as one (map_diff.js)
+//   or {error} for any.
+import { buildingPlans, findFloors, storeysFiles } from './floors.js';
+import { SITE_PLAN_DEFAULTS, groundModel, sitePlan, planSvg, planDxf, topView } from './site_plan.js';
 import { STRAY_LEVELS, strayPointsAlongPath } from './noise_filter.js';
+import { horizontalSlice, sectionDxf, sectionSvg, thinCells, verticalSection } from './sections.js';
+import { changeObjects, compareMaps, compose, diffCsv, diffPly, mergeMaps, objectsCsv, transformCloud } from './map_diff.js';
+import { measureVolume, thicknessRange, volumeCsv, volumeSvg } from './volume.js';
+import { classifyPoints } from './classify.js';
+import { classTrees, findPoles, polesCsv } from './poles.js';
+import { encodeLas } from './map_export.js';
+import { aboutLocalOrigin, unplacePoint } from './georef.js';
+import { contourInterval, contours, contoursDxf, contoursSvg, hillshade, terrainAsc, terrainGrid } from './terrain.js';
+
+// The map kept for the sections, with its ground model once one is needed.
+const kept = { revision: -1, points: null, ground: null, terrain: null };
+let secondMap = null;  // the other map to compare, as opened
+function keptMap(revision) {
+  if (kept.revision !== revision || !kept.points) throw new Error('the map changed: try again');
+  return kept;
+}
+// xy of `cells` ([x, y, ...], map frame) moved by `placed` ({yaw, tx, ty, tz}) into the saved
+// frame, in 64-bit floats (a projected frame's coordinates are large).
+function placeCells(cells, placed) {
+  if (!placed) return cells;
+  const c = Math.cos(placed.yaw), s = Math.sin(placed.yaw), out = new Float64Array(cells.length);
+  for (let k = 0; k < cells.length; k += 2) {
+    out[k] = c * cells[k] - s * cells[k + 1] + placed.tx;
+    out[k + 1] = s * cells[k] + c * cells[k + 1] + placed.ty;
+  }
+  return out;
+}
+function slice(data) {
+  const map = keptMap(data.revision);
+  if (!map.ground) map.ground = groundModel(map.points, map.points.length / 3, SITE_PLAN_DEFAULTS);
+  const xyz = horizontalSlice(map.points, map.points.length / 3, map.ground, data);
+  const xy = new Float32Array((xyz.length / 3) * 2);
+  for (let p = 0; p < xyz.length / 3; p++) { xy[2 * p] = xyz[3 * p]; xy[2 * p + 1] = xyz[3 * p + 1]; }
+  // Thinned in the map frame, then placed: the squares stay the map's.
+  const cells = placeCells(thinCells(xy, data.cell), data.placed);
+  return {
+    xyz, count: cells.length / 2,
+    svg: sectionSvg(cells, { cell: data.cell, kind: 'plan', title: data.title }),
+    dxf: sectionDxf(cells, { kind: 'plan', z: data.height }),
+  };
+}
+function elevation(data) {
+  const map = keptMap(data.revision);
+  const { uv, xyz, legs } = verticalSection(map.points, map.points.length / 3, data.path, data);
+  // Heights in the saved frame (a ground-control fit shifts them).
+  const tz = (data.placed && data.placed.tz) || 0;
+  if (tz) for (let k = 1; k < uv.length; k += 2) uv[k] += tz;
+  const cells = thinCells(uv, data.cell);
+  const marks = [];
+  for (let k = 0, s = 0; k + 1 < legs.length; k++) marks.push((s += legs[k]));
+  return {
+    xyz, count: cells.length / 2, length: legs.reduce((a, b) => a + b, 0),
+    svg: sectionSvg(cells, { cell: data.cell, kind: 'elevation', title: data.title, marks }),
+    dxf: sectionDxf(cells, { kind: 'elevation' }),
+  };
+}
+
+// The ground grid and its hillshade, kept per map state and placement: a new interval reuses them.
+async function terrain(data) {
+  const map = keptMap(data.revision);
+  const key = JSON.stringify(data.placed || null);
+  if (!map.terrain || map.terrain.key !== key) {
+    if (!map.ground) map.ground = groundModel(map.points, map.points.length / 3, SITE_PLAN_DEFAULTS);
+    const grid = terrainGrid(map.points, map.points.length / 3, map.ground, { placed: data.placed });
+    if (!grid) throw new Error('no ground in the map');
+    map.terrain = { key, grid, background: await pngOf(hillshade(grid)) };
+  }
+  const { grid, background } = map.terrain;
+  const interval = data.interval > 0 ? data.interval : contourInterval(grid);
+  const lines = contours(grid, interval);
+  return {
+    lines, interval, width: grid.width, height: grid.height, cell: grid.cell,
+    svg: contoursSvg(grid, lines, { interval, title: data.title || '', background }),
+    dxf: contoursDxf(lines),
+    asc: terrainAsc(grid),
+  };
+}
+// An RGBA image as a PNG data URL ({href}), or null where the worker cannot draw.
+async function pngOf(image) {
+  if (typeof OffscreenCanvas === 'undefined') return null;
+  const canvas = new OffscreenCanvas(image.width, image.height);
+  canvas.getContext('2d').putImageData(new ImageData(image.data, image.width, image.height), 0, 0);
+  const blob = await canvas.convertToBlob({ type: 'image/png' });
+  return { href: new FileReaderSync().readAsDataURL(blob) };
+}
+
+function diff(data) {
+  const map = keptMap(data.revision);
+  if (!secondMap) throw new Error('open a map to compare');
+  const r = compareMaps(map.points, secondMap, { threshold: data.threshold, transform: data.transform || undefined });
+  if (!r) throw new Error('too few points to align the maps');
+  const P = data.placed ? {
+    R: [Math.cos(data.placed.yaw), -Math.sin(data.placed.yaw), 0, Math.sin(data.placed.yaw), Math.cos(data.placed.yaw), 0, 0, 0, 1],
+    t: [data.placed.tx, data.placed.ty, data.placed.tz || 0],
+  } : null;
+  const pick = (cloud, flags) => {
+    let n = 0;
+    for (const f of flags) if (f === 1) n++;
+    const out = new Float32Array(n * 3);
+    for (let p = 0, k = 0; p < flags.length; p++) if (flags[p] === 1) out.set(cloud.subarray(3 * p, 3 * p + 3), 3 * k++);
+    return out;
+  };
+  // The changes gathered into objects (a car gone, a container set down), each a box.
+  const objects = { removed: changeObjects(map.points, r.removed), added: changeObjects(r.aligned, r.added) };
+  return {
+    T: r.T, inliers: r.inliers, rms: r.rms, yaw: r.yaw, counts: r.counts, objects,
+    objectsCsv: objectsCsv(objects.removed, objects.added, { T: P, frame: P ? 'saved (georeferenced)' : 'map' }),
+    removedXyz: pick(map.points, r.removed), addedXyz: pick(r.aligned, r.added),
+    // The files in the saved frame when georeferenced: the clouds moved, the transform led on into it.
+    ply: P ? diffPly(transformCloud(P, map.points), transformCloud(P, r.aligned), r.removed, r.added) : diffPly(map.points, r.aligned, r.removed, r.added),
+    csv: diffCsv(P ? { ...r, T: compose(P, r.T) } : r, { threshold: data.threshold, title: data.title, frame: P ? 'saved (georeferenced)' : 'map' }),
+  };
+}
+
+function volume(data) {
+  const map = keptMap(data.revision);
+  const v = measureVolume(map.points, map.points.length / 3, data.polygon, { base: data.base, height: data.height, placed: data.placed });
+  if (!v) throw new Error('no points inside the area');
+  const { grid, base } = v;
+  const xyz = [], baseZ = [], thickness = [];
+  for (let j = 0; j < grid.height; j++) for (let i = 0; i < grid.width; i++) {
+    const s = j * grid.width + i;
+    if (Number.isNaN(v.thickness[s])) continue;
+    const x = grid.minX + (i + 0.5) * grid.cell, y = grid.minY + (j + 0.5) * grid.cell;
+    xyz.push(x, y, grid.z[s]);
+    baseZ.push(base.a + base.b * x + base.c * y);
+    thickness.push(v.thickness[s]);
+  }
+  return {
+    fill: v.fill, cut: v.cut, net: v.net, area: v.area, known: v.known, maxUp: v.maxUp, maxDown: v.maxDown, base, cell: grid.cell, range: thicknessRange(v.thickness),
+    // 64-bit: the saved frame's coordinates may be large (a ground-control fit into a national grid).
+    xyz: Float64Array.from(xyz), baseZ: Float32Array.from(baseZ), thickness: Float32Array.from(thickness),
+    csv: volumeCsv(v, data.polygon, { title: data.title, frame: data.placed ? 'saved (georeferenced)' : 'map' }), svg: volumeSvg(v, data.polygon, { title: data.title }),
+  };
+}
+
+// Points of the saved frame moved back by `placed` into the map frame (a Float32Array).
+function mapFrame(points, placed) {
+  const out = new Float32Array(points.length);
+  for (let i = 0; i < points.length; i += 3) out.set(unplacePoint(placed, points[i], points[i + 1], points[i + 2]), i);
+  return out;
+}
+
+// Poles and trees, found about a local origin (a far opened map) and moved back; the CSV in the
+// saved frame.
+function poles(data) {
+  const map = keptMap(data.revision);
+  const { points, ox, oy } = aboutLocalOrigin(map.points);
+  const items = findPoles(points).items.map((it) => ({ ...it, x: it.x + ox, y: it.y + oy }));
+  return { items, csv: polesCsv(items, { T: data.placed, frame: data.placed ? 'saved (georeferenced)' : 'map', title: data.title || '' }) };
+}
 
 async function wallPlan(data) {
-  const plan = sitePlan(data.points);
+  // Made about a local origin, the walls and the picture moved back. A building of several storeys:
+  // a plan of each, and all of them in one SVG / DXF; of one storey (a floor under a ceiling over
+  // much of the map): its walls as a storey's (floors.js), not a street's.
+  const { points, ox, oy } = aboutLocalOrigin(data.points);
+  const building = buildingPlans(points, { offset: [ox, oy], trajectory: data.trajectory, title: data.title || '' });
+  const plan = building.building ? { segments: building.building.segments, mainDirection: null } : sitePlan(points);
+  if (!building.building) for (const s of plan.segments) { s.x0 += ox; s.x1 += ox; s.y0 += oy; s.y1 += oy; }
+  // The rooms: of the building of one storey, else of every storey (none in a street).
+  const rooms = building.building ? building.building.rooms : building.floors.flatMap((f) => f.rooms);
+  const openings = building.building ? building.building.openings : building.floors.flatMap((f) => f.openings);
   let background = null;
-  const view = topView(data.points);
+  const view = topView(points);
   if (view && typeof OffscreenCanvas !== 'undefined') {
     const canvas = new OffscreenCanvas(view.width, view.height);
     canvas.getContext('2d').putImageData(new ImageData(view.data, view.width, view.height), 0, 0);
     const blob = await canvas.convertToBlob({ type: 'image/png' });
     const href = new FileReaderSync().readAsDataURL(blob);
-    background = { href, minX: view.minX, minY: view.minY, maxX: view.maxX, maxY: view.maxY };
+    background = { href, minX: view.minX + ox, minY: view.minY + oy, maxX: view.maxX + ox, maxY: view.maxY + oy };
   }
   return {
     segments: plan.segments,
     mainDirection: plan.mainDirection,
-    svg: planSvg(plan.segments, { trajectory: data.trajectory, title: data.title || '', background }),
-    dxf: planDxf(plan.segments),
+    svg: planSvg(plan.segments, { trajectory: data.trajectory, title: data.title || '', background, rooms, openings }),
+    dxf: planDxf(plan.segments, { rooms, openings }),
+    rooms,
+    openings,
+    indoor: !!building.building,
+    floors: building.floors,
+    storeys: building.floors.length ? storeysFiles(building.floors) : null,
   };
 }
 
@@ -30,6 +223,47 @@ self.onmessage = async ({ data }) => {
   try {
     if (data.tool === 'plan') {
       self.postMessage(await wallPlan(data));
+    } else if (data.tool === 'floors') {
+      self.postMessage({ floors: findFloors(keptMap(data.revision).points) });
+    } else if (data.tool === 'map') {
+      Object.assign(kept, { revision: data.revision, points: data.points, ground: null, terrain: null });
+      self.postMessage({});
+    } else if (data.tool === 'slice') {
+      const r = slice(data);
+      self.postMessage(r, [r.xyz.buffer]);
+    } else if (data.tool === 'elevation') {
+      const r = elevation(data);
+      self.postMessage(r, [r.xyz.buffer]);
+    } else if (data.tool === 'second') {
+      secondMap = data.points;
+      self.postMessage({});
+    } else if (data.tool === 'getSecond') {
+      if (!secondMap) throw new Error('no map to compare');
+      const points = secondMap.slice();
+      self.postMessage({ points }, [points.buffer]);
+    } else if (data.tool === 'diff') {
+      const r = diff(data);
+      self.postMessage(r, [r.removedXyz.buffer, r.addedXyz.buffer, r.ply.buffer]);
+    } else if (data.tool === 'las') {
+      // Classed in the map frame (the same classes whatever frame the file is saved in: the grids
+      // are square to the axes), about a local origin for a far opened map.
+      const frame = data.placed ? mapFrame(data.points, data.placed) : aboutLocalOrigin(data.points).points;
+      const classified = classifyPoints(frame);
+      const trees = classTrees(frame, classified);
+      const { classes, counts } = classified;
+      const bytes = encodeLas(data.points, 0.001, classes);
+      self.postMessage({ bytes, counts, trees }, [bytes.buffer]);
+    } else if (data.tool === 'poles') {
+      self.postMessage(poles(data));
+    } else if (data.tool === 'merge') {
+      if (!secondMap) throw new Error('open a map to compare');
+      const r = mergeMaps(data.points, secondMap, data.transform, { threshold: data.threshold });
+      self.postMessage(r, [r.points.buffer]);
+    } else if (data.tool === 'volume') {
+      const r = volume(data);
+      self.postMessage(r, [r.xyz.buffer, r.baseZ.buffer, r.thickness.buffer]);
+    } else if (data.tool === 'terrain') {
+      self.postMessage(await terrain(data));
     } else if (data.tool === 'stray') {
       const flags = strayPointsAlongPath(data.points, data.points.length / 3, data.trajectory, STRAY_LEVELS[data.level]);
       self.postMessage({ flags }, [flags.buffer]);
