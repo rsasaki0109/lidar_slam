@@ -234,7 +234,7 @@ Metro Tunneling `tunnel4_beta`:
   0.77.
 - **The far end clears it.** Where the end of the tunnel is in view, the
   metric rises to 0.07–0.15 and the scans are not flagged. On the way back
-  it falls below 0.06 again from 137.4 s, about 77 m from the start.
+  it falls below 0.06 again from 137.4 s, about 81 m from the start.
 - **Margin.** The tunnel's 90 % quantile, 0.051, is below the threshold, and
   exp01's lowest value, 0.079, is above it. The same 0.06 serves both
   LiDARs.
