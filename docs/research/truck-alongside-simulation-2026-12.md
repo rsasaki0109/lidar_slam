@@ -16,10 +16,14 @@ graph_based_slam.
 - **Not caught.** The existing checks do not catch it. The odometry health gate is off by
   default. Its limits are on implied speed, acceleration and turn rate, and its IMU comparison is
   on rotation only; the slip here is a slower pure translation.
-- **A candidate detector.** Comparing the odometry's change in velocity with the
-  accelerometer's separates the slip cleanly in simulation. On real data (HILTI exp07, GEODE
-  `tunnel4_gamma`) it raises 6–12 % false alarms, mostly in turns. It is therefore not added to
-  the health checks yet.
+- **Two candidate detectors.**
+  - *Velocity change against the accelerometer.* It separates the slip cleanly in simulation.
+    On real data (HILTI exp07, GEODE `tunnel4_gamma`) it raises 6–12 % false alarms, because the
+    accelerometer bias cannot be removed causally well enough.
+  - *Sector consistency* (`tools/rne_active_slam_env/sector_consistency.py`). It needs no IMU and
+    raises no false alarm on four real runs (8000 scans). It fires on the two moving trucks and
+    not on the parked one. It warns early in the slip, not during its bulk.
+  - Neither is in the health checks yet.
 
 ## The simulator: moving boxes
 
@@ -95,12 +99,67 @@ while the IMU reports no deceleration.
   between the IMU and the pose's origin. The simulator's IMU has no accelerometer bias and the
   robot stays level, so the simulation does not show this.
 
+## A second candidate: sector consistency
+
+A truck that pulls the registration one way while the street pulls it another leaves a conflict
+inside each scan. `tools/rne_active_slam_env/sector_consistency.py` measures it from an odometry
+cache. `run_truck_scenario.py` now also writes `odometry.npz`, the format of the degeneracy demo.
+
+- **Local map.** The previous 10 deskewed scans, placed with the estimated poses. Planar points
+  get a normal.
+- **Sectors.** The scan is split into 4 azimuth sectors. They have equal angles when the scan
+  covers more than 270°, else equal point counts, as for a forward-looking Livox Avia.
+- **Corrections.** For each sector, a point-to-plane translation correction against the map, and
+  the same for the rest of the scan.
+- **Disagreement.** The difference between the two corrections, in metres, along the directions
+  that their combined information `A = (H_s^-1 + H_r^-1)^-1` observes. Kept are eigenvalues of at
+  least 2 % of the largest.
+- **Why 2 %.** The first version weighted all directions by `A`. Along a corridor's axis neither
+  side has information, and the difference there is amplified noise: exp07's 1 s median reached
+  0.10 m. Restricting to observed directions removes that.
+- **Why not 10 %.** A cut at 10 % also removes the truck: the street's door frames give little
+  information along the street, so the conflict lies in a weakly observed direction.
+- **Per scan, then per second.** Each scan takes the largest sector value, and the check reads
+  the median over 1 s.
+
+| run | scans | 1 s median, largest | time above 0.12 m |
+|---|---:|---:|---:|
+| sim `none` | 869 | 0.015 m | 0 % |
+| sim `parked` | 869 | 0.014 m | 0 % |
+| sim `overtake` | 869 | **0.181 m** | 26 % |
+| sim `alongside` | 869 | **0.225 m** | 17 % |
+| HILTI exp01 | 2246 | 0.046 m | 0 % |
+| HILTI exp07 (corridor) | 1291 | 0.084 m | 0 % |
+| GEODE `tunnel4_beta` (Ouster) | 2287 | 0.037 m | 0 % |
+| GEODE `tunnel4_gamma` (Livox Avia) | 2207 | 0.061 m | 0 % |
+
+- **What it detects.** "A moving object pulls the registration": both moving trucks, not the
+  parked one. It does not measure the error. The overtaking truck fires for 26 % of the run
+  but costs only 0.14 m.
+- **When it fires in `alongside`.**
+  - 3.0–9.2 s, while the truck closes in from behind. The error is 0.37 m at 6 s and 0.9 m at
+    9 s.
+  - Not during the bulk of the slip (9–12 s, to 2.6 m). By then the estimate follows the truck,
+    and the street, which gives little information along itself, no longer contradicts it.
+  - Again at 53.7–64.3 s, as the truck pulls away.
+
+  It is an early warning, not a measure of the slip.
+- **Margin.** A threshold of 0.12 m leaves a factor of 1.4 above exp07's largest value and is
+  below both trucks'. The cut and the threshold were chosen on these same runs, so the margin is
+  optimistic.
+- **Cost.** A few tenths of a second a scan in this Python prototype (local map, normals, nearest
+  neighbours). In the frontend it would reuse the correspondences that
+  `point_to_plane_diagnostics` already computes, and only add four 3x3 accumulations per scan.
+
 ## Not done
 
 - A real recording of a vehicle beside the robot. The scenario's numbers are from simulation
   only.
 - Other geometries: a truck on the left, a smaller gap, a bus that stops, several vehicles.
-- Removing dynamic points before registration, the usual remedy, is not tried here.
+- Removing dynamic points before registration, the usual remedy, is not tried here. The
+  sector check names the sector that disagrees, which a remedy could down-weight.
+- The sector check inside RKO-LIO (per-sector sums in `point_to_plane_diagnostics`) and as a
+  health check.
 
 ## Reproduce
 
@@ -113,4 +172,11 @@ done
 ```
 
 Each run takes about 35 s on 4 cores. It writes `frames.csv` (each live pose with the truth at its
-stamp and the truck's share of the scan), `imu.npz`, `metrics.json` and `errors.png`.
+stamp and the truck's share of the scan), `imu.npz`, `odometry.npz`, `metrics.json` and
+`errors.png`. The sector check then reads `odometry.npz`; on the real runs, it reads the caches
+of the [covariance note](rko-lio-covariance-degeneracy-confound-2026-12.md):
+
+```bash
+python3 tools/rne_active_slam_env/sector_consistency.py /tmp/truck_alongside/odometry.npz \
+  /tmp/truck_alongside/sector_consistency.csv
+```

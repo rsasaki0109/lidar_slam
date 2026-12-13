@@ -173,6 +173,27 @@ def main(argv: list[str] | None = None) -> int:
     backend_log = open(out / 'backend.log', 'w', encoding='utf-8')
     session = Session(odometry, graph, out / 'slam',
                       log=lambda level, msg: backend_log.write(f'[{level}] {msg}\n'))
+    # Keep each scan's odometry output (pose, deskewed scan) for offline analysis, in the
+    # format of tools/readme_media/degeneracy_demo/render_degeneracy_real_demo.py.
+    scans: list[tuple[int, Any, np.ndarray]] = []
+
+    class KeepingDriver:
+        """Forward to the session's odometry driver, keeping a copy of each output."""
+
+        def __init__(self, driver: Any):
+            self._inner = driver
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._inner, name)
+
+        def take_outputs(self) -> list[dict[str, Any]]:
+            outputs = self._inner.take_outputs()
+            for output in outputs:
+                scans.append((output['time_ns'], np.asarray(output['pose'], float),
+                              np.asarray(output['deskewed_scan'], np.float32).reshape(-1, 3)))
+            return outputs
+
+    session._driver = KeepingDriver(session._driver)
     env = Env(world_file)
     truth: list[tuple[float, float, float, float]] = []  # (t at the frame end, x, y, yaw)
     shares: list[tuple[float, float, int]] = []  # (t at the frame end, truck share, points)
@@ -212,6 +233,15 @@ def main(argv: list[str] | None = None) -> int:
     imu_all = np.concatenate(imu_log)
     np.savez_compressed(out / 'imu.npz', t=(imu_all['stamp'] - t0_ns) * 1e-9,
                         gyro=imu_all['gyro'], accel_g=imu_all['accel'])
+
+    if scans:
+        np.savez_compressed(
+            out / 'odometry.npz', time_ns=np.array([s[0] for s in scans], np.int64),
+            pose=np.array([s[1] for s in scans]),
+            scan_sizes=np.array([len(s[2]) for s in scans]),
+            scan_points=np.concatenate([s[2] for s in scans]),
+            lidar2base=np.array(odometry.get('extrinsic_lidar2base_quat_xyzw_xyz',
+                                             [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]), float))
 
     # Each live pose against the truth at its own stamp. (The newest pose after a frame can
     # still be the previous scan's: RKO-LIO outputs a scan once IMU data past its end is in.)
