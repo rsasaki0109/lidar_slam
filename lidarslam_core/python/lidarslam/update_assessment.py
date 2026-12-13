@@ -62,9 +62,9 @@ and the session one recommendation:
   least ``max_height_off_cells`` of the cells with ground in both are ``height_off`` (the live
   height check compares only where the paths overlap, within 1.5 m, and does not run below 20
   such submaps), or at least ``max_horizontal_off_cells`` of the cells with structure in both
-  are off across by more than ``max_horizontal_offset_m``: a session that drifted a metre
+  are off across by more than ``inspect_horizontal_offset_m``: a session that drifted a metre
   across still has most of what it saw within ``match_m`` of the map's surfaces in dense
-  surroundings, so the fits above pass it. A metre, not half: the sessions of a long-term
+  surroundings, so the fits above pass it. A metre, not the cells' half: the sessions of a long-term
   store disagree among themselves by 0.3-0.5 m, and on NCLT's 20-session store a third to
   half of the cells of most sessions were off by more than 0.5 m against the ground truth;
 * ``keep``: no new area and fewer than ``min_update_cells`` of the cells it saw changed (a
@@ -121,7 +121,8 @@ DEFAULTS = {
     'max_height_offset_m': 0.3,
     'min_ground_points': 200,
     'max_height_off_cells': 0.25,
-    'max_horizontal_offset_m': 1.0,
+    'max_horizontal_offset_m': 0.5,
+    'inspect_horizontal_offset_m': 1.0,
     'min_structure_points': 200,
     'max_horizontal_off_cells': 0.3,
 }
@@ -438,10 +439,11 @@ def judge_cell(counts: dict[str, int], params: dict[str, Any]) -> dict[str, Any]
             'fit': fit, 'verified_fit': verified_fit}
 
 
-def _horizontally_off(cell: dict[str, Any], params: dict[str, Any]) -> bool:
+def _horizontally_off(cell: dict[str, Any], params: dict[str, Any],
+                      limit: str = 'max_horizontal_offset_m') -> bool:
     return (cell.get('structure_points', 0) >= params['min_structure_points'] and
             float(np.hypot(cell['horizontal_offset_x_m'], cell['horizontal_offset_y_m']))
-            > params['max_horizontal_offset_m'])
+            > params[limit])
 
 
 def recommend(cells: list[dict[str, Any]], params: dict[str, Any]) -> tuple[str, list[str]]:
@@ -483,11 +485,11 @@ def recommend(cells: list[dict[str, Any]], params: dict[str, Any]) -> tuple[str,
         return 'inspect', reasons
     structured = [c for c in overlap
                   if c.get('structure_points', 0) >= params['min_structure_points']]
-    across = sum(_horizontally_off(c, params) for c in structured)
+    across = sum(_horizontally_off(c, params, 'inspect_horizontal_offset_m') for c in structured)
     if structured and across >= params['max_horizontal_off_cells'] * len(structured):
         reasons.append(
             f'in {across} of the {len(structured)} cells with structure in both, the session\'s '
-            f'structure lies more than {params["max_horizontal_offset_m"]:g} m off the map\'s '
+            f'structure lies more than {params["inspect_horizontal_offset_m"]:g} m off the map\'s '
             f'across (at least {params["max_horizontal_off_cells"]:.0%}): the session drifted '
             'or was placed off, so its changes are not to be trusted')
         return 'inspect', reasons

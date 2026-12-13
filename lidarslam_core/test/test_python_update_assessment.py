@@ -207,6 +207,9 @@ def test_a_session_off_across_in_a_third_of_its_cells_is_to_inspect():
     assert recommendation == 'inspect' and 'across' in reasons[0]
     assert ua.recommend(cells(2), params)[0] != 'inspect'
     assert ua.recommend(cells(3, 0.8), params)[0] != 'inspect'
+    # The cell itself is off across from half a metre: its changes there are the offset.
+    assert ua.judge_cell({**cells(1, 0.8)[0], 'old': 1000, 'new': 1000, 'removed': 0,
+                          'height_offset_m': 0.0}, params)['decision'] == 'horizontal_off'
     assert ua.judge_cell({**cells(1)[0], 'old': 1000, 'new': 1000, 'removed': 0,
                           'height_offset_m': 0.0}, params)['decision'] == 'horizontal_off'
 
