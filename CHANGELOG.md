@@ -463,12 +463,14 @@
 
 ### Changed
 
-- Odometry: `legacy_voxel_downsample` now defaults to `true` (rko_lio fork submodule bump). It is
-  the voxel sampler upstream rko_lio has used since v0.3.0, which reverted the hash-sorted sampler
-  this fork had kept as its default. On KITTI raw with upstream's parameters, APE against the OXTS
-  ground truth goes from 3.46 m to 2.19 m on drive 0018 (odometry 05, 2.2 km) and from 0.60 m to
-  0.54 m on drive 0027 (odometry 07), ahead of upstream rko_lio 0.4.3 (2.36 m / 0.56 m) and
-  KISS-ICP (3.37 m / 0.62 m). Set `legacy_voxel_downsample: false` to keep the old sampler.
+- Odometry: voxel downsampling keeps the point closest to each voxel's centre
+  (`centered_voxel_downsample: true`, rko_lio fork submodule bump) instead of the first point seen.
+  The representative no longer depends on the order the sensor returns points in or on the
+  platform. On KITTI raw with upstream rko_lio's parameters, APE against the OXTS ground truth goes
+  from 3.46 m to 2.51 m on drive 0018 (odometry 05, 2.2 km) and from 0.60 m to 0.48 m on drive 0027
+  (odometry 07); upstream rko_lio 0.4.3 gives 2.36 m / 0.56 m, KISS-ICP 3.37 m / 0.62 m. The demo
+  reference trajectories (`web/demo_reference.tum`, `web/demo_backend_reference.tum`) are
+  regenerated. Set `centered_voxel_downsample: false` for the previous sampler.
 
 - MID-360 RKO-LIO profiles (`rko_lio_mid360.yaml`, the default of `rko_lio_odometry.launch.py` and
   of the MID-360 map preset, and `rko_lio_mid360_handheld_outdoor.yaml`, with the browser presets
