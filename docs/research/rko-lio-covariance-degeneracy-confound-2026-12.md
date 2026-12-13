@@ -202,7 +202,7 @@ argument (`auto` by default). `auto` turns the option on only when
 - **Covariance nearly unchanged.** It differs from the serial version by at
   most 8.7e-9 (relative), and the calibration numbers above are unchanged.
 
-## Check on a tunnel: GEODE `tunnel4_beta`
+## Check on a tunnel: GEODE `tunnel4_beta` and `tunnel4_gamma`
 
 The threshold was set on two HILTI sequences, both recorded with one LiDAR.
 To test it on another sensor and another kind of scene, it was run on GEODE's
@@ -246,8 +246,42 @@ Metro Tunneling `tunnel4_beta`:
 | 0.05 | 71 % |
 | **0.06 (default)** | **78 %** |
 
-- **Not checked:** a Livox (non-repetitive) scan pattern, and outdoor scenes
-  that are open rather than enclosed.
+**The same tunnel with a Livox AVIA (`tunnel4_gamma`).** GEODE's γ device
+drove the same route (224 s, 2237 scans). The AVIA has a non-repetitive scan
+pattern and a 70° forward field of view instead of the Ouster's 360°. Setup:
+`configs/geode/rko_lio_gamma_degeneracy_diagnostics.yaml` (base = the Livox
+internal IMU), the bag converted with `scripts/convert_geode_bag.py`.
+
+- **The odometry tracks.** ATE 0.35 m RMSE (0.67 m at most) over 207 m.
+- **About the same share is flagged.** 1738 of 2236 scans (78 %), 1660
+  confirmed. The weak direction follows the direction of travel (median
+  `|cos|` 0.99 on the 1746 moving scans; above 0.9 on 85 %).
+- **But the metric follows what is ahead.** Each 8 s window's median:
+
+  | where | translation metric (median) |
+  |---|---:|
+  | standing at the start, facing down the tunnel (0–32 s) | 0.012–0.019 |
+  | driving in, 10–40 m from the start | 0.031–0.058 |
+  | driving in, 50–90 m (the far end 10–50 m ahead) | 0.063–0.090 |
+  | turning at the far end | 0.044–0.075 |
+  | driving back, facing the open tunnel | 0.020–0.061 |
+
+  The Ouster's metric stays flat at 0.03–0.05 along the tunnel. The AVIA
+  puts all its points into its forward cone, so the end wall gives a larger
+  share of them once it is within about 50 m. The axis is then observed, and
+  the scans are correctly not flagged.
+- **Threshold.** 0.06 still lies between the tunnel's driving spans and
+  exp01's lowest value (0.079). With a forward-looking LiDAR the threshold
+  flags "nothing ahead along the axis", which is the case that slides.
+
+| `translation_weak_ratio` | `tunnel4_gamma` flagged |
+|---:|---:|
+| 0.03 | 28 % |
+| 0.04 | 40 % |
+| 0.05 | 60 % |
+| **0.06 (default)** | **78 %** |
+
+- **Not checked:** outdoor scenes that are open rather than enclosed.
 - **Data.** GEODE is not redistributed here. The numbers above come from the
   `localizability.csv` and `odometry.npz` that the command below writes.
 
@@ -256,6 +290,12 @@ python3 tools/readme_media/degeneracy_demo/render_degeneracy_real_demo.py \
   --bag Tunneling_tunnel4_beta.bag --tool /tmp/localizability_frames --out /tmp/t4b \
   --params configs/geode/rko_lio_beta_degeneracy_diagnostics.yaml \
   --lidar-topic /ouster/points --imu-topic /imu/data \
+  --rko-param point_to_plane_diagnostics=true --source covariance --summary-only
+python3 scripts/convert_geode_bag.py Tunneling_tunnel4_gamma.bag /tmp/t4g_ros2
+python3 tools/readme_media/degeneracy_demo/render_degeneracy_real_demo.py \
+  --bag /tmp/t4g_ros2 --tool /tmp/localizability_frames --out /tmp/t4g \
+  --params configs/geode/rko_lio_gamma_degeneracy_diagnostics.yaml \
+  --lidar-topic /livox/lidar --imu-topic /livox/imu \
   --rko-param point_to_plane_diagnostics=true --source covariance --summary-only
 ```
 

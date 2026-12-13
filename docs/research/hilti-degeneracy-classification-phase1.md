@@ -264,7 +264,8 @@ recurring structural direction).
 > six-direction share with a translation-only metric,
 > `translation_weak_ratio` = 0.06, which flags 90 % of exp07's mid-corridor
 > scans and none of exp01. Checked afterwards on GEODE `tunnel4_beta` (an
-> Ouster OS1-64 in a metro tunnel): 78 % flagged, along the tunnel axis.
+> Ouster OS1-64 in a metro tunnel) and `tunnel4_gamma` (a Livox AVIA on the
+> same route): 78 % flagged on both, along the tunnel axis.
 
 **Limitation, stated honestly.** A direct check against the odometry's own
 world/map-frame direction of travel (net displacement between trajectory

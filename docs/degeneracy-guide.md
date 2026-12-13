@@ -189,8 +189,9 @@ environment.
   threshold 0.06) flags 90 % of exp07's mid-corridor scans and none of
   exp01, while the six-direction share overlaps between the two. It was
   calibrated on those two sequences and then checked, unchanged, on a metro
-  tunnel with an Ouster OS1-64 (GEODE `tunnel4_beta`): 78 % of scans
-  flagged, along the tunnel axis, and none at the tunnel's far end. See
+  tunnel with an Ouster OS1-64 and a Livox AVIA (GEODE `tunnel4_beta`,
+  `tunnel4_gamma`): 78 % of scans flagged on both, along the tunnel axis,
+  and none at the tunnel's far end. See
   [the research note](research/rko-lio-covariance-degeneracy-confound-2026-12.md).
 - **Intensity gate applicability is narrow and unforgiving.** It only helps
   when geometry is self-similar but reflectivity texture is distinctive

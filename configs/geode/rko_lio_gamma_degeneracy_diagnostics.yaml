@@ -1,0 +1,23 @@
+# GEODE device gamma (Livox AVIA) for the translation-observability check only
+# (docs/research/rko-lio-covariance-degeneracy-confound-2026-12.md, "Check on a tunnel").
+# The base is the Livox internal IMU on /livox/imu (on gamma the Xsens is 7.5-80 ms off the
+# LiDAR clock); extrinsic_lidar2base is the one in rko_lio_gamma_ugv_v19.yaml. The bag is
+# first converted with scripts/convert_geode_bag.py (CustomMsg -> PointCloud2). The Livox IMU
+# reports acceleration in g. Everything else is the plain RKO-LIO setup of
+# configs/hilti2022/rko_lio_hilti2022_pandar.yaml: no photometric, gait or vehicle options,
+# so the covariance comes from geometry alone. Run with point_to_plane_diagnostics=true.
+extrinsic_imu2base_quat_xyzw_xyz: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
+extrinsic_lidar2base_quat_xyzw_xyz: [0.0, 0.0, 0.0, 1.0, 0.04165, 0.02326, -0.0284]
+lidar_timestamps.offset_seconds: 0.0
+lidar_timestamps.force_absolute: false
+lidar_timestamps.force_relative: true
+imu_acceleration_unit: auto
+initialization_phase: true
+deskew: true
+voxel_size: 0.25
+min_range: 0.7
+max_range: 100.0
+double_downsample: true
+enable_kidnap_relocalization: false
+reset_on_registration_failure: false
+relocalize_after_scan_gap: false
