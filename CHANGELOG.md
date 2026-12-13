@@ -471,7 +471,13 @@
   (odometry 07); upstream rko_lio 0.4.3 gives 2.36 m / 0.56 m, KISS-ICP 3.37 m / 0.62 m. The demo
   reference trajectories (`web/demo_reference.tum`, `web/demo_backend_reference.tum`) are
   regenerated. Set `centered_voxel_downsample: false` for the previous sampler.
-
+- `store assess` aligns a session's structure across with a translation-only NDT (normal
+  distributions in 2 m and 1 m cubes) instead of a nearest-point ICP, which found a fifth of the
+  ground-truth offset once several sessions had thickened the stored walls (NCLT 2012-03-31: 0.2
+  against 0.8 m). A session is `inspect` across when 30% of its cells with structure are more than
+  1 m off (`inspect_horizontal_offset_m`, `max_horizontal_off_cells`); a cell is still
+  `horizontal_off` from 0.5 m. On NCLT the recommendations are unchanged, and 2012-03-31 is now
+  also off across on its own (65% of its cells).
 - MID-360 RKO-LIO profiles (`rko_lio_mid360.yaml`, the default of `rko_lio_odometry.launch.py` and
   of the MID-360 map preset, and `rko_lio_mid360_handheld_outdoor.yaml`, with the browser presets
   that mirror them) set `samplewise_gyro_prediction: true` and `max_tilt_correction_deg: 1.0`. The
