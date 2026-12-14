@@ -7,12 +7,13 @@
 // a door; one with a sill (at least `sill` up), at least `windowSize` wide and high, a window.
 // Looking `reach` either side keeps a part of a wall hidden behind a cupboard from being taken for
 // an opening (the cupboard is there), while a doorway or a window leaves the space empty. A window
-// whose glass was seen is no hole; in an outer wall it is found by what was seen through it.
+// whose glass was seen is no hole; in an outer wall it is found by what was seen through it. A thick
+// wall may be found as two (its faces): an opening in both is kept once.
 //
 // BSD-2-Clause, part of the lidarslam browser demo.
 
 export const OPENING_DEFAULTS = {
-  cell: 0.1, reach: 0.2, fill: 0.75, doorWidth: [0.6, 2.5], doorHeight: 1.8, sill: 0.3, windowSize: 0.4, maxWindow: 4, top: 3.5, same: 0.4,
+  cell: 0.1, reach: 0.2, fill: 0.75, doorWidth: [0.6, 2.5], doorHeight: 1.8, sill: 0.3, windowSize: 0.6, maxWindow: 4, top: 3.5, same: 0.4, faces: 0.6,
   inLine: 0.15, gap: [0.4, 4], into: 0.3, through: [0.3, 1.0], throughFill: 0.6, throughGrow: 2, floorCells: null, floorCell: 0.5,
 };
 
@@ -70,7 +71,7 @@ export function findOpenings(points, segments, z, ceiling, options = {}) {
       const width = (c1 - c0 + 1) * o.cell, height = (r1 - r0 + 1) * o.cell;
       let kind = null;
       if (r0 === first && width >= o.doorWidth[0] && width <= o.doorWidth[1] && (r1 + 1) * o.cell >= o.doorHeight) kind = 'door';
-      else if (r0 * o.cell >= o.sill && width >= o.windowSize && width <= o.maxWindow && height >= o.windowSize) kind = 'window';
+      else if (r0 * o.cell >= o.sill && width >= o.windowSize - 1e-6 && width <= o.maxWindow && height >= o.windowSize - 1e-6) kind = 'window';
       if (kind) found.push({ c0, c1, r0, r1, kind });
     }
     return found;
@@ -145,7 +146,7 @@ export function findOpenings(points, segments, z, ceiling, options = {}) {
       }
       const width = (c1 - c0 + 1) * o.cell, height = (r1 - r0 + 1) * o.cell;
       if (c0 === 0 || c1 === W - 1 || r0 * o.cell < o.sill) continue;
-      if (width < o.windowSize || height < o.windowSize || width > o.maxWindow) continue;
+      if (width < o.windowSize - 1e-6 || height < o.windowSize - 1e-6 || width > o.maxWindow) continue;
       if (cells.length < o.throughFill * (c1 - c0 + 1) * (r1 - r0 + 1)) continue;
       add('window', index, s.x0, s.y0, ux, uy, c0 * o.cell, Math.min(L, (c1 + 1) * o.cell), r0, r1);
     }
@@ -166,5 +167,75 @@ export function findOpenings(points, segments, z, ceiling, options = {}) {
       for (const h of holes(ax, ay, ux, uy, L)) add(h.kind, -1, ax, ay, ux, uy, h.c0 * o.cell, Math.min(L, (h.c1 + 1) * o.cell), h.r0, h.r1);
     });
   });
-  return openings;
+  // The same opening seen in both faces of a thick wall (two walls side by side, under `faces` apart):
+  // the one of the two that overlaps the other along the wall by half of the narrower, kept larger.
+  const keep = openings.map(() => true);
+  openings.forEach((a, i) => openings.forEach((b, j) => {
+    if (i === j || !keep[i] || !keep[j] || a.kind !== b.kind) return;
+    const ux = (a.x1 - a.x0) / a.width, uy = (a.y1 - a.y0) / a.width;
+    const cx = (b.x0 + b.x1) / 2 - a.x0, cy = (b.y0 + b.y1) / 2 - a.y0;
+    if (Math.abs(cx * uy - cy * ux) > o.faces) return;
+    const b0 = (b.x0 - a.x0) * ux + (b.y0 - a.y0) * uy, b1 = (b.x1 - a.x0) * ux + (b.y1 - a.y0) * uy;
+    const overlap = Math.min(a.width, Math.max(b0, b1)) - Math.max(0, Math.min(b0, b1));
+    if (overlap < 0.5 * Math.min(a.width, b.width)) return;
+    if (a.width * a.height >= b.width * b.height) keep[j] = false; else keep[i] = false;
+  }));
+  return openings.filter((_, k) => keep[k]);
+}
+
+// Doors and windows edited by hand: [{op: 'door' | 'window' | 'unopen', x, y}] (in the order given,
+// in the frame of `segments`: the storey's walls, each with z). 'unopen' takes away the opening
+// nearest (x, y) within `reach`; 'door' and 'window' put one in the wall nearest it (within `reach`),
+// centred there, `doorWidth` x `doorHeight` on the floor or `windowWidth` x `windowHeight` on a
+// `windowSill`, inside the wall's ends and under the ceiling, in place of one it overlaps there.
+export const OPENING_EDIT_DEFAULTS = { reach: 0.7, doorWidth: 0.9, doorHeight: 2.0, windowWidth: 1.2, windowHeight: 1.2, windowSill: 0.9, end: 0.1, under: 0.1 };
+export function editOpenings(openings, segments, edits, z, ceiling, options = {}) {
+  const o = { ...OPENING_EDIT_DEFAULTS, ...options };
+  const toSegment = (x, y, ax, ay, bx, by) => {
+    const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+    const u = len2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2)) : 0;
+    return Math.hypot(x - ax - u * dx, y - ay - u * dy);
+  };
+  let out = openings.slice();
+  for (const e of edits || []) {
+    if (!Number.isFinite(e.x) || !Number.isFinite(e.y)) continue;
+    if (e.op === 'unopen') {
+      let best = -1, bestD = o.reach;
+      out.forEach((op, k) => {
+        const d = toSegment(e.x, e.y, op.x0, op.y0, op.x1, op.y1);
+        if (d < bestD) { bestD = d; best = k; }
+      });
+      if (best >= 0) out.splice(best, 1);
+      continue;
+    }
+    if (e.op !== 'door' && e.op !== 'window') continue;
+    let wall = -1, bestD = o.reach;
+    segments.forEach((w, k) => {
+      const d = toSegment(e.x, e.y, w.x0, w.y0, w.x1, w.y1);
+      if (d < bestD) { bestD = d; wall = k; }
+    });
+    if (wall < 0) continue;
+    const w = segments[wall], L = Math.hypot(w.x1 - w.x0, w.y1 - w.y0);
+    const room = L - 2 * o.end;
+    if (!(room > 0.3)) continue;
+    const ux = (w.x1 - w.x0) / L, uy = (w.y1 - w.y0) / L;
+    const width = Math.min(e.op === 'door' ? o.doorWidth : o.windowWidth, room);
+    const along = (e.x - w.x0) * ux + (e.y - w.y0) * uy;
+    const s0 = Math.min(Math.max(along - width / 2, o.end), L - o.end - width), s1 = s0 + width;
+    const floor = Number.isFinite(w.z) ? w.z : z;
+    const free = Number.isFinite(ceiling) ? ceiling - floor - o.under : Infinity;
+    const bottom = e.op === 'door' ? 0 : Math.min(o.windowSill, Math.max(0, free - 0.3));
+    const height = Math.max(0.3, Math.min(e.op === 'door' ? o.doorHeight : o.windowHeight, free - bottom));
+    const made = { kind: e.op, wall, s0, s1, bottom: floor + bottom, top: floor + bottom + height,
+      x0: w.x0 + ux * s0, y0: w.y0 + uy * s0, x1: w.x0 + ux * s1, y1: w.y0 + uy * s1, width, height, hand: true,
+      ...(Number.isFinite(w.z) ? { z: w.z } : {}), ...(w.storey !== undefined ? { storey: w.storey } : {}) };
+    // One already there (on this wall's line, overlapping it) gives way.
+    out = out.filter((op) => {
+      const a = (op.x0 - w.x0) * ux + (op.y0 - w.y0) * uy, b = (op.x1 - w.x0) * ux + (op.y1 - w.y0) * uy;
+      const off = Math.max(Math.abs((op.x0 - w.x0) * uy - (op.y0 - w.y0) * ux), Math.abs((op.x1 - w.x0) * uy - (op.y1 - w.y0) * ux));
+      return !(off < 0.3 && Math.max(a, b) > s0 && Math.min(a, b) < s1);
+    });
+    out.push(made);
+  }
+  return out;
 }

@@ -12,7 +12,7 @@
 
 export const ROOM_DEFAULTS = {
   cell: 0.1, layer: 0.1, reach: 1.0, wallHalf: 0.03, door: 0.9, close: 0.2, maxHole: 4, minCore: 0.5, minArea: 1.5, simplify: 0.12,
-  solid: 5, solidFrom: 1.0, solidTo: 1.9,
+  solid: 5, solidFrom: 1.0, solidTo: 1.9, removed: null, removedHalf: 0.25, ceilingFrom: 1.9, ceilingShare: 0.3,
 };
 
 const SQRT2 = Math.SQRT2;
@@ -133,9 +133,18 @@ function simplifyRing(ring, tolerance) {
   return [...a.slice(0, -1), ...b.slice(0, -1)];
 }
 
+// The median of a room's ceiling heights (the cells that saw one), if enough of its cells did.
+function heightOf(tops, cells, share) {
+  if (tops.length < share * cells) return null;
+  const sorted = Float64Array.from(tops).sort();
+  return Math.round(sorted[sorted.length >> 1] * 100) / 100;
+}
+
 // points: the storey's xyz; z: its floor's height; segments: its walls; floorCells: keys
 // (i * 1048576 + j; an array or a set) of the `floorCell` squares findFloors saw this floor in. The rooms, the
-// largest first: [{area (m²), x, y (a point well inside, for its name), outline: [[x, y], ...]}].
+// largest first: [{area (m²), x, y (a point well inside, for its name), outline: [[x, y], ...],
+// height (m, floor to ceiling: the median over its cells of the highest point above `ceilingFrom`;
+// null when under `ceilingShare` of its cells saw one)}].
 export function findRooms(points, z, segments, floorCells, floorCell, options = {}) {
   const o = { ...ROOM_DEFAULTS, ...options };
   const coarse = [...(floorCells || [])].map((k) => { const i = Math.round(k / 1048576); return [i, k - i * 1048576]; });
@@ -170,19 +179,21 @@ export function findRooms(points, z, segments, floorCells, floorCell, options = 
   const shrunk = distanceTo(Uint8Array.from(dilated, (v) => 1 - v), W, H);
   const floor = new Uint8Array(W * H);
   for (let c = 0; c < W * H; c++) floor[c] = shrunk[c] > close && near[c] ? 1 : 0;
-  // The walls cut it.
-  const wall = new Uint8Array(W * H);
-  const half = o.wallHalf + o.cell / 2;
-  for (const s of segments) {
+  // The cells within `half` of a segment, each given to fn.
+  const raster = (s, half, fn) => {
     const dx = s.x1 - s.x0, dy = s.y1 - s.y0, len2 = dx * dx + dy * dy;
     const ax = Math.floor((Math.min(s.x0, s.x1) - half - x0) / o.cell), bx = Math.ceil((Math.max(s.x0, s.x1) + half - x0) / o.cell);
     const ay = Math.floor((Math.min(s.y0, s.y1) - half - y0) / o.cell), by = Math.ceil((Math.max(s.y0, s.y1) + half - y0) / o.cell);
     for (let cy = Math.max(0, ay); cy <= Math.min(H - 1, by); cy++) for (let cx = Math.max(0, ax); cx <= Math.min(W - 1, bx); cx++) {
       const px = x0 + (cx + 0.5) * o.cell, py = y0 + (cy + 0.5) * o.cell;
       const t = len2 > 0 ? Math.max(0, Math.min(1, ((px - s.x0) * dx + (py - s.y0) * dy) / len2)) : 0;
-      if (Math.hypot(px - s.x0 - t * dx, py - s.y0 - t * dy) <= half) wall[cy * W + cx] = 1;
+      if (Math.hypot(px - s.x0 - t * dx, py - s.y0 - t * dy) <= half) fn(cy * W + cx);
     }
-  }
+  };
+  // The walls cut it.
+  const wall = new Uint8Array(W * H);
+  const half = o.wallHalf + o.cell / 2;
+  for (const s of segments) raster(s, half, (c) => { wall[c] = 1; });
   for (let c = 0; c < W * H; c++) if (wall[c]) floor[c] = 0;
   // Holes in the floor (under furniture) that the floor and walls close in.
   const maxHole = o.maxHole / (o.cell * o.cell);
@@ -203,6 +214,12 @@ export function findRooms(points, z, segments, floorCells, floorCell, options = 
       if (c >= 0 && hits[c] < 65535) hits[c]++;
     }
     for (let c = 0; c < W * H; c++) if (hits[c] >= o.solid && near[c] && !wall[c]) solid[c] = 1;
+  }
+  // Walls removed by hand (o.removed: segments): what stands there no longer parts rooms, and the floor
+  // under it is theirs.
+  for (const sg of o.removed || []) {
+    raster(sg, o.removedHalf + o.cell / 2, (c) => { solid[c] = 0; });
+    raster(sg, half, (c) => { if (near[c] && !wall[c]) floor[c] = 1; });
   }
   const open = Uint8Array.from(floor, (v, c) => (v && !solid[c] ? 1 : 0));
   // The cores, apart at doorways; each grown back over the open floor (nearest core first), then
@@ -252,6 +269,16 @@ export function findRooms(points, z, segments, floorCells, floorCell, options = 
     room.cells++;
     if (depth[c] > room.deepest) { room.deepest = depth[c]; room.best = c; }
   }
+  // Its ceiling: the highest point over each of its cells.
+  const top = new Float32Array(W * H).fill(-Infinity);
+  for (let p = 0; p < points.length / 3; p++) {
+    const h = points[3 * p + 2] - z;
+    if (h < o.ceilingFrom) continue;
+    const c = cellOf(points[3 * p], points[3 * p + 1]);
+    if (c >= 0 && label[c] && h > top[c]) top[c] = h;
+  }
+  const tops = rooms.map(() => []);
+  for (let c = 0; c < W * H; c++) if (label[c] && top[c] > -Infinity) tops[label[c] - 1].push(top[c]);
   const minArea = o.minArea / (o.cell * o.cell);
   return rooms.filter((room) => room.cells >= minArea).sort((a, b) => b.cells - a.cells).map((room) => {
     const ring = simplifyRing(outline(label, W, H, room.l), o.simplify / o.cell);
@@ -260,14 +287,41 @@ export function findRooms(points, z, segments, floorCells, floorCell, options = 
       x: x0 + (room.best % W + 0.5) * o.cell,
       y: y0 + (Math.floor(room.best / W) + 0.5) * o.cell,
       outline: ring.map(([cx, cy]) => [x0 + cx * o.cell, y0 + cy * o.cell]),
+      height: heightOf(tops[room.l - 1], room.cells, o.ceilingShare),
     };
   });
 }
 
+// A room's name as given by hand: on one line, at most ROOM_NAME_MAX characters.
+export const ROOM_NAME_MAX = 40;
+export const roomName = (name) => [...String(name ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()].slice(0, ROOM_NAME_MAX).join('').trim();
+// Whether (x, y) is inside the ring.
+export function insideRing(x, y, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y) && x < xi + ((y - yi) * (xj - xi)) / (yj - yi)) inside = !inside;
+  }
+  return inside;
+}
+// Names given by hand ([{x, y, name}], in the order given): each names the room it is in (on its
+// outline); an empty one gives the room its number back. The rooms are named 1, 2, ... in order.
+export function nameRooms(rooms, names) {
+  for (const n of names || []) {
+    const k = rooms.findIndex((r) => r.outline && insideRing(n.x, n.y, r.outline));
+    if (k >= 0) rooms[k].name = roomName(n.name) || String(k + 1);
+  }
+  return rooms;
+}
+
 // Rooms (findRooms', named, each with its floor's height z and its storey) as CSV: storey, room,
 // area (m²), the floor's height and a point inside it (in the frame of the points: the saved one).
+const csvField = (v) => (/[",\n\r]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
 export function roomsCsv(rooms) {
-  const lines = ['storey,room,area_m2,floor_z,x,y'];
-  for (const r of rooms) lines.push([(r.storey | 0) + 1, r.name, r.area.toFixed(2), (r.z || 0).toFixed(3), r.x.toFixed(3), r.y.toFixed(3)].join(','));
+  const lines = ['storey,room,area_m2,height_m,floor_z,x,y'];
+  for (const r of rooms) {
+    lines.push([(r.storey | 0) + 1, csvField(r.name), r.area.toFixed(2), Number.isFinite(r.height) ? r.height.toFixed(2) : '', (r.z || 0).toFixed(3),
+      r.x.toFixed(3), r.y.toFixed(3)].join(','));
+  }
   return lines.join('\n') + '\n';
 }

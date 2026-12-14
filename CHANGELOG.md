@@ -463,6 +463,32 @@
 
 ### Changed
 
+- `python -m lidarslam backend|map|live -p NAME:=VALUE` warns about a name the backend never
+  reads instead of ignoring it without a word, with the closest parameter names. A node-qualified
+  name (`graph_based_slam:threshold_loop_closure_score`) is the common case: `-p` takes the bare
+  name, as in ROS 2. `BackendPipeline.requested_parameters` lists the names the backend asked for.
+- KITTI parameters (`lidarslam_kitti_velodyne.yaml`): loop registration uses `SMALL_GICP` with
+  `gicp_max_correspondence_distance: 3.0` instead of NDT at 1 m. Late in KITTI 05 the odometry has
+  drifted over 4 m, mostly in height, and NDT never converged on the revisits from there: the end of
+  the drive and its return to the start were never closed. With `lidarslam map` on KITTI raw 0018
+  (odometry 05, 2.2 km), APE against the OXTS ground truth goes from 2.06 m (5 loop edges) to
+  1.73 m (17 edges; 2.53 m without loop closure). Every accepted edge agrees with the ground truth.
+  On drive 0027 (odometry 07) both close the same single loop (0.455 m / 0.457 m).
+- Odometry: voxel downsampling keeps the point closest to each voxel's centre
+  (`centered_voxel_downsample: true`, rko_lio fork submodule bump) instead of the first point seen.
+  The representative no longer depends on the order the sensor returns points in or on the
+  platform. On KITTI raw with upstream rko_lio's parameters, APE against the OXTS ground truth goes
+  from 3.46 m to 2.51 m on drive 0018 (odometry 05, 2.2 km) and from 0.60 m to 0.48 m on drive 0027
+  (odometry 07); upstream rko_lio 0.4.3 gives 2.36 m / 0.56 m, KISS-ICP 3.37 m / 0.62 m. The demo
+  reference trajectories (`web/demo_reference.tum`, `web/demo_backend_reference.tum`) are
+  regenerated. Set `centered_voxel_downsample: false` for the previous sampler.
+- `store assess` aligns a session's structure across with a translation-only NDT (normal
+  distributions in 2 m and 1 m cubes) instead of a nearest-point ICP, which found a fifth of the
+  ground-truth offset once several sessions had thickened the stored walls (NCLT 2012-03-31: 0.2
+  against 0.8 m). A session is `inspect` across when 30% of its cells with structure are more than
+  1 m off (`inspect_horizontal_offset_m`, `max_horizontal_off_cells`); a cell is still
+  `horizontal_off` from 0.5 m. On NCLT the recommendations are unchanged, and 2012-03-31 is now
+  also off across on its own (65% of its cells).
 - MID-360 RKO-LIO profiles (`rko_lio_mid360.yaml`, the default of `rko_lio_odometry.launch.py` and
   of the MID-360 map preset, and `rko_lio_mid360_handheld_outdoor.yaml`, with the browser presets
   that mirror them) set `samplewise_gyro_prediction: true` and `max_tilt_correction_deg: 1.0`. The
@@ -479,6 +505,12 @@
 - **Thirdparty/rko_lio** moves to `05af44d`, which adds `samplewise_gyro_prediction`
   (rko_lio [#48](https://github.com/rsasaki0109/rko_lio/pull/48), off by default) and an MSVC
   build flag. Profiles that do not set the key are unchanged.
+
+### Fixed
+
+- `lidarslam-map doctor|run|start`: a bag whose LiDAR is a Livox `CustomMsg` (`xfer_format` 1)
+  was reported as having no range input, although the core engine reads that message. It now gets
+  the MID360/Livox preset on the core engine (`--engine core`), as a Livox PointCloud2 does.
 
 ## 0.13.0 - 2026-11-18
 
