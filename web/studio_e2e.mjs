@@ -91,7 +91,7 @@ async function step(name, run) {
   }
   timings.push(`${name} ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 }
-// Spots on the map shown in a light grey (objects not named yet), far apart, in a stable order.
+// Spots on the map shown in a light grey (canvas pixels: the canvas fills the window) (objects not named yet), far apart, in a stable order.
 async function greySpots() {
   const png = (await page.locator('canvas').first().screenshot()).toString('base64');
   const box = await page.locator('canvas').first().boundingBox();
@@ -110,7 +110,10 @@ async function greySpots() {
     }
     return out;
   }, png);
-  return spots.map(([x, y]) => [box.x + x, box.y + y]);
+  // Only where the map itself is on top (not under the panels over it).
+  const free = await page.evaluate((list) => list.map(([x, y]) => document.elementFromPoint(x, y)?.tagName === 'CANVAS'),
+    spots.map(([x, y]) => [box.x + x, box.y + y]));
+  return spots.map(([x, y]) => [box.x + x, box.y + y]).filter((_, i) => free[i]);
 }
 const clickMap = async (points) => { for (const [x, y] of points) { await page.mouse.click(x, y); await page.waitForTimeout(400); } };
 const shot = (name) => page.screenshot({ path: join(out, `${name}.png`) });
