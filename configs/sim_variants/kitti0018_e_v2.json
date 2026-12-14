@@ -6,9 +6,9 @@
   "backend_params": ["lidarslam/param/lidarslam_mid360_rko_graph_walking.yaml"],
   "extrinsic_lidar2base_quat_xyzw_xyz": [-0.007412088, 0.001015086, 0.000385188, 0.999971941, 0.810543972, -0.307054372, 0.802723995],
   "variants": [
-    {"name": "d0", "packed": "configs/sim_variants/kitti0018_e/d0.npz.xz", "truth": "configs/sim_variants/kitti0018_e/truth_d0.tum", "baseline_odometry_ate_m": 0.347},
-    {"name": "d+1", "packed": "configs/sim_variants/kitti0018_e/d+1.npz.xz", "truth": "configs/sim_variants/kitti0018_e/truth_d+1.tum", "baseline_odometry_ate_m": 0.340},
+    {"name": "d0", "packed": "configs/sim_variants/kitti0018_e/d0.npz.xz", "truth": "configs/sim_variants/kitti0018_e/truth_d0.tum", "baseline_odometry_ate_m": 0.358},
+    {"name": "d+1", "packed": "configs/sim_variants/kitti0018_e/d+1.npz.xz", "truth": "configs/sim_variants/kitti0018_e/truth_d+1.tum", "baseline_odometry_ate_m": 0.328},
     {"name": "d-1", "packed": "configs/sim_variants/kitti0018_e/d-1.npz.xz", "truth": "configs/sim_variants/kitti0018_e/truth_d-1.tum", "baseline_odometry_ate_m": 0.372}
   ],
-  "tolerance": {"ratio": 1.25, "note": "a variant fails when its odometry ATE exceeds baseline x ratio; the runs are deterministic, so any change from the baseline is reported"}
+  "tolerance": {"ratio": 1.25, "note": "a variant fails when its odometry ATE exceeds baseline x ratio; the baselines are the CI runner's (ubuntu-24.04, the same on two runs; another machine can differ by about 1 cm), and any change from them is reported"}
 }
