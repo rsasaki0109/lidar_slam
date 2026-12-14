@@ -18,11 +18,12 @@ odometry `bench_report/data/long_term_2026-11/rko_lio_kitti_raw.yaml`:
 | 1 m right (d-1) | 0.372 m | 0.372 m | 0.346 m |
 
 Runs are deterministic on one machine (a repeat gives the same ATE to the millimetre; two CI runs agree), so any
-change shows; another machine can differ by about 1 cm, so the baselines are the CI runner's. Injected regressions on
-d0 at stride 2 (the other machine): ICP `max_iterations` 50 -> 2 gives 1.585 m (caught); a 2-degree yaw error in the LiDAR extrinsic gives
-0.325 m and `voxel_size` 1.0 gives 0.269 m (flagged as changed, not failed). The splat's own geometry error (scans
-land 0.13 m off the real place; `bench_report/data/kitti_splat_lidar_2026-12/`) sets a floor of about 0.3 m: the
-variants catch gross regressions and show every change, but a small one needs a human to judge.
+change shows; another machine can differ by about 1 cm, so the baselines are the CI runner's. Injected regressions
+on d0 at stride 2 (the other machine): ICP `max_iterations` 50 -> 2 gives 1.585 m (caught); a 2-degree yaw error in
+the LiDAR extrinsic gives 0.325 m and `voxel_size` 1.0 gives 0.269 m (flagged as changed, not failed). The splat's
+own geometry error (scans land 0.13 m off the real place; `bench_report/data/kitti_splat_lidar_2026-12/`) sets a
+floor of about 0.3 m: the variants catch gross regressions and show every change, but a small one needs a human to
+judge.
 
 ## Files
 
