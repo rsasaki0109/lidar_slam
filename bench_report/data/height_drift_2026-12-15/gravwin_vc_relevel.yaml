@@ -1,0 +1,6 @@
+# gravwin_vc.yaml with the correction applied as a re-levelling of the local map
+/**:
+  ros__parameters:
+    gravity_window_alignment: true
+    gravity_window_velocity_compensation: true
+    gravity_alignment_relevel_map: true

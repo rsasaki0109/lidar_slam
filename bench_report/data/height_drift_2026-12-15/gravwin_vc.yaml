@@ -1,0 +1,5 @@
+# gravity_window_alignment with the velocity change subtracted (rko_lio gravity_window_velocity_compensation)
+/**:
+  ros__parameters:
+    gravity_window_alignment: true
+    gravity_window_velocity_compensation: true

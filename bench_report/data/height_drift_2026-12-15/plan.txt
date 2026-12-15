@@ -25,3 +25,16 @@ Diagnosis (existing runs; G22t for Boreas-RT with DMU41, G22 otherwise; nothing 
 Development (Boreas-RT 14-28, 14-44; both already used as development elsewhere):
   G22t + gravity_window_alignment (gravwin.yaml): does it remove the sinking (end height error, slope) without
   harming ate / kitti_t? Earlier: it kept dormant on a MID-360 driving robot (magnitude gate) and fixed the boat.
+  Result (2026-12-15):         end height error   max |err|   ate      kitti_t
+    14-28 G22t                 -27.3 m (-1.38 %)   27.3 m     1.47 m   0.30 %
+    14-28 G22t + gravwin       -49.0 m (-2.48 %)   49.1 m     5.87 m   3.54 %
+    14-44 G22t                 -23.8 m (-1.29 %)   23.8 m     1.52 m   0.35 %
+    14-44 G22t + gravwin       -29.1 m (-1.57 %)   40.1 m    10.92 m   3.28 %
+  Worse on both: on a car the window mean holds the acceleration and braking (and the turning skip leaves
+  part of it in), which read as tilt.
+  Next (rko_lio, default off): gravity_window_velocity_compensation. Over a window the world-frame mean of the
+  specific force is gravity plus (velocity change) / (window length), for any motion; the velocity change is
+  measured by the registered positions (mean velocity of the first and last 5 intervals) and subtracted; every
+  interval is kept; the window restarts after a dropped scan or a reset. Development variants on 14-28, 14-44:
+  gravwin_vc.yaml (pose-only correction, gain 0.05, cap 0.002 rad per scan) and gravwin_vc_relevel.yaml (the
+  local map re-levelled, as the guide notes a pose-only correction is pulled back by the still-tilted map).
