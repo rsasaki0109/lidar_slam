@@ -1,0 +1,4 @@
+# gravity_window_alignment only (as pohang_2026-12-02/gravwin.yaml)
+/**:
+  ros__parameters:
+    gravity_window_alignment: true

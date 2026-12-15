@@ -1,0 +1,27 @@
+Height drift across datasets (started 2026-12-15).
+Why: the tunnel (NTNU, -13.6 m), the mine (03: ~1 m over a 62-m loop) and the earlier notes all show height error;
+this looks at all the runs already here first, with one measure (bench_report/scripts/p17_height_drift.py): both the
+odom frame and the references are gravity-aligned, so the height needs no alignment, only the time match.
+
+Diagnosis (existing runs; G22t for Boreas-RT with DMU41, G22 otherwise; nothing new run):
+  height error at the end / path, and its course over the drive (deciles of the reference path):
+  - FoMo (7 drives, ~310 m, slow robot): 0.01-0.07 %, at most 0.22 m. Fine (except the Leishen LiDAR, -0.67 %).
+  - SubSurfaceGeoRobo 03 (62 m loop): G22t -0.98 m at the end, 1.8 m at most (diagnosed before as attitude drift).
+  - Boreas (Glen Shields, 8 km loops, applanix_raw IMU, 2020-21): about 0 at the end but -130..-180 m half-way,
+    i.e. a constant tilt of the whole odom frame (3.3-4.7 deg, the same direction from the first third on; the
+    error returns to zero where the loop closes). Its tilt is there at the stationary start (2-3 deg between the
+    estimate's and the reference's up in the sensor frame at t0), so it comes from the rig (the applanix_raw
+    IMU-to-LiDAR rotation or its accelerometer), not from drift. 2021-07-20 starts moving at 9 m/s: the 0.1-s
+    initialization takes the motion for gravity (initial rotation 16.4 deg) and the frame tilt is 13.9 deg.
+    Same route with DMU41 (2025-02-22): 1.5 deg.
+  - Boreas-RT 2024-12-04 (10 drives, ~1.9 km, DMU41): the height sinks steadily, -13.5..-39.1 m at the end
+    (-0.69..-2.11 % of the path), on the way down and on the way back up alike. Up-vector error at the
+    stationary start 0.3-0.8 deg, then 1-2 deg later in the drive, changing over it: an attitude (roll/pitch)
+    drift, as on the mine, not a start error.
+  Caveat: the reference attitude's absolute convention (yaw-pitch-roll of lidar_poses.csv) was checked only on
+  relative rotations; of the 16 sign/order/transpose variants, the transpose of the scorer's matrix fits best
+  (14-28: 0.56 deg at t0, mean 1.71, sd 0.62). The position-based numbers above do not depend on it.
+
+Development (Boreas-RT 14-28, 14-44; both already used as development elsewhere):
+  G22t + gravity_window_alignment (gravwin.yaml): does it remove the sinking (end height error, slope) without
+  harming ate / kitti_t? Earlier: it kept dormant on a MID-360 driving robot (magnitude gate) and fixed the boat.
