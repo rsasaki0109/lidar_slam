@@ -60,3 +60,26 @@ Development (Boreas-RT 14-28, 14-44; both already used as development elsewhere)
   B no harm on a slow robot underground: SubSurfaceGeoRobo 01 and 03, G22t vs G22t + gravwin_vc_relevel (map score of
     p13_mine_score.py): map median within 1.05 x on both. Reported, not deciding: their height errors.
   Pass A and B -> docs/degeneracy-guide.md recommends it for vehicles (cars) with a good IMU; nothing default.
+
+== Holdout result (2026-12-15) ==
+  14-34 G22t repeated with 35ac018: byte-identical to the 8dda9a9 run. Mine 03 G22t's score failed once when two
+  scorings ran together (empty log, old score.json kept); scored again alone.
+  drive   end height G22t -> vc_relevel        ate              kitti_t
+  14-34    -39.1 ->  -13.9 m (x0.36)   3.18 -> 2.08 m   0.531 -> 0.366 %
+  14-38    -18.4 ->   -5.4 m (x0.30)   1.67 -> 0.60 m   0.342 -> 0.224 %
+  14-50    -19.2 ->   -6.6 m (x0.34)   1.80 -> 0.66 m   0.396 -> 0.264 %
+  14-59    -32.3 ->  -15.5 m (x0.48)   1.69 -> 0.38 m   0.365 -> 0.206 %
+  15-04    -20.0 ->   -4.8 m (x0.24)   1.81 -> 0.57 m   0.350 -> 0.245 %
+  15-10    -35.6 ->  -14.9 m (x0.42)   1.64 -> 0.38 m   0.391 -> 0.227 %
+  15-19    -13.5 ->   -5.1 m (x0.38)   1.80 -> 0.42 m   0.363 -> 0.275 %
+  15-24    -33.8 ->  -15.8 m (x0.47)   1.75 -> 0.39 m   0.390 -> 0.258 %
+  (a) smaller on 8/8, median ratio 0.37 -> pass
+  (b) ate geomean ratio 0.304 -> pass
+  (c) kitti_t geomean ratio 0.656 -> pass
+  B 01: map map_median_m 0.0239 -> 0.0251 (x1.048, ok); height end 0.35 -> 0.18 m, max 0.36 -> 0.20 m
+  B 03: map map_median_m 0.0760 -> 0.1011 (x1.331, NO); height end -0.52 -> 0.63 m, max 1.76 -> 0.64 m
+  -> A passes (height 2.7x smaller in the median, ate 0.30x, kitti_t 0.66x on all eight); B fails on 03 (map median
+  1.33x; its height error is smaller: max 1.76 -> 0.64 m, but the map is worse). FAIL as preregistered: not
+  recommended in the guide. What stands: on a car with a tactical IMU it removes most of the sinking and improves
+  ate and kitti_t on every held-out drive; on the slow mine robot it re-levels the map against the registration.
+  Open: the old Boreas frame tilt (3-4 deg at the stationary start, applanix_raw rig) is a rig question, not looked at.
