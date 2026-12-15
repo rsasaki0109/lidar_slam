@@ -38,3 +38,25 @@ Development (Boreas-RT 14-28, 14-44; both already used as development elsewhere)
   interval is kept; the window restarts after a dropped scan or a reset. Development variants on 14-28, 14-44:
   gravwin_vc.yaml (pose-only correction, gain 0.05, cap 0.002 rad per scan) and gravwin_vc_relevel.yaml (the
   local map re-levelled, as the guide notes a pose-only correction is pulled back by the still-tilted map).
+  Development result (2026-12-15; rko_lio 35ac018):
+                                end height error   max |err|   ate      kitti_t
+    14-28 G22t                  -27.3 m (-1.38 %)   27.3 m     1.47 m   0.30 %
+    14-28 + gravwin_vc           -5.7 m (-0.29 %)    5.7 m     0.72 m   0.28 %
+    14-28 + gravwin_vc_relevel   -3.5 m (-0.18 %)    3.5 m     0.57 m   0.23 %
+    14-44 G22t                  -23.8 m (-1.29 %)   23.8 m     1.52 m   0.35 %
+    14-44 + gravwin_vc          -16.1 m (-0.87 %)   16.4 m     0.50 m   0.26 %
+    14-44 + gravwin_vc_relevel  -15.4 m (-0.83 %)   15.6 m     0.48 m   0.28 %
+  On 14-44 the rest of the sinking comes at 20-27 m/s between 45 and 105 s (the window then spans 500 m).
+  Chosen for the holdout (better height on both, ate better than G22t on both): gravwin_vc_relevel.yaml. Not tuned
+  further on development.
+
+== Holdout, preregistered 2026-12-15 (before any run) ==
+  Config: G22t (+ gravwin_vc_relevel.yaml, md5 87f1e379be1185574a32588df60cc33e); rko_lio 35ac018; p17_height_drift.py md5 f5ac61a3095ed5b57aef5ef30ec2142e;
+  p11_boreas_score.py md5 314d6e23d7365a06b3c45b21c1003042.
+  A Boreas-RT 14-34, 14-38, 14-50, 14-59, 15-04, 15-10, 15-19, 15-24 (G22t runs of today, rko_lio 8dda9a9; the option
+    is off by default, so one G22t run (14-34) is repeated with 35ac018 to show it is byte-identical). Pass iff
+    (a) |end height error| smaller than G22t's on >= 6 of 8 and the median ratio <= 0.6;
+    (b) geometric mean of ate ratios <= 1.0; (c) geometric mean of kitti_t ratios <= 1.02.
+  B no harm on a slow robot underground: SubSurfaceGeoRobo 01 and 03, G22t vs G22t + gravwin_vc_relevel (map score of
+    p13_mine_score.py): map median within 1.05 x on both. Reported, not deciding: their height errors.
+  Pass A and B -> docs/degeneracy-guide.md recommends it for vehicles (cars) with a good IMU; nothing default.
