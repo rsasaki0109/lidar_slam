@@ -166,6 +166,8 @@
   #measure-mode.on { border-color: #f472b6; color: #fbcfe8; background: rgba(244, 114, 182, 0.12); }
   #select-rect { position: fixed; z-index: 4; pointer-events: none; border: 1.5px dashed #f87171; background: rgba(248, 113, 113, 0.12); border-radius: 2px; }
   .lanes { border: 1px solid var(--line, rgba(255,255,255,0.08)); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
+  .resume { border: 1px solid rgba(56,209,255,0.45); border-radius: 10px; padding: 8px 12px; margin: 0 0 12px; }
+  .resume .geo-note { margin-top: 0; }
   .lanes-head { font-weight: 600; font-size: 13px; margin-bottom: 8px; }
   .lanes input[type=number] { width: 100%; box-sizing: border-box; background: var(--surface-2); color: inherit; font: inherit;
     border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 11px; }
@@ -249,6 +251,7 @@
   <div class="actions">
     <button id="hero-pick" class="primary" data-i18n="hero_pick">Choose a bag…</button>
     <button id="hero-demo" data-i18n="hero_demo">Try a demo drive</button>
+    <button id="hero-resume" hidden data-i18n="resume_open">Carry on</button>
   </div>
   <div class="hint" data-i18n-html="hero_hint">.zip, a bag folder, .db3, .mcap or a ROS 1 .bag (or a saved map) · <a href="#" id="hero-folder">choose a folder</a></div>
 </section>
@@ -257,6 +260,11 @@
   <div class="scroll">
     <section class="step active" id="step-data">
       <div class="step-head"><span class="step-num">1</span><span class="step-title" data-i18n="step_data">Data</span></div>
+      <div id="resume" class="resume" hidden>
+        <div id="resume-text" class="muted geo-note"></div>
+        <div class="row"><button id="resume-open" data-i18n="resume_open">Carry on</button>
+          <button id="resume-forget" data-i18n="resume_forget">Forget it</button></div>
+      </div>
       <div id="pane-demo">
         <div class="row"><select id="dataset" aria-label="Recording" style="width:100%"></select></div>
         <p data-i18n="demo_note">A public Livox MID-360 drive, mapped right here.</p>
@@ -398,10 +406,21 @@
           <button id="vol-csv" disabled>CSV</button><button id="vol-svg" disabled>SVG</button></div>
         <div id="vol-note" class="muted geo-note"></div>
         <div class="edit-head" data-i18n="poles_title" style="margin-top:14px">Poles and trees</div>
-        <div class="muted geo-note" data-i18n="poles_hint">Lamp and utility poles, sign posts and trees standing in the map: where each stands and how tall it is.</div>
+        <div class="muted geo-note" data-i18n="poles_hint">Lamp and utility poles, sign posts and trees standing in the map: where each stands, how tall it is, the stem's diameter at breast height (1.3 m) and its lean, and a tree's crown.</div>
         <div class="row"><button id="poles-run" data-i18n="poles_run">Find poles and trees</button><button id="poles-csv" disabled>CSV</button></div>
         <div id="poles-note" class="muted geo-note"></div>
         <ul id="poles-list" class="loop-list" hidden></ul>
+        <div class="edit-head" data-i18n="objects_title" style="margin-top:14px">Objects by kind</div>
+        <div class="muted geo-note" data-i18n="objects_hint">The map's objects (cars, trees, poles, people, bushes, signs...) as pieces: name a few of each kind by clicking them, and a model learnt from them names the rest. The model can be saved and used on another map.</div>
+        <div class="row"><button id="objects-run" data-i18n="objects_run">Find objects</button>
+          <button id="objects-model-open" data-i18n="objects_model_open">Open model</button><input type="file" id="objects-model-file" accept=".json,application/json" hidden></div>
+        <div class="row" id="objects-name-row" hidden><select id="objects-kind"></select>
+          <button id="objects-name" data-i18n="objects_name">Name by clicking</button></div>
+        <div class="row" id="objects-learn-row" hidden><button id="objects-learn" data-i18n="objects_learn" disabled>Learn and name the rest</button>
+          <button id="objects-csv" disabled>CSV</button><button id="objects-model-save" data-i18n="objects_model_save" disabled>Save model</button></div>
+        <label class="switch" id="objects-color-row" hidden><input type="checkbox" id="objects-color" checked> <span data-i18n="objects_color">Colour the map by kind</span></label>
+        <div id="objects-note" class="muted geo-note"></div>
+        <ul id="objects-list" class="loop-list" hidden></ul>
         <div class="quality">
           <div class="row" style="align-items:center"><button id="quality-run" data-i18n="quality_run">Check map quality</button>
             <span id="quality-badge" class="badge" hidden></span></div>
@@ -425,8 +444,15 @@
           <button id="plan-dxf" data-i18n="plan_save_dxf">Save as DXF (CAD)</button></div>
         <div class="row" style="align-items:flex-end">
           <label class="field" style="flex:0 1 130px"><span data-i18n="plan_thickness">Wall thickness (m)</span><input type="number" id="plan-thickness" min="0.05" max="1" step="0.05" value="0.2"></label>
-          <button id="plan-ifc" data-i18n="plan_save_ifc">IFC (BIM)</button></div>
+          <button id="plan-ifc" data-i18n="plan_save_ifc">IFC (BIM)</button>
+          <button id="plan-rooms" data-i18n="plan_save_rooms" hidden>Rooms and areas (CSV)</button></div>
+        <label class="field" id="plan-floor-field" hidden><span data-i18n="plan_floor">Storey</span><select id="plan-floor"></select></label>
         <label class="switch"><input type="checkbox" id="plan-show" checked> <span data-i18n="plan_show">Show the walls on the map</span></label>
+        <div class="row" id="plan-edit-row" hidden><button id="plan-add" data-i18n="plan_add">Add a wall</button>
+          <button id="plan-remove" data-i18n="plan_remove">Remove a wall</button><button id="plan-name" data-i18n="plan_name">Name a room</button>
+          <button id="plan-door" data-i18n="plan_door">Add a door</button><button id="plan-window" data-i18n="plan_window">Add a window</button>
+          <button id="plan-unopen" data-i18n="plan_unopen">Remove a door or window</button>
+          <button id="plan-undo" data-i18n="plan_undo" disabled>Undo</button></div>
         <div id="plan-note" class="muted geo-note"></div>
         <div class="edit-head" data-i18n="sec_title" style="margin-top:14px">Sections</div>
         <div class="muted geo-note" data-i18n="sec_hint">Cut the map: across at a height above the ground (a floor plan of what stands there), or upright along a line drawn on the map.</div>
@@ -468,6 +494,20 @@
         <div id="diff-note" class="muted geo-note"></div>
         <div id="diff-objects-box" hidden><div class="muted" data-i18n="diff_objects">Changed objects (largest first; click to look)</div>
           <ul id="diff-objects" class="loop-list"></ul></div>
+        <div class="edit-head" data-i18n="design_title" style="margin-top:14px">Against the design (IFC)</div>
+        <div class="muted geo-note" data-i18n="design_hint">Open the building's design as IFC to see how far the map is from it: each point coloured by its distance to the nearest surface of the design (green within the tolerance, yellow to red beyond, grey where nothing of the design is within 0.5 m: furniture, people), and the elements farthest from it listed.</div>
+        <div class="row"><button id="design-open" data-i18n="design_open">Open the design (IFC)</button>
+          <input type="file" id="design-file" accept=".ifc" hidden></div>
+        <div class="row" style="align-items:flex-end">
+          <label class="field" style="flex:0 1 170px"><span data-i18n="design_tolerance">As designed within (m)</span><input type="number" id="design-tolerance" min="0.005" max="0.5" step="0.01" value="0.05"></label>
+        </div>
+        <label class="switch"><input type="checkbox" id="design-same"> <span data-i18n="design_same">Already in the design's frame (no alignment)</span></label>
+        <label class="switch"><input type="checkbox" id="design-color" checked> <span data-i18n="design_color">Colour the map by its distance to the design</span></label>
+        <label class="switch"><input type="checkbox" id="design-show" checked> <span data-i18n="design_show">Show the design</span></label>
+        <div class="row"><button id="design-ply" disabled data-i18n="diff_ply">Coloured PLY</button><button id="design-csv" disabled>CSV</button></div>
+        <div id="design-note" class="muted geo-note"></div>
+        <div id="design-elements-box" hidden><div class="muted" data-i18n="design_elements">The elements farthest from the design (click to look)</div>
+          <ul id="design-elements" class="loop-list"></ul></div>
         <div class="edit-head" data-i18n="merge_title" style="margin-top:14px">Merge</div>
         <div class="muted geo-note" data-i18n="merge_hint">Save this map and the other as one map: all of this map, and of the other (aligned) only what this map lacks, so the overlap is not doubled.</div>
         <div class="row" style="align-items:flex-end">
@@ -483,7 +523,7 @@
             <option value="0" data-i18n="voxel_none">None</option><option value="0.1">0.1 m</option>
             <option value="0.2" selected>0.2 m</option><option value="0.5">0.5 m</option></select></label>
         </div>
-        <label class="switch" id="las-classes-row" hidden><input type="checkbox" id="las-classes" checked> <span data-i18n="las_classes">Class the points (ground, building, noise)</span></label>
+        <label class="switch" id="las-classes-row" hidden><input type="checkbox" id="las-classes" checked> <span data-i18n="las_classes">Class the points (ground, building, trees, noise)</span></label>
         <div id="lane-panel" class="lanes" hidden>
           <div class="lanes-head" data-i18n="lanes_title">Lanes for Autoware (lanelet2_map.osm)</div>
           <div id="lane-kept" class="muted geo-note" hidden>
@@ -524,6 +564,14 @@
         <div id="export-note" class="muted" style="font-size:12px"></div>
         <div class="row" style="margin-top:8px"><button id="report-save" class="wide" data-i18n="rep_save">Save a report to share (HTML)</button></div>
         <div class="row" style="margin-top:6px"><button id="report-pdf" class="wide" data-i18n="rep_save_pdf">Save the report as PDF (opens on any phone)</button></div>
+        <div class="lanes" style="margin-top:12px">
+          <div class="lanes-head" data-i18n="project_title">Save the work (project)</div>
+          <div class="muted geo-note" data-i18n="project_hint">The map as edited, the trajectory, the map opened to compare, the control points, the measured points and the settings in one zip. Open it like a map to carry on.</div>
+          <div class="row"><button id="project-save" class="wide" data-i18n="project_save">Save the project (.zip)</button></div>
+          <div id="project-note" class="muted geo-note"></div>
+          <label class="switch"><input type="checkbox" id="autosave" checked> <span data-i18n="autosave">Keep the work in this browser too</span></label>
+          <div id="autosave-note" class="muted geo-note"></div>
+        </div>
       </div>
     </section>
   </div>
@@ -551,15 +599,20 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FORMATS, autowareMapFiles, encodeTum, voxelDownsample, zipFiles } from './map_export.js';
 import { LANGUAGES, doctorText, language, setLanguage, t } from './i18n.js';
-import { alignToGnss, lanelet2Lines, lanelet2Osm, projectorInfoYaml, transformPoints } from './georef.js';
+import { alignToGnss, lanelet2Lines, lanelet2Osm, placePoint, projectorInfoYaml, transformPoints, unplacePoint } from './georef.js';
 import { fitGcp, gcpCsv, parseGcpCsv } from './gcp.js';
 import { tilesForBounds } from './osm_tiles.js';
 import { isMapUpload, openMapFiles } from './map_import.js';
 import { LOD_IDLE_MS, PointLod } from './lod.js';
 import { buildReportHtml, reportContent } from './report.js';
+import { designColor } from './design_diff.js';
 import { COMPACT_TO, GROW, LiveThinner, VoxelSet, thinRange, thinToFit, voxelKey } from './voxel_thin.js';
 import { reportPdf } from './report_pdf.js';
+import { projectZip, readProject } from './project.js';
 import { wallsIfc } from './ifc.js';
+import { FLOOR_DEFAULTS } from './floors.js';
+import { roomsCsv, insideRing, roomName } from './rooms.js';
+import { forgetWork, keepWork, keptWork } from './autosave.js';
 import {
   applyEdits, complementIndices, measure, pickPoint, remapOffsets, removeIndices, restoreIndices, selectInRect, selectOutsideHeight,
 } from './map_edit.js';
@@ -914,6 +967,7 @@ function applyLanguage(lang) {
   renderLoops();
   renderDiffObjects();
   renderPoles();
+  renderObjects();
   renderGcp();
   renderMapInfo();
   $('guide-link').href = guideUrl();
@@ -1150,7 +1204,7 @@ window.addEventListener('drop', async (e) => {
 $('dropzone').onclick = () => $('bag-file').click();
 
 // RKO-LIO parameters for an uploaded bag: the demo's, with the IMU acceleration unit detected
-// (m/s^2 or g), then the chosen sensor preset (sensor_presets.js, from lidarslam/param/); the
+// (m/s^2 or g), then the chosen sensor preset (sensor_presets.js, from ros/lidarslam/param/); the
 // topics are the chosen ones and the frame is the LiDAR's (set on Start and by the doctor). The
 // JSON stays editable under Advanced; choosing another sensor rewrites it.
 let baseParams = null;
@@ -1329,6 +1383,8 @@ $('start').onclick = () => {
   startDynamic(lidarToBase);
   for (const id of ['start', 'dataset', 'loops', 'tab-demo', 'tab-bag', 'bag-pick', 'bag-pick-dir', 'bag-lidar', 'bag-imu', 'bag-keep', 'bag-sensor']) $(id).disabled = true;
   phase = 'running';
+  restoredWallEdits = null;
+  hideResume();
   updateStart();
   $('pause').disabled = false;
   $('error').style.display = 'none';
@@ -1377,8 +1433,26 @@ const planEdges = new THREE.LineSegments(planEdgeGeometry, new THREE.LineBasicMa
 }));
 planPanels.renderOrder = 2;
 planEdges.renderOrder = 2;
-planWalls.add(planPanels, planEdges);
+// Their doors (orange) and windows (sky blue): an outline each, in the wall.
+const planOpenings = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false }));
+planOpenings.renderOrder = 3;
+planWalls.add(planPanels, planEdges, planOpenings);
 world.add(planWalls);
+function drawOpenings(openings, placed) {
+  const xyz = [], rgb = [];
+  for (const op of openings || []) {
+    const [ax, ay] = placed ? unplacePoint(placed, op.x0, op.y0) : [op.x0, op.y0];
+    const [bx, by] = placed ? unplacePoint(placed, op.x1, op.y1) : [op.x1, op.y1];
+    const lo = op.bottom - ((placed && placed.tz) || 0), hi = op.top - ((placed && placed.tz) || 0);
+    xyz.push(ax, ay, lo, bx, by, lo, bx, by, lo, bx, by, hi, bx, by, hi, ax, ay, hi, ax, ay, hi, ax, ay, lo);
+    const c = op.kind === 'door' ? [0.98, 0.45, 0.09] : [0.22, 0.74, 0.97];
+    for (let n = 0; n < 8; n++) rgb.push(...c);
+  }
+  planOpenings.geometry.dispose();
+  planOpenings.geometry = new THREE.BufferGeometry();
+  planOpenings.geometry.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(xyz), 3));
+  planOpenings.geometry.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(rgb), 3));
+}
 // The finishing tools' worker (studio_worker.js), one request at a time.
 let studioWorker = null;
 let studioQueue = Promise.resolve();
@@ -1395,16 +1469,91 @@ function runTool(message, transfer = []) {
 }
 // The last plan and the map state it was made from (points, edits, georeferencing).
 let planCache = null;
+// The map against a design (set below): its comparison and the map coloured by it.
+let designResult = null, designCloud = null;
+const designColoured = () => !!(designResult && designCloud && $('design-color').checked);
+// The map's objects by kind (set below): the pieces found, whether clicks name them, the map
+// coloured by kind.
+let objectsResult = null;   // { revision, of, pieces }
+let objectsNaming = false, objectsCloud = null;
+const objectsColoured = () => !!(objectsResult && objectsCloud && $('objects-color').checked);
+// A map coloured over the cloud (by the design, or by kind): the cloud itself hidden.
+const overlayColoured = () => designColoured() || objectsColoured();
 // The plan of `points` (export frame, handed over) with `trajectory` ([x, y, ...]): {segments, svg, dxf}.
 const computePlan = (points, trajectory) =>
   runTool({ tool: 'plan', points, trajectory, title: 'lidarslam wall plan' }, [points.buffer]);
 // Takes the walls off the map (the map they were found in changed).
 function clearPlan() {
+  $('plan-rooms').hidden = true;
+  $('plan-edit-row').hidden = true;
+  if (wallEdit) setWallEdit(null);
   if (!planGeometry.getAttribute('position')) return;
   planGeometry.deleteAttribute('position');
   planEdgeGeometry.deleteAttribute('position');
+  drawOpenings([], null);
   drawnSegments = null;
   $('plan-note').textContent = '';
+}
+// A building of several storeys: its floors (map frame), found in the map as drawn when the
+// Drawings tab opens, once per map state. The storeys to choose from: all of them, or one, which
+// alone is then shown on the map (while the tab is open) and saved.
+let storeys = { revision: -1, floors: [] };
+let storeyGeneration = 0;
+async function findStoreys() {
+  if (phase !== 'done' || storeys.revision === mapRevision) return;
+  const generation = ++storeyGeneration, revision = mapRevision;
+  try {
+    if (sentRevision !== mapRevision) {
+      const points = positions.slice(0, pointCount * 3);
+      await runTool({ tool: 'map', points, revision: mapRevision }, [points.buffer]);
+      sentRevision = revision;
+    }
+    const { floors } = await runTool({ tool: 'floors', revision });
+    if (generation !== storeyGeneration || revision !== mapRevision) return;
+    storeys = { revision, floors };
+    storeyChoice();
+  } catch {
+    // The map changed meanwhile: found again the next time the tab opens.
+  }
+}
+function clearStoreys() {
+  storeys = { revision: -1, floors: [] };
+  storeyGeneration++;
+  $('plan-floor').value = '';
+  storeyChoice();
+}
+// The choice, its heights in the saved frame; the storey chosen kept while there still is one.
+function storeyChoice() {
+  const select = $('plan-floor'), floors = storeys.floors, chosen = select.value;
+  $('plan-floor-field').hidden = floors.length < 2;
+  const tz = (placedFrame() || { tz: 0 }).tz;
+  select.replaceChildren(...(floors.length < 2 ? [] : [null, ...floors]).map((f, k) => {
+    const option = document.createElement('option');
+    option.value = k ? String(k - 1) : '';
+    option.textContent = f ? t('plan_storey', { n: k, z: (f.z + tz).toFixed(2) }) : t('plan_storeys_all', { n: floors.length });
+    return option;
+  }));
+  select.value = chosen !== '' && Number(chosen) < floors.length ? chosen : '';
+  applyHeightPreview();
+}
+// The storey chosen: its index, and the heights its points span (map frame), or null.
+function chosenStorey() {
+  const k = $('plan-floor').value, floors = storeys.floors;
+  if (k === '' || floors.length < 2) return null;
+  const n = Number(k);
+  return { index: n, lo: floors[n].z - FLOOR_DEFAULTS.below, hi: n + 1 < floors.length ? floors[n + 1].z - FLOOR_DEFAULTS.below : Infinity,
+    ceiling: floors[n].ceiling };
+}
+// The plan chosen: the whole one, or a storey's (the plan's floor at the storey's height); its walls
+// (all storeys stacked for the whole).
+function chosenPlan(plan) {
+  const floors = plan.floors || [];
+  if (floors.length < 2) return { plan, segments: plan.segments, floor: null };
+  const storey = chosenStorey();
+  const target = storey ? storeys.floors[storey.index].z + (placedFrame() || { tz: 0 }).tz : 0;
+  const floor = storey ? floors.find((f) => Math.abs(f.z - target) < 0.5) : null;
+  if (!floor) return { plan: plan.storeys, segments: floors.flatMap((f) => f.segments), floor: null, floors };
+  return { plan: floor, segments: floor.segments, floor, floors };
 }
 // Draws the walls, given in the export frame (moved by `placed` when the map is georeferenced).
 // New walls rise from the ground, the longest first.
@@ -1743,11 +1892,15 @@ window.addEventListener('keydown', (e) => {
 function clearQuality() {
   editGeneration += 1;
   clearPlan();
+  clearStoreys();
+  if (!$('export').querySelector('[data-panel="draw"]').hidden) findStoreys();
   clearSection();
   clearTerrain();
   clearVolume();
   clearDiff();
+  clearDesign();
   clearPoles();
+  clearObjects();
   if (!qualityReport && !qualityCloud) return;
   qualityReport = null;
   qualityYaml = '';
@@ -1841,7 +1994,7 @@ function reportData() {
       loops: stats.loops ? loopCount : null, drift: maxLoopCorrection, voxel: mapVoxel,
     },
     quality: qualityReport ? { verdict: qualityVerdict(qualityReport), profile: QUALITY_PROFILE.name, lines: [...$('quality-lines').querySelectorAll('li')].map((li) => li.textContent) } : null,
-    issues, overview, origin: g && g.valid ? g.origin : null, autoware,
+    issues, overview, origin: g && g.valid ? g.origin : null, autoware, plan: reportPlan(), design: reportDesign(),
     gcp: gcpFit && gcpFit.valid ? { ...gcpFit, name: gcpName, applied: $('gcp-apply').checked, northFirst: $('gcp-north').checked,
       unpicked: gcpPairs.filter((p) => !p.map).map((p) => p.name) } : null,
   };
@@ -1854,15 +2007,15 @@ function downloadBlob(blob, name) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
-$('report-save').onclick = () => {
-  downloadBlob(new Blob([buildReportHtml(reportData(), t, language())], { type: 'text/html' }), 'lidarslam_report.html');
+$('report-save').onclick = async () => {
+  downloadBlob(new Blob([buildReportHtml(await reportDataWithPlan(), t, language())], { type: 'text/html' }), 'lidarslam_report.html');
 };
 // The same report as a PDF, which opens in any mail, chat or file app on a phone.
 $('report-pdf').onclick = async () => {
   const button = $('report-pdf');
   button.disabled = true;
   try {
-    const pdf = await reportPdf(reportContent(reportData(), t, language()));
+    const pdf = await reportPdf(reportContent(await reportDataWithPlan(), t, language()));
     downloadBlob(new Blob([pdf], { type: 'application/pdf' }), 'lidarslam_report.pdf');
   } finally {
     button.disabled = false;
@@ -1951,7 +2104,7 @@ function showQuality(m) {
 function applyQualityColor() {
   const on = $('quality-color').checked && !!qualityCloud;
   if (qualityCloud) qualityCloud.visible = on;
-  cloudPoints.visible = !on;
+  cloudPoints.visible = !on && !overlayColoured();
   $('quality-legend').hidden = !on;
 }
 $('quality-color').onchange = applyQualityColor;
@@ -2088,6 +2241,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && boxMode) setBoxMode(false);
   if (e.key === 'Escape' && measureMode) setMeasureMode(false);
   if (e.key === 'Escape' && sectionPick) setSectionPick(false);
+  if (e.key === 'Escape' && wallEdit) setWallEdit(null);
   if ((e.ctrlKey || e.metaKey) && e.key === 'z' && editHistory.length && phase === 'done' &&
     !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
     e.preventDefault();
@@ -2144,11 +2298,16 @@ function initHeightRange() {
 }
 // The map is drawn in `world`, which only turns about z and moves sideways (GNSS), so a height in
 // the map is the same height in the scene.
+// A storey chosen in the Drawings tab shows that storey alone, while the tab is open.
 function applyHeightPreview() {
-  const range = $('height-preview').checked ? heightRange() : null;
+  const storey = $('export').querySelector('[data-panel="draw"]').hidden ? null : chosenStorey();
+  // Up to just under the ceiling (its most common height, and half a metre under the next storey,
+  // past a slab), to look in.
+  const top = storey && Math.max(storey.lo + 1.5, Math.min(storey.hi - 0.5, storey.ceiling - 0.2));
+  const range = storey ? [storey.lo, top] : $('height-preview').checked ? heightRange() : null;
   if (range) {
     heightPlanes[0].constant = -range[0];  // keeps z >= lo
-    heightPlanes[1].constant = range[1];  // keeps z <= hi
+    heightPlanes[1].constant = Number.isFinite(range[1]) ? range[1] : 1e9;  // keeps z <= hi
   }
   cloudPoints.material.clippingPlanes = range ? heightPlanes : null;
   cloudPoints.material.needsUpdate = true;
@@ -2299,8 +2458,10 @@ $('vol-height').oninput = () => {
 };
 function setMeasureMode(on) {
   measureMode = on && phase === 'done';
+  if (measureMode && objectsNaming) setObjectsNaming(false);
   if (measureMode && boxMode) setBoxMode(false);
   if (measureMode && sectionPick) setSectionPick(false);
+  if (measureMode && wallEdit) setWallEdit(null);
   if (measureMode && loopPick) {
     loopPick = null;
     $('loop-note').textContent = '';
@@ -2333,9 +2494,10 @@ $('measure-mode').onclick = () => setMeasureMode(!measureMode);
 $('measure-back').onclick = () => { measurePoints.pop(); renderMeasure(); };
 $('measure-clear').onclick = () => { measurePoints.length = 0; renderMeasure(); };
 let measureDown = null;
-renderer.domElement.addEventListener('pointerdown', (e) => { measureDown = measureMode || sectionPick || gcpPick >= 0 ? [e.clientX, e.clientY] : null; });
+renderer.domElement.addEventListener('pointerdown', (e) => { measureDown = measureMode || sectionPick || gcpPick >= 0 || objectsNaming ? [e.clientX, e.clientY] : null; });
 renderer.domElement.addEventListener('pointerup', (e) => {
-  if (!(measureMode || sectionPick || gcpPick >= 0) || !measureDown || Math.hypot(e.clientX - measureDown[0], e.clientY - measureDown[1]) > 5) return;
+  if (!(measureMode || sectionPick || gcpPick >= 0 || objectsNaming) || !measureDown || Math.hypot(e.clientX - measureDown[0], e.clientY - measureDown[1]) > 5) return;
+  if (objectsNaming && !measureMode && !sectionPick && gcpPick < 0) { nameObjectAt(e); return; }
   const p = pickAt(e);
   if (gcpPick >= 0) {
     pickGcp(p);
@@ -2355,6 +2517,11 @@ renderer.domElement.addEventListener('pointerup', (e) => {
 });
 // The map point under a click ([x, y, z], map frame), or null.
 function pickAt(e) {
+  const i = pickIndexAt(e);
+  return i < 0 ? null : [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]];
+}
+// The index of the map point under a click, or -1.
+function pickIndexAt(e) {
   const b = renderer.domElement.getBoundingClientRect();
   camera.updateMatrixWorld();
   world.updateMatrixWorld();
@@ -2364,18 +2531,22 @@ function pickAt(e) {
   const count = pointCount;
   const i = pickPoint(range ? clipToRange(range) : positions, range ? clipped.count : count, m.elements,
     ((e.clientX - b.left) / b.width) * 2 - 1, 1 - ((e.clientY - b.top) / b.height) * 2, 16 / b.width, 16 / b.height);
-  if (i < 0) return null;
-  const src = range ? clipped.positions : positions;
-  return [src[i * 3], src[i * 3 + 1], src[i * 3 + 2]];
+  if (i < 0) return -1;
+  return range ? clipped.index[i] : i;
 }
-// The points within the height range, for picking while the preview hides the rest.
-const clipped = { positions: null, count: 0 };
+// The points within the height range, for picking while the preview hides the rest (and their
+// indices in the map).
+const clipped = { positions: null, index: null, count: 0 };
 function clipToRange([lo, hi]) {
-  if (!clipped.positions || clipped.positions.length < pointCount * 3) clipped.positions = new Float32Array(pointCount * 3);
+  if (!clipped.positions || clipped.positions.length < pointCount * 3) {
+    clipped.positions = new Float32Array(pointCount * 3);
+    clipped.index = new Int32Array(pointCount);
+  }
   let n = 0;
   for (let i = 0; i < pointCount; i++) {
     const z = positions[i * 3 + 2];
     if (z < lo || z > hi) continue;
+    clipped.index[n] = i;
     clipped.positions[n * 3] = positions[i * 3];
     clipped.positions[n * 3 + 1] = positions[i * 3 + 1];
     clipped.positions[n * 3 + 2] = z;
@@ -2562,12 +2733,20 @@ async function openMap(files) {
   closeHero();
   selectTab('bag');
   phase = 'inspecting';
+  restoredWallEdits = null;  // a project's own are set once it is open
   $('start').disabled = true;
   $('start').textContent = t('opening_map');
   $('error').style.display = 'none';
-  let r;
+  let r, project = null;
   try {
-    r = await openMapFiles(files);
+    // A project (project.js): its map and trajectory, then its state once drawn.
+    if (files.length === 1 && /\.zip$/i.test(files[0].name || '') && files[0].arrayBuffer) {
+      project = await readProject(new Uint8Array(await files[0].arrayBuffer()));
+    }
+    r = project ? {
+      points: project.map, sources: [files[0].name], trajectory: project.trajectory, lanelet2: null, skipped: [],
+      origin: project.state.geo && project.state.geo.fromFile ? project.state.geo.origin : null,
+    } : await openMapFiles(files);
   } catch (e) {
     r = { points: new Float32Array(0), skipped: [{ reason: e.message }] };
   }
@@ -2600,7 +2779,8 @@ async function openMap(files) {
     const m = Math.min(r.trajectory.times.length, MAX_POSES);
     for (let i = 0; i < m; i++) {
       const p = r.trajectory.positions.subarray(i * 3, i * 3 + 3);
-      rawTrack.set([p[0], p[1], p[2], 0, 0, 0, 1], i * 7);
+      // Orientations kept by a project's trajectory; a TUM file's are not read.
+      rawTrack.set(r.trajectory.poses ? r.trajectory.poses.subarray(i * 7, i * 7 + 7) : [p[0], p[1], p[2], 0, 0, 0, 1], i * 7);
       trackTimes[i] = r.trajectory.times[i];
       trackSubmap[i] = -1;
       if (i) distance += Math.hypot(p[0] - rawTrack[i * 7 - 7], p[1] - rawTrack[i * 7 - 6], p[2] - rawTrack[i * 7 - 5]);
@@ -2616,17 +2796,20 @@ async function openMap(files) {
   $('map-info').hidden = false;
   renderMapInfo();
   phase = 'done';
+  hideResume();
   updateStart();
   $('export').hidden = false;
   renderGeo();
   updateLanes();
   initHeightRange();
   fitView();
+  if (project && first) await applyProject(project);
 }
 function renderMapInfo() {
   if (!loadedMap) return;
   const locale = language() === 'ja' ? 'ja-JP' : 'en-US';
-  $('map-info').textContent = t('map_opened', { n: loadedMap.total.toLocaleString(locale), files: loadedMap.files }) +
+  $('map-info').textContent = (loadedMap.project ? t('project_opened', { title: loadedMap.project.title || '', date: loadedMap.project.created || '' })
+    : t('map_opened', { n: loadedMap.total.toLocaleString(locale), files: loadedMap.files })) +
     (loadedMap.voxel ? ' ' + t('map_thinned', { cm: (loadedMap.voxel * 100).toFixed(1), n: pointCount.toLocaleString(locale) }) : '') +
     (loadedMap.lanelet2 ? ' ' + t('map_has_lanelet') : '');
 }
@@ -2637,8 +2820,12 @@ function renderMapInfo() {
 const gnssFixes = [];
 let geoCache = null;
 function georef() {
-  const gcp = gcpGeo();
-  if (gcp) return gcp;
+  return gcpGeo() || baseGeoref();
+}
+// Where the map is without control points: a project's placing, an opened map's origin, or the
+// trajectory fitted to the GNSS fixes.
+function baseGeoref() {
+  if (loadedMap && loadedMap.geo) return loadedMap.geo;
   if (loadedMap && loadedMap.origin) {  // an opened map already in its LocalCartesian frame
     return { valid: true, fromFile: true, yaw: 0, tx: 0, ty: 0, origin: loadedMap.origin, rms: 0, pairs: 0 };
   }
@@ -2718,7 +2905,7 @@ function renderGcp() {
     const detail = document.createElement('small');
     const [x, y] = north ? [p.n, p.e] : [p.e, p.n];
     const r = residual.get(p.name);
-    detail.textContent = `X ${f3(x)}  Y ${f3(y)}  Z ${f3(p.z)}` + (r ? ` · ${t('gcp_residual', { h: (100 * r.horizontal).toFixed(1), v: (100 * r.dz).toFixed(1) })}`
+    detail.textContent = `X ${f3(x)}  Y ${f3(y)}  Z ${f3(p.z)}` + (r ? ` · ${t('gcp_residual', { h: (100 * r.horizontal).toFixed(1), v: (100 * r.dz).toFixed(1).replace(/^-(0\.0)$/, '$1') })}`
       : p.map ? '' : ` · ${t('gcp_unpicked')}`);
     if (r && gcpFit.controls >= 3 && !r.check && r.horizontal > Math.max(0.1, 3 * gcpFit.control.horizontal)) detail.className = 'big';
     label.append(document.createElement('br'), detail);
@@ -2889,6 +3076,28 @@ function trackPath(g) {
   for (let i = 0; i < poseCount; i++) out.push([p[i * 3], p[i * 3 + 1], p[i * 3 + 2]]);
   return out;
 }
+// The trajectory as drawn: every odometry pose moved by its submap's correction (7 per pose), in
+// the saved frame when `placed`.
+function trajectoryPoses(placed) {
+  const poses = new Float64Array(poseCount * 7);
+  for (let i = 0; i < poseCount; i++) {
+    poses.set(trackPositions.subarray(i * 3, i * 3 + 3), i * 7);
+    const q = new THREE.Quaternion(rawTrack[i * 7 + 3], rawTrack[i * 7 + 4], rawTrack[i * 7 + 5], rawTrack[i * 7 + 6]);
+    const s = trackSubmap[i];
+    if (s >= 0) {
+      const c = corrections.subarray(s * 12, s * 12 + 12);
+      q.premultiply(new THREE.Quaternion().setFromRotationMatrix(
+        new THREE.Matrix4().set(c[0], c[1], c[2], 0, c[4], c[5], c[6], 0, c[8], c[9], c[10], 0, 0, 0, 0, 1)));
+    }
+    if (placed) q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), placed.yaw));
+    poses.set([q.x, q.y, q.z, q.w], i * 7 + 3);
+  }
+  if (placed) {
+    const moved = transformPoints(trackPositions.subarray(0, poseCount * 3), placed);
+    for (let i = 0; i < poseCount; i++) poses.set(moved.subarray(i * 3, i * 3 + 3), i * 7);
+  }
+  return poses;
+}
 $('export-save').onclick = async () => {
   const key = $('export-format').value;
   const format = FORMATS[key];
@@ -2896,25 +3105,7 @@ $('export-save').onclick = async () => {
   const placed = geo && geo.valid ? geo : null;
   let bytes;
   if (format.trajectory) {
-    // The trajectory as drawn: every odometry pose moved by its submap's correction.
-    const poses = new Float64Array(poseCount * 7);
-    for (let i = 0; i < poseCount; i++) {
-      poses.set(trackPositions.subarray(i * 3, i * 3 + 3), i * 7);
-      const q = new THREE.Quaternion(rawTrack[i * 7 + 3], rawTrack[i * 7 + 4], rawTrack[i * 7 + 5], rawTrack[i * 7 + 6]);
-      const s = trackSubmap[i];
-      if (s >= 0) {
-        const c = corrections.subarray(s * 12, s * 12 + 12);
-        q.premultiply(new THREE.Quaternion().setFromRotationMatrix(
-          new THREE.Matrix4().set(c[0], c[1], c[2], 0, c[4], c[5], c[6], 0, c[8], c[9], c[10], 0, 0, 0, 0, 1)));
-      }
-      if (placed) q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), placed.yaw));
-      poses.set([q.x, q.y, q.z, q.w], i * 7 + 3);
-    }
-    if (placed) {
-      const moved = transformPoints(trackPositions.subarray(0, poseCount * 3), placed);
-      for (let i = 0; i < poseCount; i++) poses.set(moved.subarray(i * 3, i * 3 + 3), i * 7);
-    }
-    bytes = encodeTum(trackTimes.subarray(0, poseCount), poses);
+    bytes = encodeTum(trackTimes.subarray(0, poseCount), trajectoryPoses(placed));
   } else {
     // An opened map that was thinned to fit: every point of the file, with the edits made since.
     const drawn = fullMap ? applyEdits(fullMap.points, fullMap.count, editHistory.map((s) => s.op))
@@ -2944,7 +3135,8 @@ $('export-save').onclick = async () => {
           bytes = r.bytes;
           const f = (v) => formatCount(v);
           $('export-note').textContent = t('points_saved', { n }) + ' ' + t('las_classes_note', {
-            ground: f(r.counts.ground), building: f(r.counts.building), noise: f(r.counts.noise), other: f(r.counts.unclassified) });
+            ground: f(r.counts.ground), building: f(r.counts.building), trees: r.trees, vegetation: f(r.counts.vegetation || 0),
+            noise: f(r.counts.noise), other: f(r.counts.unclassified) });
         } finally {
           $('export-save').disabled = false;
         }
@@ -2978,9 +3170,8 @@ $('speed').onchange = () => worker.postMessage({ type: 'speed', speed: Number($(
 async function savePlan(kind) {
   const geo = georef();
   const placed = geo && geo.valid ? geo : null;
-  const state = JSON.stringify([mapRevision, pointCount, fullMap ? fullMap.count : 0, editHistory.length,
-    placed ? [placed.yaw, placed.tx, placed.ty, placed.tz || 0] : null]);
-  for (const id of ['plan-svg', 'plan-dxf', 'plan-ifc']) $(id).disabled = true;
+  const state = planState(placed);
+  for (const id of ['plan-svg', 'plan-dxf', 'plan-ifc', 'plan-rooms']) $(id).disabled = true;
   $('plan-note').textContent = t('plan_running');
   try {
     if (!planCache || planCache.state !== state) {
@@ -2989,32 +3180,382 @@ async function savePlan(kind) {
       // A copy, handed over to the worker.
       const points = placed ? transformPoints(drawn, placed) : drawn.slice();
       const trajectory = Float64Array.from(trackPath(placed).flatMap((p) => [p[0], p[1]]));
-      planCache = { state, plan: await computePlan(points, trajectory) };
+      const plan = await computePlan(points, trajectory);
+      planCache = { state, plan, base: plan, edits: [] };
+      setWallEdit(null);
+      // The edits of an opened project, made again in this plan.
+      if (restoredWallEdits) {
+        planCache.edits = restoredWallEdits.map((e) => editFrom(e, placed));
+        restoredWallEdits = null;
+        await replanWalls();
+      }
     }
-    const plan = planCache.plan;
-    drawPlan(plan.segments, placed);
-    const total = plan.segments.reduce((sum, w) => sum + w.length, 0);
-    $('plan-note').textContent = t('plan_note', {
-      walls: plan.segments.length, length: Math.round(total).toLocaleString(language() === 'ja' ? 'ja-JP' : 'en-US'),
-    });
-    if (kind === 'ifc') {
+    const { plan, segments, floor, floors } = showPlan(placed);
+    if (!kind) return;
+    // A storey's files say which (…_storey2.svg).
+    const suffix = floor ? `_storey${floors.indexOf(floor) + 1}` : '';
+    if (kind === 'rooms') {
+      downloadBlob(new Blob([roomsCsv(chosenRooms(plan, floor, floors))], { type: 'text/csv' }), `lidarslam_rooms${suffix}.csv`);
+    } else if (kind === 'ifc') {
       // Scan to BIM: the walls as IfcWall solids, in the saved frame; the GNSS origin on the site.
+      // A building of several storeys: one IfcBuildingStorey each.
       const thickness = Math.min(1, Math.max(0.05, Number($('plan-thickness').value) || 0.2));
-      const ifc = wallsIfc(plan.segments, { thickness, origin: placed ? placed.origin : null, timestamp: new Date().toISOString().slice(0, 19) });
-      downloadBlob(new Blob([ifc], { type: 'application/x-step' }), 'lidarslam_walls.ifc');
+      const ifc = wallsIfc(segments, { thickness, origin: placed ? placed.origin : null, timestamp: new Date().toISOString().slice(0, 19),
+        storeys: floors && !floor ? floors.map((f) => f.z) : null, rooms: chosenRooms(plan, floor, floors),
+        openings: chosenRooms(plan, floor, floors, 'openings') });
+      downloadBlob(new Blob([ifc], { type: 'application/x-step' }), `lidarslam_walls${suffix}.ifc`);
     } else {
       downloadBlob(new Blob([kind === 'svg' ? plan.svg : plan.dxf], { type: kind === 'svg' ? 'image/svg+xml' : 'application/dxf' }),
-        `lidarslam_wall_plan.${kind}`);
+        `lidarslam_wall_plan${suffix}.${kind}`);
     }
   } catch (e) {
     $('plan-note').textContent = e.message;
   } finally {
-    for (const id of ['plan-svg', 'plan-dxf', 'plan-ifc']) $(id).disabled = false;
+    for (const id of ['plan-svg', 'plan-dxf', 'plan-ifc', 'plan-rooms']) $(id).disabled = false;
   }
 }
+// What the wall plan depends on: the map as edited, and where it is placed.
+function planState(placed) {
+  return JSON.stringify([mapRevision, pointCount, fullMap ? fullMap.count : 0, editHistory.length,
+    placed ? [placed.yaw, placed.tx, placed.ty, placed.tz || 0] : null]);
+}
+// The report's rooms, doors and windows: those of the plan chosen, when one was made of the map as
+// it is (saving a plan makes it; the report does not wait for one).
+function reportPlan() {
+  const geo = georef();
+  if (!planCache || planCache.state !== planState(geo && geo.valid ? geo : null)) return null;
+  const chosen = chosenPlan(planCache.plan);
+  const rooms = chosenRooms(chosen.plan, chosen.floor, chosen.floors);
+  const openings = chosenRooms(chosen.plan, chosen.floor, chosen.floors, 'openings');
+  if (!rooms.length && !openings.length) return null;
+  const doors = openings.filter((op) => op.kind === 'door').length;
+  const storeys = chosen.floor ? 1 : chosen.floors ? chosen.floors.length : 1;
+  return { storeys, doors, windows: openings.length - doors, svg: chosen.plan.svg || null,
+    rooms: rooms.map((r) => ({ storey: chosen.floor ? 0 : r.storey | 0, name: r.name, area: r.area })) };
+}
+// The report's picture of the plan: its SVG drawn on white, as a JPEG at most `width` px wide.
+async function planPicture(svg, width = 1600) {
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const scale = Math.min(1, width / image.naturalWidth);
+    const canvas = Object.assign(document.createElement('canvas'),
+      { width: Math.round(image.naturalWidth * scale), height: Math.round(image.naturalHeight * scale) });
+    const g = canvas.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.9);
+  } catch (e) {
+    return null;  // the report goes without it
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+// The report's data with the plan's picture in place of its SVG.
+async function reportDataWithPlan() {
+  const data = reportData();
+  if (data.plan) {
+    const { svg, ...plan } = data.plan;
+    data.plan = { ...plan, image: svg ? await planPicture(svg) : null };
+  }
+  return data;
+}
+// The rooms (or the doors and windows: what = 'openings') of the plan chosen: a storey's, all the
+// storeys', or the building's.
+function chosenRooms(plan, floor, floors, what = 'rooms') {
+  if (floor) return floor[what] || [];
+  if (floors) return floors.flatMap((f) => f[what] || []);
+  return plan[what] || [];
+}
+// The chosen plan's walls on the map, and the note.
+function showPlan(placed) {
+  const chosen = chosenPlan(planCache.plan);
+  const rooms = chosenRooms(chosen.plan, chosen.floor, chosen.floors);
+  const openings = chosenRooms(chosen.plan, chosen.floor, chosen.floors, 'openings');
+  const doors = openings.filter((op) => op.kind === 'door').length;
+  $('plan-rooms').hidden = !rooms.length;
+  $('plan-edit-row').hidden = !editable(planCache.base);
+  $('plan-undo').disabled = !planCache.edits.length;
+  drawPlan(chosen.segments, placed);
+  drawOpenings(openings, placed);
+  const total = chosen.segments.reduce((sum, w) => sum + w.length, 0);
+  const number = (v) => v.toLocaleString(language() === 'ja' ? 'ja-JP' : 'en-US');
+  const building = planCache.plan.indoor || (planCache.plan.floors || []).length >= 2;
+  $('plan-note').textContent = t('plan_note', { walls: chosen.segments.length, length: number(Math.round(total)) }) + ' ' +
+    t(building ? 'plan_indoor_note' : 'plan_street_note') +
+    (rooms.length ? ' ' + t('plan_rooms_note', { n: rooms.length, area: number(Math.round(rooms.reduce((sum, r) => sum + r.area, 0))) }) : '') +
+    (openings.length ? ' ' + t('plan_openings_note', { doors, windows: openings.length - doors }) : '') +
+    (chosen.floors ? ' ' + t('plan_floors_note', { n: chosen.floors.length, z: chosen.floors.map((f) => f.z.toFixed(2)).join(' / ') }) : '') +
+    (planCache.edits.length ? ' ' + t('plan_edited', { n: planCache.edits.length }) : '');
+  return chosen;
+}
+// ------------------------------------------------------------------ the plan edited by hand ---
+// Inside a building, walls can be added (a click at each end on the map) and removed (a click on one)
+// in the storey chosen; its rooms, doors and windows are then found again in the walls as edited
+// (the worker's 'replan'). The edits hold until the map changes (a new plan is made then).
+let wallEdit = null;  // 'add' | 'remove' | 'name' | 'door' | 'window' | 'unopen' | null
+let wallStart = null;  // the first end of a wall being added (export frame)
+const editable = (plan) => !!plan && (plan.indoor || (plan.floors || []).length >= 2);
+function setWallEdit(mode) {
+  wallEdit = mode && phase === 'done' && planCache && editable(planCache.base) ? mode : null;
+  wallStart = null;
+  wallDraft.visible = wallDraftEnds.visible = false;
+  if (wallEdit) {
+    if (measureMode) setMeasureMode(false);
+    if (boxMode) setBoxMode(false);
+    if (sectionPick) setSectionPick(false);
+    if (loopPick) { loopPick = null; $('loop-note').textContent = ''; renderLoops(); }
+  }
+  for (const [id, key] of [['plan-add', 'plan_add'], ['plan-remove', 'plan_remove'], ['plan-name', 'plan_name'],
+    ['plan-door', 'plan_door'], ['plan-window', 'plan_window'], ['plan-unopen', 'plan_unopen']]) {
+    const on = wallEdit === key.slice(5);
+    $(id).classList.toggle('on', on);
+    $(id).textContent = t(on ? `${key}_on` : key);
+    $(id).dataset.i18n = on ? `${key}_on` : key;
+  }
+  renderer.domElement.style.cursor = wallEdit || measureMode || boxMode || sectionPick ? 'crosshair' : '';
+}
+$('plan-add').onclick = () => setWallEdit(wallEdit === 'add' ? null : 'add');
+$('plan-remove').onclick = () => setWallEdit(wallEdit === 'remove' ? null : 'remove');
+for (const mode of ['name', 'door', 'window', 'unopen']) $(`plan-${mode}`).onclick = () => setWallEdit(wallEdit === mode ? null : mode);
+$('plan-undo').onclick = () => { if (planCache && planCache.edits.length) { planCache.edits.pop(); replanWalls(); } };
+// Each storey's walls: those found, with the edits made; those removed; the rooms' names given; and
+// the doors and windows put in or taken away.
+function editedWalls() {
+  const base = planCache.base;
+  const walls = base.floors.length ? base.floors.map((f) => f.segments.slice()) : [base.segments.slice()];
+  const removed = walls.map(() => []), names = walls.map(() => []), openings = walls.map(() => []);
+  const same = (w, e) => Math.hypot(w.x0 - e.x0, w.y0 - e.y0) + Math.hypot(w.x1 - e.x1, w.y1 - e.y1) < 0.02;
+  for (const e of planCache.edits) {
+    const list = walls[e.storey];
+    if (!list) continue;
+    if (e.op === 'add') list.push({ x0: e.x0, y0: e.y0, x1: e.x1, y1: e.y1, z: e.z, height: e.height, storey: e.storey });
+    else if (e.op === 'name') names[e.storey].push({ x: e.x, y: e.y, name: e.name });
+    else if (POINT_EDITS.has(e.op)) openings[e.storey].push({ op: e.op, x: e.x, y: e.y });
+    else {
+      const k = list.findIndex((w) => same(w, e));
+      if (k >= 0) removed[e.storey].push(...list.splice(k, 1));
+    }
+  }
+  return { walls, removed, names, openings };
+}
+// While the plan is redrawn after an edit, a click on the map is not taken: it would be judged on the
+// plan before the edit (the same door removed twice, the second time taking the next one along).
+let replanGeneration = 0, replanBusy = false;
+async function replanWalls() {
+  const generation = ++replanGeneration, cache = planCache;
+  const geo = georef();
+  const placed = geo && geo.valid ? geo : null;
+  $('plan-note').textContent = t('plan_running');
+  replanBusy = true;
+  try {
+    const plan = cache.edits.length ? await runTool({ tool: 'replan', ...editedWalls() }) : cache.base;
+    if (generation !== replanGeneration || cache !== planCache) return;
+    cache.plan = plan;
+    showPlan(placed);
+  } catch (e) {
+    if (generation === replanGeneration) $('plan-note').textContent = e.message;
+  } finally {
+    if (generation === replanGeneration) replanBusy = false;
+  }
+}
+// The doors' and windows' edits: a point each (near a wall, or an opening).
+const POINT_EDITS = new Set(['door', 'window', 'unopen']);
+// The edits as a project keeps them: in the map's frame (they are made in the saved one), and back.
+let restoredWallEdits = null;  // an opened project's, until the plan is made
+function editTo(e, placed) {
+  if (!placed) return { ...e };
+  if (e.op === 'name' || POINT_EDITS.has(e.op)) { const [x, y] = unplacePoint(placed, e.x, e.y); return { ...e, x, y }; }
+  const [x0, y0, z] = unplacePoint(placed, e.x0, e.y0, e.z || 0), [x1, y1] = unplacePoint(placed, e.x1, e.y1);
+  return { ...e, x0, y0, x1, y1, ...(e.op === 'add' ? { z } : {}) };
+}
+function editFrom(e, placed) {
+  if (!placed) return { ...e };
+  if (e.op === 'name' || POINT_EDITS.has(e.op)) { const [x, y] = placePoint(placed, e.x, e.y); return { ...e, x, y }; }
+  const [x0, y0, z] = placePoint(placed, e.x0, e.y0, e.z || 0), [x1, y1] = placePoint(placed, e.x1, e.y1);
+  return { ...e, x0, y0, x1, y1, ...(e.op === 'add' ? { z } : {}) };
+}
+// The wall edits for the project: of the plan made of the map as it is, else those opened and not yet made again.
+function projectWallEdits() {
+  const geo = georef();
+  const placed = geo && geo.valid ? geo : null;
+  if (planCache && planCache.edits.length && planCache.state === planState(placed)) return planCache.edits.map((e) => editTo(e, placed));
+  return restoredWallEdits;
+}
+// Where a click or the pointer is on the storey's floor (the plane the walls stand on; a wall's foot
+// is on it), in the saved frame, with the storey: {x, y, storey, floor, chosen} or null.
+function onFloorAt(e) {
+  const geo = georef();
+  const placed = geo && geo.valid ? geo : null;
+  const chosen = chosenPlan(planCache.plan);
+  const storey = chosen.floor ? chosen.floors.indexOf(chosen.floor) : chosen.floors ? -1 : 0;
+  const floor = chosen.floor || planCache.plan;
+  const z = Number.isFinite(floor.z) ? floor.z : (chosen.segments[0] || { z: 0 }).z;
+  const b = renderer.domElement.getBoundingClientRect();
+  camera.updateMatrixWorld();
+  world.updateMatrixWorld();
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2(((e.clientX - b.left) / b.width) * 2 - 1, 1 - ((e.clientY - b.top) / b.height) * 2), camera);
+  // In the map's frame (the world group's), the plane at the floor's height there.
+  const inverse = new THREE.Matrix4().copy(world.matrixWorld).invert();
+  const o = ray.ray.origin.clone().applyMatrix4(inverse), d = ray.ray.direction.clone().transformDirection(inverse);
+  const zMap = z - ((placed && placed.tz) || 0);
+  if (Math.abs(d.z) < 1e-6) return null;
+  const u = (zMap - o.z) / d.z;
+  if (!(u > 0)) return null;
+  const [x, y] = placed ? placePoint(placed, o.x + u * d.x, o.y + u * d.y, zMap) : [o.x + u * d.x, o.y + u * d.y];
+  return { x, y, z, storey, floor, chosen, placed };
+}
+// A new wall's end, snapped: to a wall's end within WALL_SNAP m, else (its second end) square to the
+// plan (the longest wall's direction, every 90°) within WALL_SQUARE_DEG. {x, y, snapped: 'end' | 'square' | null}
+const WALL_SNAP = 0.4, WALL_SQUARE_DEG = 7;
+function snapWallEnd(x, y, segments, start) {
+  let best = null, bestD = WALL_SNAP;
+  for (const w of segments) {
+    for (const [ex, ey] of [[w.x0, w.y0], [w.x1, w.y1]]) {
+      const dd = Math.hypot(x - ex, y - ey);
+      if (dd < bestD) { bestD = dd; best = [ex, ey]; }
+    }
+  }
+  if (best) return { x: best[0], y: best[1], snapped: 'end' };
+  if (start && segments.length) {
+    const longest = segments.reduce((a, w) => (Math.hypot(w.x1 - w.x0, w.y1 - w.y0) > Math.hypot(a.x1 - a.x0, a.y1 - a.y0) ? w : a));
+    const main = Math.atan2(longest.y1 - longest.y0, longest.x1 - longest.x0);
+    const dx = x - start[0], dy = y - start[1], L = Math.hypot(dx, dy);
+    if (L > 0.1) {
+      const a = Math.atan2(dy, dx), q = Math.PI / 2;
+      const k = Math.round((a - main) / q), target = main + k * q;
+      if (Math.abs(a - target) <= WALL_SQUARE_DEG * Math.PI / 180) {
+        return { x: start[0] + L * Math.cos(target), y: start[1] + L * Math.sin(target), snapped: 'square' };
+      }
+    }
+  }
+  return { x, y, snapped: null };
+}
+// The wall being drawn: its first end and a line to the pointer (map frame, over everything).
+const wallDraft = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xfbbf24, depthTest: false }));
+const wallDraftEnds = new THREE.Points(wallDraft.geometry, new THREE.PointsMaterial({ color: 0xfbbf24, size: 10, sizeAttenuation: false, depthTest: false }));
+wallDraft.renderOrder = wallDraftEnds.renderOrder = 5;
+world.add(wallDraft, wallDraftEnds);
+function drawWallDraft(ends, placed, z) {
+  const zMap = z - ((placed && placed.tz) || 0) + 0.02;
+  const xyz = ends.flatMap(([x, y]) => {
+    const [mx, my] = placed ? unplacePoint(placed, x, y, z) : [x, y];
+    return [mx, my, zMap];
+  });
+  wallDraft.geometry.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(xyz), 3));
+  wallDraft.geometry.computeBoundingSphere();
+  wallDraft.visible = wallDraftEnds.visible = ends.length > 0;
+}
+// The segment ({x0, y0, x1, y1}: a wall, or an opening across one) nearest (x, y) within `reach` m, or null.
+function nearestWall(list, x, y, reach = 0.7) {
+  let best = null, bestD = reach;
+  for (const w of list) {
+    const dx = w.x1 - w.x0, dy = w.y1 - w.y0, len2 = dx * dx + dy * dy;
+    const u = len2 > 0 ? Math.max(0, Math.min(1, ((x - w.x0) * dx + (y - w.y0) * dy) / len2)) : 0;
+    const d = Math.hypot(x - w.x0 - u * dx, y - w.y0 - u * dy);
+    if (d < bestD) { bestD = d; best = w; }
+  }
+  return best;
+}
+// A click on the map while editing the plan.
+function editWallAt(e) {
+  const at = onFloorAt(e);
+  if (!at) {
+    $('plan-note').textContent = t('measure_miss');
+    return;
+  }
+  const { storey, floor, chosen, placed } = at;
+  if (storey < 0) {
+    $('plan-note').textContent = t('plan_edit_storey');
+    return;
+  }
+  if (wallEdit === 'name') {
+    // The room clicked in (on its outline), and the name asked for.
+    const rooms = chosen.floor ? chosen.floor.rooms || [] : planCache.plan.rooms || [];
+    const room = rooms.find((r) => r.outline && insideRing(at.x, at.y, r.outline));
+    if (!room) {
+      $('plan-note').textContent = t('plan_name_miss');
+      return;
+    }
+    const given = window.prompt(t('plan_name_ask', { name: room.name }), room.name);
+    if (given === null) return;
+    const name = roomName(given);
+    planCache.edits.push({ op: 'name', storey, x: at.x, y: at.y, name });
+  } else if (wallEdit === 'door' || wallEdit === 'window') {
+    // In the wall nearest the click (the worker puts it there, centred on the click).
+    if (!nearestWall(chosen.segments, at.x, at.y)) {
+      $('plan-note').textContent = t('plan_edit_miss');
+      return;
+    }
+    planCache.edits.push({ op: wallEdit, storey, x: at.x, y: at.y });
+  } else if (wallEdit === 'unopen') {
+    // The door or window nearest the click, within 0.7 m.
+    const openings = chosen.floor ? chosen.floor.openings || [] : planCache.plan.openings || [];
+    const best = nearestWall(openings, at.x, at.y);
+    if (!best) {
+      $('plan-note').textContent = t('plan_open_miss');
+      return;
+    }
+    planCache.edits.push({ op: 'unopen', storey, x: (best.x0 + best.x1) / 2, y: (best.y0 + best.y1) / 2 });
+  } else if (wallEdit === 'add') {
+    const end = snapWallEnd(at.x, at.y, chosen.segments, wallStart);
+    if (!wallStart) {
+      wallStart = [end.x, end.y];
+      drawWallDraft([wallStart], placed, at.z);
+      $('plan-note').textContent = t('plan_add_next');
+      return;
+    }
+    const [x0, y0] = wallStart;
+    wallStart = null;
+    drawWallDraft([], placed, at.z);
+    if (Math.hypot(end.x - x0, end.y - y0) < 0.3) return;
+    planCache.edits.push({ op: 'add', storey, x0, y0, x1: end.x, y1: end.y, z: at.z, height: floor.height || 2.5 });
+  } else {
+    // The wall nearest the click, within 0.7 m.
+    const best = nearestWall(chosen.segments, at.x, at.y);
+    if (!best) {
+      $('plan-note').textContent = t('plan_edit_miss');
+      return;
+    }
+    planCache.edits.push({ op: 'remove', storey, x0: best.x0, y0: best.y0, x1: best.x1, y1: best.y1 });
+  }
+  replanWalls();
+}
+let wallDown = null, draftFrame = 0;
+renderer.domElement.addEventListener('pointerdown', (e) => { wallDown = wallEdit ? [e.clientX, e.clientY] : null; });
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!wallEdit || !wallDown || Math.hypot(e.clientX - wallDown[0], e.clientY - wallDown[1]) > 5) return;
+  if (replanBusy) return;
+  editWallAt(e);
+});
+// The line follows the pointer (once a frame), snapped as the click would be; its length on the note.
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (wallEdit !== 'add' || !wallStart || draftFrame) return;
+  draftFrame = requestAnimationFrame(() => {
+    draftFrame = 0;
+    if (wallEdit !== 'add' || !wallStart) return;
+    const at = onFloorAt(e);
+    if (!at || at.storey < 0) return;
+    const end = snapWallEnd(at.x, at.y, at.chosen.segments, wallStart);
+    drawWallDraft([wallStart, [end.x, end.y]], at.placed, at.z);
+    $('plan-note').textContent = t('plan_add_length', { m: Math.hypot(end.x - wallStart[0], end.y - wallStart[1]).toFixed(2) }) +
+      (end.snapped ? ' ' + t(end.snapped === 'end' ? 'plan_snap_end' : 'plan_snap_square') : '');
+  });
+});
+$('plan-floor').onchange = () => {
+  applyHeightPreview();
+  if (!planCache || !drawnSegments) return;
+  const geo = georef();
+  showPlan(geo && geo.valid ? geo : null);
+};
 $('plan-svg').onclick = () => savePlan('svg');
 $('plan-dxf').onclick = () => savePlan('dxf');
 $('plan-ifc').onclick = () => savePlan('ifc');
+$('plan-rooms').onclick = () => savePlan('rooms');
 $('plan-show').onchange = () => { planWalls.visible = $('plan-show').checked; };
 
 // ---------------------------------------------------------------------------------- sections ---
@@ -3039,6 +3580,7 @@ function setSectionPick(on) {
   sectionPick = on && phase === 'done';
   if (sectionPick) {
     if (measureMode) setMeasureMode(false);
+    if (wallEdit) setWallEdit(null);
     if (boxMode) setBoxMode(false);
     if (loopPick) { loopPick = null; $('loop-note').textContent = ''; renderLoops(); }
     sectionPath.length = 0;
@@ -3240,6 +3782,204 @@ $('ter-dxf').onclick = () => saveTerrain('dxf');
 $('ter-asc').onclick = () => saveTerrain('asc');
 $('ter-interval').onchange = () => { if (terrain) runTerrain(); };
 
+// --------------------------------------------------------------------------------- project ---
+// The work saved in one zip (project.js) and opened again: the map as edited (all the points of an
+// opened map thinned to fit), the trajectory, the other map opened to compare (from the studio
+// worker, which keeps it), and the state: where the map is (GNSS or a project's placing; an opened
+// map's origin), the control points with their picks, the measured points, the section line, the
+// wall plan's edits by hand and the tools' settings. Edits are saved done: their undo is not kept.
+const PROJECT_INPUTS = ['export-format', 'export-voxel', 'las-classes', 'lane-width', 'lane-speed', 'lane-segment', 'lane-from',
+  'lane-to', 'lane-show', 'lane-replace', 'plan-thickness', 'plan-show', 'sec-height', 'sec-thickness', 'sec-width', 'ter-interval',
+  'vol-base', 'vol-height', 'diff-threshold', 'diff-same'];
+function projectTitle() {
+  if (loadedMap) return loadedMap.project ? loadedMap.project.title : t('rep_opened_map', { n: loadedMap.files });
+  if (source === 'demo') return t(DATASETS.find((d) => d.id === $('dataset').value).label);
+  return lastDoctor ? lastDoctor.name : '';
+}
+// The project: its state (what the page shows besides the points) and its zip.
+function projectState() {
+  const base = baseGeoref();
+  const inputs = {};
+  for (const id of PROJECT_INPUTS) {
+    const el = $(id);
+    if (el) inputs[id] = el.type === 'checkbox' ? el.checked : el.value;
+  }
+  return {
+    title: projectTitle(),
+    created: new Date().toISOString(),
+    stats: { scans: stats.scans ?? null, seconds: stats.time ?? null, distance },
+    geo: base && base.valid ? { yaw: base.yaw, tx: base.tx, ty: base.ty, tz: base.tz || 0, origin: base.origin || null,
+      rms: base.rms ?? null, pairs: base.pairs ?? null, fromFile: !!base.fromFile } : null,
+    gcp: gcpText ? { name: gcpName, text: gcpText, north: $('gcp-north').checked, apply: $('gcp-apply').checked,
+      pairs: gcpPairs.map((g) => ({ name: g.name, map: g.map, check: g.check })) } : null,
+    measure: measurePoints.map((m) => [...m]),
+    section: { path: sectionPath.map((m) => [...m]) },
+    compare: diffSecond ? { name: diffName } : null,
+    walls: projectWallEdits(),
+    objects: projectObjects(),
+    inputs,
+  };
+}
+async function buildProject(state = projectState()) {
+  const map = fullMap ? applyEdits(fullMap.points, fullMap.count, editHistory.map((step) => step.op))
+    : positions.slice(0, pointCount * 3);
+  const compare = diffSecond ? (await runTool({ tool: 'getSecond' })).points : null;
+  const trajectory = poseCount ? { times: trackTimes.slice(0, poseCount), poses: trajectoryPoses(null) } : null;
+  return { zip: projectZip({ map, trajectory, compare, state }), points: map.length / 3, state };
+}
+async function saveProject() {
+  if (phase !== 'done') return;
+  $('project-save').disabled = true;
+  $('project-note').textContent = t('project_saving');
+  try {
+    const { zip, points } = await buildProject();
+    downloadBlob(new Blob([zip], { type: 'application/zip' }), 'lidarslam_project.zip');
+    $('project-note').textContent = t('project_saved', { n: formatCount(points), mb: (zip.length / 1e6).toFixed(1),
+      undo: editHistory.length ? ' ' + t('project_saved_edits') : '' });
+  } catch (e) {
+    $('project-note').textContent = e.message;
+  } finally {
+    $('project-save').disabled = false;
+  }
+}
+$('project-save').onclick = saveProject;
+
+// The work kept in this browser too (autosave.js): the project, once the map is done and again a
+// few seconds after it changed (an edit, a measured point, a control point, a setting), and offered
+// back on the next visit. Each map state is kept once (its signature: the points, sampled, and the
+// state).
+const AUTOSAVE_MS = 4000;
+let autosaved = null, autosaving = false, pending = null, pendingSince = 0;
+function workSignature() {
+  if (phase !== 'done') return null;
+  const { created, ...state } = projectState();
+  void created;
+  let sample = 0;
+  const n = fullMap ? fullMap.count : pointCount, points = fullMap ? fullMap.points : positions;
+  for (let k = 0; k < n; k += Math.max(1, Math.floor(n / 997))) sample += points[3 * k] + 2 * points[3 * k + 1] + 3 * points[3 * k + 2];
+  return JSON.stringify([n, editHistory.length, sample, poseCount, diffName || '', state]);
+}
+async function autosave() {
+  if (autosaving || !$('autosave').checked) return;
+  const signature = workSignature();
+  if (!signature || signature === autosaved) return;
+  // Kept once the work has stood still a while (not at each of a row of clicks).
+  if (signature !== pending) { pending = signature; pendingSince = performance.now(); return; }
+  if (performance.now() - pendingSince < AUTOSAVE_MS) return;
+  autosaving = true;
+  try {
+    const { zip, points, state } = await buildProject();
+    if (await keepWork({ bytes: zip, title: state.title, saved: state.created, points })) {
+      autosaved = signature;
+      $('autosave-note').textContent = t('autosave_kept', { time: new Date(state.created).toLocaleTimeString(language() === 'ja' ? 'ja-JP' : 'en-US'),
+        mb: (zip.length / 1e6).toFixed(1) });
+    } else {
+      $('autosave-note').textContent = t('autosave_unavailable');
+    }
+  } catch (e) {
+    $('autosave-note').textContent = e.message;
+  } finally {
+    autosaving = false;
+  }
+}
+setInterval(autosave, 1000);
+$('autosave').onchange = () => {
+  try { localStorage.setItem('lidarslam-demo-autosave', $('autosave').checked ? '1' : '0'); } catch (e) { /* private mode */ }
+  autosaved = null;
+  if (!$('autosave').checked) {
+    forgetWork();
+    $('autosave-note').textContent = '';
+  }
+};
+try { if (localStorage.getItem('lidarslam-demo-autosave') === '0') $('autosave').checked = false; } catch (e) { /* private mode */ }
+// The work kept on the last visit, offered until a map is made or opened.
+let keptEntry = null;
+function hideResume() {
+  $('resume').hidden = true;
+  $('hero-resume').hidden = true;
+}
+async function offerResume() {
+  keptEntry = $('autosave').checked ? await keptWork() : null;
+  if (!keptEntry || phase !== 'idle') return;
+  const when = new Date(keptEntry.saved).toLocaleString(language() === 'ja' ? 'ja-JP' : 'en-US');
+  $('resume-text').textContent = t('resume_text', { title: keptEntry.title || '', when, n: formatCount(keptEntry.points || 0) });
+  $('resume').hidden = false;
+  $('hero-resume').hidden = false;
+}
+function openKept() {
+  if (!keptEntry) return;
+  hideResume();
+  selectTab('bag');
+  closeHero();
+  inspectFiles([new File([keptEntry.bytes], 'lidarslam_project.zip', { type: 'application/zip' })]);
+}
+$('resume-open').onclick = openKept;
+$('hero-resume').onclick = openKept;
+$('resume-forget').onclick = () => { forgetWork(); keptEntry = null; hideResume(); };
+offerResume();
+// The state of an opened project, once its map and trajectory are drawn.
+async function applyProject(project) {
+  const st = project.state;
+  loadedMap.project = { title: st.title || '', created: st.created ? new Date(st.created).toLocaleString(language() === 'ja' ? 'ja-JP' : 'en-US') : '' };
+  if (st.geo && !st.geo.fromFile) loadedMap.geo = { ...st.geo, valid: true };
+  if (st.stats) {
+    if (st.stats.scans != null) stats.scans = st.stats.scans;
+    if (st.stats.seconds != null) stats.time = st.stats.seconds;
+    renderStats();
+  }
+  for (const [id, v] of Object.entries(st.inputs || {})) {
+    const el = $(id);
+    if (!el || !PROJECT_INPUTS.includes(id)) continue;
+    if (el.type === 'checkbox') el.checked = !!v;
+    else if (el.tagName !== 'SELECT' || [...el.options].some((o) => o.value === String(v))) el.value = String(v);
+  }
+  $('export-format').onchange();
+  $('vol-base').onchange();
+  if (st.gcp && st.gcp.text) {
+    gcpText = st.gcp.text;
+    gcpName = st.gcp.name || '';
+    $('gcp-north').checked = !!st.gcp.north;
+    gcpNorthSet = true;
+    try {
+      readGcp();
+      const saved = new Map((st.gcp.pairs || []).map((g) => [g.name, g]));
+      for (const g of gcpPairs) {
+        const q = saved.get(g.name);
+        if (q) { g.map = q.map; g.check = !!q.check; }
+      }
+    } catch (e) { /* the note says what could not be read */ }
+    $('gcp-apply').checked = st.gcp.apply !== false;
+    gcpPick = -1;
+    refitGcp();
+  }
+  if (Array.isArray(st.measure) && st.measure.length) {
+    measurePoints.push(...st.measure);
+    renderMeasure();
+  }
+  // The wall plan's edits: made again when the plan is next made.
+  restoredWallEdits = Array.isArray(st.walls) && st.walls.length ? st.walls.filter((e) => e && Number.isInteger(e.storey) &&
+    ((e.op === 'add' || e.op === 'remove') ? [e.x0, e.y0, e.x1, e.y1].every(Number.isFinite)
+      : [e.x, e.y].every(Number.isFinite) && (POINT_EDITS.has(e.op) || (e.op === 'name' && typeof e.name === 'string')))) : null;
+  if (restoredWallEdits && !restoredWallEdits.length) restoredWallEdits = null;
+  // The objects' names (and a model opened): the objects are found again and named as saved.
+  restoredObjects = restoreObjects(st.objects);
+  if (st.section && Array.isArray(st.section.path) && st.section.path.length) {
+    sectionPath.push(...st.section.path);
+    drawSectionPath();
+  }
+  updateLanes();
+  renderGeo();
+  renderMapInfo();
+  if (restoredObjects) runObjects();
+  if (project.compare && project.compare.length) {
+    diffName = (st.compare && st.compare.name) || 'compare.pcd';
+    diffSecond = project.compare.length / 3;
+    clearDiff();
+    await runTool({ tool: 'second', points: project.compare }, [project.compare.buffer]);
+    await runDiff();
+  }
+}
+
 // -------------------------------------------------------------------------- poles and trees ---
 // Poles and trees standing in the map (poles.js, in the studio worker): each a line from the ground
 // to its top (blue poles, green trees, the one looked at white), listed tallest first; the CSV in
@@ -3275,8 +4015,12 @@ function renderPoles() {
     const li = document.createElement('li');
     li.className = k === polesPicked ? 'selected' : '';
     const label = document.createElement('span');
-    label.textContent = t('poles_item', { kind: t(it.kind === 'tree' ? 'poles_tree' : 'poles_pole'), k: ++counts[it.kind],
-      h: it.height.toFixed(1), w: it.width.toFixed(1) });
+    const kind = t(it.kind === 'tree' ? 'poles_tree' : 'poles_pole'), k1 = ++counts[it.kind];
+    label.textContent = (typeof it.dbh === 'number'
+      ? t('poles_item_dbh', { kind, k: k1, h: it.height.toFixed(1), d: (100 * it.dbh).toFixed(0) })
+      : t('poles_item', { kind, k: k1, h: it.height.toFixed(1), w: it.width.toFixed(1) }))
+      + (typeof it.lean === 'number' && it.lean >= 2 ? t('poles_item_lean', { l: it.lean.toFixed(0) }) : '')
+      + (typeof it.crownDiameter === 'number' ? t('poles_item_crown', { c: it.crownDiameter.toFixed(1) }) : '');
     label.style.color = k === polesPicked ? '' : it.kind === 'tree' ? '#4ade80' : '#38bdf8';
     label.onclick = () => focusPole(k);
     li.append(label);
@@ -3321,7 +4065,7 @@ async function runPoles() {
     renderPoles();
     $('poles-csv').disabled = false;
     const n = (kind) => result.items.filter((it) => it.kind === kind).length;
-    $('poles-note').textContent = t('poles_note', { poles: n('pole'), trees: n('tree') });
+    $('poles-note').textContent = `${t('poles_note', { poles: n('pole'), trees: n('tree') })} ${t('poles_sizes')}`;
     return polesResult;
   } catch (e) {
     if (generation === polesGeneration) $('poles-note').textContent = e.message;
@@ -3340,6 +4084,263 @@ async function savePoles() {
 }
 $('poles-run').onclick = () => runPoles();
 $('poles-csv').onclick = () => savePoles();
+
+// ------------------------------------------------------------------------- objects by kind ---
+// The map's pieces (segments.js, in the studio worker): named by clicking them with a kind picked,
+// and the rest named by a model learnt from those names (boosting.js), or by a model opened. The
+// map is coloured by kind: bright where named, fainter where guessed, grey where neither.
+const OBJECT_KINDS = ['car', 'tree', 'pole', 'person', 'vegetation', 'sign', 'fence', 'building', 'other'];
+const OBJECT_COLORS = { car: '#f97316', tree: '#22c55e', pole: '#38bdf8', person: '#f472b6', vegetation: '#a3e635',
+  sign: '#facc15', fence: '#a78bfa', building: '#94a3b8', other: '#e2e8f0' };
+let objectsKinds = null;    // the last learning's [{kind, chance, named}], or null
+let objectsCsv = '', objectsModel = null, objectsOpened = null, objectsGeneration = 0;
+const objectsNames = new Map();  // piece -> kind, named by hand
+const objectsFocus = {};
+// For a project: each name by where its object stands (the middle of its points and the ground there,
+// map frame; found again by that after the map is cut into pieces again), and the model opened.
+function projectObjects() {
+  const r = objectsResult;
+  const names = r ? [...objectsNames].map(([k, kind]) => {
+    const p = r.pieces[k];
+    return { x: p.x, y: p.y, z: p.ground, points: p.points, kind };
+  }) : (restoredObjects ? restoredObjects.names : []);
+  const opened = objectsOpened || (restoredObjects && restoredObjects.opened) || null;
+  return names.length || opened ? { names, opened } : null;
+}
+let restoredObjects = null;
+function restoreObjects(saved) {
+  if (!saved || typeof saved !== 'object') return null;
+  const names = (Array.isArray(saved.names) ? saved.names : []).filter((n) => n && typeof n.kind === 'string' && n.kind
+    && [n.x, n.y, n.z].every(Number.isFinite));
+  const opened = saved.opened && Array.isArray(saved.opened.kinds) && Array.isArray(saved.opened.trees) ? saved.opened : null;
+  return names.length || opened ? { names, opened } : null;
+}
+// The saved names on the pieces found: each on the piece whose middle is nearest (within 0.5 m and
+// 0.5 m in height of its ground). Returns how many found their piece.
+function applyRestoredObjects(saved) {
+  const r = objectsResult;
+  let placed = 0;
+  for (const n of saved.names) {
+    let best = -1, bestD = 0.5;
+    r.pieces.forEach((p, k) => {
+      const d = Math.hypot(p.x - n.x, p.y - n.y);
+      if (d < bestD && Math.abs(p.ground - n.z) < 0.5) { best = k; bestD = d; }
+    });
+    if (best >= 0) { objectsNames.set(best, n.kind); placed++; }
+  }
+  if (saved.opened && !objectsOpened) objectsOpened = saved.opened;
+  return placed;
+}
+const objectKind = (kind) => (OBJECT_KINDS.includes(kind) ? t(`objects_kind_${kind}`) : kind);
+const objectColor = (kind) => {
+  if (OBJECT_COLORS[kind]) return new THREE.Color(OBJECT_COLORS[kind]);
+  let h = 0;
+  for (const ch of kind) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return new THREE.Color().setHSL(h / 360, 0.7, 0.6);
+};
+$('objects-kind').replaceChildren(...OBJECT_KINDS.map((kind) => {
+  const o = document.createElement('option');
+  o.value = kind;
+  o.dataset.i18n = `objects_kind_${kind}`;
+  o.textContent = objectKind(kind);
+  return o;
+}));
+function setObjectsNaming(on) {
+  objectsNaming = on && !!objectsResult;
+  if (objectsNaming && measureMode) setMeasureMode(false);
+  $('objects-name').classList.toggle('on', objectsNaming);
+  renderer.domElement.style.cursor = objectsNaming || measureMode || boxMode || sectionPick ? 'crosshair' : '';
+}
+// Each piece's kind now: named, else guessed, else none ({kind, named, chance}).
+const pieceKind = (k) => (objectsNames.has(k) ? { kind: objectsNames.get(k), named: true, chance: 1 }
+  : objectsKinds && !objectsKinds[k].named ? objectsKinds[k] : null);
+function colourObjects() {
+  const r = objectsResult;
+  if (!r || r.of.length !== pointCount) return;
+  const colors = new Float32Array(pointCount * 3).fill(0.16);
+  const tint = r.pieces.map((_, k) => {
+    const kind = pieceKind(k);
+    if (!kind) return new THREE.Color().setHSL(((k * 0.618) % 1), 0.15, 0.55);
+    const c = objectColor(kind.kind);
+    return kind.named ? c : c.multiplyScalar(0.35 + 0.4 * kind.chance);
+  });
+  for (let p = 0; p < pointCount; p++) {
+    const k = r.of[p];
+    if (k < 0) continue;
+    const c = tint[k];
+    colors[3 * p] = c.r; colors[3 * p + 1] = c.g; colors[3 * p + 2] = c.b;
+  }
+  if (!objectsCloud) {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions.slice(0, pointCount * 3), 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    objectsCloud = new THREE.Points(geometry, new THREE.PointsMaterial({ size: cloudPoints.material.size, sizeAttenuation: cloudPoints.material.sizeAttenuation, vertexColors: true }));
+    world.add(objectsCloud);
+  } else {
+    objectsCloud.geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  }
+  applyObjectsView();
+}
+function applyObjectsView() {
+  if (objectsCloud) objectsCloud.visible = objectsColoured() && !designColoured();
+  cloudPoints.visible = !overlayColoured() && !$('quality-color').checked && !(diffResult && $('diff-only').checked);
+}
+function renderObjects() {
+  const r = objectsResult;
+  for (const id of ['objects-name-row', 'objects-learn-row', 'objects-color-row']) $(id).hidden = !r;
+  $('objects-list').hidden = !r;
+  if (!r) { $('objects-list').replaceChildren(); return; }
+  const kinds = new Set(objectsNames.values());
+  $('objects-learn').disabled = kinds.size < 2 && !objectsOpened;
+  $('objects-csv').disabled = !objectsKinds;
+  $('objects-model-save').disabled = !objectsModel;
+  const counts = new Map();
+  r.pieces.forEach((_, k) => {
+    const kind = pieceKind(k);
+    if (!kind) return;
+    const c = counts.get(kind.kind) || { named: 0, guessed: 0 };
+    c[kind.named ? 'named' : 'guessed']++;
+    counts.set(kind.kind, c);
+  });
+  const rows = [...counts].sort((a, b) => b[1].named + b[1].guessed - a[1].named - a[1].guessed).map(([kind, c]) => {
+    const li = document.createElement('li');
+    const label = document.createElement('span');
+    label.textContent = t('objects_item', { kind: objectKind(kind), named: c.named, guessed: c.guessed });
+    label.style.color = '#' + objectColor(kind).getHexString();
+    label.onclick = () => focusObject(kind);
+    li.append(label);
+    return li;
+  });
+  $('objects-list').replaceChildren(...rows);
+}
+// The next piece of a kind, in turn.
+function focusObject(kind) {
+  const r = objectsResult;
+  const list = r.pieces.map((_, k) => k).filter((k) => (pieceKind(k) || {}).kind === kind);
+  if (!list.length) return;
+  const k = list[(objectsFocus[kind] = ((objectsFocus[kind] ?? -1) + 1) % list.length)];
+  const p = r.pieces[k];
+  flyTo([p.x, p.y, p.ground + p.top / 2], Math.max(0.3, p.top / 8));
+}
+function clearObjects() {
+  objectsGeneration += 1;
+  objectsResult = null;
+  objectsKinds = null;
+  objectsCsv = '';
+  objectsNames.clear();
+  setObjectsNaming(false);
+  if (objectsCloud) { world.remove(objectsCloud); objectsCloud.geometry.dispose(); objectsCloud = null; }
+  applyObjectsView();
+  renderObjects();
+  $('objects-note').textContent = '';
+}
+async function runObjects() {
+  if (phase !== 'done') return;
+  clearObjects();
+  const generation = objectsGeneration;
+  $('objects-run').disabled = true;
+  $('objects-note').textContent = t('objects_finding');
+  try {
+    if (sentRevision !== mapRevision) {
+      const points = positions.slice(0, pointCount * 3);
+      await runTool({ tool: 'map', points, revision: mapRevision }, [points.buffer]);
+      sentRevision = mapRevision;
+    }
+    const r = await runTool({ tool: 'objects', revision: sentRevision });
+    if (generation !== objectsGeneration) return;
+    objectsResult = { revision: sentRevision, ...r };
+    if ($('quality-color').checked && qualityCloud) { $('quality-color').checked = false; applyQualityColor(); }
+    colourObjects();
+    renderObjects();
+    $('objects-note').textContent = t('objects_found', { n: formatCount(r.pieces.length) });
+    if (restoredObjects) {
+      const saved = restoredObjects;
+      restoredObjects = null;
+      const placed = applyRestoredObjects(saved);
+      colourObjects();
+      renderObjects();
+      $('objects-note').textContent = t('objects_restored', { placed, saved: saved.names.length });
+      if (new Set(objectsNames.values()).size >= 2) { await learnObjects(); return; }
+    }
+    if (objectsOpened) await learnObjects();
+  } catch (e) {
+    if (generation === objectsGeneration) $('objects-note').textContent = e.message;
+    if (/map changed/.test(e.message)) sentRevision = -1;
+  } finally {
+    $('objects-run').disabled = false;
+  }
+}
+async function learnObjects() {
+  const r = objectsResult;
+  if (!r) return;
+  const generation = objectsGeneration;
+  const labels = [...objectsNames];
+  const learning = new Set(objectsNames.values()).size >= 2;
+  $('objects-learn').disabled = true;
+  $('objects-note').textContent = t('objects_learning');
+  try {
+    const out = await runTool({ tool: 'objectsLearn', revision: r.revision, labels, model: learning ? null : objectsOpened,
+      placed: placedFrame(), title: 'lidarslam objects by kind' });
+    if (generation !== objectsGeneration) return;
+    objectsKinds = out.kinds;
+    objectsModel = out.model;
+    objectsCsv = out.csv;
+    colourObjects();
+    renderObjects();
+    const guessed = out.kinds.filter((k) => !k.named).length;
+    $('objects-note').textContent = learning
+      ? t('objects_learnt', { named: labels.length, kinds: new Set(objectsNames.values()).size, guessed: formatCount(guessed) })
+      : t('objects_model_used', { kinds: out.model.kinds.map(objectKind).join(', '), guessed: formatCount(guessed) });
+  } catch (e) {
+    if (generation === objectsGeneration) $('objects-note').textContent = e.message;
+  } finally {
+    renderObjects();
+  }
+}
+// A click on the map while naming: the piece under it gets the kind picked (again: no name).
+function nameObjectAt(e) {
+  const r = objectsResult;
+  const i = pickIndexAt(e);
+  const k = i < 0 || i >= r.of.length ? -1 : r.of[i];
+  if (k < 0) { $('objects-note').textContent = t('objects_miss'); return; }
+  const kind = $('objects-kind').value;
+  if (objectsNames.get(k) === kind) objectsNames.delete(k);
+  else objectsNames.set(k, kind);
+  colourObjects();
+  renderObjects();
+  const kinds = new Set(objectsNames.values()).size;
+  $('objects-note').textContent = t('objects_named', { kind: objectKind(kind), n: objectsNames.size,
+    more: kinds >= 2 ? t('objects_can_learn') : t('objects_need_two') });
+}
+$('objects-run').onclick = () => runObjects();
+$('objects-name').onclick = () => setObjectsNaming(!objectsNaming);
+$('objects-learn').onclick = () => learnObjects();
+$('objects-color').onchange = applyObjectsView;
+$('objects-csv').onclick = async () => {
+  if (!objectsKinds) return;
+  await learnObjects();  // in the saved frame as it is now
+  if (objectsCsv) downloadBlob(new Blob([objectsCsv], { type: 'text/csv' }), 'lidarslam_objects.csv');
+};
+$('objects-model-save').onclick = () => {
+  if (!objectsModel) return;
+  downloadBlob(new Blob([JSON.stringify(objectsModel)], { type: 'application/json' }), 'lidarslam_objects_model.json');
+};
+$('objects-model-open').onclick = () => $('objects-model-file').click();
+$('objects-model-file').onchange = async () => {
+  const file = $('objects-model-file').files[0];
+  $('objects-model-file').value = '';
+  if (!file) return;
+  try {
+    const model = JSON.parse(await file.text());
+    if (!Array.isArray(model.kinds) || !Array.isArray(model.trees)) throw new Error(t('objects_model_bad'));
+    objectsOpened = model;
+    if (objectsResult) await learnObjects();
+    else if (phase === 'done') await runObjects();
+    else $('objects-note').textContent = t('objects_model_opened', { kinds: model.kinds.map(objectKind).join(', ') });
+  } catch (e) {
+    $('objects-note').textContent = e.message;
+  }
+};
 
 // --------------------------------------------------------------------------- map comparison ---
 // Another map of the same place, opened here, compared with this one (map_diff.js, in the studio
@@ -3431,7 +4432,7 @@ function setDiffClouds(removed, added) {
     if (xyz) cloud.geometry.setAttribute('position', new THREE.BufferAttribute(xyz, 3));
     cloud.visible = !!xyz;
   }
-  cloudPoints.visible = !(removed && $('diff-only').checked) && !$('quality-color').checked;
+  cloudPoints.visible = !(removed && $('diff-only').checked) && !$('quality-color').checked && !overlayColoured();
 }
 function clearDiff() {
   diffGeneration += 1;
@@ -3506,10 +4507,158 @@ $('diff-threshold').oninput = () => {
   diffTimer = setTimeout(() => runDiff(true), 300);
 };
 $('diff-same').onchange = () => { if (diffSecond) runDiff(); };
-$('diff-only').onchange = () => { cloudPoints.visible = !(diffResult && $('diff-only').checked) && !$('quality-color').checked; };
+$('diff-only').onchange = () => { cloudPoints.visible = !(diffResult && $('diff-only').checked) && !$('quality-color').checked && !overlayColoured(); };
 function diffKey() {
   const threshold = Math.min(2, Math.max(0.02, Number($('diff-threshold').value) || 0.2));
   return JSON.stringify({ revision: mapRevision, threshold, same: $('diff-same').checked, placed: placedFrame() });
+}
+// ----------------------------------------------------------------------- against the design ---
+// A design's IFC (ifc_read.js, read in the studio worker) against the map (design_diff.js): the map
+// in the saved frame aligned to the design (unless already in its frame), each point's distance to
+// it as colours over the map, the design drawn faintly, and the elements farthest from it listed.
+let designName = '', designInfo = null, designGeneration = 0, designTimer = null;
+const designMesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({
+  color: 0xe2e8f0, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false,
+}));
+designMesh.renderOrder = 1;
+designMesh.visible = false;
+world.add(designMesh);
+const designTolerance = () => Math.min(0.5, Math.max(0.005, Number($('design-tolerance').value) || 0.05));
+const designKey = () => JSON.stringify({ revision: mapRevision, points: pointCount, same: $('design-same').checked, placed: placedFrame() });
+const DESIGN_KINDS = { WALL: 'wall', WALLSTANDARDCASE: 'wall', CURTAINWALL: 'wall', SLAB: 'slab', ROOF: 'slab', COLUMN: 'column', BEAM: 'beam',
+  DOOR: 'door', WINDOW: 'window', COVERING: 'covering', STAIR: 'stair', STAIRFLIGHT: 'stair', RAILING: 'railing' };
+const designKind = (type) => { const k = DESIGN_KINDS[type.replace(/^IFC/, '')]; return k ? t(`design_kind_${k}`) : type.replace(/^IFC/, ''); };
+function clearDesign() {
+  designGeneration += 1;
+  clearTimeout(designTimer);
+  designResult = null;
+  if (designCloud) { world.remove(designCloud); designCloud.geometry.dispose(); designCloud = null; }
+  designMesh.visible = false;
+  for (const id of ['design-ply', 'design-csv']) $(id).disabled = true;
+  $('design-elements-box').hidden = true;
+  applyDesignView();
+  if (designInfo) $('design-note').textContent = t('design_loaded', { name: designName, n: designInfo.elements });
+}
+function applyDesignView() {
+  if (designCloud) designCloud.visible = designColoured();
+  if (objectsCloud) objectsCloud.visible = objectsColoured() && !designColoured();
+  designMesh.visible = !!designResult && $('design-show').checked;
+  cloudPoints.visible = !overlayColoured() && !$('quality-color').checked && !(diffResult && $('diff-only').checked);
+}
+// The map's points coloured by their distance (the map as it was compared).
+function colourDesign() {
+  const d = designResult.distance, tol = designTolerance();
+  if (d.length !== pointCount) return;
+  const colors = new Float32Array(d.length * 3);
+  for (let p = 0; p < d.length; p++) colors.set(designColor(d[p], tol), 3 * p);
+  if (!designCloud) {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions.slice(0, pointCount * 3), 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    designCloud = new THREE.Points(geometry, new THREE.PointsMaterial({ size: cloudPoints.material.size, sizeAttenuation: cloudPoints.material.sizeAttenuation, vertexColors: true }));
+    world.add(designCloud);
+  } else {
+    designCloud.geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  }
+}
+function renderDesign() {
+  const r = designResult, s = r.summary, cm = (v) => (100 * v).toFixed(1);
+  $('design-note').textContent = t('design_note', {
+    name: designName, near: (100 * s.near / Math.max(1, s.points)).toFixed(0), within: (100 * s.within / Math.max(1, s.near)).toFixed(0),
+    tol: cm(s.tolerance), median: cm(s.median), p90: cm(s.p90),
+  }) + ' ' + ($('design-same').checked ? t('design_same_note') : t('design_align_note', {
+    yaw: ((Math.atan2(r.T.R[3], r.T.R[0]) * 180) / Math.PI).toFixed(1), x: r.T.t[0].toFixed(2), y: r.T.t[1].toFixed(2), z: r.T.t[2].toFixed(2),
+    inliers: (100 * (r.inliers || 0)).toFixed(0),
+  }));
+  const items = s.elements.slice(0, 12).map((e) => {
+    const li = document.createElement('li');
+    const label = document.createElement('span');
+    label.textContent = t('design_element', { kind: designKind(e.type), name: e.name || e.guid, median: cm(e.median) });
+    const detail = document.createElement('small');
+    detail.textContent = t('design_element_detail', { storey: e.storey || '–', p90: cm(e.p90), n: formatCount(e.points), within: (100 * e.within).toFixed(0) });
+    label.append(document.createElement('br'), detail);
+    label.onclick = () => { const c = r.centres[e.index]; flyTo([c[0], c[1], c[2]], Math.max(0.3, c[3] / 14)); };
+    li.append(label);
+    return li;
+  });
+  $('design-elements').replaceChildren(...items);
+  $('design-elements-box').hidden = !items.length;
+}
+async function runDesign() {
+  if (!designInfo || phase !== 'done') return;
+  const generation = ++designGeneration;
+  $('design-note').textContent = t($('design-same').checked ? 'design_comparing' : 'design_aligning');
+  try {
+    if (sentRevision !== mapRevision) {
+      const points = positions.slice(0, pointCount * 3);
+      await runTool({ tool: 'map', points, revision: mapRevision }, [points.buffer]);
+      sentRevision = mapRevision;
+    }
+    const r = await runTool({ tool: 'design', revision: sentRevision, same: $('design-same').checked, placed: placedFrame(),
+      tolerance: designTolerance(), title: `lidarslam: this map against ${designName}` });
+    if (generation !== designGeneration) return;
+    if (designCloud) { world.remove(designCloud); designCloud.geometry.dispose(); designCloud = null; }
+    designResult = { key: designKey(), ...r };
+    designMesh.geometry.dispose();
+    designMesh.geometry = new THREE.BufferGeometry();
+    designMesh.geometry.setAttribute('position', new THREE.BufferAttribute(r.designXyz, 3));
+    colourDesign();
+    applyDesignView();
+    renderDesign();
+    for (const id of ['design-ply', 'design-csv']) $(id).disabled = false;
+  } catch (e) {
+    if (generation === designGeneration) $('design-note').textContent = e.message;
+    if (/map changed/.test(e.message)) sentRevision = -1;
+  }
+}
+$('design-open').onclick = () => $('design-file').click();
+$('design-file').onchange = async () => {
+  const file = $('design-file').files[0];
+  $('design-file').value = '';
+  if (!file) return;
+  $('design-note').textContent = t('design_reading');
+  try {
+    designInfo = null;
+    clearDesign();
+    designInfo = await runTool({ tool: 'designOpen', text: await file.text() });
+    designName = file.name;
+    clearDesign();
+    await runDesign();
+  } catch (e) {
+    $('design-note').textContent = e.message;
+  }
+};
+$('design-tolerance').oninput = () => {
+  if (!designResult) return;
+  clearTimeout(designTimer);
+  designTimer = setTimeout(async () => {
+    const r = await runTool({ tool: 'designSummary', tolerance: designTolerance(), title: `lidarslam: this map against ${designName}` });
+    if (!designResult) return;
+    Object.assign(designResult, r);
+    colourDesign();
+    renderDesign();
+  }, 300);
+};
+$('design-same').onchange = () => { if (designInfo) { clearDesign(); runDesign(); } };
+$('design-color').onchange = applyDesignView;
+$('design-show').onchange = applyDesignView;
+async function saveDesign(format) {
+  if (!designResult) return;
+  // Placed since, or the map changed: compared again first.
+  if (designResult.key !== designKey()) { await runDesign(); if (!designResult) return; }
+  if (format === 'csv') { downloadBlob(new Blob([designResult.csv], { type: 'text/csv' }), 'lidarslam_design.csv'); return; }
+  const { ply } = await runTool({ tool: 'designPly', tolerance: designTolerance() });
+  downloadBlob(new Blob([ply], { type: 'application/octet-stream' }), 'lidarslam_design.ply');
+}
+$('design-csv').onclick = () => saveDesign('csv');
+$('design-ply').onclick = () => saveDesign('ply');
+// For the report: the comparison of the map as it is.
+function reportDesign() {
+  if (!designResult || designResult.key !== designKey()) return null;
+  const s = designResult.summary;
+  return { name: designName, elements: designInfo.elements, points: s.points, near: s.near, within: s.within, tolerance: s.tolerance,
+    median: s.median, p90: s.p90, aligned: !$('design-same').checked,
+    worst: s.elements.slice(0, 10).map((e) => ({ kind: designKind(e.type), name: e.name || e.guid, storey: e.storey, median: e.median, p90: e.p90, points: e.points })) };
 }
 async function saveDiff(format) {
   if (!diffResult) return;
@@ -3555,7 +4704,10 @@ function showTab(name) {
   if (name !== 'clean' && boxMode) setBoxMode(false);
   if (name !== 'measure' && measureMode) setMeasureMode(false);
   if (name !== 'draw' && sectionPick) setSectionPick(false);
+  if (name !== 'draw' && wallEdit) setWallEdit(null);
   if (name !== 'save' && gcpPick >= 0) { gcpPick = -1; renderGcp(); }
+  if (name === 'draw') { storeyChoice(); findStoreys(); }
+  applyHeightPreview();
 }
 for (const b of document.querySelectorAll('#studio-tabs button')) b.onclick = () => showTab(b.dataset.tab);
 

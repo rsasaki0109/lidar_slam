@@ -33,7 +33,7 @@ HILTI 2022 ``exp07_long_corridor`` (Hesai PandarXT-32, handheld): the walk
 starts in an open hall and goes down a long corridor. Three stages:
 
 1. **Odometry.** RKO-LIO runs over the ROS 1 bag through the ROS-free
-   ``lidarslam`` package (``lidarslam_core``), with the repository's HILTI
+   ``lidarslam`` package (``core/``), with the repository's HILTI
    configuration. Each scan yields a pose, the deskewed scan and the pose
    covariance, which RKO-LIO fills from the final ICP Hessian
    (``Cov = V diag(1/lambda) V^T``). Cached in ``odometry.npz``.
@@ -50,8 +50,8 @@ starts in an open hall and goes down a long corridor. Three stages:
 
 Reproduce::
 
-    pip install ./lidarslam_core
-    g++ -std=c++14 -O2 -Igraph_based_slam/include -I/usr/include/eigen3 \
+    pip install ./core
+    g++ -std=c++14 -O2 -Iros/graph_based_slam/include -I/usr/include/eigen3 \
       tools/readme_media/degeneracy_demo/localizability_frames.cpp -o /tmp/localizability_frames
     python3 tools/readme_media/degeneracy_demo/render_degeneracy_real_demo.py \
       --bag exp07_long_corridor.bag --tool /tmp/localizability_frames --out /tmp/exp07_demo

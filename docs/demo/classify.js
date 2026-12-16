@@ -1,5 +1,6 @@
 // The map's points sorted into the ASPRS LAS classes a GIS or CAD tool reads: ground (2), building
-// (6), low noise (7) and unclassified (1) for the rest. Pure JavaScript: web/classify_check.mjs runs
+// (6), low noise (7) and unclassified (1) for the rest (poles.js classTrees then makes the trees'
+// points high vegetation, 5). Pure JavaScript: web/classify_check.mjs runs
 // it in Node.
 //
 // - Ground: within `groundBand` of the terrain model (terrain.js terrainGrid over site_plan.js's
@@ -16,7 +17,7 @@ import { terrainGrid } from './terrain.js';
 
 const SQUARE = 2;  // m, the columns of the floor and the wall lookup
 
-export const LAS_CLASS = { unclassified: 1, ground: 2, building: 6, noise: 7 };
+export const LAS_CLASS = { unclassified: 1, ground: 2, highVegetation: 5, building: 6, noise: 7 };
 
 export const CLASSIFY_DEFAULTS = {
   cell: 0.5,        // m, terrain squares

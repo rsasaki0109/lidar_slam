@@ -50,7 +50,7 @@ Reproduce the docs/failure-detection.md comparison::
     python3 scripts/generate_odometry_jump_bag.py generate /tmp/jump/bag
     for gate in false true; do
       ros2 run graph_based_slam graph_slam_offline_runner --ros-args \
-        --params-file graph_based_slam/param/graphbasedslam.yaml \
+        --params-file ros/graph_based_slam/param/graphbasedslam.yaml \
         -p bag_path:=/tmp/jump/bag -p output_dir:=/tmp/jump/gate_$gate \
         -p registration_method:=NDT -p ndt_resolution:=1.0 \
         -p odometry_health_gate_enable:=$gate

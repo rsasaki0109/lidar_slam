@@ -91,6 +91,30 @@ async function step(name, run) {
   }
   timings.push(`${name} ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 }
+// Spots on the map shown in a light grey (canvas pixels: the canvas fills the window) (objects not named yet), far apart, in a stable order.
+async function greySpots() {
+  const png = (await page.locator('canvas').first().screenshot()).toString('base64');
+  const box = await page.locator('canvas').first().boundingBox();
+  const spots = await page.evaluate(async (data) => {
+    const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const c = new OffscreenCanvas(img.width, img.height), g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, img.width, img.height).data;
+    const out = [];
+    for (let y = 40; y < img.height - 40; y += 7) {
+      for (let x = 40; x < img.width - 40; x += 7) {
+        const i = 4 * (y * img.width + x), r = d[i], gg = d[i + 1], b = d[i + 2];
+        const hi = Math.max(r, gg, b), lo = Math.min(r, gg, b);
+        if (hi > 110 && hi < 190 && hi - lo < 40 && !out.some(([u, v]) => Math.hypot(u - x, v - y) < 60)) out.push([x, y]);
+      }
+    }
+    return out;
+  }, png);
+  // Only where the map itself is on top (not under the panels over it).
+  const free = await page.evaluate((list) => list.map(([x, y]) => document.elementFromPoint(x, y)?.tagName === 'CANVAS'),
+    spots.map(([x, y]) => [box.x + x, box.y + y]));
+  return spots.map(([x, y]) => [box.x + x, box.y + y]).filter((_, i) => free[i]);
+}
 const clickMap = async (points) => { for (const [x, y] of points) { await page.mouse.click(x, y); await page.waitForTimeout(400); } };
 const shot = (name) => page.screenshot({ path: join(out, `${name}.png`) });
 const utf8 = (b) => new TextDecoder().decode(b);
@@ -123,6 +147,10 @@ await step('save', async () => {
   const las = await save('export-save', 'map.las');
   check(utf8(las.bytes.subarray(0, 4)) === 'LASF' && las.bytes.readUInt32LE(107) > 0 && las.bytes.readUInt32LE(107) < mapPoints,
     `the LAS file, voxel-filtered (${las.bytes.readUInt32LE(107)} points)`);
+  // Its classes (point format 0: 20-byte records from the offset at byte 96, the class at byte 15).
+  const classCounts = {};
+  for (let o = las.bytes.readUInt32LE(96); o + 20 <= las.bytes.length; o += 20) classCounts[las.bytes[o + 15]] = (classCounts[las.bytes[o + 15]] || 0) + 1;
+  check([1, 2, 5, 6].every((c) => classCounts[c] > 0), `the LAS classes: ground, building, trees and other (${JSON.stringify(classCounts)})`);
   await page.selectOption('#export-format', 'tum');
   const tum = utf8((await save('export-save', 'trajectory.tum')).bytes).trim().split('\n');
   check(tum.length > 100 && tum.every((l) => l.split(' ').length === 8), `the TUM trajectory (${tum.length} poses)`);
@@ -168,10 +196,38 @@ await step('measure', async () => {
   await enabled('poles-csv');
   const poles = utf8((await save('poles-csv', 'poles_trees.csv')).bytes).trim().split('\n');
   const kinds = poles.slice(3).map((l) => l.split(',')[1]);
-  check(poles[2] === 'id,kind,x,y,ground_z,height,stem_width' && kinds.includes('pole') && kinds.includes('tree'),
-    `poles and trees: ${await text('poles-note')}`);
+  const dbh = poles.slice(3).filter((l) => l.split(',')[7] !== '').length;
+  check(poles[2].startsWith('id,kind,x,y,ground_z,height,stem_width,dbh_cm') && kinds.includes('pole') && kinds.includes('tree') && dbh > 0,
+    `poles and trees, ${dbh} with a diameter: ${await text('poles-note')}`);
   await page.click('#poles-list li:first-child span');
   check((await page.$$('#poles-list li.selected')).length === 1, 'the tallest one looked at');
+  // Objects by kind: found (grey on the map), two kinds named by clicking grey objects, the rest
+  // named by the model learnt, the CSV and the model saved.
+  await page.click('#objects-run');
+  await page.waitForFunction(() => !document.getElementById('objects-name-row').hidden, null, { timeout: 120000 });
+  const spots = await greySpots();
+  await page.click('#objects-name');
+  let named = 0;
+  for (const kind of ['car', 'tree']) {
+    await page.selectOption('#objects-kind', kind);
+    for (const [x, y] of spots.splice(0, 6)) {
+      await page.mouse.click(x, y);
+      await page.waitForTimeout(300);
+      const n = Number((/[（(](\d+)/.exec(await text('objects-note')) || [])[1] || 0);
+      if (n > named) { named = n; break; }
+    }
+  }
+  check(named === 2, `two objects named by clicking: ${await text('objects-note')}`);
+  await page.click('#objects-name');
+  await page.click('#objects-learn');
+  await enabled('objects-csv');
+  const objects = utf8((await save('objects-csv', 'objects.csv')).bytes).trim().split('\n');
+  const rows = objects.slice(3).map((l) => l.split(','));
+  const byHand = rows.filter((r) => r[7] === 'yes').length, guessed = rows.filter((r) => r[7] === 'no').length;
+  check(objects[2] === 'id,x,y,ground_z,top,points,kind,named,chance' && byHand === 2 && guessed > 10
+    && rows.every((r) => ['car', 'tree'].includes(r[6])), `objects: ${byHand} named, ${guessed} guessed: ${await text('objects-note')}`);
+  const model = JSON.parse(utf8((await save('objects-model-save', 'objects_model.json')).bytes));
+  check(model.kinds.join() === 'car,tree' && model.trees.length > 0, 'the model saved');
   await page.click('#quality-run');
   await page.waitForFunction(() => document.getElementById('quality-badge').textContent.trim().length > 0, null, { timeout: 300000 });
   check(utf8((await save('quality-yaml', 'quality.yaml', 60000)).bytes).includes(':'), `the map quality check: ${await text('quality-badge')}`);
@@ -186,6 +242,8 @@ await step('drawings', async () => {
   check(utf8((await save('plan-dxf', 'plan.dxf')).bytes).includes('ENTITIES'), 'the wall plan DXF');
   const ifc = utf8((await save('plan-ifc', 'walls.ifc')).bytes);
   check(ifc.startsWith('ISO-10303-21;') && ifc.includes('IFCWALL'), `the IFC model (${(ifc.match(/IFCWALL\(/g) || []).length} walls)`);
+  // A street, not a building of several storeys: no storey to choose.
+  check(await page.$eval('#plan-floor-field', (e) => e.hidden) && (await page.$$('#plan-floor option')).length === 0, 'no storeys in a street');
   await page.click('#sec-slice');
   await enabled('sec-slice-svg');
   check(utf8((await save('sec-slice-svg', 'slice.svg')).bytes).includes('<svg'), 'the horizontal slice SVG');
@@ -233,6 +291,39 @@ await step('compare', async () => {
   const merged = await save('merge-save', 'merged.pcd');
   check(parsePcd(new Uint8Array(merged.bytes)).length / 3 > 0, `the merged map: ${await text('merge-note')}`);
   await shot('tab_compare');
+});
+
+await step('project', async () => {
+  // Saved with a measured area and the comparison, then opened in a fresh page: the same map, the
+  // area and the comparison back.
+  await page.click('[data-tab="measure"]');
+  await page.click('#measure-mode');
+  await clickMap([[600, 560], [700, 600], [780, 520]]);
+  await page.click('#measure-mode');
+  const measured = await text('measure-note');
+  const points = await text('s-points');
+  await page.click('[data-tab="save"]');
+  const project = await save('project-save', 'project.zip');
+  check(/\d/.test(await text('project-note')), `the project saved: ${await text('project-note')}`);
+  // Kept in the browser too (once the work stood still 4 s), offered in the fresh page.
+  await page.waitForFunction(() => /\d/.test(document.getElementById('autosave-note').textContent), null, { timeout: 120000 });
+  await page.goto(`${base}?lang=ja`, { waitUntil: 'networkidle' });
+  await page.waitForFunction(() => !document.getElementById('hero-resume').hidden, null, { timeout: 10000 });
+  check(/前回の作業/.test(await text('resume-text')), `the last work offered: ${await text('resume-text')}`);
+  await page.setInputFiles('#bag-file', project.path);
+  await page.waitForFunction(() => /\d/.test(document.getElementById('diff-note').textContent) &&
+    !document.getElementById('diff-csv').disabled, null, { timeout: 300000 });
+  check(/プロジェクト/.test(await text('map-info')), `opened as a project: ${await text('map-info')}`);
+  check(await text('s-points') === points, `the same map (${await text('s-points')} points)`);
+  await page.click('[data-tab="measure"]');
+  check(await text('measure-note') === measured, `the measured area back: ${await text('measure-note')}`);
+  // The two objects named come back on their objects, and the rest are named again.
+  await page.waitForFunction(() => /2 個（2 種類）/.test(document.getElementById('objects-note').textContent), null, { timeout: 120000 })
+    .catch(() => {});
+  check(/2 個（2 種類）/.test(await text('objects-note')), `the objects' names back: ${await text('objects-note')}`);
+  await page.click('[data-tab="compare"]');
+  check(/減った物 [1-9]/.test(await text('diff-note')), `the comparison back: ${(await text('diff-note')).slice(0, 120)}`);
+  await shot('project_opened');
 });
 
 await step('languages', async () => {

@@ -233,7 +233,7 @@ python3 tools/rne_active_slam_env/sector_consistency.py /tmp/truck_alongside/odo
   /tmp/truck_alongside/sector_consistency.csv
 ```
 
-The check inside RKO-LIO (rebuild `lidarslam_core` after updating the submodule):
+The check inside RKO-LIO (rebuild `core/`, `pip install ./core`, after updating the submodule):
 
 ```bash
 python3 tools/rne_active_slam_env/run_truck_scenario.py --scenario alongside --sector-check \

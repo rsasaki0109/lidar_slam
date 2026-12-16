@@ -2,11 +2,12 @@
 // wall, an 8 m pole, a lamp post with an arm, a 10 m tree, a parked car, a person, a hedge and a
 // row of fence posts joined by a rail. The pole, the lamp and the tree are found where they stand,
 // as tall as they are and of the right kind; the wall, the car, the person and the hedge are not.
-// The CSV moves with the saved frame.
+// The CSV moves with the saved frame. In the LAS classes the tree's points are high vegetation.
 //
 //   node web/poles_check.mjs
 import assert from 'node:assert/strict';
-import { findPoles, polesCsv } from '../docs/demo/poles.js';
+import { classTrees, findPoles, polesCsv } from '../docs/demo/poles.js';
+import { LAS_CLASS, classifyPoints } from '../docs/demo/classify.js';
 
 let seed = 7;
 const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
@@ -63,7 +64,7 @@ assert.deepEqual(items.map((it) => it.kind), ['tree', 'pole', 'pole'], 'tallest 
 // The CSV, in the map frame and moved into a saved frame (turned 90°, moved, raised).
 const csv = polesCsv(items, { title: 'test' }).trim().split('\n');
 assert.equal(csv[0], '# test');
-assert.equal(csv[2], 'id,kind,x,y,ground_z,height,stem_width');
+assert.ok(csv[2].startsWith('id,kind,x,y,ground_z,height,stem_width,dbh_cm,'), csv[2]);
 assert.equal(csv.length, 3 + items.length);
 const row = csv.find((l) => l.split(',')[1] === 'pole' && Math.abs(Number(l.split(',')[2]) + 10) < 0.5).split(',').map(Number);
 assert.ok(Math.abs(row[5] - 8) < 0.2);
@@ -75,5 +76,25 @@ assert.ok(Math.abs(moved[2] - (500000 - pole.y)) < 1e-3 && Math.abs(moved[3] - (
 assert.ok(Math.abs(moved[4] - (pole.z + 30)) < 1e-3, 'raised');
 assert.equal(moved[5], row[5], 'heights do not move');
 
+// LAS classes: the tree's points high vegetation, the pole's and the car's not, the counts kept.
+const classified = classifyPoints(points);
+const before = { ...classified.counts };
+assert.equal(classTrees(points, classified), 1, 'one tree');
+const n = points.length / 3;
+let crown = 0, crownVeg = 0, poleVeg = 0, carVeg = 0, total = 0;
+for (let p = 0; p < n; p++) {
+  const x = points[3 * p], y = points[3 * p + 1], h = points[3 * p + 2] - slope(x, y);
+  const veg = classified.classes[p] === LAS_CLASS.highVegetation;
+  if (veg) total++;
+  if (Math.hypot(x, y - 5) < 2.5 && h > 4.5) { crown++; if (veg) crownVeg++; }
+  if (Math.hypot(x + 10, y) < 0.3 && veg) poleVeg++;
+  if (x >= 15 && x <= 19.5 && y >= -12 && y <= -10.2 && veg) carVeg++;
+}
+assert.ok(crownVeg > 0.95 * crown, `the crown is high vegetation (${crownVeg} of ${crown})`);
+assert.equal(poleVeg + carVeg, 0, 'the pole and the car are not');
+assert.equal(classified.counts.vegetation, total);
+assert.equal(classified.counts.unclassified, before.unclassified - total);
+assert.equal(classified.counts.ground, before.ground);
+
 assert.deepEqual(findPoles(new Float32Array(0)).items, []);
-console.log(`poles OK: ${items.length} found (pole ${pole.height.toFixed(2)} m, lamp ${lamp.height.toFixed(2)} m, tree ${tree.height.toFixed(2)} m), nothing else; CSV in the saved frame`);
+console.log(`poles OK: ${items.length} found (pole ${pole.height.toFixed(2)} m, lamp ${lamp.height.toFixed(2)} m, tree ${tree.height.toFixed(2)} m), nothing else; CSV in the saved frame; ${crownVeg} of ${crown} crown points high vegetation`);

@@ -153,9 +153,10 @@ def main(argv: list[str] | None = None) -> int:
                         'Hessian to the pose covariance)')
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--rko-param', type=Path,
-                        default=ROOT / 'lidarslam' / 'param' / 'rko_lio_mid360_walking.yaml')
+                        default=ROOT / 'ros' / 'lidarslam' / 'param' /
+                        'rko_lio_mid360_walking.yaml')
     parser.add_argument('--lidarslam-param', type=Path,
-                        default=ROOT / 'lidarslam' / 'param' /
+                        default=ROOT / 'ros' / 'lidarslam' / 'param' /
                         'lidarslam_mid360_rko_graph_walking.yaml')
     args = parser.parse_args(argv)
 

@@ -530,22 +530,62 @@ export function sitePlan(points, options = {}) {
 }
 
 const fmt = v => (Math.round(v * 1000) / 1000).toString();
+const ROOM_FILLS = ['#93c5fd', '#fcd34d', '#86efac', '#f9a8d4', '#c4b5fd', '#fdba74', '#5eead4', '#d9f99d'];
+
+// The dimension lines of the walls at least minLength long: each parallel to its wall, `offset` m off
+// it on the side away from the middle of all the walls (outside, for the walls around a building),
+// with its length in metres. [{x0, y0, x1, y1, ux, uy (along), nx, ny (towards the line from the
+// wall), text}]
+export function wallDimensions(segments, minLength = 1, offset = 0.5) {
+  let sx = 0, sy = 0, sw = 0;
+  for (const s of segments) {
+    const L = Math.hypot(s.x1 - s.x0, s.y1 - s.y0);
+    sx += L * (s.x0 + s.x1) / 2; sy += L * (s.y0 + s.y1) / 2; sw += L;
+  }
+  const cx = sw ? sx / sw : 0, cy = sw ? sy / sw : 0;
+  const dims = [];
+  for (const s of segments) {
+    const L = Math.hypot(s.x1 - s.x0, s.y1 - s.y0);
+    if (!(L >= minLength)) continue;
+    const ux = (s.x1 - s.x0) / L, uy = (s.y1 - s.y0) / L;
+    let nx = -uy, ny = ux;
+    if (((s.x0 + s.x1) / 2 - cx) * nx + ((s.y0 + s.y1) / 2 - cy) * ny < 0) { nx = -nx; ny = -ny; }
+    dims.push({ x0: s.x0 + nx * offset, y0: s.y0 + ny * offset, x1: s.x1 + nx * offset, y1: s.y1 + ny * offset, ux, uy, nx, ny,
+      text: `${L.toFixed(2)} m` });
+  }
+  return dims;
+}
+
+// Text in SVG; and in a DXF TEXT (one line, a character past ASCII as \\U+XXXX, which CAD reads).
+const xmlText = (v) => String(v).replace(/[<&>"]/g, (c) => ({ '<': '&lt;', '&': '&amp;', '>': '&gt;', '"': '&quot;' })[c]);
+const dxfText = (v) => [...String(v).replace(/[\u0000-\u001f\u007f]+/g, ' ')]
+  .map((c) => (c.codePointAt(0) < 128 ? c : c.codePointAt(0) < 0x10000 ? `\\U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}` : '?')).join('');
 
 // An SVG plan in metres (1 user unit = 1 m, y up as in the map): walls, the trajectory (optional,
 // [x, y, ...]) and a scale bar over an optional background image ({href, minX, minY, maxX, maxY},
 // e.g. the map seen from above); walls at least `labelLength` long carry their length.
-export function planSvg(segments, { trajectory = null, labelLength = 8, title = '', background = null } = {}) {
+// extent: {minX, minY, maxX, maxY} drawn at least (plans of one building's storeys at one scale).
+// rooms: [{name, area, x, y, outline: [[x, y], ...]}], drawn under the walls, named with their area;
+// openings: [{kind: 'door' | 'window', x0, y0, x1, y1}], gaps in the walls (a door with its leaf and
+// swing, a window as two thin lines). dimensions: the walls at least this long (m) get a dimension
+// line (wallDimensions) in place of the length labels; a room's height (when known) is under its area.
+export function planSvg(segments, { trajectory = null, labelLength = 8, title = '', background = null, extent = null, rooms = null, openings = null,
+  dimensions = null } = {}) {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   const grow = (x, y) => { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); };
   for (const s of segments) { grow(s.x0, s.y0); grow(s.x1, s.y1); }
   if (trajectory) for (let k = 0; k < trajectory.length; k += 2) grow(trajectory[k], trajectory[k + 1]);
   if (background) { grow(background.minX, background.minY); grow(background.maxX, background.maxY); }
+  if (extent) { grow(extent.minX, extent.minY); grow(extent.maxX, extent.maxY); }
   if (!Number.isFinite(minX)) { minX = minY = 0; maxX = maxY = 10; }
   const pad = 0.05 * Math.max(maxX - minX, maxY - minY) + 5;
   minX -= pad; minY -= pad; maxX += pad; maxY += pad;
   const w = maxX - minX, h = maxY - minY;
   const stroke = Math.max(0.15, w / 600), font = Math.max(1.2, w / 90);
-  const parts = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${fmt(minX)} ${fmt(-maxY)} ${fmt(w)} ${fmt(h)}" width="${Math.round(Math.min(2000, w * 8))}" height="${Math.round(Math.min(2000, w * 8) * h / w)}">`,
+  // Its size on screen: 8 px a metre, but the longer side 1200 px at least (a building's plan is
+  // small) and 2000 px at most.
+  const side = Math.max(w, h), pxPerM = Math.min(2000 / side, Math.max(8, 1200 / side));
+  const parts = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${fmt(minX)} ${fmt(-maxY)} ${fmt(w)} ${fmt(h)}" width="${Math.round(w * pxPerM)}" height="${Math.round(h * pxPerM)}">`,
     `<rect x="${fmt(minX)}" y="${fmt(-maxY)}" width="${fmt(w)}" height="${fmt(h)}" fill="#fff"/>`];
   if (background) {
     parts.push(`<image href="${background.href}" x="${fmt(background.minX)}" y="${fmt(-background.maxY)}" ` +
@@ -557,38 +597,138 @@ export function planSvg(segments, { trajectory = null, labelLength = 8, title = 
     for (let k = 0; k < trajectory.length; k += 2) pts.push(`${fmt(trajectory[k])},${fmt(-trajectory[k + 1])}`);
     parts.push(`<polyline points="${pts.join(' ')}" fill="none" stroke="#3b82f6" stroke-width="${fmt(stroke)}" stroke-dasharray="${fmt(4 * stroke)} ${fmt(3 * stroke)}" opacity="0.7"/>`);
   }
+  if (rooms && rooms.length) {
+    parts.push(`<g stroke="none" fill-opacity="0.35">`);
+    rooms.forEach((r, k) => {
+      parts.push(`<polygon fill="${ROOM_FILLS[k % ROOM_FILLS.length]}" points="${r.outline.map(([x, y]) => `${fmt(x)},${fmt(-y)}`).join(' ')}"/>`);
+    });
+    parts.push('</g>');
+  }
   parts.push(`<g stroke="#111" stroke-width="${fmt(2.5 * stroke)}" stroke-linecap="square">`);
   for (const s of segments) parts.push(`<line x1="${fmt(s.x0)}" y1="${fmt(-s.y0)}" x2="${fmt(s.x1)}" y2="${fmt(-s.y1)}"/>`);
   parts.push('</g>');
+  if (openings && openings.length) {
+    const gap = [], marks = [];
+    for (const op of openings) {
+      const w = Math.hypot(op.x1 - op.x0, op.y1 - op.y0);
+      if (!(w > 0)) continue;
+      const ux = (op.x1 - op.x0) / w, uy = (op.y1 - op.y0) / w;
+      gap.push(`<line x1="${fmt(op.x0)}" y1="${fmt(-op.y0)}" x2="${fmt(op.x1)}" y2="${fmt(-op.y1)}"/>`);
+      if (op.kind === 'door') {
+        // The leaf open square to the wall at its start, and its swing to the other side.
+        const lx = op.x0 - uy * w, ly = op.y0 + ux * w;
+        marks.push(`<path stroke="#92400e" d="M${fmt(op.x0)},${fmt(-op.y0)} L${fmt(lx)},${fmt(-ly)} A${fmt(w)},${fmt(w)} 0 0 1 ${fmt(op.x1)},${fmt(-op.y1)}"/>`);
+      } else {
+        const d = 0.8 * stroke;
+        for (const k of [-1, 1]) {
+          marks.push(`<line stroke="#1d4ed8" x1="${fmt(op.x0 - k * uy * d)}" y1="${fmt(-(op.y0 + k * ux * d))}" x2="${fmt(op.x1 - k * uy * d)}" y2="${fmt(-(op.y1 + k * ux * d))}"/>`);
+        }
+      }
+    }
+    parts.push(`<g stroke="#fff" stroke-width="${fmt(3.5 * stroke)}">${gap.join('')}</g>`);
+    parts.push(`<g fill="none" stroke-width="${fmt(0.8 * stroke)}">${marks.join('')}</g>`);
+  }
+  if (dimensions != null) {
+    const dims = wallDimensions(segments, dimensions), size = 0.45 * font, tick = 0.25 * size;
+    parts.push(`<g stroke="#b91c1c" stroke-width="${fmt(0.5 * stroke)}">`);
+    for (const d of dims) {
+      parts.push(`<line x1="${fmt(d.x0)}" y1="${fmt(-d.y0)}" x2="${fmt(d.x1)}" y2="${fmt(-d.y1)}"/>`);
+      for (const [x, y] of [[d.x0, d.y0], [d.x1, d.y1]]) {
+        // An architect's tick: a short slash at 45° across each end.
+        const ax = (d.ux + d.nx) * tick, ay = (d.uy + d.ny) * tick;
+        parts.push(`<line x1="${fmt(x - ax)}" y1="${fmt(-(y - ay))}" x2="${fmt(x + ax)}" y2="${fmt(-(y + ay))}"/>`);
+      }
+    }
+    parts.push(`</g><g font-family="sans-serif" font-size="${fmt(size)}" fill="#b91c1c" text-anchor="middle">`);
+    for (const d of dims) {
+      let deg = Math.atan2(-d.uy, d.ux) * 180 / Math.PI;
+      if (deg > 90) deg -= 180; if (deg < -90) deg += 180;
+      const mx = (d.x0 + d.x1) / 2 + d.nx * 0.4 * size, my = -((d.y0 + d.y1) / 2 + d.ny * 0.4 * size);
+      parts.push(`<text x="${fmt(mx)}" y="${fmt(my)}" dy="${fmt(0.35 * size)}" transform="rotate(${fmt(deg)} ${fmt(mx)} ${fmt(my)})">${d.text}</text>`);
+    }
+    parts.push('</g>');
+  }
   parts.push(`<g font-family="sans-serif" font-size="${fmt(font)}" fill="#b91c1c" text-anchor="middle">`);
   for (const s of segments) {
-    if (s.length < labelLength) continue;
+    if (dimensions != null || s.length < labelLength) continue;
     let deg = Math.atan2(-(s.y1 - s.y0), s.x1 - s.x0) * 180 / Math.PI;
     if (deg > 90) deg -= 180; if (deg < -90) deg += 180;
     const mx = (s.x0 + s.x1) / 2, my = -(s.y0 + s.y1) / 2;
     parts.push(`<text x="${fmt(mx)}" y="${fmt(my)}" dy="${fmt(-0.6 * font)}" transform="rotate(${fmt(deg)} ${fmt(mx)} ${fmt(my)})">${s.length.toFixed(1)} m</text>`);
   }
   parts.push('</g>');
+  if (rooms && rooms.length) {
+    parts.push(`<g font-family="sans-serif" font-size="${fmt(0.6 * font)}" fill="#1e3a8a" text-anchor="middle">`);
+    for (const r of rooms) {
+      parts.push(`<text x="${fmt(r.x)}" y="${fmt(-r.y)}"><tspan x="${fmt(r.x)}" font-weight="bold">${xmlText(r.name)}</tspan>` +
+        `<tspan x="${fmt(r.x)}" dy="${fmt(0.7 * font)}">${r.area.toFixed(1)} m²</tspan>` +
+        (Number.isFinite(r.height) ? `<tspan x="${fmt(r.x)}" dy="${fmt(0.6 * font)}" font-size="${fmt(0.45 * font)}">h ${r.height.toFixed(2)} m</tspan>` : '') + '</text>');
+    }
+    parts.push('</g>');
+  }
   // Scale bar: the largest of 1, 2, 5 x 10^k under a fifth of the width.
   const step = [1, 2, 5].flatMap(m => [1, 10, 100, 1000].map(p => m * p)).filter(v => v <= w / 5).sort((a, b) => b - a)[0] || 1;
   const bx = minX + pad / 2, by = -minY - pad / 3;
   parts.push(`<g stroke="#111" stroke-width="${fmt(stroke)}"><line x1="${fmt(bx)}" y1="${fmt(by)}" x2="${fmt(bx + step)}" y2="${fmt(by)}"/>` +
     `<line x1="${fmt(bx)}" y1="${fmt(by - font / 2)}" x2="${fmt(bx)}" y2="${fmt(by)}"/><line x1="${fmt(bx + step)}" y1="${fmt(by - font / 2)}" x2="${fmt(bx + step)}" y2="${fmt(by)}"/></g>`);
   parts.push(`<text x="${fmt(bx + step / 2)}" y="${fmt(by - 0.4 * font)}" font-family="sans-serif" font-size="${fmt(font)}" text-anchor="middle">${step} m</text>`);
-  if (title) parts.push(`<text x="${fmt(minX + pad / 2)}" y="${fmt(-maxY + 1.5 * font)}" font-family="sans-serif" font-size="${fmt(1.2 * font)}">${title.replace(/[<&>]/g, c => ({ '<': '&lt;', '&': '&amp;', '>': '&gt;' })[c])}</text>`);
+  if (title) parts.push(`<text x="${fmt(minX + pad / 2)}" y="${fmt(-maxY + 1.5 * font)}" font-family="sans-serif" font-size="${fmt(1.2 * font)}">${xmlText(title)}</text>`);
   parts.push('</svg>');
   return parts.join('\n');
 }
 
 // The same walls as a DXF (R12, metres): one LINE per segment on layer WALLS, its thickness the
 // wall's height (when known), so that a CAD program can show the walls standing.
-export function planDxf(segments) {
+// layer: a segment's layer (WALLS); stacked: each wall at its height z (the storeys of a building).
+// rooms: their outlines as closed polylines on roomLayer (ROOMS), named (with the area) on its _NAMES;
+// openings: a line each across the opening on openingLayer (DOORS, WINDOWS), at its bottom, as high
+// as it is. dimensions: the walls at least this long (m) get a dimension line (wallDimensions: a line,
+// a tick at each end and the length as text) on dimensionLayer (DIMENSIONS).
+export function planDxf(segments, { layer = () => 'WALLS', stacked = false, rooms = null, roomLayer = () => 'ROOMS', openings = null,
+  openingLayer = (op) => (op.kind === 'door' ? 'DOORS' : 'WINDOWS'), dimensions = null, dimensionLayer = () => 'DIMENSIONS' } = {}) {
   const out = ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '6', '0', 'ENDSEC',
     '0', 'SECTION', '2', 'ENTITIES'];
+  if (dimensions != null) {
+    // Each storey's walls apart (their middles differ), stacked at its height.
+    const groups = new Map();
+    for (const s of segments) {
+      const key = stacked ? s.storey | 0 : 0;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(s);
+    }
+    for (const walls of groups.values()) {
+      const name = dimensionLayer(walls[0]), z = stacked ? fmt(walls[0].z || 0) : '0', tick = 0.1;
+      const line = (ax, ay, bx, by) => out.push('0', 'LINE', '8', name, '10', fmt(ax), '20', fmt(ay), '30', z, '11', fmt(bx), '21', fmt(by), '31', z);
+      for (const d of wallDimensions(walls, dimensions)) {
+        line(d.x0, d.y0, d.x1, d.y1);
+        for (const [x, y] of [[d.x0, d.y0], [d.x1, d.y1]]) line(x - (d.ux + d.nx) * tick, y - (d.uy + d.ny) * tick, x + (d.ux + d.nx) * tick, y + (d.uy + d.ny) * tick);
+        let deg = Math.atan2(d.uy, d.ux) * 180 / Math.PI;
+        if (deg > 90) deg -= 180; if (deg < -90) deg += 180;
+        const mx = (d.x0 + d.x1) / 2 + d.nx * 0.08, my = (d.y0 + d.y1) / 2 + d.ny * 0.08;
+        // Centred (72 = 1, 73 = 0: the second point places it), turned along the wall.
+        out.push('0', 'TEXT', '8', name, '10', fmt(mx), '20', fmt(my), '30', z, '40', '0.2', '1', d.text, '50', fmt(deg),
+          '72', '1', '11', fmt(mx), '21', fmt(my), '31', z);
+      }
+    }
+  }
+  for (const op of openings || []) {
+    const z = fmt(stacked ? op.bottom : op.bottom - (op.z || 0));
+    out.push('0', 'LINE', '8', openingLayer(op), '39', fmt(op.top - op.bottom),
+      '10', fmt(op.x0), '20', fmt(op.y0), '30', z, '11', fmt(op.x1), '21', fmt(op.y1), '31', z);
+  }
+  for (const r of rooms || []) {
+    const z = stacked ? fmt(r.z || 0) : '0', name = roomLayer(r);
+    out.push('0', 'POLYLINE', '8', name, '66', '1', '10', '0', '20', '0', '30', z, '70', '1');
+    for (const [x, y] of r.outline) out.push('0', 'VERTEX', '8', name, '10', fmt(x), '20', fmt(y), '30', z);
+    out.push('0', 'SEQEND', '8', name);
+    out.push('0', 'TEXT', '8', `${name}_NAMES`, '10', fmt(r.x), '20', fmt(r.y), '30', z, '40', '0.3', '1',
+      `${dxfText(r.name)} ${r.area.toFixed(1)} m2${Number.isFinite(r.height) ? ` h ${r.height.toFixed(2)} m` : ''}`);
+  }
   for (const s of segments) {
-    out.push('0', 'LINE', '8', 'WALLS');
+    out.push('0', 'LINE', '8', layer(s));
     if (s.height) out.push('39', fmt(s.height));  // thickness: CAD shows the wall extruded this high
-    out.push('10', fmt(s.x0), '20', fmt(s.y0), '30', '0', '11', fmt(s.x1), '21', fmt(s.y1), '31', '0');
+    const z = stacked ? fmt(s.z || 0) : '0';
+    out.push('10', fmt(s.x0), '20', fmt(s.y0), '30', z, '11', fmt(s.x1), '21', fmt(s.y1), '31', z);
   }
   out.push('0', 'ENDSEC', '0', 'EOF');
   return out.join('\n') + '\n';

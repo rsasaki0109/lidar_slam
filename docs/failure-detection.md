@@ -37,7 +37,7 @@ RKO-LIO's `point_to_plane_diagnostics`, which publishes it (unless
 about a quarter to two fifths slower.
 
 An empty topic turns that input off. Thresholds are in
-[`graph_based_slam/param/slam_health_monitor.yaml`](https://github.com/rsasaki0109/lidar_slam/blob/main/graph_based_slam/param/slam_health_monitor.yaml);
+[`ros/graph_based_slam/param/slam_health_monitor.yaml`](https://github.com/rsasaki0109/lidar_slam/blob/develop/ros/graph_based_slam/param/slam_health_monitor.yaml);
 a threshold of 0 turns that check off.
 
 ## Output
@@ -132,7 +132,7 @@ these runs, and no real recording of a vehicle alongside was available.
 
 The monitor only reports. The backend can also act on an odometry failure
 itself, with the same kinematic checks run on the odometry it builds the map
-from (`graph_based_slam/include/graph_based_slam/odometry_health_gate.hpp`).
+from (`ros/graph_based_slam/include/graph_based_slam/odometry_health_gate.hpp`).
 It is off by default; turn it on in the graph SLAM parameters:
 
 ```yaml
@@ -200,7 +200,7 @@ more than 1 m of the jump.
 backend's inputs: a robot drives a 20 x 12 m loop through a room with boxes,
 and 20 s in, its odometry jumps 2.5 m and 14° and never returns (scans
 still come from the true pose). `graph_slam_offline_runner` with
-`graph_based_slam/param/graphbasedslam.yaml` and NDT finds the same closing
+`ros/graph_based_slam/param/graphbasedslam.yaml` and NDT finds the same closing
 loop either way; the submap trajectory against the ground truth:
 
 | Run | Position RMSE | Max error |
@@ -354,5 +354,5 @@ a `relocalization_timeout_msec` there.
   time never reads as too slow, and the end of a bag reads as a timeout.
 
 The checks are pure functions in
-`graph_based_slam/include/graph_based_slam/slam_health_monitor.hpp`, covered
-by `graph_based_slam/test/test_slam_health_monitor.cpp`.
+`ros/graph_based_slam/include/graph_based_slam/slam_health_monitor.hpp`, covered
+by `ros/graph_based_slam/test/test_slam_health_monitor.cpp`.

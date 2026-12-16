@@ -82,6 +82,7 @@ nav:
   - Get Started:
       - Getting Started: getting-started.md
       - Try It in Your Browser: browser-demo.md
+      - Interactive 2D SLAM Simulator: slam-simulator.md
       - Recording a Good Bag: recording-guide.md
       - よい bag の録り方: recording-guide-ja.md
       - Keep One Map Over Time: long-term-maps.md
@@ -133,6 +134,7 @@ nav:
           - SOTA Product Development: roadmap/sota-product-development-2026-08.md
           - SOTA v7 Plan: roadmap/sota-v7-plan-2026-10.md
           - ROS-free Core: roadmap/ros-free-core-2026-11.md
+          - Core-first Layout: roadmap/core-first-layout-2026-12.md
           - Long-term Mapping: roadmap/long-term-mapping-2026-11.md
           - Active SLAM: roadmap/active-slam-2026-11.md
           - Extensible OSS Architecture: roadmap/extensible-architecture-2026-08.md

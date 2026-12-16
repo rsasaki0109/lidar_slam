@@ -1,6 +1,6 @@
 // The wall plan as an IFC4 model (Scan to BIM): a project in metres with a site, a building and
-// one storey holding an IfcWall per wall of the plan (site_plan.js segments), each a rectangle of
-// the wall's length and `thickness` (a scan sees a wall's faces, not its core: 0.2 m by default)
+// one storey holding an IfcWall per wall of the plan (site_plan.js segments; and an IfcSpace per
+// room, when given), each a rectangle of the wall's length and `thickness` (a scan sees a wall's faces, not its core: 0.2 m by default)
 // along its line, extruded up its measured height from the ground at its foot, with its axis
 // line. Coordinates are those of the segments (the saved frame); with a GNSS origin the site
 // carries its latitude, longitude and height. Global ids come from the content, so the same plan
@@ -32,7 +32,14 @@ export function stepReal(v, digits = 4) {
   if (/e/i.test(s)) s = Number(s).toFixed(digits);
   return s.includes('.') ? s : `${s}.`;
 }
-const stepString = (s) => `'${String(s).replace(/'/g, "''").replace(/[^\x20-\x7e]/g, '?')}'`;
+// A STEP string: ' doubled, \ doubled, a character past ASCII as \X2\hhhh\X0\ (one of the basic
+// plane) or \X4\hhhhhhhh\X0\ (past it; ISO 10303-21).
+const stepString = (s) => `'${String(s).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\\/g, '\\\\').replace(/'/g, "''")
+  .replace(/[^\x20-\x7e]+/g, (run) => [...run].map((c) => c.codePointAt(0)).reduce((parts, u) => {
+    const wide = u > 0xffff, last = parts[parts.length - 1];
+    if (last && last.wide === wide) last.codes.push(u); else parts.push({ wide, codes: [u] });
+    return parts;
+  }, []).map(({ wide, codes }) => `\\X${wide ? 4 : 2}\\${codes.map((u) => u.toString(16).toUpperCase().padStart(wide ? 8 : 4, '0')).join('')}\\X0\\`).join(''))}'`;
 
 // An angle in degrees as IfcCompoundPlaneAngleMeasure: (degrees, minutes, seconds, millionths),
 // all of the angle's sign.
@@ -45,8 +52,13 @@ export function compoundAngle(deg) {
   return [d, m, s, micro].map((v) => sign * v);
 }
 
-// The IFC file (text) of the walls: segments [{x0, y0, x1, y1, z, height}].
-export function wallsIfc(segments, { thickness = 0.2, name = 'lidarslam scan', origin = null, timestamp = '1970-01-01T00:00:00', minHeight = 0.5 } = {}) {
+// The IFC file (text) of the walls: segments [{x0, y0, x1, y1, z, height, storey}]. storeys: the
+// floor heights of a building of several storeys (a segment's `storey` indexes them); none, one.
+// rooms: [{name, area, outline: [[x, y], ...], z, height, storey}] as IfcSpace solids (their outline
+// from the floor up to the ceiling) with their net floor area. openings: [{kind: 'door' | 'window',
+// x0, y0, x1, y1, bottom, top, storey}] as an IfcOpeningElement in the wall they lie on (voiding it)
+// filled by an IfcDoor or IfcWindow (on no wall, between two: the door or window alone).
+export function wallsIfc(segments, { thickness = 0.2, name = 'lidarslam scan', origin = null, timestamp = '1970-01-01T00:00:00', minHeight = 0.5, storeys = null, rooms = null, openings = null } = {}) {
   const lines = [];
   let id = 0;
   const add = (entity) => { lines.push(`#${++id}=${entity};`); return `#${id}`; };
@@ -75,13 +87,16 @@ export function wallsIfc(segments, { thickness = 0.2, name = 'lidarslam scan', o
   const site = add(`IFCSITE(${guid('site')},$,'Site',$,$,${sitePlacement},$,$,.ELEMENT.,${lat},${lon},${elevation},$,$)`);
   const buildingPlacement = add(`IFCLOCALPLACEMENT(${sitePlacement},${world})`);
   const building = add(`IFCBUILDING(${guid('building')},$,'Building',$,$,${buildingPlacement},$,$,.ELEMENT.,$,$,$)`);
+  // The storeys share the building's frame (the walls keep their heights); each says its floor's.
   const storeyPlacement = add(`IFCLOCALPLACEMENT(${buildingPlacement},${world})`);
-  const storey = add(`IFCBUILDINGSTOREY(${guid('storey')},$,'Ground floor',$,$,${storeyPlacement},$,$,.ELEMENT.,0.)`);
+  const levels = storeys && storeys.length > 1 ? storeys : [0];
+  const storeyIds = levels.map((z, k) => add(`IFCBUILDINGSTOREY(${guid(k ? `storey ${k}` : 'storey')},$,${
+    stepString(levels.length > 1 ? `Storey ${k + 1}` : 'Ground floor')},$,$,${storeyPlacement},$,$,.ELEMENT.,${stepReal(z)})`));
   add(`IFCRELAGGREGATES(${guid('project-site')},$,$,$,${project},(${site}))`);
   add(`IFCRELAGGREGATES(${guid('site-building')},$,$,$,${site},(${building}))`);
-  add(`IFCRELAGGREGATES(${guid('building-storey')},$,$,$,${building},(${storey}))`);
+  add(`IFCRELAGGREGATES(${guid('building-storey')},$,$,$,${building},(${storeyIds.join(',')}))`);
 
-  const walls = [];
+  const walls = levels.map(() => []), placed = [];
   segments.forEach((s, k) => {
     const length = Math.hypot(s.x1 - s.x0, s.y1 - s.y0);
     const height = Math.max(minHeight, s.height || 0);
@@ -97,9 +112,70 @@ export function wallsIfc(segments, { thickness = 0.2, name = 'lidarslam scan', o
     const axisShape = add(`IFCSHAPEREPRESENTATION(${axis},'Axis','Curve2D',(${line}))`);
     const bodyShape = add(`IFCSHAPEREPRESENTATION(${body},'Body','SweptSolid',(${solid}))`);
     const shape = add(`IFCPRODUCTDEFINITIONSHAPE($,$,(${axisShape},${bodyShape}))`);
-    walls.push(add(`IFCWALL(${guid(`wall ${k}`)},$,${stepString(`Wall ${k + 1}`)},${stepString(`${stepReal(length, 2)} m long, ${stepReal(height, 2)} m high (measured)`)},$,${placement},${shape},$,.STANDARD.)`));
+    const at = levels.length > 1 ? Math.min(levels.length - 1, Math.max(0, s.storey | 0)) : 0;
+    const wall = add(`IFCWALL(${guid(`wall ${k}`)},$,${stepString(`Wall ${k + 1}`)},${stepString(`${stepReal(length, 2)} m long, ${stepReal(height, 2)} m high (measured)`)},$,${placement},${shape},$,.STANDARD.)`);
+    walls[at].push(wall);
+    placed.push({ s, at, wall, placement, length, ux: (s.x1 - s.x0) / length, uy: (s.y1 - s.y0) / length });
   });
-  if (walls.length) add(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${guid('storey-walls')},$,$,$,(${walls.join(',')}),${storey})`);
+  // Openings: each in the wall of its storey it lies on (within 5 cm of its line, inside its length).
+  (openings || []).forEach((op, k) => {
+    const width = Math.hypot(op.x1 - op.x0, op.y1 - op.y0), height = op.top - op.bottom;
+    if (!(width > 0.05) || !(height > 0.05)) return;
+    const at = levels.length > 1 ? Math.min(levels.length - 1, Math.max(0, op.storey | 0)) : 0;
+    const host = placed.find((w) => w.at === at && [[op.x0, op.y0], [op.x1, op.y1]].every(([x, y]) => {
+      const dx = x - w.s.x0, dy = y - w.s.y0, along = dx * w.ux + dy * w.uy;
+      return Math.abs(dx * w.uy - dy * w.ux) < 0.05 && along > -0.05 && along < w.length + 0.05;
+    }));
+    let where;
+    if (host) {
+      const start = (op.x0 - host.s.x0) * host.ux + (op.y0 - host.s.y0) * host.uy;
+      const end = (op.x1 - host.s.x0) * host.ux + (op.y1 - host.s.y0) * host.uy;
+      // In the wall's frame: from its start along it, at its height above the wall's foot.
+      where = add(`IFCLOCALPLACEMENT(${host.placement},${add(`IFCAXIS2PLACEMENT3D(${point3(Math.min(start, end), 0, op.bottom - (host.s.z || 0))},$,$)`)})`);
+    } else {
+      // Between walls (none to void): in its own frame, at its start, x along it.
+      const along = add(`IFCDIRECTION((${stepReal((op.x1 - op.x0) / width, 6)},${stepReal((op.y1 - op.y0) / width, 6)},0.))`);
+      where = add(`IFCLOCALPLACEMENT(${storeyPlacement},${add(`IFCAXIS2PLACEMENT3D(${point3(op.x0, op.y0, op.bottom)},${up},${along})`)})`);
+    }
+    const box = (depth, high) => {
+      const centre = add(`IFCAXIS2PLACEMENT2D(${point2(width / 2, 0)},$)`);
+      const profile = add(`IFCRECTANGLEPROFILEDEF(.AREA.,$,${centre},${stepReal(width)},${stepReal(depth)})`);
+      const solid = add(`IFCEXTRUDEDAREASOLID(${profile},${world},${up},${stepReal(high)})`);
+      return add(`IFCPRODUCTDEFINITIONSHAPE($,$,(${add(`IFCSHAPEREPRESENTATION(${body},'Body','SweptSolid',(${solid}))`)}))`);
+    };
+    const what = `${op.kind} ${k}|${[op.x0, op.y0, op.x1, op.y1, op.bottom, op.top].map((v) => stepReal(v, 3)).join(',')}`;
+    const opening = host ? add(`IFCOPENINGELEMENT(${guid(`${what} opening`)},$,${stepString(`Opening ${k + 1}`)},$,$,${where},${box(thickness + 0.2, height)},$,.OPENING.)`) : null;
+    if (host) add(`IFCRELVOIDSELEMENT(${guid(`${what} voids`)},$,$,$,${host.wall},${opening})`);
+    const size = `${stepReal(width, 2)} m wide, ${stepReal(height, 2)} m high (measured)`;
+    const fill = op.kind === 'door'
+      ? add(`IFCDOOR(${guid(what)},$,${stepString(`Door ${k + 1}`)},${stepString(size)},$,${add(`IFCLOCALPLACEMENT(${where},${world})`)},${box(0.05, height)},$,${stepReal(height)},${stepReal(width)},.DOOR.,$,$)`)
+      : add(`IFCWINDOW(${guid(what)},$,${stepString(`Window ${k + 1}`)},${stepString(size)},$,${add(`IFCLOCALPLACEMENT(${where},${world})`)},${box(0.05, height)},$,${stepReal(height)},${stepReal(width)},.WINDOW.,$,$)`);
+    if (host) add(`IFCRELFILLSELEMENT(${guid(`${what} fills`)},$,$,$,${opening},${fill})`);
+    walls[at].push(fill);
+  });
+  const spaces = levels.map(() => []);
+  (rooms || []).forEach((r, k) => {
+    if (!r.outline || r.outline.length < 3) return;
+    const z = r.z || 0, height = Math.max(minHeight, r.height || 2.5);
+    const placement = add(`IFCLOCALPLACEMENT(${storeyPlacement},${add(`IFCAXIS2PLACEMENT3D(${point3(0, 0, z)},${up},${east})`)})`);
+    const ring = r.outline.map(([x, y]) => point2(x, y));
+    const profile = add(`IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,${add(`IFCPOLYLINE((${[...ring, ring[0]].join(',')}))`)})`);
+    const solid = add(`IFCEXTRUDEDAREASOLID(${profile},${world},${up},${stepReal(height)})`);
+    const shape = add(`IFCPRODUCTDEFINITIONSHAPE($,$,(${add(`IFCSHAPEREPRESENTATION(${body},'Body','SweptSolid',(${solid}))`)}))`);
+    const at = levels.length > 1 ? Math.min(levels.length - 1, Math.max(0, r.storey | 0)) : 0;
+    const what = `space ${k}|${stepReal(r.area, 2)}|${stepReal(z, 3)}`;
+    const space = add(`IFCSPACE(${guid(what)},$,${stepString(r.name)},${stepString(`${stepReal(r.area, 2)} m2 (measured)`)},$,${placement},${shape},$,.ELEMENT.,.INTERNAL.,$)`);
+    const area = add(`IFCQUANTITYAREA('NetFloorArea',$,$,${stepReal(r.area, 2)},$)`);
+    const quantities = add(`IFCELEMENTQUANTITY(${guid(`${what} quantities`)},$,'Qto_SpaceBaseQuantities',$,$,(${area}))`);
+    add(`IFCRELDEFINESBYPROPERTIES(${guid(`${what} area`)},$,$,$,(${space}),${quantities})`);
+    spaces[at].push(space);
+  });
+  spaces.forEach((ids, k) => {
+    if (ids.length) add(`IFCRELAGGREGATES(${guid(k ? `storey-spaces ${k}` : 'storey-spaces')},$,$,$,${storeyIds[k]},(${ids.join(',')}))`);
+  });
+  walls.forEach((ids, k) => {
+    if (ids.length) add(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${guid(k ? `storey-walls ${k}` : 'storey-walls')},$,$,$,(${ids.join(',')}),${storeyIds[k]})`);
+  });
 
   return ['ISO-10303-21;', 'HEADER;', "FILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');",
     `FILE_NAME('lidarslam_walls.ifc',${stepString(timestamp)},(''),(''),'lidarslam','lidarslam browser demo','');`,

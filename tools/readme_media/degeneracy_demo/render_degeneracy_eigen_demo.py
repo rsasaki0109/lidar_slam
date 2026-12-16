@@ -46,7 +46,7 @@ headers on them, frame by frame:
 The scene, the scans and the normal noise are simulated; every number on
 screen comes from those headers. Reproduce::
 
-    g++ -std=c++14 -O2 -Igraph_based_slam/include -I/usr/include/eigen3 \
+    g++ -std=c++14 -O2 -Iros/graph_based_slam/include -I/usr/include/eigen3 \
       tools/readme_media/degeneracy_demo/localizability_frames.cpp -o /tmp/localizability_frames
     python3 tools/readme_media/degeneracy_demo/render_degeneracy_eigen_demo.py \
       --tool /tmp/localizability_frames --out /tmp/degeneracy_demo

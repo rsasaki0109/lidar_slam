@@ -303,8 +303,8 @@ python3 tools/readme_media/degeneracy_demo/render_degeneracy_real_demo.py \
 
 ```bash
 bash scripts/download_hilti2022.sh --sequence exp07 --no-convert --dest datasets/hilti2022
-pip install ./lidarslam_core
-g++ -std=c++14 -O2 -Igraph_based_slam/include -I/usr/include/eigen3 \
+pip install ./core
+g++ -std=c++14 -O2 -Iros/graph_based_slam/include -I/usr/include/eigen3 \
   tools/readme_media/degeneracy_demo/localizability_frames.cpp -o /tmp/localizability_frames
 python3 tools/readme_media/degeneracy_demo/render_degeneracy_real_demo.py \
   --bag datasets/hilti2022/exp07_long_corridor.bag --tool /tmp/localizability_frames \
