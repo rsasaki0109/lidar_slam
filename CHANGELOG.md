@@ -13,6 +13,12 @@
 
 ### Added
 
+- RKO-LIO fork `sector_reject_disagreement` (default off; `Thirdparty/rko_lio` branch
+  `claude/sector-downweight`): while the 1 s median of the sector consistency check reaches the
+  value, the sector it names is left out of registration and of the map update. At 0.12 m the
+  simulated truck alongside loses 0.52 m instead of 3.54 m and the overtaking one 0.11 m instead
+  of 2.13 m; HILTI exp01/exp07 and GEODE `tunnel4_gamma` are byte-identical. Odometry outputs
+  gain `rejected_sectors`, and `run_truck_scenario.py` gains `--sector-reject`.
 - Runtime failure detection: `slam_health_monitor_node` (`graph_based_slam`) watches the LiDAR,
   IMU and odometry topics of a running system and publishes `/diagnostics`
   ([docs/failure-detection.md](docs/failure-detection.md)). It only observes.

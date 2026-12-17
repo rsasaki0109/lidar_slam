@@ -125,6 +125,12 @@ received the check stays OK and says so.
 | HILTI exp01 / exp07 (corridor) | 0.03 / 0.08 m | never |
 | GEODE `tunnel4_gamma` (Livox Avia) | 0.05 m | never |
 
+The fork can also act on it: `sector_reject_disagreement: 0.12` (off by default) leaves the
+sector out of registration and of the map update while the 1 s median is above the value, which
+brings the simulated slips from 3.5 m and 2.1 m to 0.5 m and 0.1 m and leaves the real runs
+above unchanged
+([details](research/truck-alongside-simulation-2026-12.md#leaving-the-disagreeing-sector-out)).
+
 Measured with RKO-LIO's default centred voxel sampler (`Thirdparty/rko_lio` at db6ccca). It
 is an early warning: it fires while a truck closes in or pulls away, and with the hold its
 warnings cover both simulated slips, but it is not a measure of the error, which it does not

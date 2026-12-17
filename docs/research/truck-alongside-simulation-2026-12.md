@@ -248,14 +248,53 @@ Through `SectorConsistencyMonitor` (1 s median, 0.12 m, the default hold):
 - `none`, `parked`, exp01, exp07 and `tunnel4_gamma` never warn.
 - **Margin.** 0.12 m is 1.45 times exp07's largest value (1.6 before). The threshold is kept.
 
+## Leaving the disagreeing sector out
+
+The fork's `sector_reject_disagreement` (branch `claude/sector-downweight`, pinned in
+`Thirdparty/rko_lio`; default 0, off) acts on the check:
+
+- **The check.** After each registration, the sector consistency of the scan registered with all
+  its keypoints, as `point_to_plane_diagnostics` computes it. It is always made on that
+  registration, so leaving a sector out does not hide the disagreement that caused it.
+- **The trigger.** The median over the last `sector_reject_window_sec` (1 s) reaches the value
+  (0.12 m here, the health check's threshold). The sector left out is the one the scans above it
+  in that window name most often. It stays out for `sector_reject_hold_sec` (2 s) after.
+- **The remedy.** A scan with a sector held out is registered again without it, from the same
+  initial guess, and that sector's points stay out of the map update, so the truck leaves no
+  trail. `rejected_sectors` in each odometry output (bit s for sector s) and `vector.z` of
+  `rko_lio/sector_consistency` say which.
+
+| scenario | along-track error at the end, off → on | largest, on | scans with a sector out |
+|---|---:|---:|---:|
+| `none` | −0.01 → −0.01 m | 0.03 m | 0 |
+| `parked` | −0.02 → −0.02 m | 0.03 m | 0 |
+| `overtake` | −2.13 → **−0.11 m** | 0.39 m | 98 (18.8–44.6 s) |
+| `alongside` | −3.54 → **−0.52 m** | 0.62 m | 144 (4.0–61.1 s) |
+
+- **Real runs unchanged.** HILTI exp01, exp07 and GEODE `tunnel4_gamma` give byte-identical poses
+  with it on: no 1 s median reaches 0.12 m.
+- **Why the median.** A first version triggered on single scans. It brought the trucks to −0.08 m
+  (`overtake`) and −0.06 m (`alongside`), but exp07's corridor has 12 single scans above 0.12 m,
+  and dropping a sector there removed constraints the corridor needed: APE at its six
+  checkpoints went from 0.29 to 0.74 m. The 1 s median of exp07 peaks at 0.083 m; a 0.5 s median
+  would reach 0.122 m and a 0.7 s one 0.117 m, so the window stays at 1 s.
+- **What is left.** The median's delay lets `alongside` lose 0.5 m before the sector goes out.
+- **Sectors.** On `alongside`: behind at 4.0–6.4 and 7.4–9.6 s (the truck coming up), right at
+  11.3–13.7 s (beside), and right, at times with the front, at 53.8–61.2 s (pulling away). On
+  `overtake`: right at 18.8–21.4 and 33.6–36.1 s, front at 37.2–39.3 and 42.1–44.7 s. The gaps
+  between holds (6.4–7.4 and 9.6–11.3 s on `alongside`) are where its remaining loss builds up.
+- **Cost.** Every scan with the option on pays the check (the point-to-plane sums); a scan with a
+  sector out pays a second ICP.
+
 ## Not done
 
 - A real recording of a vehicle beside the robot. The scenario's numbers are from simulation
   only.
 - Other geometries: a truck on the left, a smaller gap, a bus that stops, several vehicles.
-- Removing dynamic points before registration, the usual remedy, is not tried here. The
-  sector check names the sector that disagrees, which a remedy could down-weight.
-- Down-weighting the sector the check names.
+- Removing dynamic points before registration, the usual remedy, is not tried here; leaving the
+  whole sector out (above) is the coarse version.
+- `sector_reject_disagreement` on a recording of a real vehicle alongside, and a trigger with
+  less delay than the 1 s median that still ignores a corridor's single scans.
 - The health check has not run on a recording of a real vehicle alongside.
 
 ## Reproduce
@@ -287,3 +326,10 @@ python3 tools/rne_active_slam_env/run_truck_scenario.py --scenario alongside --s
 
 On a recording, run the odometry with `point_to_plane_diagnostics: true` and read
 `sector_disagreement` from each output of `lidarslam.odometry.drive`.
+
+With the sector left out (`sector.csv` then also has `rejected_sectors`):
+
+```bash
+python3 tools/rne_active_slam_env/run_truck_scenario.py --scenario alongside --sector-check \
+  --sector-reject 0.12 --out /tmp/truck_alongside_reject
+```

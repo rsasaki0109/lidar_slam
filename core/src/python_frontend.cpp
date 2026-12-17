@@ -201,6 +201,7 @@ public:
       item["angular_velocity"] = output.angular_velocity;
       item["pose_covariance"] = output.pose_covariance;
       item["sector_disagreement"] = output.sector_disagreement;
+      item["rejected_sectors"] = output.rejected_sectors;
       if (!output.scan.empty()) {
         py::array_t<double> scan({static_cast<py::ssize_t>(output.scan.size()), py::ssize_t{3}});
         auto view = scan.mutable_unchecked<2>();
@@ -230,6 +231,7 @@ private:
     std::array<double, 3> angular_velocity;
     std::array<double, 36> pose_covariance;
     double sector_disagreement;
+    unsigned rejected_sectors;
     rko_lio::core::Vector3dVector scan;
   };
 
@@ -244,6 +246,7 @@ private:
         {output.angular_velocity.x(), output.angular_velocity.y(), output.angular_velocity.z()},
         output.pose_covariance,
         output.sector_disagreement,
+        output.rejected_sectors,
         output.deskewed_scan});
   }
 
@@ -265,7 +268,8 @@ void bind_frontend(py::module_ & m)
   .def("take_outputs", &OdometryDriver::take_outputs,
     "Odometry produced since the last call: dicts with time_ns, pose [x y z qx qy qz qw], "
     "velocity, angular_velocity, pose_covariance, sector_disagreement (NaN unless "
-    "point_to_plane_diagnostics is on) and, with publish_deskewed_scan, deskewed_scan.")
+    "point_to_plane_diagnostics is on), rejected_sectors (bit s: sector s left out by "
+    "sector_reject_disagreement) and, with publish_deskewed_scan, deskewed_scan.")
   .def("write_tum", &OdometryDriver::write_tum, py::arg("path"),
     "The trajectory file the ROS 2 node writes with dump_results (6 decimals).")
   .def_property_readonly("pending_lidar_frames", &OdometryDriver::pending_lidar_frames)

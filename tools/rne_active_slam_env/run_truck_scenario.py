@@ -151,6 +151,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="turn on RKO-LIO's point_to_plane_diagnostics and keep its sector "
                         'consistency per scan (sector.csv; it also feeds the point-to-plane '
                         'Hessian to the pose covariance)')
+    parser.add_argument('--sector-reject', type=float, default=0.0, metavar='M',
+                        help="RKO-LIO's sector_reject_disagreement: leave a sector that disagrees "
+                        'by at least M metres out of registration and the map update (0: off)')
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--rko-param', type=Path,
                         default=ROOT / 'ros' / 'lidarslam' / 'param' /
@@ -176,6 +179,8 @@ def main(argv: list[str] | None = None) -> int:
     odometry['imu_acceleration_unit'] = 'auto'  # the env sends g, as the Mid-360 driver does
     if args.sector_check:
         odometry['point_to_plane_diagnostics'] = True
+    if args.sector_reject > 0.0:
+        odometry['sector_reject_disagreement'] = args.sector_reject
     graph = backend.load_parameters(args.lidarslam_param.resolve())
     backend_log = open(out / 'backend.log', 'w', encoding='utf-8')
     session = Session(odometry, graph, out / 'slam',
@@ -183,7 +188,8 @@ def main(argv: list[str] | None = None) -> int:
     # Keep each scan's odometry output (pose, deskewed scan) for offline analysis, in the
     # format of tools/readme_media/degeneracy_demo/render_degeneracy_real_demo.py.
     scans: list[tuple[int, Any, np.ndarray]] = []
-    sectors: list[tuple[int, float]] = []  # (time_ns, sector disagreement [m])
+    # (time_ns, sector disagreement [m], sectors left out: bit s for sector s)
+    sectors: list[tuple[int, float, int]] = []
 
     class KeepingDriver:
         """Forward to the session's odometry driver, keeping a copy of each output."""
@@ -200,7 +206,8 @@ def main(argv: list[str] | None = None) -> int:
                 scans.append((output['time_ns'], np.asarray(output['pose'], float),
                               np.asarray(output['deskewed_scan'], np.float32).reshape(-1, 3)))
                 sectors.append((output['time_ns'],
-                                float(output.get('sector_disagreement', float('nan')))))
+                                float(output.get('sector_disagreement', float('nan'))),
+                                int(output.get('rejected_sectors', 0))))
             return outputs
 
     session._driver = KeepingDriver(session._driver)
@@ -255,9 +262,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.sector_check and sectors:
         with open(out / 'sector.csv', 'w', newline='', encoding='utf-8') as f:
-            f.write('time,disagreement_m\n')
-            for time_ns, value in sectors:
-                f.write(f'{(time_ns - t0_ns) * 1e-9:.6f},{value:.6f}\n')
+            f.write('time,disagreement_m,rejected_sectors\n')
+            for time_ns, value, rejected in sectors:
+                f.write(f'{(time_ns - t0_ns) * 1e-9:.6f},{value:.6f},{rejected}\n')
 
     # Each live pose against the truth at its own stamp. (The newest pose after a frame can
     # still be the previous scan's: RKO-LIO outputs a scan once IMU data past its end is in.)
