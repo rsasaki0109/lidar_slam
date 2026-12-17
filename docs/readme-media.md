@@ -343,3 +343,32 @@ python3 tools/readme_media/degeneracy_demo/render_degeneracy_eigen_demo.py \
 
 Writes `degeneracy_eigen_demo.mp4` (also `ros/lidarslam/images/degeneracy_eigen_demo.mp4`), the GIF,
 `localizability.csv` and the frames.
+
+## A truck beside the robot (`docs/assets/images/truck_failure_demo.gif`)
+
+**Data:** simulated. Two runs of the `alongside` scenario of
+`tools/rne_active_slam_env/run_truck_scenario.py` (RobotNativeEngine's Livox Mid-360 model, RKO-LIO
+walking preset): plain, and with `--sector-reject 0.12`. The first 20 s of 90 are shown; the closing
+card gives the error at the end of the drive.
+
+**Shown:** per run, the points of the last 2.5 s of scans placed with that run's own odometry (a
+left-out sector's points dropped, as RKO-LIO drops them from its map), the current scan by azimuth
+sector, the street and the truck where they really are, and the true and estimated positions.
+The graphs are the along-track error of both runs and the plain run's sector check with the
+warning `slam_health_monitor` raises from it (1 s median at least 0.12 m, held 5 s). See
+[the simulation note](research/truck-alongside-simulation-2026-12.md).
+
+**Render** (needs matplotlib and ffmpeg; the core built with the RKO-LIO fork pinned in
+`Thirdparty/rko_lio`):
+
+```bash
+python3 tools/rne_active_slam_env/run_truck_scenario.py --scenario alongside --sector-check \
+  --out /tmp/truck_off
+python3 tools/rne_active_slam_env/run_truck_scenario.py --scenario alongside --sector-check \
+  --sector-reject 0.12 --out /tmp/truck_on
+python3 tools/readme_media/truck_demo/render_truck_failure_demo.py \
+  --off /tmp/truck_off --on /tmp/truck_on --out /tmp/truck_demo
+```
+
+Writes `truck_failure_demo.mp4` (also `ros/lidarslam/images/truck_failure_demo.mp4`), the GIF and
+the frames. From the same two runs the render is byte-identical.

@@ -13,6 +13,11 @@
 
 ### Added
 
+- Failure detection demo video (`docs/assets/images/truck_failure_demo.gif`,
+  `ros/lidarslam/images/truck_failure_demo.mp4`): the simulated truck alongside, plain RKO-LIO
+  (3.54 m) against `sector_reject_disagreement: 0.12` (0.52 m), with the health check's warning.
+  Rendered by `tools/readme_media/truck_demo/render_truck_failure_demo.py` from two
+  `run_truck_scenario.py` runs; shown in `docs/failure-detection.md`.
 - RKO-LIO fork `sector_reject_disagreement` (default off; rko_lio PR #58, pinned in
   `Thirdparty/rko_lio`): while the 1 s median of the sector consistency check reaches the
   value, the sector it names is left out of registration and of the map update. At 0.12 m the

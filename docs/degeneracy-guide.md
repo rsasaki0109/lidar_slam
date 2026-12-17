@@ -40,7 +40,7 @@ graceful *degradation*, not recovery from a lost track.
 ![A simulated LiDAR drives from a room through a 70 m corridor: the smallest eigenvalue of the scan's Hessian drops below the threshold along the corridor axis and the weak axis is confirmed](assets/images/degeneracy_eigen_demo.gif)
 
 A simulated 32-beam LiDAR drives from a furnished room through a
-featureless 70 m corridor into a second room ([MP4](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/lidarslam/images/degeneracy_eigen_demo.mp4)).
+featureless 70 m corridor into a second room ([MP4](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/ros/lidarslam/images/degeneracy_eigen_demo.mp4)).
 Each scan becomes point-to-plane correspondences, and the detector the
 Hessian gates are built on runs on them unchanged:
 

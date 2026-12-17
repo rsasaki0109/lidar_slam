@@ -101,6 +101,12 @@ jumps); on a LiDAR-only odometry it is an independent sensor.
 
 ### Moving objects: sector consistency
 
+![A simulated truck comes up beside the robot: plain RKO-LIO slips 3.5 m with it, the sector consistency check warns as it closes in, and with the sector left out the odometry stays within 0.5 m](assets/images/truck_failure_demo.gif)
+
+The truck scenario, plain RKO-LIO against `sector_reject_disagreement: 0.12`
+([MP4](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/ros/lidarslam/images/truck_failure_demo.mp4);
+how it is made: [README media](readme-media.md#a-truck-beside-the-robot-docsassetsimagestruck_failure_demogif)).
+
 A large vehicle beside the robot can drag a LiDAR odometry along with it: in
 [simulation](research/truck-alongside-simulation-2026-12.md) a truck that comes up from behind
 and keeps pace costs RKO-LIO 3.5 m of an 86 m drive, and one that overtakes 2.1 m (with
