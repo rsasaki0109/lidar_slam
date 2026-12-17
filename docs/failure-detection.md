@@ -103,7 +103,8 @@ jumps); on a LiDAR-only odometry it is an independent sensor.
 
 A large vehicle beside the robot can drag a LiDAR odometry along with it: in
 [simulation](research/truck-alongside-simulation-2026-12.md) a truck that comes up from behind
-and keeps pace costs RKO-LIO 2.6 m of an 86 m drive. None of the checks above sees it: the
+and keeps pace costs RKO-LIO 3.5 m of an 86 m drive, and one that overtakes 2.1 m (with
+RKO-LIO's default centred voxel sampler). None of the checks above sees it: the
 slip is a slow pure translation, and the gyro agrees.
 
 With `point_to_plane_diagnostics`, the RKO-LIO fork splits each registered scan into four
@@ -118,15 +119,17 @@ received the check stays OK and says so.
 
 | Run (1 s median, largest) | Value | Warned |
 | --- | ---: | ---: |
-| Simulated truck alongside | 0.18 m | 0.9–13.9 s (slip at 8–12 s) and 53.9–64.0 s (truck pulling away) |
-| Simulated truck overtaking | 0.18 m | 18.6–25.4 s and 33.7–43.9 s |
-| Simulated street, no truck / parked truck | 0.02 m | never |
+| Simulated truck alongside | 0.20 m | 4.0–13.3 s (slip at 6–13 s) and 53.7–63.7 s (truck pulling away) |
+| Simulated truck overtaking | 0.18 m | 18.8–25.6 s and 33.6–54.7 s (slip at 36–50 s) |
+| Simulated street, no truck / parked truck | 0.03 / 0.02 m | never |
 | HILTI exp01 / exp07 (corridor) | 0.03 / 0.08 m | never |
-| GEODE `tunnel4_gamma` (Livox Avia) | 0.04 m | never |
+| GEODE `tunnel4_gamma` (Livox Avia) | 0.05 m | never |
 
-It is an early warning: it fires while the truck closes in, before and (with the hold) through
-the slip, not a measure of the error, which it does not estimate. The threshold was chosen on
-these runs, and no real recording of a vehicle alongside was available.
+Measured with RKO-LIO's default centred voxel sampler (`Thirdparty/rko_lio` at db6ccca). It
+is an early warning: it fires while a truck closes in or pulls away, and with the hold its
+warnings cover both simulated slips, but it is not a measure of the error, which it does not
+estimate. The threshold was chosen on these runs, and no real recording of a vehicle alongside
+was available.
 
 ## Protecting the map: the odometry health gate
 

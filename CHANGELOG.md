@@ -519,6 +519,11 @@
 
 ### Changed
 
+- The truck simulation and the sector consistency check are re-measured with RKO-LIO's centred
+  voxel sampler (rko_lio #52, now pinned with #53). The sampler alone makes the simulated truck
+  alongside cost 3.5 m instead of 2.6 m, and the overtaking truck 2.1 m instead of 0.14 m; the
+  check's 0.12 m warnings cover both slips, and the real runs stay at most 0.083 m. Numbers in
+  `docs/research/truck-alongside-simulation-2026-12.md` and `docs/failure-detection.md`.
 - `python -m lidarslam backend|map|live -p NAME:=VALUE` warns about a name the backend never
   reads instead of ignoring it without a word, with the closest parameter names. A node-qualified
   name (`graph_based_slam:threshold_loop_closure_score`) is the common case: `-p` takes the bare

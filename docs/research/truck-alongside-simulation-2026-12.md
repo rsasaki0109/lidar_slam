@@ -8,8 +8,11 @@ graph_based_slam.
 
 - **The setup.** A truck (12 x 2.5 x 3.4 m) comes up from behind at 1.8 m/s, stays 1.5 m to
   the right of the robot at the robot's speed (1 m/s), and then pulls away.
-- **What happens.** The odometry loses 2.6 m of an 86 m straight drive. Without the truck it
-  loses 0.06 m.
+- **What happens.** The odometry loses 3.5 m of an 86 m straight drive, and a truck that only
+  overtakes costs 2.1 m. Without a truck it loses 0.01 m. These are with RKO-LIO's current
+  default, the centred voxel sampler; with the sampler used before (as in the sections below
+  up to [Inside RKO-LIO](#inside-rko-lio)) the truck alongside cost 2.6 m and the overtaking one
+  0.14 m. See [With the centred voxel sampler](#with-the-centred-voxel-sampler).
 - **When it happens.** The loss happens while the truck closes in (8–12 s), as its share of the
   scan rises from 10 % to 60 %. While the truck keeps pace with the robot, the error does not
   grow.
@@ -23,10 +26,10 @@ graph_based_slam.
   - *Sector consistency* (`tools/rne_active_slam_env/sector_consistency.py`). It needs no IMU and
     raises no false alarm on four real runs (8000 scans). It fires on the two moving trucks and
     not on the parked one. It warns early in the slip, not during its bulk.
-  - The sector check now also runs inside RKO-LIO (fork branch `claude/sector-consistency`, with
-    `point_to_plane_diagnostics`), and the Python odometry output carries it as
-    `sector_disagreement`. It separates as the prototype does: both trucks 0.18 m, three real
-    runs at most 0.077 m. See [Inside RKO-LIO](#inside-rko-lio).
+  - The sector check now also runs inside RKO-LIO (the fork's `point_to_plane_diagnostics`,
+    rko_lio PR #53), and the Python odometry output carries it as `sector_disagreement`. With
+    the centred sampler both trucks read 0.18–0.20 m and three real runs at most 0.083 m; the
+    health check's warnings cover both slips. See [Inside RKO-LIO](#inside-rko-lio).
   - The sector check is now a health check: `slam_health_monitor` raises
     `HEALTH_SECTOR_DISAGREEMENT` at a 1 s median of 0.12 m
     ([failure detection](../failure-detection.md#moving-objects-sector-consistency)). The
@@ -53,6 +56,9 @@ graph_based_slam.
 1 m/s for 90 s. The street has facades 7 m to the left and 9 m to the right, door frames every
 4 m and posts every 15 m. The script feeds every frame to `lidarslam.live.Session` and compares
 each live odometry pose with the ground truth at that pose's own stamp.
+
+Measured with the sampler RKO-LIO used before rko_lio PR #52; the centred sampler's numbers
+are in [With the centred voxel sampler](#with-the-centred-voxel-sampler).
 
 | scenario | what the truck does | along-track error at the end | largest |
 |---|---|---:|---:|
@@ -160,8 +166,7 @@ cache. `run_truck_scenario.py` now also writes `odometry.npz`, the format of the
 
 ## Inside RKO-LIO
 
-The fork's `point_to_plane_diagnostics` (branch `claude/sector-consistency`, pinned in
-`Thirdparty/rko_lio`) now keeps per-sector sums next to the point-to-plane Hessian it already
+The fork's `point_to_plane_diagnostics` (rko_lio PR #53, pinned in `Thirdparty/rko_lio`) now keeps per-sector sums next to the point-to-plane Hessian it already
 computes, and reports the scan's largest sector disagreement. `OdometryDriver.take_outputs` gives it
 as `sector_disagreement` (NaN with the diagnostics off). It is diagnostic only: the four scenarios'
 trajectories are the same with it on.
@@ -203,6 +208,46 @@ Hessian keeps the voxels' normals.
 - **Cost.** RKO-LIO's ICP stage (which includes the diagnostics) took 28.8 ms a scan on average
   against 20.6 ms with the voxel normals, measured with seven runs sharing four cores.
 
+## With the centred voxel sampler
+
+rko_lio PR #52 made a centred voxel sampler the default (`centered_voxel_downsample`: the point
+nearest each voxel's centre is kept, whatever the input order). Everything above was measured
+before it. Rerun on lidar_slam after the merge of `develop` (RKO-LIO at db6ccca, which has
+both #52 and #53), same commands, walking preset unchanged:
+
+| scenario | along-track error at the end, before → now | largest, now |
+|---|---:|---:|
+| `none` | −0.06 → −0.01 m | 0.03 m |
+| `parked` | −0.04 → −0.02 m | 0.03 m |
+| `overtake` | −0.14 → **−2.13 m** | 2.18 m |
+| `alongside` | −2.64 → **−3.54 m** | 3.59 m |
+
+- **The sampler is the cause.** The same runs with only `centered_voxel_downsample: false` added
+  to the preset give back −0.06, −0.14 and −2.64 m and the earlier sector values to 0.001 m.
+- **Overtaking now hurts.** The slip comes at 36–50 s, after the truck has passed and while it
+  pulls away ahead, at 2–14 % of the scan. Its rear face is then the scan's strongest along-street
+  constraint. `alongside` slips at 6–13 s, as before while the truck closes in, and further.
+- **Street without a truck.** Better: −0.01 m against −0.06 m.
+
+The sector check with the centred sampler:
+
+| run | scans | 1 s median, largest (before) | time above 0.12 m |
+|---|---:|---:|---:|
+| sim `none` | 898 | 0.028 m (0.021) | 0 % |
+| sim `parked` | 898 | 0.018 m (0.017) | 0 % |
+| sim `overtake` | 898 | **0.181 m** (0.179) | 8.2 % |
+| sim `alongside` | 898 | **0.199 m** (0.182) | 4.1 % |
+| HILTI exp01 | 2275 | 0.034 m (0.031) | 0 % |
+| HILTI exp07 (corridor) | 1320 | 0.083 m (0.077) | 0 % |
+| GEODE `tunnel4_gamma` (Livox Avia) | 2236 | 0.046 m (0.044) | 0 % |
+
+Through `SectorConsistencyMonitor` (1 s median, 0.12 m, the default hold):
+
+- `alongside` warns 4.0–13.3 s and 53.7–63.7 s: the first span covers the whole slip (6–13 s).
+- `overtake` warns 18.8–25.6 s and 33.6–54.7 s: the second covers the whole slip (36–50 s).
+- `none`, `parked`, exp01, exp07 and `tunnel4_gamma` never warn.
+- **Margin.** 0.12 m is 1.45 times exp07's largest value (1.6 before). The threshold is kept.
+
 ## Not done
 
 - A real recording of a vehicle beside the robot. The scenario's numbers are from simulation
@@ -210,7 +255,7 @@ Hessian keeps the voxels' normals.
 - Other geometries: a truck on the left, a smaller gap, a bus that stops, several vehicles.
 - Removing dynamic points before registration, the usual remedy, is not tried here. The
   sector check names the sector that disagrees, which a remedy could down-weight.
-- Down-weighting the sector the check names. The fork branch has no pull request yet.
+- Down-weighting the sector the check names.
 - The health check has not run on a recording of a real vehicle alongside.
 
 ## Reproduce
