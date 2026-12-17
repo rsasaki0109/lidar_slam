@@ -250,8 +250,8 @@ Through `SectorConsistencyMonitor` (1 s median, 0.12 m, the default hold):
 
 ## Leaving the disagreeing sector out
 
-The fork's `sector_reject_disagreement` (branch `claude/sector-downweight`, pinned in
-`Thirdparty/rko_lio`; default 0, off) acts on the check:
+The fork's `sector_reject_disagreement` (rko_lio PR #58, pinned in `Thirdparty/rko_lio`;
+default 0, off) acts on the check:
 
 - **The check.** After each registration, the sector consistency of the scan registered with all
   its keypoints, as `point_to_plane_diagnostics` computes it. It is always made on that

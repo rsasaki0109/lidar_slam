@@ -13,8 +13,8 @@
 
 ### Added
 
-- RKO-LIO fork `sector_reject_disagreement` (default off; `Thirdparty/rko_lio` branch
-  `claude/sector-downweight`): while the 1 s median of the sector consistency check reaches the
+- RKO-LIO fork `sector_reject_disagreement` (default off; rko_lio PR #58, pinned in
+  `Thirdparty/rko_lio`): while the 1 s median of the sector consistency check reaches the
   value, the sector it names is left out of registration and of the map update. At 0.12 m the
   simulated truck alongside loses 0.52 m instead of 3.54 m and the overtaking one 0.11 m instead
   of 2.13 m; HILTI exp01/exp07 and GEODE `tunnel4_gamma` are byte-identical. Odometry outputs
