@@ -18,7 +18,7 @@ device, in a worker thread. Nothing is uploaded.
   graph is optimized, and the map and trajectory move to the optimized poses.
 
 To see how scan matching, drift, loop closure and pose-graph optimization interact,
-without a recording, try the [interactive 2D SLAM simulator](slam-simulator.md).
+without a recording, try the [interactive SLAM simulators](slam-simulator.md) (3D and 2D).
 
 ## Your own rosbag2
 
