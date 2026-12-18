@@ -6,6 +6,7 @@ on:
       - 'web/**'
       - 'docs/demo/**'
       - 'docs/sim/**'
+      - 'docs/sim3d/**'
       - 'Thirdparty/rko_lio'
       - 'Thirdparty/ndt_omp_ros2'
       - 'core/src/graph_based_slam/graph_slam_application.cpp'
@@ -59,6 +60,7 @@ jobs:
           node web/i18n_check.mjs
           node web/scan_merge_check.mjs
           node web/sim_check.js
+          node web/sim3d_check.js
           python3 web/guide_check.py
           node web/report_check.mjs
           node web/report_pdf_check.mjs
