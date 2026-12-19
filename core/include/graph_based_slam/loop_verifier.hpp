@@ -221,6 +221,24 @@ struct GateConfig
   // non-positive ratio disables the gate.
   double max_drift_ratio {0.0};
   double max_drift_offset_m {0.5};
+  // Heading lever of the drift gate: the cap also grows by
+  // max_drift_rotation_lever * travel * the correction's rotation (rad), the
+  // most a heading error of that size can have displaced the query submap
+  // over the travel. An odometry ends up tens of metres off through its
+  // heading drift, which the loop's rotation shows, so with the lever
+  // max_drift_ratio need only cover the drift along the path (scale), and a
+  // match one aisle over (a large shift, no rotation) no longer passes.
+  // 0 leaves the cap linear in the travel alone.
+  double max_drift_rotation_lever {0.0};
+  // Rotation drift gate: the correction's rotation may not exceed
+  // max_drift_rotation_offset_deg + max_drift_rotation_deg_per_m * travel
+  // distance. An IMU-aided odometry's heading drifts by a few degrees over
+  // hundreds of metres, while a place-recognition match between two
+  // look-alike places (mirrored aisles, a corridor driven the other way)
+  // needs tens of degrees or a half turn, often within the translation drift
+  // cap. A non-positive rate disables the gate.
+  double max_drift_rotation_deg_per_m {0.0};
+  double max_drift_rotation_offset_deg {5.0};
   // Degeneracy gate: the registration's translational information (the 3x3 translation block of
   // the inverse registration covariance) must have min / max eigenvalue at least this ratio. In
   // a corridor the scans constrain the along-axis translation hardly at all, and a loop edge
@@ -236,6 +254,7 @@ enum class GateRejection
   TRANSLATION,
   ROTATION,
   DRIFT,
+  DRIFT_ROTATION,
   OVERLAP,
   DEGENERATE
 };
@@ -248,6 +267,7 @@ struct GateResult
   double translation_cap_m {0.0};
   double rotation_cap_deg {0.0};
   double drift_cap_m {0.0};
+  double drift_rotation_cap_deg {0.0};
   double min_overlap_ratio {0.0};
   double overlap_ratio {0.0};
 };
@@ -255,7 +275,8 @@ struct GateResult
 // Acceptance gates in their historical order: fitness (>= rejects, so a
 // score exactly at the threshold is rejected), then the translation and
 // rotation caps (> rejects, so a correction exactly at the cap passes), then
-// the drift gate (> rejects) and the overlap gate.
+// the drift gates, translation then rotation (> rejects), and the overlap
+// gate.
 inline GateResult evaluateGates(
   LoopCandidate::Source source,
   double fitness_score,
@@ -299,9 +320,19 @@ inline GateResult evaluateGates(
   }
   if (config.max_drift_ratio > 0.0) {
     result.drift_cap_m =
-      config.max_drift_offset_m + config.max_drift_ratio * delta.travel_distance_m;
+      config.max_drift_offset_m + config.max_drift_ratio * delta.travel_distance_m +
+      config.max_drift_rotation_lever * delta.travel_distance_m * delta.rotation_deg * M_PI / 180.0;
     if (delta.query_displacement_m > result.drift_cap_m) {
       result.rejection = GateRejection::DRIFT;
+      return result;
+    }
+  }
+  if (config.max_drift_rotation_deg_per_m > 0.0) {
+    result.drift_rotation_cap_deg =
+      config.max_drift_rotation_offset_deg +
+      config.max_drift_rotation_deg_per_m * delta.travel_distance_m;
+    if (delta.rotation_deg > result.drift_rotation_cap_deg) {
+      result.rejection = GateRejection::DRIFT_ROTATION;
       return result;
     }
   }

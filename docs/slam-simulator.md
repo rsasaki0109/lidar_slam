@@ -7,6 +7,14 @@ Two simulators run entirely in the page; nothing is downloaded but the page itse
 - **[2D LiDAR SLAM simulator](sim/index.html)** ([日本語](sim/index.html?lang=ja)): a robot
   with a 2D LiDAR in a floor plan you can draw.
 
+A third runs lidar_slam itself:
+**[RobotNativeEngine's LiDAR SLAM simulator](https://rsasaki0109.github.io/RobotNativeEngine/lidar_sim/)**
+([日本語](https://rsasaki0109.github.io/RobotNativeEngine/lidar_sim/?lang=ja)). RobotNativeEngine's
+Livox MID-360 model and a 200 Hz IMU, carried by a person, a wheeled robot, a quadruped or a cart
+through an office, a warehouse or a campus, feed this repository's RKO-LIO odometry and
+graph_based_slam backend compiled to WebAssembly, against exact ground truth. Its warehouse is
+where the rotation-aware loop drift gate came from ([browser demo](browser-demo.md)).
+
 ## 3D simulator
 
 A vehicle drives a loop with a simulated multi-beam LiDAR (16- or 32-ring spinning, or a

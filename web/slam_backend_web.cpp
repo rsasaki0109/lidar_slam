@@ -109,9 +109,15 @@ struct BackendParams {
     gates.max_rotation_descriptor_deg = value(j, "loop_max_rotation_delta_deg_descriptor", -1.0);
     gates.min_overlap_ratio = value(j, "loop_min_overlap_ratio", 0.0);
     // The correction a loop may apply: at most offset + ratio x the travel between the two submaps,
-    // the most an odometry can drift; a descriptor match that would need more is aliasing.
+    // the most an odometry can drift; a descriptor match that would need more is aliasing. The
+    // lever adds the displacement the correction's rotation can explain (travel x angle), and the
+    // rotation has its own cap, in degrees per metre. loop_max_drift_offset is this page's older
+    // name of loop_max_drift_offset_m.
     gates.max_drift_ratio = value(j, "loop_max_drift_ratio", 0.0);
-    gates.max_drift_offset_m = value(j, "loop_max_drift_offset", 0.5);
+    gates.max_drift_offset_m = value(j, "loop_max_drift_offset_m", value(j, "loop_max_drift_offset", 0.5));
+    gates.max_drift_rotation_lever = value(j, "loop_max_drift_rotation_lever", 0.0);
+    gates.max_drift_rotation_deg_per_m = value(j, "loop_max_drift_rotation_deg_per_m", 0.0);
+    gates.max_drift_rotation_offset_deg = value(j, "loop_max_drift_rotation_offset_deg", 5.0);
     search.prefer_scan_context_candidates = value(j, "prefer_scan_context_candidates", false);
     search.scan_context_yaw_for_distance_candidates = value(j, "scan_context_yaw_for_distance_candidates", false);
     adjacent.num_adjacent_pose_constraints = value(j, "num_adjacent_pose_constraints", 5);

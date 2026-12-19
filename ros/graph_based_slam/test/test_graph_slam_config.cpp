@@ -171,6 +171,9 @@ TEST_F(GraphSlamConfigTest, NormalizationRepairsDependentAndBoundedValues)
   config.loop_min_overlap_ratio_ = 2.0;
   config.loop_max_drift_ratio_ = -0.1;
   config.loop_max_drift_offset_m_ = -1.0;
+  config.loop_max_drift_rotation_lever_ = -1.0;
+  config.loop_max_drift_rotation_deg_per_m_ = -0.1;
+  config.loop_max_drift_rotation_offset_deg_ = -1.0;
   config.loop_min_translation_information_ratio_ = -0.5;
   config.map_to_odom_tf_rate_ = 0.0;
   config.loop_edge_info_constant_trans_ = -1.0;
@@ -188,6 +191,9 @@ TEST_F(GraphSlamConfigTest, NormalizationRepairsDependentAndBoundedValues)
   EXPECT_DOUBLE_EQ(config.loop_min_overlap_ratio_, 0.0);
   EXPECT_DOUBLE_EQ(config.loop_max_drift_ratio_, 0.0);
   EXPECT_DOUBLE_EQ(config.loop_max_drift_offset_m_, 0.5);
+  EXPECT_DOUBLE_EQ(config.loop_max_drift_rotation_lever_, 0.0);
+  EXPECT_DOUBLE_EQ(config.loop_max_drift_rotation_deg_per_m_, 0.0);
+  EXPECT_DOUBLE_EQ(config.loop_max_drift_rotation_offset_deg_, 5.0);
   EXPECT_DOUBLE_EQ(config.loop_min_translation_information_ratio_, 0.0);
   EXPECT_DOUBLE_EQ(config.map_to_odom_tf_rate_, 20.0);
   EXPECT_DOUBLE_EQ(config.loop_edge_info_constant_trans_, 0.0);
