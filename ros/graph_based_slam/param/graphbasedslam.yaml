@@ -28,6 +28,14 @@ graph_based_slam:
       # frontend travel between the two submaps. 0 disables it.
       loop_max_drift_ratio: 0.0
       loop_max_drift_offset_m: 0.5
+      # Heading lever: the drift cap also grows by this x the travel x the
+      # correction's rotation (rad), what heading drift can explain. 0 disables it.
+      loop_max_drift_rotation_lever: 0.0
+      # Rotation drift gate: the same for the correction's rotation, at most
+      # loop_max_drift_rotation_offset_deg + loop_max_drift_rotation_deg_per_m
+      # x the travel. 0 disables it.
+      loop_max_drift_rotation_deg_per_m: 0.0
+      loop_max_drift_rotation_offset_deg: 5.0
       # Fixed loop-edge information (translation, rotation) instead of
       # loop_edge_info_weight / fitness. 0 keeps the fitness-based one.
       loop_edge_info_constant_trans: 0.0

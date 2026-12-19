@@ -13,6 +13,14 @@
 
 ### Added
 
+- Backend: a rotation-aware loop drift gate. `loop_max_drift_rotation_lever` lets the drift
+  check's cap grow by the travel between the two submaps times the correction's rotation (what
+  heading drift of that size can have displaced the revisit by), so `loop_max_drift_ratio` need
+  only cover the drift along the path; `loop_max_drift_rotation_deg_per_m` (with
+  `loop_max_drift_rotation_offset_deg`, 5°) caps the rotation itself. A match between look-alike
+  places, one aisle over (a large shift, no rotation) or the same aisle driven the other way (a
+  half turn), is rejected. All off by default; `graph_slam_offline_runner` and the browser demo
+  read them too, and the browser backend now also takes `loop_max_drift_offset_m` by that name.
 - pip package: `python -m lidarslam check-mesh` and `check-bim` check what a map was made into. A
   mesh: on its own (holes, non-manifold and inconsistently oriented edges, pieces, degenerate and
   sliver triangles, watertight, volume), against the map's points (accuracy, completeness,
@@ -486,6 +494,12 @@
 
 ### Changed
 
+- Browser demo: the place-recognition drift gate is 2% of the travel plus the rotation lever,
+  with the rotation at most 5° + 0.1°/m, instead of 25% of the travel. In the warehouse of
+  RobotNativeEngine's LiDAR SLAM simulator the old gate let ScanContext close a 37 m, 167° loop
+  between mirrored aisles (SLAM error 0.71 m, odometry 0.03 m); now all look-alikes are rejected
+  and the six true loops kept (0.076 m). On the loop clip the results with 0, 2 and 6°/100 m of
+  heading drift added are unchanged, and at 8°/100 m the loop now closes (it stayed open).
 - `python -m lidarslam backend|map|live -p NAME:=VALUE` warns about a name the backend never
   reads instead of ignoring it without a word, with the closest parameter names. A node-qualified
   name (`graph_based_slam:threshold_loop_closure_score`) is the common case: `-p` takes the bare

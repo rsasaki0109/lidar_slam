@@ -881,20 +881,35 @@ the technical text (topic, field and type names) is under *Technical details*.
 - Place recognition (on by default, a switch in the loop search settings):
   besides the submaps within the search radius of where the odometry puts the
   new one, ScanContext looks up every earlier submap by its descriptor and
-  registers from the descriptor's heading. A drift gate (the correction may
-  be at most 25% of the distance travelled between the two, and at most
-  300 m) keeps descriptor look-alikes out, and the pose graph runs to 100 iterations so a large
+  registers from the descriptor's heading. A drift gate keeps descriptor
+  look-alikes out: the correction may be at most what heading drift can
+  explain, 0.5 m + 2% of the distance travelled between the two submaps + that
+  distance times the correction's rotation (`loop_max_drift_rotation_lever`),
+  and at most 300 m; its rotation at most 5° + 0.1° per metre travelled
+  (`loop_max_drift_rotation_deg_per_m`). The pose graph runs to 100 iterations so a large
   correction is applied in full. On the loop clip with a heading drift added
   to the odometry (`web/replay_node.js --drift-yaw`), the distance search no
   longer closes the loop; with place recognition the trajectory error against
   the undrifted result is 0.65 m instead of 7.63 m at 1°/100 m, 2.68 m
   instead of 16.75 m at 2°/100 m (the revisit 64 m away), 3.18 m at
   4°/100 m and 5.75 m instead of 53.96 m at 6°/100 m (a 214 m correction,
-  21% of the 1029 m travelled; at 8°/100 m it would be 28%, and the loop
-  stays open). The look-alikes this clip offers (submaps 139 -> 199 and
-  149 -> 209, fitness within the threshold at 8°/100 m) would need
-  corrections of over 400% of their travel. Without drift the
-  same loop closes as before. The submaps found by distance also register
+  21% of the 1029 m travelled). At 8°/100 m the loop closes too (a 279 m,
+  81° correction); at 10°/100 m it stays open. The look-alikes this clip
+  offers (submaps 139 -> 199 and 149 -> 209, fitness within the threshold at
+  8°/100 m) would need corrections of over 400% of their travel. Without drift
+  the same loop closes as before.
+- Until December 2026 the drift gate was 25% of the travel, whatever the
+  rotation. In the warehouse of RobotNativeEngine's LiDAR SLAM simulator
+  (a Livox MID-360 on a wheeled robot, two laps of rack aisles) that let
+  ScanContext match an aisle with the one mirrored across the warehouse,
+  driven the other way (a 37 m, 167° correction after 150 m), and the SLAM's
+  error went from 0.08 m to 0.71 m while the odometry's was 0.03 m. A
+  rotation cap alone rejects that loop, but then two distance candidates
+  register one aisle over (19 and 22 m, under 0.5°) and the error is 1.38 m:
+  hence the lever, which allows a large correction only with the rotation
+  that explains it. With both, all three are rejected, the six true loops
+  stay (corrections of 2 to 4 cm), and the error is 0.076 m; on the loop clip
+  the results at 0, 2 and 6°/100 m are unchanged. The submaps found by distance also register
   from their ScanContext heading in the submaps' own frames rather than from
   the drifted poses (`scan_context_yaw_for_distance_candidates`), which takes
   the 1°/100 m case from 1.95 m to 0.72 m (0.65 m with the larger NDT

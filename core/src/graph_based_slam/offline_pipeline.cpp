@@ -1092,6 +1092,11 @@ void readLoopSearchConfig(const RunnerParameters & node, RunnerConfig & config)
     "loop_overlap_max_distance_m", gates.overlap_max_distance_m, 0.5);
   node.get_parameter_or("loop_max_drift_ratio", gates.max_drift_ratio, 0.0);
   node.get_parameter_or("loop_max_drift_offset_m", gates.max_drift_offset_m, 0.5);
+  node.get_parameter_or("loop_max_drift_rotation_lever", gates.max_drift_rotation_lever, 0.0);
+  node.get_parameter_or(
+    "loop_max_drift_rotation_deg_per_m", gates.max_drift_rotation_deg_per_m, 0.0);
+  node.get_parameter_or(
+    "loop_max_drift_rotation_offset_deg", gates.max_drift_rotation_offset_deg, 5.0);
   node.get_parameter_or(
     "loop_min_translation_information_ratio", gates.min_translation_information_ratio, 0.0);
   node.get_parameter_or(
