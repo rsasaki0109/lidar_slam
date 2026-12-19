@@ -158,6 +158,17 @@ The bag is made by `scripts/download_urbannav_hk.py` (LiDAR and IMU streamed out
 ROS 1 bag) and run with `ros/lidarslam/param/rko_lio_urbannav_hk.yaml`
 ([how the video is made](readme-media.md#real-traffic-urbannav-hk-docsassetsimagesurbannav_sector_check_demogif)).
 
+A truck ray cast into the same real scans (`tools/readme_media/urbannav_demo/inject_truck.py`:
+a 12 x 2.5 x 3.5 m box 1.5 m off the car's right flank, its points added and the real points
+behind it removed) did not make one either. Coming up at 2 m/s, keeping pace for 20 s and
+pulling ahead while the car drove at 9 m/s (drive time 80–133 s), it moved the odometry up to
+1.8 m from the run without it, mostly vertically (2.9 m) and sideways (1.2 m), and the 1 s median
+stayed at 0.097 m (0.096 m without it). That error is not drag: hiding the same points without
+adding the truck's moved the odometry 2.2 m, adding the truck's points without hiding any moved it
+0.5 m. Crawling past at 2.5 m/s while the car stood at a junction (688–704 s), it moved the
+odometry 3 cm. The sector check is for a moving object pulling the registration; losing half the
+view is a different failure, which it does not see.
+
 ## Protecting the map: the odometry health gate
 
 The monitor only reports. The backend can also act on an odometry failure

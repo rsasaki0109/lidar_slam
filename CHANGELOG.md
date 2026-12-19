@@ -23,6 +23,13 @@
   `ros/lidarslam/param/rko_lio_urbannav_hk.yaml`,
   `tools/readme_media/urbannav_demo/run_urbannav_odometry.py` and
   `render_urbannav_sector_demo.py`.
+- `tools/readme_media/urbannav_demo/inject_truck.py`: ray casts a box truck into the real
+  UrbanNav scans (points added, real points behind it removed; `alongside` / `crawl` / `none`,
+  bag cut with `--from`/`--to`). Alongside a driving car it costs RKO-LIO up to 1.8 m, from the
+  hidden view rather than drag (hiding alone: 2.2 m), and the sector check does not rise
+  (0.097 m); crawling past a stopped car, 3 cm. `rko_lio_urbannav_hk.yaml` now sets
+  `lidar_timestamps.force_relative` (a scan's first points can be hidden; clean-run poses
+  unchanged).
 - Failure detection demo video (`docs/assets/images/truck_failure_demo.gif`,
   `ros/lidarslam/images/truck_failure_demo.mp4`): the simulated truck alongside, plain RKO-LIO
   (3.54 m) against `sector_reject_disagreement: 0.12` (0.52 m), with the health check's warning.

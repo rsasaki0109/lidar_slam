@@ -10,6 +10,9 @@
     extrinsic_imu2base_quat_xyzw_xyz: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -0.28]
     initialization_phase: true
     deskew: true
+    # Point times are seconds after the stamp (0-0.1 s). Said explicitly: a scan whose first
+    # points are gone (hidden by inject_truck.py's truck) fails the automatic check.
+    lidar_timestamps.force_relative: true
     voxel_size: 0.5
     min_range: 2.0
     max_range: 80.0
