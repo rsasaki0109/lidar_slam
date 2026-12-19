@@ -101,6 +101,11 @@ jumps); on a LiDAR-only odometry it is an independent sensor.
 
 ### Moving objects: sector consistency
 
+All the real-recording clips in one video:
+[real_data_failure_detection.mp4](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/ros/lidarslam/images/real_data_failure_detection.mp4)
+(85 s: the eigenvalue degeneracy check flagging HILTI exp07's corridor, then the sector check in
+UrbanNav-HK traffic; [how it is made](readme-media.md#failure-detection-on-real-rosbags-roslidarslamimagesreal_data_failure_detectionmp4)).
+
 ![A simulated truck comes up beside the robot: plain RKO-LIO slips 3.5 m with it, the sector consistency check warns as it closes in, and with the sector left out the odometry stays within 0.5 m](assets/images/truck_failure_demo.gif)
 
 The truck scenario, plain RKO-LIO against `sector_reject_disagreement: 0.12`

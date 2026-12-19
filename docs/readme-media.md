@@ -404,3 +404,28 @@ python3 tools/readme_media/urbannav_demo/render_urbannav_sector_demo.py \
 
 Writes `urbannav_sector_check_demo.mp4` (also `ros/lidarslam/images/urbannav_sector_check_demo.mp4`),
 the GIF and the frames. Two odometry runs over the bag gave byte-identical CSVs.
+
+## Failure detection on real rosbags (`ros/lidarslam/images/real_data_failure_detection.mp4`)
+
+**Data:** real. HILTI 2022 `exp07_long_corridor` (Hesai PandarXT-32, handheld) and UrbanNav-HK
+TST (see above). MP4 only (85 s, 1280x720), no GIF.
+
+**Shown:** a title card; the eigenvalue degeneracy detection on exp07 at 2x, rendered by
+`render_degeneracy_real_demo.py` with the point-to-plane diagnostics and the translation-only
+metric (700 of 1,321 scans confirmed translation-weak along the corridor; exp01 flags none, see
+[the degeneracy guide](degeneracy-guide.md)); the UrbanNav sector check video above; and a
+closing card that says no real recording here shows a vehicle dragging the odometry (that is
+the simulated truck demo).
+
+**Render:**
+
+```bash
+g++ -std=c++14 -O2 -Iros/graph_based_slam/include -I/usr/include/eigen3 \
+  tools/readme_media/degeneracy_demo/localizability_frames.cpp -o /tmp/localizability_frames
+python3 tools/readme_media/degeneracy_demo/render_degeneracy_real_demo.py \
+  --bag exp07_long_corridor.bag --tool /tmp/localizability_frames --out /tmp/exp07_demo \
+  --rko-param point_to_plane_diagnostics=true --source covariance
+python3 tools/readme_media/real_data_reel/make_real_data_reel.py \
+  --exp07 /tmp/exp07_demo/degeneracy_eigen_real_exp07.mp4 \
+  --urbannav ros/lidarslam/images/urbannav_sector_check_demo.mp4 --out /tmp/reel
+```
