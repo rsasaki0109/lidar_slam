@@ -408,16 +408,24 @@ the GIF and the frames. Two odometry runs over the bag gave byte-identical CSVs.
 ## Failure detection on real rosbags (`ros/lidarslam/images/real_data_failure_detection.mp4`)
 
 **Data:** real. HILTI 2022 `exp07_long_corridor` (Hesai PandarXT-32, handheld) and UrbanNav-HK
-TST (see above). MP4 only (85 s, 1280x720), no GIF.
+TST (see above). The MP4 is 41 s at 1280x720; `docs/assets/images/real_data_failure_detection_open.gif`
+is its first 6.5 s.
 
-**Shown:** a title card; the eigenvalue degeneracy detection on exp07 at 2x, rendered by
-`render_degeneracy_real_demo.py` with the point-to-plane diagnostics and the translation-only
-metric (700 of 1,321 scans confirmed translation-weak along the corridor; exp01 flags none, see
-[the degeneracy guide](degeneracy-guide.md)); the UrbanNav sector check video above; and a
-closing card that says no real recording here shows a vehicle dragging the odometry (that is
-the simulated truck demo).
+**Shown,** all in one dark style by `tools/readme_media/real_data_reel/render_real_data_promo.py`:
 
-**Render:**
+1. The whole 13 min UrbanNav drive placed by RKO-LIO (points above the road, no loop closure),
+   building up under the title.
+2. exp07 from above, every 8th scan: the map so far, the current scan, the path green while
+   every translation is observed and red while a weak translation axis is confirmed (3 scans in
+   a row under `translation_weak_ratio` 0.06), the weak axis as red arrows, and the weakest
+   direction's information share over the walk. 700 of 1,321 scans are confirmed; exp01 flags
+   none ([the degeneracy guide](degeneracy-guide.md)).
+3. UrbanNav, the junction stop at 686–710 s, every 2nd scan: the sector check's 1 s median,
+   the cells where something moved, and how far the odometry moved while the car stood.
+4. The numbers, including that no real recording here shows a vehicle dragging the odometry
+   (the simulated truck demo does).
+
+**Render** (after the UrbanNav commands above):
 
 ```bash
 g++ -std=c++14 -O2 -Iros/graph_based_slam/include -I/usr/include/eigen3 \
@@ -425,7 +433,7 @@ g++ -std=c++14 -O2 -Iros/graph_based_slam/include -I/usr/include/eigen3 \
 python3 tools/readme_media/degeneracy_demo/render_degeneracy_real_demo.py \
   --bag exp07_long_corridor.bag --tool /tmp/localizability_frames --out /tmp/exp07_demo \
   --rko-param point_to_plane_diagnostics=true --source covariance
-python3 tools/readme_media/real_data_reel/make_real_data_reel.py \
-  --exp07 /tmp/exp07_demo/degeneracy_eigen_real_exp07.mp4 \
-  --urbannav ros/lidarslam/images/urbannav_sector_check_demo.mp4 --out /tmp/reel
+python3 tools/readme_media/real_data_reel/render_real_data_promo.py \
+  --exp07 /tmp/exp07_demo --bag ~/urbannav_dl/bag --gt ~/urbannav_dl/gt_enu_tum.txt \
+  --odometry /tmp/urbannav_off.csv --out /tmp/promo
 ```
