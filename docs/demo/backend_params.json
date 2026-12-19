@@ -1,5 +1,5 @@
 {
-  "_comment": "graph_based_slam parameters of ros/lidarslam/param/lidarslam_mid360_rko_graph.yaml (the MID-360 RKO-LIO + graph profile); web/slam_backend_web.cpp reads them. The page adds place recognition (ScanContext, with a drift gate and the descriptor correction caps) and runs the pose graph to 100 iterations, so a revisit the odometry has drifted away from still closes. Loop NDT steps up to 1 m per iteration (ndt_step_size; the native default 0.1 m leaves most loop registrations at the 100-iteration cap), which halves the backend's time on the loop clip.",
+  "_comment": "graph_based_slam parameters of ros/lidarslam/param/lidarslam_mid360_rko_graph.yaml (the MID-360 RKO-LIO + graph profile); web/slam_backend_web.cpp reads them. The page adds place recognition (ScanContext, with a drift gate and the descriptor correction caps) and runs the pose graph to 100 iterations, so a revisit the odometry has drifted away from still closes. Loop NDT steps up to 1 m per iteration (ndt_step_size; the native default 0.1 m leaves most loop registrations at the 100-iteration cap), which halves the backend's time on the loop clip. The drift gate allows what heading drift can explain: 2% of the travel, plus the travel x the correction's rotation (loop_max_drift_rotation_lever), and the rotation at most 5 deg + 0.1 deg per metre travelled (loop_max_drift_rotation_deg_per_m), so a look-alike place one aisle over, or the same aisle driven the other way, is rejected while the loop clip still closes with 8 deg/100 m of heading drift added.",
   "submap_distance_threshold": 1.5,
   "submap_voxel_leaf_size": 0.2,
   "registration_method": "NDT",
@@ -25,6 +25,10 @@
   "scan_context_yaw_for_distance_candidates": true,
   "loop_max_translation_delta_descriptor": 300.0,
   "loop_max_rotation_delta_deg_descriptor": 180.0,
-  "loop_max_drift_ratio": 0.25,
+  "loop_max_drift_ratio": 0.02,
+  "loop_max_drift_offset_m": 0.5,
+  "loop_max_drift_rotation_lever": 1.0,
+  "loop_max_drift_rotation_deg_per_m": 0.1,
+  "loop_max_drift_rotation_offset_deg": 5.0,
   "pose_graph_iterations": 100
 }

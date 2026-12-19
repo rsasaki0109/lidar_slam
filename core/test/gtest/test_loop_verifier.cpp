@@ -411,6 +411,122 @@ TEST(LoopVerifierGates, DriftGateComesAfterRotationAndBeforeOverlap)
     GateRejection::OVERLAP);
 }
 
+// A match one aisle over: 22 m sideways, hardly any rotation, 100 m of travel. A linear drift
+// gate generous enough for a revisit heading drift has carried 60 m away passes it; with the lever
+// the cap is what the 0.43 degree correction can explain plus the scale drift.
+TEST(LoopVerifierGates, DriftLeverAllowsWhatTheRotationExplainsAndNoMore)
+{
+  auto config = makeGateConfig();
+  config.max_translation_m = 300.0;
+  config.max_drift_ratio = 0.25;
+  config.max_drift_offset_m = 0.5;
+  RegistrationDelta aisle;
+  aisle.travel_distance_m = 100.0;
+  aisle.query_displacement_m = 22.0;
+  aisle.rotation_deg = 0.43;
+  EXPECT_EQ(
+    loop_verifier::evaluateGates(Source::DISTANCE, 0.1, aisle, config).rejection,
+    GateRejection::NONE);
+
+  config.max_drift_ratio = 0.02;
+  config.max_drift_rotation_lever = 1.0;
+  const auto rejected = loop_verifier::evaluateGates(Source::DISTANCE, 0.1, aisle, config);
+  EXPECT_EQ(rejected.rejection, GateRejection::DRIFT);
+  EXPECT_NEAR(rejected.drift_cap_m, 0.5 + 2.0 + 100.0 * 0.43 * M_PI / 180.0, 1e-9);
+
+  // A revisit 1000 m on that heading drift has turned by 20 degrees: 214 m is within the lever.
+  RegistrationDelta drifted;
+  drifted.travel_distance_m = 1000.0;
+  drifted.query_displacement_m = 214.0;
+  drifted.rotation_deg = 20.0;
+  EXPECT_EQ(
+    loop_verifier::evaluateGates(Source::DISTANCE, 0.1, drifted, config).rejection,
+    GateRejection::NONE);
+}
+
+TEST(LoopVerifierGates, RotationDriftGateIsOffByDefault)
+{
+  auto config = makeGateConfig();
+  RegistrationDelta delta;
+  delta.rotation_deg = 25.0;
+  delta.travel_distance_m = 1.0;
+  const auto result = loop_verifier::evaluateGates(Source::SCAN_CONTEXT, 0.1, delta, config);
+  EXPECT_EQ(result.rejection, GateRejection::NONE);
+  EXPECT_DOUBLE_EQ(result.drift_rotation_cap_deg, 0.0);
+}
+
+TEST(LoopVerifierGates, RotationDriftCapGrowsWithTravelAndACorrectionAtTheCapPasses)
+{
+  auto config = makeGateConfig();
+  config.max_drift_rotation_deg_per_m = 0.05;
+  config.max_drift_rotation_offset_deg = 5.0;
+  RegistrationDelta delta;
+  delta.travel_distance_m = 100.0;
+  delta.rotation_deg = 10.0;
+  const auto at_cap = loop_verifier::evaluateGates(Source::SCAN_CONTEXT, 0.1, delta, config);
+  EXPECT_EQ(at_cap.rejection, GateRejection::NONE);
+  EXPECT_DOUBLE_EQ(at_cap.drift_rotation_cap_deg, 10.0);
+
+  delta.rotation_deg = 10.001;
+  EXPECT_EQ(
+    loop_verifier::evaluateGates(Source::SCAN_CONTEXT, 0.1, delta, config).rejection,
+    GateRejection::DRIFT_ROTATION);
+
+  delta.travel_distance_m = 200.0;
+  const auto longer = loop_verifier::evaluateGates(Source::SCAN_CONTEXT, 0.1, delta, config);
+  EXPECT_EQ(longer.rejection, GateRejection::NONE);
+  EXPECT_DOUBLE_EQ(longer.drift_rotation_cap_deg, 15.0);
+}
+
+// A ScanContext match between two mirrored aisles, driven in opposite directions 150 m apart:
+// the translation fits a generous drift gate, the half turn does not fit the rotation one.
+TEST(LoopVerifierGates, RotationDriftGateRejectsAHalfTurnTheTranslationGatePasses)
+{
+  auto config = makeGateConfig();
+  config.generic_score_threshold = 15.0;
+  config.max_translation_descriptor_m = 300.0;
+  config.max_rotation_descriptor_deg = 180.0;
+  config.max_drift_ratio = 0.25;
+  config.max_drift_offset_m = 0.5;
+  RegistrationDelta delta;
+  delta.travel_distance_m = 150.0;
+  delta.translation_m = 37.0;
+  delta.query_displacement_m = 37.0;
+  delta.rotation_deg = 167.0;
+  EXPECT_EQ(
+    loop_verifier::evaluateGates(Source::SCAN_CONTEXT, 2.8, delta, config).rejection,
+    GateRejection::NONE);
+
+  config.max_drift_rotation_deg_per_m = 0.05;
+  const auto result = loop_verifier::evaluateGates(Source::SCAN_CONTEXT, 2.8, delta, config);
+  EXPECT_EQ(result.rejection, GateRejection::DRIFT_ROTATION);
+  EXPECT_DOUBLE_EQ(result.drift_rotation_cap_deg, 12.5);
+}
+
+TEST(LoopVerifierGates, RotationDriftGateComesAfterTranslationDriftAndBeforeOverlap)
+{
+  auto config = makeGateConfig();
+  config.max_drift_ratio = 0.25;
+  config.max_drift_rotation_deg_per_m = 0.05;
+  config.min_overlap_ratio = 0.6;
+  RegistrationDelta delta;
+  delta.query_displacement_m = 10.0;
+  delta.rotation_deg = 20.0;
+  EXPECT_EQ(
+    loop_verifier::evaluateGates(Source::DISTANCE, 0.1, delta, config, 0.0).rejection,
+    GateRejection::DRIFT);
+
+  delta.query_displacement_m = 0.1;
+  EXPECT_EQ(
+    loop_verifier::evaluateGates(Source::DISTANCE, 0.1, delta, config, 0.0).rejection,
+    GateRejection::DRIFT_ROTATION);
+
+  delta.rotation_deg = 1.0;
+  EXPECT_EQ(
+    loop_verifier::evaluateGates(Source::DISTANCE, 0.1, delta, config, 0.0).rejection,
+    GateRejection::OVERLAP);
+}
+
 TEST(LoopVerifierSelection, FirstArrivalWinsOnEqualFitness)
 {
   SelectionState selection;
