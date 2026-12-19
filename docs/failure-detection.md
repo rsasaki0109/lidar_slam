@@ -101,12 +101,13 @@ jumps); on a LiDAR-only odometry it is an independent sensor.
 
 ### Moving objects: sector consistency
 
-[![The 13 min UrbanNav-HK drive placed by RKO-LIO builds up under the title "Failure detection on real rosbags"](assets/images/real_data_failure_detection_open.gif)](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/ros/lidarslam/images/real_data_failure_detection.mp4)
+[![Real HILTI exp07 walk: the camera follows the sensor into the corridor, the health panel turns from OK to DEGENERATE, the screen glows red and "Degeneracy detected" appears, then the title "Failure detection on real rosbags"](assets/images/real_data_failure_detection_open.gif)](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/ros/lidarslam/images/real_data_failure_detection.mp4)
 
 The real-recording checks in one 41 s video
 ([MP4](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/ros/lidarslam/images/real_data_failure_detection.mp4)):
-the UrbanNav-HK drive as the odometry placed it, the translation observability check flagging
-HILTI exp07's corridor axis, and the sector check staying quiet in Hong Kong traffic
+the translation observability check firing as the HILTI exp07 walk enters the corridor, the whole
+walk with the corridor axis flagged, the 13 min UrbanNav-HK drive with the moving-object check at
+0 warnings, and a Hong Kong junction stop with traffic beside the car
 ([how it is made](readme-media.md#failure-detection-on-real-rosbags-roslidarslamimagesreal_data_failure_detectionmp4)).
 
 ![A simulated truck comes up beside the robot: plain RKO-LIO slips 3.5 m with it, the sector consistency check warns as it closes in, and with the sector left out the odometry stays within 0.5 m](assets/images/truck_failure_demo.gif)

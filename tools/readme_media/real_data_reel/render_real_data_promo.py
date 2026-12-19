@@ -142,9 +142,10 @@ def badge(fig, x, y, text, color, size=16, ha='left'):
 # --- 1. cold open ---------------------------------------------------------------------------
 
 
-def cold_open(frames, bag, odometry_csv, seconds=6.5):
-    """Draw the whole UrbanNav drive placed by the odometry, growing, under the title."""
+def hk_overview(frames, bag, odometry_csv, seconds=4.5):
+    """Draw the whole UrbanNav drive placed by the odometry, growing, monitored."""
     odo = URBAN.read_odometry(odometry_csv)
+    median = URBAN.rolling_median(odo['time'], odo['disagreement_m'])
     positions = np.stack([odo['x'], odo['y']], 1)
     lo, hi = positions.min(0) - 40.0, positions.max(0) + 40.0
     # Leave the left 40 % of the frame to the title.
@@ -195,13 +196,21 @@ def cold_open(frames, bag, odometry_csv, seconds=6.5):
         ax.set_xlim(lo[0], hi[0])
         ax.set_ylim(lo[1], hi[1])
         ax.axis('off')
-        title_a = ease((f - 8) / 12)
-        fig.text(0.05, 0.86, 'FAILURE DETECTION', color=TEXT, fontsize=40, fontweight='bold',
-                 alpha=title_a)
-        fig.text(0.05, 0.785, 'on real rosbags', color=CYAN, fontsize=30, fontweight='bold',
-                 alpha=title_a)
-        fig.text(0.05, 0.73, 'lidarslam-ros2  ·  RKO-LIO fork', color=MUTED, fontsize=14,
-                 alpha=ease((f - 16) / 10))
+        chapter_tag(fig, '02', 'Rush-hour traffic, Hong Kong',
+                    'UrbanNav-HK TST  \u00b7  Velodyne HDL-32E + IMU on a car  \u00b7  '
+                    'real recording', ease(f / 6))
+        upto = odo['time'] <= last_stamp
+        warned = int((median[upto] >= SECTOR_THRESHOLD).sum())
+        peak = float(median[upto].max()) if upto.any() else 0.0
+        fig.text(0.035, 0.80, 'SLAM HEALTH', color=MUTED, fontsize=12,
+                 family='DejaVu Sans Mono', fontweight='bold')
+        fig.text(0.035, 0.75, '\u25cf OK' if not warned else '\u25cf WARN',
+                 color=OK if not warned else BAD, fontsize=20, fontweight='bold',
+                 family='DejaVu Sans Mono')
+        fig.text(0.035, 0.705, f'moving-object check: {warned} warnings', color=TEXT,
+                 fontsize=12, family='DejaVu Sans Mono')
+        fig.text(0.035, 0.67, f'peak {peak:.3f} m  (limit {SECTOR_THRESHOLD} m)', color=MUTED,
+                 fontsize=11, family='DejaVu Sans Mono')
         minutes = done * (odo['time'][-1] - odo['time'][0]) / 60.0
         fig.text(0.05, 0.07, f'UrbanNav-HK  ·  Hong Kong  ·  {minutes:4.1f} min  ·  '
                  f'{int(done * len(odo["time"])):5,d} scans placed by the odometry',
@@ -239,19 +248,147 @@ def translation_confirmed(rows):
     return np.array(out)
 
 
-def corridor(frames, exp07_dir, stride=8):
-    """HILTI exp07: the corridor axis flagged as translation-weak."""
+def load_exp07(exp07_dir):
+    """Return the exp07 odometry, its scans in the view frame and the check's columns."""
     odom = DEGEN.load_odometry(exp07_dir / 'odometry.npz')
     with open(exp07_dir / 'localizability.csv', newline='', encoding='utf-8') as f:
         rows = list(csv.DictReader(f))
-    ratio = np.array([float(r['t_ratio']) for r in rows])
-    valid = np.array([int(float(r['t_valid'])) for r in rows]) > 0
-    confirmed = translation_confirmed(rows)
-    tdir = np.array([[float(r[f't_dir{k}']) for k in range(3)] for r in rows])
     scans, positions = DEGEN.world_scans(odom)
     rot = DEGEN.view_rotation(positions)
-    z0 = float(np.median(positions[:, 2]))
-    xy = (positions[:, :2] - positions[0, :2]) @ rot.T
+    return {
+        'ratio': np.array([float(r['t_ratio']) for r in rows]),
+        'valid': np.array([int(float(r['t_valid'])) for r in rows]) > 0,
+        'confirmed': translation_confirmed(rows),
+        'tdir': np.array([[float(r[f't_dir{k}']) for k in range(3)] for r in rows]),
+        'scans': scans, 'positions': positions, 'rot': rot,
+        'z0': float(np.median(positions[:, 2])),
+        'xy': (positions[:, :2] - positions[0, :2]) @ rot.T,
+        'times': (odom['time_ns'] - odom['time_ns'][0]) * 1e-9,
+    }
+
+
+def band_view(data, points):
+    """Points of a scan in the wall band, in the view frame (2D)."""
+    z0 = data['z0']
+    band = points[(points[:, 2] > z0 - 1.2) & (points[:, 2] < z0 + 1.2)]
+    return (band[:, :2] - data['positions'][0, :2]) @ data['rot'].T
+
+
+def draw_weak_arrows(ax, data, i, length, alpha):
+    """Red double arrow along the confirmed weak translation axis, if it is horizontal."""
+    d = data['rot'] @ data['tdir'][i, :2]
+    if np.linalg.norm(d) <= 0.5:
+        return
+    d = d / np.linalg.norm(d) * length
+    x, y = data['xy'][i]
+    for s in (1, -1):
+        ax.annotate('', xy=(x + s * d[0], y + s * d[1]), xytext=(x, y),
+                    arrowprops={'arrowstyle': '-|>,head_width=0.5,head_length=0.9',
+                                'color': BAD, 'lw': 3.5, 'alpha': alpha})
+
+
+def draw_path(ax, data, i, lw=2.4):
+    """Draw the walk so far, green where observed and red where a weak axis was confirmed."""
+    xy, confirmed = data['xy'], data['confirmed']
+    k = 1
+    while k <= i:
+        j = k
+        while j + 1 <= i and confirmed[j + 1] == confirmed[k]:
+            j += 1
+        ax.plot(xy[k - 1:j + 1, 0], xy[k - 1:j + 1, 1], color=BAD if confirmed[k] else OK,
+                lw=lw, solid_capstyle='round')
+        k = j + 1
+
+
+def vignette(fig, alpha):
+    """Red glow at the frame's edges."""
+    if alpha <= 0:
+        return
+    yy, xx = np.mgrid[-1:1:72j, -1:1:128j]
+    r = np.sqrt((xx * 1.0) ** 2 + (yy * 1.0) ** 2)
+    img = np.zeros((72, 128, 4))
+    img[..., 0], img[..., 1], img[..., 2] = 1.0, 0.18, 0.25
+    img[..., 3] = np.clip((r - 0.55) / 0.8, 0, 1) * alpha
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.imshow(img, extent=(0, 1, 0, 1), interpolation='bilinear', aspect='auto')
+    ax.axis('off')
+
+
+def health_hud(fig, ok, value, threshold, label):
+    """Top-right monitor panel with one check."""
+    color = OK if ok else BAD
+    fig.text(0.965, 0.93, 'SLAM HEALTH', color=MUTED, fontsize=12, ha='right',
+             family='DejaVu Sans Mono', fontweight='bold')
+    fig.text(0.965, 0.885, ('\u25cf OK' if ok else '\u25cf DEGENERATE'), color=color,
+             fontsize=20, ha='right', fontweight='bold', family='DejaVu Sans Mono')
+    fig.text(0.965, 0.845, f'{label} {value:.3f}  (limit {threshold})', color=TEXT, fontsize=11,
+             ha='right', family='DejaVu Sans Mono')
+
+
+def hook(frames, data):
+    """Cold open: follow the walk into the corridor until the check fires, then the title."""
+    confirmed = data['confirmed']
+    first = int(np.argmax(confirmed))
+    scans, xy = data['scans'], data['xy']
+    steps = list(range(0, first, 2)) + list(range(first, first + 45))
+    cell = 0.1
+    lo = xy.min(0) - 25.0
+    hi = xy.max(0) + 25.0
+    nx, ny = int((hi[0] - lo[0]) / cell) + 1, int((hi[1] - lo[1]) / cell) + 1
+    counts = np.zeros((ny, nx), np.float32)
+    added = 0
+    for f, i in enumerate(steps):
+        while added <= i:
+            v = band_view(data, scans[added])
+            ix = ((v[:, 0] - lo[0]) / cell).astype(int)
+            iy = ((v[:, 1] - lo[1]) / cell).astype(int)
+            ok = (ix >= 0) & (ix < nx) & (iy >= 0) & (iy < ny)
+            np.add.at(counts, (iy[ok], ix[ok]), 1.0)
+            added += 1
+        fired = i >= first
+        since = i - first
+        fig = frames.new()
+        ax = fig.add_axes([0, 0, 1, 1], facecolor=BG)
+        ax.imshow(np.log1p(counts), origin='lower', extent=(lo[0], hi[0], lo[1], hi[1]),
+                  cmap=MAP_CMAP, vmin=0, vmax=5.0, interpolation='bilinear')
+        cur = band_view(data, scans[i])
+        ax.scatter(cur[:, 0], cur[:, 1], s=4, c=BAD if fired else CYAN, lw=0, alpha=0.9)
+        draw_path(ax, data, i, lw=3.5)
+        ax.plot(*xy[i], 'o', ms=22, color=BAD if fired else OK, alpha=0.25)
+        ax.plot(*xy[i], 'o', ms=9, color='white')
+        if fired:
+            draw_weak_arrows(ax, data, i, 9.0, 0.6 + 0.4 * np.cos(since * 0.6))
+        half = 17.0
+        ax.set_xlim(xy[i, 0] - half * 0.8, xy[i, 0] + half * 1.2)
+        ax.set_ylim(xy[i, 1] - half * H / W, xy[i, 1] + half * H / W)
+        ax.axis('off')
+        if fired:
+            vignette(fig, 0.75 * np.exp(-since / 10.0) * (0.6 + 0.4 * np.cos(since * 0.9)) + 0.15)
+        health_hud(fig, not fired, data['ratio'][i], EXP07_THRESHOLD, 'translation obs.')
+        if 0 <= since < 22:
+            a = ease(since / 3) * (1 - ease((since - 17) / 5))
+            fig.text(0.5, 0.2, 'DEGENERACY DETECTED', color=BAD, fontsize=44, ha='center',
+                     fontweight='bold', alpha=a)
+            fig.text(0.5, 0.13, 'walls, floor and ceiling do not pin motion along the corridor',
+                     color=TEXT, fontsize=15, ha='center', alpha=a)
+        ta = ease((since - 22) / 6)
+        if ta > 0:
+            fig.text(0.04, 0.2, 'FAILURE DETECTION', color=TEXT, fontsize=44,
+                     fontweight='bold', alpha=ta)
+            fig.text(0.04, 0.12, 'on real rosbags', color=CYAN, fontsize=30, fontweight='bold',
+                     alpha=ta)
+            fig.text(0.04, 0.07, 'lidarslam-ros2  \u00b7  RKO-LIO fork', color=MUTED,
+                     fontsize=13, alpha=ta)
+        fig.text(0.035, 0.93, 'HILTI 2022 exp07  \u00b7  real handheld recording', color=MUTED,
+                 fontsize=12, family='DejaVu Sans Mono')
+        frames.save(fig)
+
+
+def corridor(frames, data, stride=12):
+    """HILTI exp07: the whole walk, the corridor axis flagged as translation-weak."""
+    ratio, valid, confirmed, tdir = data['ratio'], data['valid'], data['confirmed'], data['tdir']
+    scans, positions, rot, z0, xy = (data['scans'], data['positions'], data['rot'], data['z0'],
+                                     data['xy'])
     lo, hi = xy.min(0) - 6.0, xy.max(0) + 6.0
     width = hi[0] - lo[0]
     height = width * 0.50 / 0.93 * H / W
@@ -260,7 +397,7 @@ def corridor(frames, exp07_dir, stride=8):
     cell = 0.12
     nx, ny = int(width / cell) + 1, int(height / cell) + 1
     counts = np.zeros((ny, nx), np.float32)
-    times = (odom['time_ns'] - odom['time_ns'][0]) * 1e-9
+    times = data['times']
     n = len(scans)
     flagged_total = int(confirmed.sum())
     for i in range(0, n, stride):
@@ -280,26 +417,15 @@ def corridor(frames, exp07_dir, stride=8):
                - positions[0, :2]) @ rot.T
         weak = confirmed[i]
         ax.scatter(cur[::2, 0], cur[::2, 1], s=3.0, c=BAD if weak else CYAN, lw=0, alpha=0.9)
-        seg = np.where(confirmed[:i + 1], 1, 0)
-        for k in range(1, i + 1):
-            ax.plot(xy[k - 1:k + 1, 0], xy[k - 1:k + 1, 1], color=BAD if seg[k] else OK,
-                    lw=2.4, solid_capstyle='round')
+        draw_path(ax, data, i)
         ax.plot(*xy[i], 'o', ms=16, color=BAD if weak else OK, alpha=0.25)
         ax.plot(*xy[i], 'o', ms=7, color='white')
         if weak:
-            d = rot @ tdir[i, :2]
-            if np.linalg.norm(d) > 0.5:
-                d = d / np.linalg.norm(d) * 7.0
-                pulse = 0.55 + 0.45 * np.sin(i * 0.5)
-                for s in (1, -1):
-                    ax.annotate('', xy=(xy[i, 0] + s * d[0], xy[i, 1] + s * d[1]),
-                                xytext=(xy[i, 0], xy[i, 1]),
-                                arrowprops={'arrowstyle': '-|>,head_width=0.5,head_length=0.9',
-                                            'color': BAD, 'lw': 3.5, 'alpha': pulse})
+            draw_weak_arrows(ax, data, i, 7.0, 0.55 + 0.45 * np.sin(i * 0.5))
         ax.set_xlim(lo[0], hi[0])
         ax.set_ylim(ylo, yhi)
         ax.axis('off')
-        intro = ease(min(i / (stride * 6), 1.0))
+        intro = ease(min(i / (stride * 4), 1.0))
         chapter_tag(fig, '01', 'A 100 m corridor',
                     'HILTI 2022 exp07  ·  handheld Hesai PandarXT-32  ·  real recording', intro)
         if weak:
@@ -382,9 +508,8 @@ def traffic(frames, bag, odometry_csv, gt_path, start=686.0, end=710.0, step=2):
         ax.set_ylim(-11.5, 9.9)
         ax.set_aspect('equal', adjustable='box')
         ax.axis('off')
-        chapter_tag(fig, '02', 'Rush-hour traffic, Hong Kong',
-                    'UrbanNav-HK TST  ·  Velodyne HDL-32E + IMU on a car  ·  real recording',
-                    ease(shown / 15))
+        chapter_tag(fig, '02', 'Stopped at a junction',
+                    'traffic moving beside the car  \u00b7  every 2nd scan', 1.0)
         i = int(np.searchsorted(rel, rt, side='right')) - 1
         value = median[i]
         warn = value >= SECTOR_THRESHOLD
@@ -442,9 +567,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     frames = Frames(args.out / 'frames')
-    cold_open(frames, args.bag, args.odometry)
+    exp07 = load_exp07(args.exp07)
+    hook(frames, exp07)
     open_frames = frames.count
-    corridor(frames, args.exp07)
+    corridor(frames, exp07)
+    hk_overview(frames, args.bag, args.odometry)
     traffic(frames, args.bag, args.odometry, args.gt)
     with open(args.exp07 / 'localizability.csv', newline='', encoding='utf-8') as f:
         rows = list(csv.DictReader(f))

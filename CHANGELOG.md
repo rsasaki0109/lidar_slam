@@ -14,10 +14,10 @@
 ### Added
 
 - Real-rosbag failure detection promo (`ros/lidarslam/images/real_data_failure_detection.mp4`,
-  41 s; its opening as `docs/assets/images/real_data_failure_detection_open.gif`): the 13 min
-  UrbanNav-HK drive building up under the title, HILTI 2022 exp07's corridor axis flagged by the
-  translation observability check (700 of 1,321 scans), the sector check quiet at a Hong Kong
-  junction, and the numbers, including that no real recording here shows a vehicle drag.
+  41 s; its opening as `docs/assets/images/real_data_failure_detection_open.gif`): it opens on
+  the translation observability check firing as the HILTI 2022 exp07 walk enters the corridor,
+  then the whole walk (700 of 1,321 scans flagged), the 13 min UrbanNav-HK drive with the
+  moving-object check at 0 warnings, the sector check quiet at a Hong Kong junction, and the numbers, including that no real recording here shows a vehicle drag.
   Rendered in one dark style by `tools/readme_media/real_data_reel/render_real_data_promo.py`;
   shown in `docs/failure-detection.md`.
 - Real-rosbag sector check video (`docs/assets/images/urbannav_sector_check_demo.gif`,

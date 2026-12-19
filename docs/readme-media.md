@@ -409,21 +409,25 @@ the GIF and the frames. Two odometry runs over the bag gave byte-identical CSVs.
 
 **Data:** real. HILTI 2022 `exp07_long_corridor` (Hesai PandarXT-32, handheld) and UrbanNav-HK
 TST (see above). The MP4 is 41 s at 1280x720; `docs/assets/images/real_data_failure_detection_open.gif`
-is its first 6.5 s.
+is its first 7.6 s.
 
 **Shown,** all in one dark style by `tools/readme_media/real_data_reel/render_real_data_promo.py`:
 
-1. The whole 13 min UrbanNav drive placed by RKO-LIO (points above the road, no loop closure),
-   building up under the title.
-2. exp07 from above, every 8th scan: the map so far, the current scan, the path green while
-   every translation is observed and red while a weak translation axis is confirmed (3 scans in
-   a row under `translation_weak_ratio` 0.06), the weak axis as red arrows, and the weakest
-   direction's information share over the walk. 700 of 1,321 scans are confirmed; exp01 flags
-   none ([the degeneracy guide](degeneracy-guide.md)).
-3. UrbanNav, the junction stop at 686–710 s, every 2nd scan: the sector check's 1 s median,
-   the cells where something moved, and how far the odometry moved while the car stood.
-4. The numbers, including that no real recording here shows a vehicle dragging the odometry
-   (the simulated truck demo does).
+1. Cold open: exp07 from above with the camera on the sensor, every 2nd scan up to the first
+   confirmed weak translation axis (6.3 s into the walk), then every scan. The health panel
+   switches from OK to DEGENERATE there, the frame glows red, "Degeneracy detected" shows, then
+   the title.
+2. The whole exp07 walk, every 12th scan: the path green while every translation is observed and
+   red while a weak translation axis is confirmed (3 scans in a row under
+   `translation_weak_ratio` 0.06), the weak axis as red arrows when it is horizontal, and the
+   weakest direction's information share. 700 of 1,321 scans are confirmed; exp01 flags none
+   ([the degeneracy guide](degeneracy-guide.md)).
+3. The whole 13 min UrbanNav drive placed by RKO-LIO (points above the road, no loop closure),
+   building up, with the sector check's warning count (0) and running peak.
+4. UrbanNav, the junction stop at 686–710 s, every 2nd scan: the sector check's 1 s median, the
+   cells where something moved, and how far the odometry moved while the car stood.
+5. The numbers, including that no real recording here shows a vehicle dragging the odometry (the
+   simulated truck demo does).
 
 **Render** (after the UrbanNav commands above):
 
