@@ -372,3 +372,35 @@ python3 tools/readme_media/truck_demo/render_truck_failure_demo.py \
 
 Writes `truck_failure_demo.mp4` (also `ros/lidarslam/images/truck_failure_demo.mp4`), the GIF and
 the frames. From the same two runs the render is byte-identical.
+
+## Real traffic, UrbanNav-HK (`docs/assets/images/urbannav_sector_check_demo.gif`)
+
+**Data:** real. [UrbanNav-HK](https://github.com/IPNL-POLYU/UrbanNavDataset) Medium-Urban-1
+(TST, MIT License): a car in Hong Kong traffic with a Velodyne HDL-32E and an Xsens MTi-10.
+`scripts/download_urbannav_hk.py` streams the 35 GB ROS 1 bag once and keeps the LiDAR (thinned
+to one point per 0.2 m voxel) and the IMU as a 2.2 GB ROS 2 bag, plus the SPAN-CPT ground truth
+as local ENU positions. Nothing of it is in the repository.
+
+**Shown:** two clips. A 20 s stop at a junction (drive time 686–712 s) with traffic moving
+beside the car, and the scans around the highest 1 s median of the drive (466–478 s). Centred on
+the car, driving to the right: the last 3 s of scans placed with the odometry (grey), the current
+scan by azimuth sector, and, while the car stands, the 0.5 m cells the current scan hits and no
+scan 1 s earlier did (something moved there). The graphs are the sector check (per scan, 1 s
+median, the 0.12 m warning level) and the ground-truth speed with how far the odometry moved
+since the car stopped. The closing card gives the whole drive: no warning, and with
+`sector_reject_disagreement: 0.12` no scan has a sector left out (identical poses).
+
+**Render** (needs rosbags, matplotlib, ffmpeg and the `lidarslam` Python package built with the
+RKO-LIO fork pinned in `Thirdparty/rko_lio`):
+
+```bash
+python3 scripts/download_urbannav_hk.py ~/urbannav_dl
+python3 tools/readme_media/urbannav_demo/run_urbannav_odometry.py \
+  ~/urbannav_dl/bag /tmp/urbannav_off.csv
+python3 tools/readme_media/urbannav_demo/render_urbannav_sector_demo.py \
+  --bag ~/urbannav_dl/bag --gt ~/urbannav_dl/gt_enu_tum.txt \
+  --odometry /tmp/urbannav_off.csv --out /tmp/urbannav_demo
+```
+
+Writes `urbannav_sector_check_demo.mp4` (also `ros/lidarslam/images/urbannav_sector_check_demo.mp4`),
+the GIF and the frames. Two odometry runs over the bag gave byte-identical CSVs.

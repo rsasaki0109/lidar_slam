@@ -97,6 +97,7 @@ lint は `flake8` / `pep257` / `lint_cmake` / `copyright` / `cpplint` / `xmllint
 | `run_autoware_quickstart.sh` | NTU VIRAL → Autoware マップ E2E |
 | `download_ntu_viral_tnp01.sh` | NTU VIRAL データダウンロード |
 | `download_hilti2022.sh` | HILTI 2022 DL + ROS2 変換（`--sequence exp01\|exp07`、外部 mm-GT 評価基盤、PandarXT-32）|
+| `download_urbannav_hk.py` | UrbanNav-HK TST をストリーム変換（ROS 1 35 GB → LiDAR+IMU の ROS 2 bag + ENU GT、実交通データ）|
 | `run_docker_demo.sh` | Docker ワンコマンドデモ（MID-360 bag DL → headless SLAM）|
 
 ### Autoware・ユーティリティ

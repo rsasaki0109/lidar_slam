@@ -13,6 +13,16 @@
 
 ### Added
 
+- Real-rosbag sector check video (`docs/assets/images/urbannav_sector_check_demo.gif`,
+  `ros/lidarslam/images/urbannav_sector_check_demo.mp4`) on UrbanNav-HK TST (Hong Kong traffic,
+  Velodyne HDL-32E, 13 min): the check stays under 0.12 m (peak 1 s median 0.110 m), no
+  warning, and `sector_reject_disagreement: 0.12` changes no pose; the odometry moved at most
+  6.4 cm over the drive's stops. The recording holds no drag, so this shows no false alarm, not
+  a caught failure. New: `scripts/download_urbannav_hk.py` (streams LiDAR and IMU out of the
+  35 GB ROS 1 bag into a ROS 2 bag, with ENU ground truth),
+  `ros/lidarslam/param/rko_lio_urbannav_hk.yaml`,
+  `tools/readme_media/urbannav_demo/run_urbannav_odometry.py` and
+  `render_urbannav_sector_demo.py`.
 - Failure detection demo video (`docs/assets/images/truck_failure_demo.gif`,
   `ros/lidarslam/images/truck_failure_demo.mp4`): the simulated truck alongside, plain RKO-LIO
   (3.54 m) against `sector_reject_disagreement: 0.12` (0.52 m), with the health check's warning.

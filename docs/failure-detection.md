@@ -130,18 +130,33 @@ received the check stays OK and says so.
 | Simulated street, no truck / parked truck | 0.03 / 0.02 m | never |
 | HILTI exp01 / exp07 (corridor) | 0.03 / 0.08 m | never |
 | GEODE `tunnel4_gamma` (Livox Avia) | 0.05 m | never |
+| UrbanNav-HK TST (Velodyne HDL-32E, 13 min of Hong Kong traffic) | 0.11 m | never |
 
 The fork can also act on it: `sector_reject_disagreement: 0.12` (off by default) leaves the
 sector out of registration and of the map update while the 1 s median is above the value, which
 brings the simulated slips from 3.5 m and 2.1 m to 0.5 m and 0.1 m and leaves the real runs
-above unchanged
+above unchanged (identical poses)
 ([details](research/truck-alongside-simulation-2026-12.md#leaving-the-disagreeing-sector-out)).
 
 Measured with RKO-LIO's default centred voxel sampler (`Thirdparty/rko_lio` at db6ccca). It
 is an early warning: it fires while a truck closes in or pulls away, and with the hold its
 warnings cover both simulated slips, but it is not a measure of the error, which it does not
-estimate. The threshold was chosen on these runs, and no real recording of a vehicle alongside
-was available.
+estimate. The threshold was chosen on these runs.
+
+![Real rosbag, UrbanNav-HK TST: the car waits at a junction while traffic moves beside it; the sector check stays under 0.12 m and the odometry moves a few centimetres while the car stands](assets/images/urbannav_sector_check_demo.gif)
+
+The real recording with the most traffic we checked,
+[UrbanNav-HK](https://github.com/IPNL-POLYU/UrbanNavDataset) Medium-Urban-1 (a car in Tsim Sha
+Tsui, Hong Kong; 3.6 km, 13 min, buses and cars on every side;
+[MP4](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/ros/lidarslam/images/urbannav_sector_check_demo.mp4)),
+did not drag RKO-LIO: over its ten stops of 4–62 s, several with traffic passing, the odometry moved at
+most 6.4 cm, and the 1 s median peaked at 0.110 m while the car drove at 10 m/s with no local
+error (10 s windows against the SPAN-CPT ground truth: 0.10 m). So the check raised no warning
+and `sector_reject_disagreement: 0.12` changed no pose. This shows the threshold does not fire in
+dense real traffic; it does not show a real drag caught, which this recording does not contain.
+The bag is made by `scripts/download_urbannav_hk.py` (LiDAR and IMU streamed out of the 35 GB
+ROS 1 bag) and run with `ros/lidarslam/param/rko_lio_urbannav_hk.yaml`
+([how the video is made](readme-media.md#real-traffic-urbannav-hk-docsassetsimagesurbannav_sector_check_demogif)).
 
 ## Protecting the map: the odometry health gate
 
