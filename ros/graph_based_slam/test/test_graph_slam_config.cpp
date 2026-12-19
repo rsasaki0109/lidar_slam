@@ -120,7 +120,10 @@ TEST_F(GraphSlamConfigTest, LoaderAppliesRosOverridesAndDeclaresCompleteSurface)
   EXPECT_TRUE(node->has_parameter("map_to_odom_tf_rate"));
   EXPECT_TRUE(node->has_parameter("map_export_formats"));
   EXPECT_TRUE(node->has_parameter("map_export_las_scale"));
-  EXPECT_EQ(node->list_parameters({}, 0).names.size() - parameters_before_load, 164U);
+  EXPECT_TRUE(node->has_parameter("loop_max_drift_rotation_lever"));
+  EXPECT_TRUE(node->has_parameter("loop_max_drift_rotation_deg_per_m"));
+  EXPECT_TRUE(node->has_parameter("loop_max_drift_rotation_offset_deg"));
+  EXPECT_EQ(node->list_parameters({}, 0).names.size() - parameters_before_load, 167U);
 }
 
 TEST_F(GraphSlamConfigTest, ValidationChecksMapExportFormats)
