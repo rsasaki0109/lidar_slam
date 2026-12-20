@@ -173,13 +173,15 @@ def side_panel(fig, data, cov, i):
     tx.set_xlim(0, times[-1])
     tx.set_ylim(1, 5)
     tx.set_title('long : short over the walk', color=TEXT, fontsize=11, loc='left')
-    tx.set_title('red: degeneracy confirmed', color=BAD, fontsize=9, loc='right')
+    tx.text(0.98, 0.88, 'red: degeneracy confirmed', transform=tx.transAxes, color=BAD,
+            fontsize=9, ha='right', bbox={'fc': PANEL, 'ec': 'none', 'pad': 1.5})
     tx.tick_params(colors=MUTED, labelsize=8)
     for spine in tx.spines.values():
         spine.set_color('#243040')
 
 
-def walk_frames(frames, data, cov, stride=6):
+def walk_frames(frames, data, cov, stride=6, label='HILTI 2022 exp07  \u00b7  handheld '
+                'PandarXT-32  \u00b7  real recording'):
     """Follow the walk with the ellipse of every scan; leave every TRAIL_EVERY-th on the map."""
     scans, xy = data['scans'], data['xy']
     n = len(scans)
@@ -226,8 +228,7 @@ def walk_frames(frames, data, cov, stride=6):
                      fontweight='bold', alpha=intro)
             fig.text(0.035, 0.08, 'per-scan pose uncertainty from the ICP Hessian',
                      color=MUTED, fontsize=13, alpha=intro)
-        fig.text(0.035, 0.93, 'HILTI 2022 exp07  \u00b7  handheld PandarXT-32  \u00b7  '
-                 'real recording', color=MUTED, fontsize=12, family='DejaVu Sans Mono')
+        fig.text(0.035, 0.93, label, color=MUTED, fontsize=12, family='DejaVu Sans Mono')
         fig.text(0.035, 0.035, f't = {data["times"][i]:5.1f} s   \u00b7   1\u03c3 ellipses, '
                  'relative scale', color=MUTED, fontsize=11, family='DejaVu Sans Mono')
         frames.save(fig)
@@ -272,13 +273,15 @@ def main(argv=None):
                         help='render_degeneracy_real_demo.py --out directory (with diagnostics)')
     parser.add_argument('--out', required=True, type=Path)
     parser.add_argument('--stride', type=int, default=6, help='scans per frame')
+    parser.add_argument('--label', default=None, help='top-left recording label')
     args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     frames = PROMO.Frames(args.out / 'frames')
     data = PROMO.load_exp07(args.exp07)
     odom = PROMO.DEGEN.load_odometry(args.exp07 / 'odometry.npz')
     cov = horizontal_covariances(data, odom)
-    walk_frames(frames, data, cov, args.stride)
+    walk_frames(frames, data, cov, args.stride,
+                **({'label': args.label} if args.label else {}))
     closing(frames, data, cov)
     ffmpeg = shutil.which('ffmpeg')
     pattern = str(frames.dir / 'frame_%04d.png')
