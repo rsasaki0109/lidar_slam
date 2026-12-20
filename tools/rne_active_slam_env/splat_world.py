@@ -57,6 +57,10 @@ def main() -> int:
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--box-lidar', action='store_true',
                         help='let the LiDAR hit the proxy boxes instead of the Gaussians')
+    parser.add_argument('--floor-fill', type=int, default=3,
+                        help='close floor holes up to this many 0.1 m cells (sparser floors: more)')
+    parser.add_argument('--wall-min', type=int, default=3,
+                        help='opaque splats at wall height in a 0.1 m cell to call it a wall')
     args = parser.parse_args()
     p, op = load_splats(args.manifest)
     # simulator frame (z-up): x = rne x, y = -rne z, z = rne y
@@ -83,9 +87,9 @@ def main() -> int:
     def erode(m, r):
         return ~dilate(~m, r)
 
-    wall = grid((op > 0.3) & (q[:, 2] > 0.25) & (q[:, 2] < 2.0)) >= 3
+    wall = grid((op > 0.3) & (q[:, 2] > 0.25) & (q[:, 2] < 2.0)) >= args.wall_min
     floor = grid((op > 0.3) & (q[:, 2] > -0.3) & (q[:, 2] < 0.15)) >= 1
-    floor = erode(dilate(floor, 3), 3)            # fill the speckle holes
+    floor = erode(dilate(floor, args.floor_fill), args.floor_fill)  # fill the speckle holes
     wall = wall  # (no thickening: keeps the doorways passable)
     free = floor & ~wall
     # keep the largest connected free component

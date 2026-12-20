@@ -38,6 +38,13 @@ parser.add_argument('--splat-manifest', type=Path,
                     help='left panel over the photoreal 3DGS scene: render it with '
                     'rne_splat_render from the chase camera (needs --run)')
 parser.add_argument('--run', type=Path, help="the run directory (its world.json's start)")
+parser.add_argument('--every', type=int, default=1, help='draw every Nth dumped frame')
+parser.add_argument('--cam', type=float, nargs=3, default=(1.9, 1.35, 28.0),
+                    metavar=('BACK', 'UP', 'PITCH_DEG'), help='chase camera from the sensor')
+parser.add_argument('--height-max', type=float, default=1.75,
+                    help='points above this [m over the floor] are cut; the colour scale top')
+parser.add_argument('--title', help='left panel title (default by mode)')
+parser.add_argument('--place-label', help="right panel: what the coverage is of (--place)")
 parser.add_argument('--mp4', type=Path,
                     help='also write an H.264 MP4 (full colour, 2x nearest upscale; needs ffmpeg)')
 parser.add_argument('--crf', type=int, default=26, help='--mp4: x264 quality (lower: larger)')
@@ -51,7 +58,11 @@ args = parser.parse_args()
 if args.accumulate is None:
     args.accumulate = 3 if args.splat_manifest else 10
 PW, PH = (int(v) for v in args.size.split('x'))
-steps = [json.loads(line) for line in open(args.dump / 'steps.jsonl')]
+all_steps = [json.loads(line) for line in open(args.dump / 'steps.jsonl')]
+steps = all_steps[::args.every]
+for _i, _st in enumerate(steps):
+    _st['_i'] = _i
+FRAME_INDEX = {st['frame']: k for k, st in enumerate(all_steps)}
 
 try:
     FONT = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 16)
@@ -143,8 +154,8 @@ def robot_points(st: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The robot and its Mid-360 in the sensor frame, moving with the commanded motion."""
     if args.robot == 'jackal':
         v, w = st.get('v') or 0.0, st.get('w') or 0.0
-        gait['left'] += (v - w * JACKAL_TRACK / 2) / JACKAL_WHEEL_R * 0.1
-        gait['right'] += (v + w * JACKAL_TRACK / 2) / JACKAL_WHEEL_R * 0.1
+        gait['left'] += (v - w * JACKAL_TRACK / 2) / JACKAL_WHEEL_R * 0.1 * args.every
+        gait['right'] += (v + w * JACKAL_TRACK / 2) / JACKAL_WHEEL_R * 0.1 * args.every
         base = np.eye(4)
         base[2, 3] = -0.4365  # base_link below the Mid-360 (jackal_mid360.urdf)
         return ROBOT.points({'front_left_wheel': gait['left'], 'rear_left_wheel': gait['left'],
@@ -162,8 +173,9 @@ def robot_points(st: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 # ------------------------------------------------------------------ left: the LiDAR's view
 
-CAM_BACK, CAM_UP, CAM_PITCH, HFOV = 1.9, 1.35, math.radians(28), math.radians(90)
-CEILING_CUT = 1.75  # [m] above the floor: cut away, so the room reads from above
+CAM_BACK, CAM_UP, CAM_PITCH, HFOV = args.cam[0], args.cam[1], math.radians(args.cam[2]), \
+    math.radians(90)
+CEILING_CUT = args.height_max  # [m] above the floor: cut away, so the room reads from above
 FOCAL = (PW / 2) / math.tan(HFOV / 2)
 CAM_YAW = math.radians(30)  # the camera stands behind and to the robot's right
 
@@ -219,13 +231,71 @@ def render_splats() -> Path | None:
 SPLATS = None  # set after the steps are known (render_splats)
 
 
-def splat_background(n: int) -> tuple[np.ndarray, np.ndarray]:
+CENTRES = None  # Gaussian centres in the odometry frame, for the depth fallback
+
+
+def centres() -> np.ndarray:
+    """The splats' centres (simulator frame -> the run's start frame), loaded once."""
+    global CENTRES
+    if CENTRES is None:
+        import tomllib
+        spec = tomllib.loads(args.splat_manifest.read_text())
+        ply = args.splat_manifest.parent / spec['ply_path']
+        with open(ply, 'rb') as f:
+            header = b''
+            while not header.endswith(b'end_header\n'):
+                header += f.readline()
+            props = [ln.split()[-1] for ln in header.splitlines() if ln.startswith(b'property')]
+            n = int([ln for ln in header.splitlines() if ln.startswith(b'element vertex')][0]
+                    .split()[-1])
+            d = np.frombuffer(f.read(n * 4 * len(props)), '<f4').reshape(n, len(props))
+        # RNE y-up -> simulator z-up (identity manifest pose assumed: rotation 0, scale 1)
+        world = np.stack([d[:, 0], -d[:, 2], d[:, 1]], 1).astype(np.float64)
+        sx, sy, sth = json.loads((args.run / 'world.json').read_text())['start']
+        c, s = math.cos(sth), math.sin(sth)
+        dx, dy = world[:, 0] - sx, world[:, 1] - sy
+        CENTRES = np.stack([c * dx + s * dy, -s * dx + c * dy, world[:, 2]], 1)
+    return CENTRES
+
+
+def centre_depth(st: dict) -> np.ndarray:
+    """Depth along the view axis from the projected splat centres (inf: nothing there)."""
+    from scipy import ndimage
+    x, y, yaw = left_pose(st)
+    p = centres()
+    c, s = math.cos(yaw), math.sin(yaw)
+    dx, dy = p[:, 0] - x, p[:, 1] - y
+    q = view_yaw(np.stack([c * dx + s * dy, -s * dx + c * dy, p[:, 2] - SENSOR_HEIGHT_M], 1))
+    cp, sp = math.cos(CAM_PITCH), math.sin(CAM_PITCH)
+    cx, cz = q[:, 0] + CAM_BACK, q[:, 2] - CAM_UP
+    d = cp * cx - sp * cz
+    ok = d > 0.3
+    u = (PW / 2 - FOCAL * q[ok, 1] / d[ok]).astype(int)
+    v = (PH / 2 - FOCAL * (sp * cx[ok] + cp * cz[ok]) / d[ok]).astype(int)
+    d = d[ok]
+    inside = (u >= 0) & (u < PW) & (v >= 0) & (v < PH)
+    depth = np.full((PH, PW), np.inf)
+    np.minimum.at(depth, (v[inside], u[inside]), d[inside])
+    return ndimage.minimum_filter(depth, size=5)
+
+
+def splat_background(n: int, st: dict | None = None) -> tuple[np.ndarray, np.ndarray]:
     """(image, depth along the view axis) of step n, at the panel size."""
     img = Image.open(SPLATS / f'{n:05d}.png').convert('RGB').resize((PW, PH), Image.LANCZOS)
     depth = np.fromfile(SPLATS / f'{n:05d}.depth', '<f4').reshape(PH * SPLAT_SCALE,
                                                                   PW * SPLAT_SCALE)
     depth = depth.reshape(PH, SPLAT_SCALE, PW, SPLAT_SCALE).min(axis=(1, 3))
-    return np.asarray(img).copy(), depth
+    img = np.asarray(img).copy()
+    if st is not None and depth.min() >= 99.9:
+        # The renderer gave no depth (it does not for some scenes): use the splat centres,
+        # and paint a sky where nothing is.
+        depth = centre_depth(st)
+        sky = ~np.isfinite(depth)
+        rows = np.linspace(0, 1, PH)[:, None]
+        gradient = np.stack([150 + 60 * rows, 185 + 45 * rows, 225 + 25 * rows], 2)
+        img[sky] = np.broadcast_to(gradient, (PH, PW, 3))[sky].astype(np.uint8)
+        depth[sky] = 1e6
+    return img, depth
 
 
 def lidar_view(st: dict, history: list[dict]) -> Image.Image:
@@ -276,7 +346,7 @@ def lidar_view(st: dict, history: list[dict]) -> Image.Image:
     u, v, d, colour = u[inside].astype(int), v[inside].astype(int), d[inside], colour[inside]
     is_robot = is_robot[inside]
     if SPLATS is not None:  # hidden behind the Gaussians
-        bg, bg_depth = splat_background(st['frame'] - steps[0]['frame'])
+        bg, bg_depth = splat_background(st['_i'], st)
         seen = d <= bg_depth[v, u] * 1.04 + 0.12
         u, v, d, colour, is_robot = u[seen], v[seen], d[seen], colour[seen], is_robot[seen]
     order = np.argsort(-d)  # far first, near overwrites
@@ -354,7 +424,8 @@ def lidar_view(st: dict, history: list[dict]) -> Image.Image:
                      outline=CYAN + (255,), width=2)
     draw.rectangle([0, 0, PW, 50], fill=(10, 11, 15, 170))
     if shadow_only:
-        draw.text((10, 8), 'simulated Mid-360 in a 3DGS capture', font=FONT, fill=WHITE)
+        draw.text((10, 8), args.title or 'simulated Mid-360 in a 3DGS capture', font=FONT,
+                  fill=WHITE)
         draw.text((10, 30), f'LiDAR returns off the Gaussians, last {len(history)} scans  |  '
                   'no map, no goals', font=SMALL, fill=(210, 210, 210))
     else:
@@ -422,7 +493,7 @@ def frontiers(cells: np.ndarray) -> np.ndarray:
     return np.argwhere(free & near)
 
 
-MAP_VOXEL = 0.04
+MAP_VOXEL = 0.04 if args.height_max < 3 else 0.15  # a room, or a town
 map_keys: set = set()
 map_pts: list = []
 
@@ -444,21 +515,37 @@ def map_view(st: dict, done: bool) -> Image.Image:
     draw = ImageDraw.Draw(img, 'RGBA')
     if st['grid'] in grids:
         meta, cells = grids[st['grid']]
-        ys, xs = np.nonzero(cells)
-        wx = (xs + meta['x0'] + 0.5) * res
-        wy = (ys + meta['y0'] + 0.5) * res
-        h = res / 2
-        for x, y, value in zip(wx, wy, cells[ys, xs]):
-            corners = [px(x + dx, y + dy) for dx, dy in ((-h, -h), (h, -h), (h, h), (-h, h))]
-            draw.polygon(corners, fill=(58, 66, 84, 255) if value == 1 else (225, 228, 235, 255))
+        # The grid as an image, mapped into the panel with one affine transform (the inverse
+        # of px: panel pixel -> grid column and row).
+        lut = np.array([[14, 15, 20], [58, 66, 84], [225, 228, 235]], np.uint8)
+        gimg = Image.fromarray(lut[np.clip(cells, 0, 2)])
+        c, sn = math.cos(-ROT), math.sin(-ROT)
+        # panel (u, v) -> rotated (xr, yr) -> world (x, y) -> (col, row)
+        a_u, a_v, a_0 = 1 / scale, 0.0, X0 - OU / scale
+        b_u, b_v, b_0 = 0.0, -1 / scale, Y1 + OV / scale
+        xu, xv, x0_ = c * a_u - sn * b_u, c * a_v - sn * b_v, CX + c * a_0 - sn * b_0
+        yu, yv, y0_ = sn * a_u + c * b_u, sn * a_v + c * b_v, CY + sn * a_0 + c * b_0
+        coeffs = (xu / res, xv / res, x0_ / res - meta['x0'],
+                  yu / res, yv / res, y0_ / res - meta['y0'])
+        warped = gimg.transform((PW, PH), Image.AFFINE, coeffs, resample=Image.NEAREST,
+                                fillcolor=(14, 15, 20))
+        img.paste(warped)
+        draw = ImageDraw.Draw(img, 'RGBA')
         for cy, cx in frontiers(cells):
             a, b = px((cx + meta['x0'] + 0.5) * res, (cy + meta['y0'] + 0.5) * res)
             draw.rectangle([a - 2, b - 2, a + 2, b + 2], fill=ORANGE + (255,))
+    arr = np.asarray(img).copy()
+
+    def blend(a, b, colour, alpha):
+        a, b = np.asarray(a).astype(int), np.asarray(b).astype(int)
+        ok = (a >= 0) & (a < PW) & (b >= 0) & (b < PH)
+        arr[b[ok], a[ok]] = (alpha * np.array(colour) + (1 - alpha) * arr[b[ok], a[ok]]
+                             ).astype(np.uint8)
     if map_pts:
         m = np.array(map_pts)
-        a, b = px(m[:, 0], m[:, 1])
-        for x, y in zip(a, b):
-            draw.point((x, y), fill=CYAN + (90,))
+        blend(*px(m[:, 0], m[:, 1]), CYAN, 0.35)
+    img = Image.fromarray(arr)
+    draw = ImageDraw.Draw(img, 'RGBA')
     pose = pose_of(st)
     now = scan(st['frame'])
     now = now[(now[:, 2] > -SENSOR_HEIGHT_M + 0.12) & (now[:, 2] < 1.3)]
@@ -467,8 +554,12 @@ def map_view(st: dict, done: bool) -> Image.Image:
     rx, ry = px(pose[0], pose[1])
     for x, y in zip(a[::6], b[::6]):
         draw.line([(rx, ry), (x, y)], fill=(80, 210, 235, 10))
-    for x, y in zip(a, b):
-        draw.rectangle([x - 1, y - 1, x, y], fill=(170, 245, 255, 255))
+    arr = np.asarray(img).copy()
+    for du in (0, -1):
+        for dv in (0, -1):
+            blend(a + du, b + dv, (170, 245, 255), 1.0)
+    img = Image.fromarray(arr)
+    draw = ImageDraw.Draw(img, 'RGBA')
     if st['path'] and not done:
         draw.line([px(*p) for p in [pose[:2]] + st['path']], fill=YELLOW + (255,), width=2)
     if st['goal'] and not done:
@@ -503,10 +594,11 @@ SPLATS = render_splats()
 frames = []
 for n, st in enumerate(steps + [steps[-1]] * args.hold):
     done = n >= len(steps)
-    if not done:
-        add_to_map(st)
-    i = min(n, len(steps) - 1)
-    history = steps[max(0, i - args.accumulate + 1):i + 1]
+    j = FRAME_INDEX[st['frame']]
+    if not done:  # every dumped scan up to this frame goes into the map
+        for k in range(max(0, j - args.every + 1), j + 1):
+            add_to_map(all_steps[k])
+    history = all_steps[max(0, j - args.accumulate + 1):j + 1]
     canvas = Image.new('RGB', (2 * PW, PH), (12, 13, 17))
     canvas.paste(lidar_view(st, history), (0, 0))
     canvas.paste(map_view(st, done), (PW, 0))
