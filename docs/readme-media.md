@@ -442,25 +442,33 @@ python3 tools/readme_media/real_data_reel/render_real_data_promo.py \
   --odometry /tmp/urbannav_off.csv --out /tmp/promo
 ```
 
-## Covariance estimation on a real rosbag (`ros/lidarslam/images/covariance_estimation_real.mp4`)
+## Covariance estimation on real rosbags (`ros/lidarslam/images/covariance_estimation_real.mp4`)
 
-**Data:** real. HILTI 2022 `exp07_long_corridor`, the same RKO-LIO run as above
-(`point_to_plane_diagnostics=true`). The MP4 is 28 s at 1280x720 (every 6th scan, then a
-closing card); `docs/assets/images/covariance_estimation_real.gif` is 50 frames from the
-hall into the corridor.
+**Data:** real. UrbanNav-HK TST (see above; scans 7150–7750, 60 s of driving) and GEODE Metro
+Tunneling `tunnel4_beta` (Ouster OS1-64, handheld; scans 0–1300), both run through the RKO-LIO
+fork with `point_to_plane_diagnostics=true`. The MP4 is 38 s at 1280x720;
+`docs/assets/images/covariance_estimation_real.gif` is 50 frames of the tunnel part.
 
-**Shown** by `tools/readme_media/covariance_demo/render_covariance_real_demo.py`: each
+**Shown** by `tools/readme_media/covariance_demo/render_covariance_contrast.py`: each
 scan's pose covariance (`Σ = H⁻¹` of the final point-to-plane ICP, world-aligned axes),
-translation block, top view, as a 1σ ellipse at the sensor; every 25th left on the map. Green
-is round, red is three times longer than wide. The right panel enlarges the current ellipse
-with the walking direction, and plots the axis ratio over the walk with the scans the
-translation-observability check confirmed shaded red. The closing numbers (moving scans
-only): median 2.9 : 1 where a weak axis is confirmed, 1.9 : 1 elsewhere, long axis 3° from
-the walk. The scale is relative (`H` is not divided by a noise variance).
+translation block, top view, as a 1σ ellipse at the sensor, some left on the map. One colour
+scale for both parts: green at 1.2 : 1, red at 3 : 1. The right panel enlarges the current
+ellipse with the direction of motion, and plots the axis ratio over time with the scans the
+translation-observability check confirmed shaded red. The closing card: city 1.2 : 1 and
+0 / 600 scans confirmed; tunnel 2.7 : 1 and 849 / 1,300, long axis 4° from the motion. The
+scale is relative (`H` is not divided by a noise variance).
+`render_covariance_real_demo.py` renders one recording the same way (HILTI exp07 by default).
 
-**Render** (after `render_degeneracy_real_demo.py ... --out /tmp/exp07_demo` above):
+**Render** (the UrbanNav bag from `download_urbannav_hk.py`; the GEODE run is the command in
+[the RKO-LIO covariance note](research/rko-lio-covariance-degeneracy-confound-2026-12.md), which
+writes `/tmp/t4b`):
 
 ```bash
-python3 tools/readme_media/covariance_demo/render_covariance_real_demo.py \
-  --exp07 /tmp/exp07_demo --out /tmp/covariance_demo
+python3 tools/readme_media/degeneracy_demo/render_degeneracy_real_demo.py \
+  --bag ~/urbannav_dl/bag --tool /tmp/localizability_frames --out /tmp/urbannav_cov \
+  --params ros/lidarslam/param/rko_lio_urbannav_hk.yaml \
+  --lidar-topic /velodyne_points --imu-topic /imu/data --voxel 0.4 \
+  --rko-param point_to_plane_diagnostics=true --source covariance --summary-only
+python3 tools/readme_media/covariance_demo/render_covariance_contrast.py \
+  --city /tmp/urbannav_cov --tunnel /tmp/t4b --out /tmp/covariance_contrast
 ```
