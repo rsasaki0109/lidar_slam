@@ -30,6 +30,7 @@ find_package(rclcpp_components REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
+find_package(diagnostic_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(tf2_eigen REQUIRED)
@@ -283,6 +284,20 @@ if(BUILD_TESTING)
     ament_target_dependencies(test_graph_slam_config rclcpp)
   endif()
   ament_add_gtest(
+    test_odometry_health_gate
+    ${GBS_CORE_TEST}/test_odometry_health_gate.cpp
+  )
+  if(TARGET test_odometry_health_gate)
+    target_include_directories(test_odometry_health_gate PRIVATE include ${EIGEN3_INCLUDE_DIR})
+  endif()
+  ament_add_gtest(
+    test_slam_health_monitor
+    ${GBS_CORE_TEST}/test_slam_health_monitor.cpp
+  )
+  if(TARGET test_slam_health_monitor)
+    target_include_directories(test_slam_health_monitor PRIVATE include ${EIGEN3_INCLUDE_DIR})
+  endif()
+  ament_add_gtest(
     test_gnss_weighting
     test/test_gnss_weighting.cpp
   )
@@ -505,6 +520,10 @@ if(BUILD_TESTING)
     target_link_libraries(
       test_backend_core ${PCL_LIBRARIES} graph_based_slam_3d_bbs_vendor
     )
+    if(GRAPH_BASED_SLAM_HAVE_3D_BBS)
+      # The relocalization tests run the real 3D-BBS search.
+      target_compile_definitions(test_backend_core PRIVATE GRAPH_BASED_SLAM_HAVE_3D_BBS)
+    endif()
   endif()
   ament_add_gtest(
     test_graph_slam_application
@@ -1182,6 +1201,21 @@ target_link_libraries(graph_based_slam_node
 ament_target_dependencies(graph_based_slam_node
   rclcpp)
 
+# Runtime failure detection (slam_health_monitor.hpp): watches the LiDAR, IMU and
+# odometry topics of a running system and publishes /diagnostics. Eigen only besides ROS.
+add_executable(slam_health_monitor_node
+  src/slam_health_monitor_node.cpp
+)
+target_compile_features(slam_health_monitor_node PRIVATE cxx_std_17)
+target_include_directories(slam_health_monitor_node PRIVATE include ${EIGEN3_INCLUDE_DIR})
+ament_target_dependencies(slam_health_monitor_node
+  rclcpp
+  sensor_msgs
+  nav_msgs
+  geometry_msgs
+  diagnostic_msgs
+)
+
 # The offline backend without ROS (offline_pipeline.hpp); graph_slam_offline_runner is its ROS 2
 # shell (parameters, rosbag2 input, logging) and lidarslam_core builds the same sources.
 add_library(graph_slam_offline_pipeline STATIC
@@ -1318,6 +1352,7 @@ install(TARGETS
 install(TARGETS
   graph_based_slam_node
   graph_slam_offline_runner
+  slam_health_monitor_node
   map_quality_report
   map_format_convert
   planar_map_filter

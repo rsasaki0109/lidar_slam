@@ -176,6 +176,11 @@ public:
   bool usesGnss() const;
   const std::string & gnssTopic() const;
   void addGnssFix(const gnss::Fix & fix);
+  // odometry_health_gate_use_imu: the sensor_msgs/Imu messages of imuTopic(), in recorded order
+  // with the odometry and the clouds (gyro in rad/s; ignored when the gate does not use the IMU).
+  bool usesImu() const;
+  const std::string & imuTopic() const;
+  void addImu(double stamp_sec, const Eigen::Vector3d & gyro, const Eigen::Vector3d & accel);
 
   // The remaining stages and all outputs. Returns false, after logging why, when the fixed loop
   // edges (fixed_loop_edges_path) cannot be loaded.

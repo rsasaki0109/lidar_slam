@@ -108,6 +108,10 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(loop_edge_info_constant_rot_, "loop_edge_info_constant_rot");
   LOAD(loop_edge_robust_kernel_delta_, "loop_edge_robust_kernel_delta");
   LOAD(loop_edge_robust_kernel_type_, "loop_edge_robust_kernel_type");
+  LOAD(loop_prune_inconsistent_, "loop_prune_inconsistent");
+  LOAD(loop_prune_max_translation_, "loop_prune_max_translation");
+  LOAD(loop_prune_max_rotation_deg_, "loop_prune_max_rotation_deg");
+  LOAD(loop_prune_max_rounds_, "loop_prune_max_rounds");
   LOAD(use_scan_context_, "use_scan_context");
   LOAD(use_bev_descriptor_, "use_bev_descriptor");
   LOAD(use_solid_descriptor_, "use_solid_descriptor");
@@ -193,6 +197,16 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
     "three_d_bbs_translation_search_margin_m");
   LOAD(three_d_bbs_roll_pitch_search_deg_, "three_d_bbs_roll_pitch_search_deg");
   LOAD(three_d_bbs_yaw_search_deg_, "three_d_bbs_yaw_search_deg");
+  LOAD(relocalization_enable_, "relocalization_enable");
+  LOAD(relocalization_target_radius_m_, "relocalization_target_radius_m");
+  LOAD(relocalization_max_target_submaps_, "relocalization_max_target_submaps");
+  LOAD(relocalization_search_margin_m_, "relocalization_search_margin_m");
+  LOAD(relocalization_source_submap_num_, "relocalization_source_submap_num");
+  LOAD(relocalization_score_threshold_percentage_, "relocalization_score_threshold_percentage");
+  LOAD(relocalization_min_overlap_ratio_, "relocalization_min_overlap_ratio");
+  LOAD(relocalization_max_refinement_shift_m_, "relocalization_max_refinement_shift_m");
+  LOAD(relocalization_timeout_msec_, "relocalization_timeout_msec");
+  LOAD(relocalization_max_attempts_, "relocalization_max_attempts");
   LOAD(use_dynamic_object_filter_, "use_dynamic_object_filter");
   LOAD(dynamic_object_filter_voxel_size_, "dynamic_object_filter_voxel_size");
   LOAD(dynamic_object_filter_min_observations_, "dynamic_object_filter_min_observations");
@@ -251,6 +265,14 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(odom_cloud_sync_queue_size_, "odom_cloud_sync_queue_size");
   LOAD(odom_cloud_sync_use_exact_time_, "odom_cloud_sync_use_exact_time");
   LOAD(cloud_subscriber_qos_reliable_, "cloud_subscriber_qos_reliable");
+  LOAD(odometry_health_gate_enable_, "odometry_health_gate_enable");
+  LOAD(odometry_health_gate_max_linear_speed_, "odometry_health_gate_max_linear_speed");
+  LOAD(odometry_health_gate_max_linear_accel_, "odometry_health_gate_max_linear_accel");
+  LOAD(odometry_health_gate_max_angular_rate_, "odometry_health_gate_max_angular_rate");
+  LOAD(odometry_health_gate_recovery_sec_, "odometry_health_gate_recovery_sec");
+  LOAD(odometry_health_gate_use_imu_, "odometry_health_gate_use_imu");
+  LOAD(odometry_health_gate_imu_mismatch_rad_, "odometry_health_gate_imu_mismatch_rad");
+  LOAD(odometry_break_info_scale_, "odometry_break_info_scale");
   LOAD(extrinsic_lidar2base_quat_xyzw_xyz_, "extrinsic_lidar2base_quat_xyzw_xyz");
   LOAD(degeneracy_diagnostics_csv_path_, "degeneracy_diagnostics_csv_path");
   LOAD(save_degeneracy_report_, "save_degeneracy_report");
@@ -285,6 +307,18 @@ ConfigNormalization normalizeGraphSlamConfig(GraphSlamConfig & config)
 
   positiveOr(config.adjacent_edge_info_weight_, 1000.0, "adjacent_edge_info_weight");
   positiveOr(config.map_to_odom_tf_rate_, 20.0, "map_to_odom_tf_rate");
+  positiveOr(
+    config.odometry_health_gate_max_linear_speed_, 30.0, "odometry_health_gate_max_linear_speed");
+  positiveOr(
+    config.odometry_health_gate_imu_mismatch_rad_, 0.35, "odometry_health_gate_imu_mismatch_rad");
+  if (config.odometry_health_gate_recovery_sec_ < 0.0) {
+    warn("odometry_health_gate_recovery_sec", "must be >= 0; clamped to 0");
+    config.odometry_health_gate_recovery_sec_ = 0.0;
+  }
+  if (!(config.odometry_break_info_scale_ > 0.0 && config.odometry_break_info_scale_ <= 1.0)) {
+    warn("odometry_break_info_scale", "must be in (0, 1]; reset to its safe default");
+    config.odometry_break_info_scale_ = 1e-5;
+  }
   if (config.adjacent_edge_info_weight_trans_ <= 0.0) {
     config.adjacent_edge_info_weight_trans_ = config.adjacent_edge_info_weight_;
   }
@@ -384,6 +418,12 @@ ConfigNormalization normalizeGraphSlamConfig(GraphSlamConfig & config)
     config.loop_edge_info_constant_rot_ = 0.0;
   }
   positiveOr(config.loop_edge_robust_kernel_delta_, 1.0, "loop_edge_robust_kernel_delta");
+  positiveOr(config.loop_prune_max_translation_, 0.5, "loop_prune_max_translation");
+  positiveOr(config.loop_prune_max_rotation_deg_, 5.0, "loop_prune_max_rotation_deg");
+  if (config.loop_prune_max_rounds_ < 0) {
+    warn("loop_prune_max_rounds", "must be non-negative; reset to 3");
+    config.loop_prune_max_rounds_ = 3;
+  }
 
   positiveOr(config.bev_descriptor_threshold_, 0.20, "bev_descriptor_threshold");
   positiveOr(config.bev_descriptor_grid_size_m_, 80.0, "bev_descriptor_grid_size_m");
@@ -506,6 +546,26 @@ ConfigNormalization normalizeGraphSlamConfig(GraphSlamConfig & config)
     config.three_d_bbs_roll_pitch_search_deg_, 10.0,
     "three_d_bbs_roll_pitch_search_deg");
   positiveOr(config.three_d_bbs_yaw_search_deg_, 180.0, "three_d_bbs_yaw_search_deg");
+  positiveOr(config.relocalization_target_radius_m_, 40.0, "relocalization_target_radius_m");
+  positiveOr(config.relocalization_search_margin_m_, 15.0, "relocalization_search_margin_m");
+  positiveOr(
+    config.relocalization_max_refinement_shift_m_, 3.0, "relocalization_max_refinement_shift_m");
+  if (config.relocalization_max_target_submaps_ < 1) {
+    warn("relocalization_max_target_submaps", "must be at least 1; reset to 60");
+    config.relocalization_max_target_submaps_ = 60;
+  }
+  if (config.relocalization_source_submap_num_ < 0) {
+    warn("relocalization_source_submap_num", "must be non-negative; reset to 3");
+    config.relocalization_source_submap_num_ = 3;
+  }
+  if (config.relocalization_timeout_msec_ < 0) {
+    warn("relocalization_timeout_msec", "must be non-negative; reset to 0");
+    config.relocalization_timeout_msec_ = 0;
+  }
+  if (config.relocalization_max_attempts_ < 0) {
+    warn("relocalization_max_attempts", "must be non-negative; reset to 10");
+    config.relocalization_max_attempts_ = 10;
+  }
 
   positiveOr(
     config.dynamic_object_filter_voxel_size_, 0.3,

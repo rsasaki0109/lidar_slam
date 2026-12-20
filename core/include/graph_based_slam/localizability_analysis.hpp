@@ -121,6 +121,7 @@
 #include <cmath>
 #include <limits>
 
+#include <Eigen/Cholesky>  // NOLINT(build/include_order)
 #include <Eigen/Core>  // NOLINT(build/include_order)
 #include <Eigen/Eigenvalues>  // NOLINT(build/include_order)
 
@@ -191,6 +192,19 @@ struct LocalizabilityThresholds
   /// between the two populations (exp07 NON_OBSERVABLE drops to the 16%
   /// of frames with a genuine >= 2-dimensional floored near-null space).
   double multiplicity_relative_gap {1.0e-8};
+
+  /// The translation is weak along a direction when the information left
+  /// on it after marginalizing the rotation (`analyzeTranslationObservability`)
+  /// is below this fraction of `trace(H_tt)`.
+  ///
+  /// Calibration (2026-12, docs/research/rko-lio-covariance-degeneracy-confound-2026-12.md):
+  /// RKO-LIO with `point_to_plane_diagnostics` on, HILTI 2022 exp01
+  /// (construction site, 2275 scans) never drops below 0.079, while 90% of
+  /// the exp07 mid-corridor third is below 0.06. 0.06 flags none of exp01.
+  /// Only meaningful for a point-to-plane `H`: RKO-LIO's default
+  /// point-to-point covariance makes this ratio follow the distance from the
+  /// odometry origin instead of the scene.
+  double translation_weak_ratio {0.06};
 };
 
 /// Result for a single one of the six SE(3) update directions, in ascending
@@ -368,6 +382,91 @@ inline LocalizabilityReport analyzeLocalizability(
   }
 
   return report;
+}
+
+/// How well the translation alone is constrained (see
+/// `analyzeTranslationObservability`).
+struct TranslationObservability
+{
+  /// False when `H` carries no usable translation information or its
+  /// rotation block is not positive definite; nothing below is meaningful
+  /// then.
+  bool valid {false};
+
+  /// Smallest eigenvalue of the translation information after marginalizing
+  /// the rotation, divided by `trace(H_tt)`. In `[0, 1/3]`.
+  double weakest_ratio {0.0};
+
+  /// Unit eigenvector of that smallest eigenvalue, in `H`'s translation
+  /// axes, sign-canonicalized (largest-magnitude component >= 0).
+  Eigen::Vector3d weakest_direction {Eigen::Vector3d::Zero()};
+
+  /// `weakest_ratio < thresholds.translation_weak_ratio`.
+  bool weak {false};
+};
+
+/// Translation-only observability of a 6x6 Gauss-Newton `H` (twist order
+/// `[translation, rotation]`).
+///
+/// `analyzeLocalizability` compares all six eigenvalues against
+/// `trace(H)`, which mixes the unitless translation block of a
+/// point-to-plane `H` (unit normals) with the rotation block (moment arms in
+/// metres). That ratio then moves with the size of the scene. Here the
+/// rotation is marginalized out instead: the Schur complement
+/// `S = H_tt - H_tr * H_rr^-1 * H_rt` is the information left on the
+/// translation once the rotation is free to absorb what it can, and it is
+/// invariant to how the rotation is parameterized. For a point-to-plane
+/// `H` built from `n` unit normals, `trace(H_tt)` is the total normal
+/// "weight", so `lambda_min(S) / trace(H_tt)` is the share of it that
+/// still constrains the weakest translation direction: about 1/3 in a
+/// closed room, near 0 along a long corridor. Clean-room: this is the
+/// standard Schur-complement marginalization of a Gaussian information
+/// matrix; Zhang, Kaess & Singh (ICRA 2016) likewise analyze translation and
+/// rotation separately.
+inline TranslationObservability analyzeTranslationObservability(
+  const Matrix6d & h,
+  const LocalizabilityThresholds & thresholds = LocalizabilityThresholds())
+{
+  TranslationObservability result;
+  const Matrix6d symmetric = 0.5 * (h + h.transpose());
+  const Eigen::Matrix3d h_tt = symmetric.topLeftCorner<3, 3>();
+  const Eigen::Matrix3d h_tr = symmetric.topRightCorner<3, 3>();
+  const Eigen::Matrix3d h_rr = symmetric.bottomRightCorner<3, 3>();
+
+  constexpr double kSingularFloor = 1.0e-12;
+  const double trace_tt = h_tt.trace();
+  if (!(trace_tt > kSingularFloor) || !symmetric.allFinite()) {
+    return result;
+  }
+  Eigen::LDLT<Eigen::Matrix3d> rotation(h_rr);
+  if (rotation.info() != Eigen::Success || !rotation.isPositive() ||
+    !(rotation.vectorD().minCoeff() > kSingularFloor * std::max(1.0, h_rr.trace())))
+  {
+    return result;
+  }
+  Eigen::Matrix3d schur = h_tt - h_tr * rotation.solve(h_tr.transpose());
+  schur = 0.5 * (schur + schur.transpose());
+  Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> solver(schur);
+  if (solver.info() != Eigen::Success) {
+    return result;
+  }
+
+  Eigen::Vector3d direction = solver.eigenvectors().col(0);
+  int largest = 0;
+  for (int axis = 1; axis < 3; ++axis) {
+    if (std::abs(direction(axis)) > std::abs(direction(largest))) {
+      largest = axis;
+    }
+  }
+  if (direction(largest) < 0.0) {
+    direction = -direction;
+  }
+
+  result.valid = true;
+  result.weakest_ratio = std::max(0.0, solver.eigenvalues()(0)) / trace_tt;
+  result.weakest_direction = direction;
+  result.weak = result.weakest_ratio < thresholds.translation_weak_ratio;
+  return result;
 }
 
 }  // namespace degeneracy

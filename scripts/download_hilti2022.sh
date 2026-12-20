@@ -34,16 +34,18 @@ done
 
 # Map a short sequence id to its dataset file slug.
 case "${SEQUENCE}" in
-  exp01) SLUG="exp01_construction_ground_level"; EXPECTED_BAG_BYTES=0 ;;
+  exp01) SLUG="exp01_construction_ground_level"; EXPECTED_BAG_BYTES=18497392695 ;;
   exp02) SLUG="exp02_construction_multilevel"; EXPECTED_BAG_BYTES=35358555915 ;;
   exp03) SLUG="exp03_construction_stairs"; EXPECTED_BAG_BYTES=21915037983 ;;
-  exp04) SLUG="exp04_construction_upper_level"; EXPECTED_BAG_BYTES=0 ;;
-  exp07) SLUG="exp07_long_corridor"; EXPECTED_BAG_BYTES=0 ;;
+  exp04) SLUG="exp04_construction_upper_level"; EXPECTED_BAG_BYTES=10469762246 ;;
+  exp07) SLUG="exp07_long_corridor"; EXPECTED_BAG_BYTES=11496012760 ;;
   exp21) SLUG="exp21_outside_building"; EXPECTED_BAG_BYTES=12014463331 ;;
   *) echo "unknown sequence: ${SEQUENCE} (known: exp01, exp02, exp03, exp04, exp07, exp21)" >&2; exit 2 ;;
 esac
 
-BASE_URL="https://tp-public-facing.s3.eu-north-1.amazonaws.com/Challenges/2022"
+# The challenge's S3 bucket (tp-public-facing) answers 403 since 2026; the dataset moved to
+# Hugging Face, with the same files.
+BASE_URL="https://huggingface.co/datasets/Hilti-Research/hilti-slam-challenge-2022/resolve/main"
 GT_URL="https://hilti-challenge.com/assets/2022/ground_truth"
 BAG1="${DEST_DIR}/${SLUG}.bag"
 ROS2_DIR="${DEST_DIR}/${SEQUENCE}_ros2"
@@ -61,10 +63,10 @@ if [[ ! -f "${GT_FILE}" ]]; then
   curl -sfL -o "${GT_FILE}" "${GT_URL}/${SLUG}.txt"
 fi
 
-if [[ ! -f "${DEST_DIR}/calibration_files.zip" ]]; then
-  echo "downloading calibration files..."
-  curl -sfL -o "${DEST_DIR}/calibration_files.zip" \
-    "${BASE_URL}/2022322_calibration_files.zip"
+if [[ ! -f "${DEST_DIR}/lidar_calibration.yaml" ]]; then
+  echo "downloading the LiDAR calibration..."
+  curl -sfL -o "${DEST_DIR}/lidar_calibration.yaml" \
+    "${BASE_URL}/calibration/calibration_files/lidar_calibration.yaml"
 fi
 
 ACTUAL_BAG_BYTES=0
@@ -73,7 +75,7 @@ if [[ ! -e "${ROS2_DIR}/metadata.yaml" ]] && \
    [[ ! -f "${BAG1}" || ("${EXPECTED_BAG_BYTES}" -gt 0 && "${ACTUAL_BAG_BYTES}" -ne "${EXPECTED_BAG_BYTES}") ]]; then
   echo "downloading ${SLUG} rosbag (multi-GB)..."
   curl -fL --retry 3 --retry-all-errors --continue-at - \
-    -o "${BAG1}" "${BASE_URL}/${SLUG}.bag"
+    -o "${BAG1}" "${BASE_URL}/rosbags/${SLUG}.bag"
 fi
 
 if [[ -f "${BAG1}" && "${EXPECTED_BAG_BYTES}" -gt 0 ]]; then

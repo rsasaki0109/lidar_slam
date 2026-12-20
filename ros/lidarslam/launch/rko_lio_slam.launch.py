@@ -65,6 +65,38 @@ def load_rko_params(path):
     return dict(data)
 
 
+def backend_reads_degeneracy(main_param_path):
+    """
+    Whether the graph_based_slam parameters ask for degeneracy output.
+
+    True when the ``graph_based_slam`` section sets ``save_degeneracy_report`` or a
+    ``degeneracy_diagnostics_csv_path``: the backend then classifies RKO-LIO's pose covariance.
+    """
+    try:
+        with open(main_param_path, encoding='utf-8') as stream:
+            data = yaml.safe_load(stream) or {}
+    except (OSError, yaml.YAMLError):
+        return False
+    section = data.get('graph_based_slam', {})
+    params = section.get('ros__parameters', {}) if isinstance(section, dict) else {}
+    if not isinstance(params, dict):
+        return False
+    return (params.get('save_degeneracy_report') is True or
+            bool(params.get('degeneracy_diagnostics_csv_path')))
+
+
+def point_to_plane_diagnostics_enabled(setting, main_param_path, health_monitor=False):
+    """
+    Resolve the ``point_to_plane_diagnostics`` launch argument (true, false or auto).
+
+    auto turns it on when the backend reads the degeneracy output, or when the health monitor
+    runs (its sector consistency check needs it).
+    """
+    if setting.strip().lower() == 'auto':
+        return health_monitor or backend_reads_degeneracy(main_param_path)
+    return _parse_bool_arg(setting)
+
+
 def create_rko_offline_node(context, *args, **kwargs):
     """Create the RKO-LIO offline node with optional parameter injection."""
     del args
@@ -109,6 +141,16 @@ def create_rko_offline_node(context, *args, **kwargs):
         # runs fast), so the map starts a different number of scans late on each
         # run. A preset can still set its own depth.
         'publisher_queue_depth': 128,
+        # Fill the pose covariance from a point-to-plane Hessian, so the backend's degeneracy
+        # report follows the scene; the default point-to-point one follows the distance from the
+        # odometry origin (docs/research/rko-lio-covariance-degeneracy-confound-2026-12.md).
+        # Poses are unchanged; ICP takes about a quarter longer (HILTI exp01). An
+        # rko_param_file value still wins.
+        'point_to_plane_diagnostics': point_to_plane_diagnostics_enabled(
+            LaunchConfiguration('point_to_plane_diagnostics').perform(context),
+            LaunchConfiguration('main_param_dir').perform(context),
+            _parse_bool_arg(LaunchConfiguration('use_health_monitor').perform(context)),
+        ),
     })
 
     # Let the optional YAML file override launch defaults such as
@@ -489,6 +531,25 @@ def generate_launch_description():
         DeclareLaunchArgument('static_tf_qz', default_value='0'),
         DeclareLaunchArgument('static_tf_qw', default_value='1'),
         DeclareLaunchArgument(
+            'use_health_monitor',
+            default_value='false',
+            description=(
+                'Start slam_health_monitor on the RKO-LIO odometry and deskewed scan '
+                '(runtime failure detection on /diagnostics; observes only). With '
+                'point_to_plane_diagnostics it also checks the sector consistency.'
+            ),
+        ),
+        DeclareLaunchArgument(
+            'point_to_plane_diagnostics',
+            default_value='auto',
+            description=(
+                'RKO-LIO fills the pose covariance from a point-to-plane Hessian and '
+                'publishes the sector consistency (true/false). auto: on when main_param_dir '
+                'asks graph_based_slam for a degeneracy report or CSV, or with '
+                'use_health_monitor. Poses are unchanged; ICP takes ~25-40% longer.'
+            ),
+        ),
+        DeclareLaunchArgument(
             'use_rviz',
             default_value='false',
             description='Start RViz.',
@@ -515,6 +576,28 @@ def generate_launch_description():
                 LaunchConfiguration('static_tf_child'),
             ],
             condition=IfCondition(LaunchConfiguration('publish_static_tf')),
+        ),
+        Node(
+            package='graph_based_slam',
+            executable='slam_health_monitor_node',
+            name='slam_health_monitor',
+            parameters=[
+                os.path.join(
+                    get_package_share_directory('graph_based_slam'),
+                    'param',
+                    'slam_health_monitor.yaml',
+                ),
+                {
+                    'lidar_topic': '/rko_lio/frame',
+                    'odom_topic': '/rko_lio/odometry',
+                    # Published only with point_to_plane_diagnostics; the check stays OK
+                    # (and says so) without it.
+                    'sector_topic': '/rko_lio/sector_consistency',
+                    'use_sim_time': LaunchConfiguration('use_sim_time'),
+                },
+            ],
+            condition=IfCondition(LaunchConfiguration('use_health_monitor')),
+            output='screen',
         ),
         Node(
             package='rviz2',

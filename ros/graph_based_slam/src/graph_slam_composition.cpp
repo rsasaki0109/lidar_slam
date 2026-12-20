@@ -83,6 +83,17 @@ backend_core::LoopSearchConfig makeLoopSearchConfig(const GraphSlamConfig & conf
     config.three_d_bbs_translation_search_margin_m_;
   result.three_d_bbs_roll_pitch_search_deg = config.three_d_bbs_roll_pitch_search_deg_;
   result.three_d_bbs_yaw_search_deg = config.three_d_bbs_yaw_search_deg_;
+  backend_core::RelocalizationConfig & reloc = result.relocalization;
+  reloc.enable = config.relocalization_enable_;
+  reloc.target_radius_m = config.relocalization_target_radius_m_;
+  reloc.max_target_submaps = config.relocalization_max_target_submaps_;
+  reloc.search_margin_m = config.relocalization_search_margin_m_;
+  reloc.source_submap_num = config.relocalization_source_submap_num_;
+  reloc.score_threshold_percentage = config.relocalization_score_threshold_percentage_;
+  reloc.min_overlap_ratio = config.relocalization_min_overlap_ratio_;
+  reloc.max_refinement_shift_m = config.relocalization_max_refinement_shift_m_;
+  reloc.timeout_msec = config.relocalization_timeout_msec_;
+  reloc.max_attempts = config.relocalization_max_attempts_;
 
   candidate_aggregator::Config & aggregator = result.aggregator;
   aggregator.debug = config.debug_flag_;
@@ -184,11 +195,16 @@ PoseGraphConfigBundle makePoseGraphConfig(
   result.adjacent.info_weight = adjacent_weight;
   result.adjacent.info_weight_trans = adjacent_weight_trans;
   result.adjacent.info_weight_rot = adjacent_weight_rot;
+  result.adjacent.break_info_scale = config.odometry_break_info_scale_;
   result.loop.info_weight = config.loop_edge_info_weight_;
   result.loop.constant_info_trans = config.loop_edge_info_constant_trans_;
   result.loop.constant_info_rot = config.loop_edge_info_constant_rot_;
   result.loop.robust_kernel_type = config.loop_edge_robust_kernel_type_;
   result.loop.robust_kernel_delta = config.loop_edge_robust_kernel_delta_;
+  result.loop.prune_inconsistent = config.loop_prune_inconsistent_;
+  result.loop.prune_max_translation = config.loop_prune_max_translation_;
+  result.loop.prune_max_rotation_deg = config.loop_prune_max_rotation_deg_;
+  result.loop.prune_max_rounds = config.loop_prune_max_rounds_;
   result.imu.info_roll_pitch = config.imu_rotation_info_roll_pitch_;
   result.imu.info_yaw = config.imu_rotation_info_yaw_;
   if (config.adjacent_edge_info_auto_scale_) {

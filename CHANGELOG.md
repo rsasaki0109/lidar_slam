@@ -13,6 +13,92 @@
 
 ### Added
 
+- Covariance estimation video on a real rosbag (`ros/lidarslam/images/covariance_estimation_real.mp4`,
+  28 s; `docs/assets/images/covariance_estimation_real.gif`): HILTI 2022 exp07, each scan's
+  point-to-plane pose covariance as a 1σ ellipse. Where a weak translation axis is confirmed it
+  is a median 2.9 : 1 long along the walk (3° off), elsewhere 1.9 : 1. Shown in the
+  degeneracy guide.
+- Real-rosbag failure detection promo (`ros/lidarslam/images/real_data_failure_detection.mp4`,
+  41 s; its opening as `docs/assets/images/real_data_failure_detection_open.gif`): it opens on
+  the translation observability check firing as the HILTI 2022 exp07 walk enters the corridor,
+  then the whole walk (700 of 1,321 scans flagged), the 13 min UrbanNav-HK drive with the
+  moving-object check at 0 warnings, the sector check quiet at a Hong Kong junction, and the numbers, including that no real recording here shows a vehicle drag.
+  Rendered in one dark style by `tools/readme_media/real_data_reel/render_real_data_promo.py`;
+  shown in `docs/failure-detection.md`.
+- Real-rosbag sector check video (`docs/assets/images/urbannav_sector_check_demo.gif`,
+  `ros/lidarslam/images/urbannav_sector_check_demo.mp4`) on UrbanNav-HK TST (Hong Kong traffic,
+  Velodyne HDL-32E, 13 min): the check stays under 0.12 m (peak 1 s median 0.110 m), no
+  warning, and `sector_reject_disagreement: 0.12` changes no pose; the odometry moved at most
+  6.4 cm over the drive's stops. The recording holds no drag, so this shows no false alarm, not
+  a caught failure. New: `scripts/download_urbannav_hk.py` (streams LiDAR and IMU out of the
+  35 GB ROS 1 bag into a ROS 2 bag, with ENU ground truth),
+  `ros/lidarslam/param/rko_lio_urbannav_hk.yaml`,
+  `tools/readme_media/urbannav_demo/run_urbannav_odometry.py` and
+  `render_urbannav_sector_demo.py`.
+- `tools/readme_media/urbannav_demo/inject_truck.py`: ray casts a box truck into the real
+  UrbanNav scans (points added, real points behind it removed; `alongside` / `crawl` / `none`,
+  bag cut with `--from`/`--to`). Alongside a driving car it costs RKO-LIO up to 1.8 m, from the
+  hidden view rather than drag (hiding alone: 2.2 m), and the sector check does not rise
+  (0.097 m); crawling past a stopped car, 3 cm. `rko_lio_urbannav_hk.yaml` now sets
+  `lidar_timestamps.force_relative` (a scan's first points can be hidden; clean-run poses
+  unchanged).
+- Failure detection demo video (`docs/assets/images/truck_failure_demo.gif`,
+  `ros/lidarslam/images/truck_failure_demo.mp4`): the simulated truck alongside, plain RKO-LIO
+  (3.54 m) against `sector_reject_disagreement: 0.12` (0.52 m), with the health check's warning.
+  Rendered by `tools/readme_media/truck_demo/render_truck_failure_demo.py` from two
+  `run_truck_scenario.py` runs; shown in `docs/failure-detection.md`.
+- RKO-LIO fork `sector_reject_disagreement` (default off; rko_lio PR #58, pinned in
+  `Thirdparty/rko_lio`): while the 1 s median of the sector consistency check reaches the
+  value, the sector it names is left out of registration and of the map update. At 0.12 m the
+  simulated truck alongside loses 0.52 m instead of 3.54 m and the overtaking one 0.11 m instead
+  of 2.13 m; HILTI exp01/exp07 and GEODE `tunnel4_gamma` are byte-identical. Odometry outputs
+  gain `rejected_sectors`, and `run_truck_scenario.py` gains `--sector-reject`.
+- Runtime failure detection: `slam_health_monitor_node` (`graph_based_slam`) watches the LiDAR,
+  IMU and odometry topics of a running system and publishes `/diagnostics`
+  ([docs/failure-detection.md](docs/failure-detection.md)). It only observes.
+  - Stream timeout, low rate, stamp going back, duplicate stamps and stamp gaps (Autoware
+    `topic_state_monitor`).
+  - LiDAR too few points, sudden point drop and near-return blockage (Autoware `blockage_diag`).
+  - IMU non-finite, frozen (stuck driver) and saturated readings.
+  - Odometry non-finite pose, speed above 30 m/s (LIO-SAM `failureDetection()`), acceleration
+    and angular-rate jumps, covariance error ellipse (Autoware `localization_error_monitor`), and
+    odometry rotation against the integrated gyro (after Autoware `pose_instability_detector`;
+    angles only, so no extrinsic is needed).
+  - Every anomaly has a `HEALTH_*` reason code and a run total; level changes are logged once.
+  - `ros2 launch graph_based_slam slam_health_monitor.launch.py`, or
+    `use_health_monitor:=true` on `rko_lio_slam.launch.py` (off by default).
+  `ros/graph_based_slam/test/test_slam_health_monitor.cpp` covers every check.
+- Odometry health gate (`odometry_health_gate_enable`, off by default; live node and offline
+  runner): while the odometry fails a kinematic check (speed, acceleration, angular rate,
+  non-finite pose) and for `odometry_health_gate_recovery_sec` after, no submap is created, so
+  scans with a wrong pose stay out of the map. The first submap after the failure is a break:
+  adjacent edges spanning it keep `odometry_break_info_scale` (1e-5) of their information, so a
+  loop closure or GNSS can move the segment after the failure back. On a synthetic out-and-back
+  run with a 3 m jump the loop then closes to within 5 cm, where the stiff chain keeps over 1 m.
+  End to end (`scripts/generate_odometry_jump_bag.py`: a 20 x 12 m loop whose odometry jumps
+  2.5 m / 14°; offline runner, NDT) the optimized trajectory error drops from RMSE 0.574 m /
+  max 1.046 m to 0.035 m / 0.066 m. A graph with a break runs at least 50 LM iterations.
+  `test_odometry_health_gate` and `test_pose_graph_optimization` cover it.
+- Odometry health gate gyro check (`odometry_health_gate_use_imu`, off by default;
+  `odometry_health_gate_imu_mismatch_rad` 0.35): the gate also compares the odometry rotation over
+  1 s with the integrated gyro (live `/imu`, offline `offline_imu_topic`), so a heading failure that
+  keeps the position continuous and stays under the angular rate limit stops submaps too.
+  `scripts/generate_odometry_jump_bag.py` gained a 100 Hz `/imu` and `--ramp-sec` / `--pivot robot`
+  for such a failure; there only the gyro check fires.
+- Loop pruning (`loop_prune_inconsistent`, off by default; live node and offline runner): after
+  each optimization the loop edge furthest from the optimized poses (beyond
+  `loop_prune_max_translation` 0.5 m / `loop_prune_max_rotation_deg` 5°) is dropped and the graph
+  optimized again, if without it the other loops fit better and at least one fits; up to
+  `loop_prune_max_rounds` (3) per optimization, never a lone loop. Logged as `[loop_prune]`.
+  `test_pose_graph_optimization` covers one and two wrong loops among right ones.
+- Relocalization after an odometry failure (`relocalization_enable`, off by default; needs the
+  odometry health gate; live node and offline runner): the first `relocalization_max_attempts`
+  submaps after a break are searched for in the map before it with 3D-BBS (whole heading range,
+  ±`relocalization_search_margin_m`), refined with the loop registration, and, when fitness,
+  overlap and refinement shift pass, linked to it as a loop edge that moves the weakly linked
+  segment into place. On the synthetic jump bag the error drops from RMSE 0.035 m to 0.010 m; on a
+  23° heading failure, with loop pruning dropping the two wrong loops the drift produced, from
+  2.181 m to 0.009 m. `test_backend_core` covers it.
 - Backend: a rotation-aware loop drift gate. `loop_max_drift_rotation_lever` lets the drift
   check's cap grow by the travel between the two submaps times the correction's rotation (what
   heading drift of that size can have displaced the revisit by), so `loop_max_drift_ratio` need
@@ -494,6 +580,11 @@
 
 ### Changed
 
+- The truck simulation and the sector consistency check are re-measured with RKO-LIO's centred
+  voxel sampler (rko_lio #52, now pinned with #53). The sampler alone makes the simulated truck
+  alongside cost 3.5 m instead of 2.6 m, and the overtaking truck 2.1 m instead of 0.14 m; the
+  check's 0.12 m warnings cover both slips, and the real runs stay at most 0.083 m. Numbers in
+  `docs/research/truck-alongside-simulation-2026-12.md` and `docs/failure-detection.md`.
 - Browser demo: the place-recognition drift gate is 2% of the travel plus the rotation lever,
   with the rotation at most 5° + 0.1°/m, instead of 25% of the travel. In the warehouse of
   RobotNativeEngine's LiDAR SLAM simulator the old gate let ScanContext close a 37 m, 167° loop

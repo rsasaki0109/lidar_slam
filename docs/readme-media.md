@@ -320,3 +320,147 @@ The comparison above measured SfM against the SLAM path and scored each splat at
 
 <p align="center"><img src="assets/images/pose_sources_renders_kitti0018.jpg" alt="One held-out view: the photo, the GPS/INS-trained splat, and the LiDAR + IMU and SfM splats rendered at their own pose and at the GPS/INS pose; the SfM render at the GPS/INS pose is a blur" width="98%"></p>
 
+## Eigenvalue-based degeneracy detection (`docs/assets/images/degeneracy_eigen_demo.gif`)
+
+**Data:** simulated. A 32-beam LiDAR (±25°, 30 m) drives through a room, a 70 m x 2.4 m corridor
+and a second room, one scan every 0.6 m. Each scan has 2500 point-to-plane correspondences, with
+1 cm range noise and a 0.3° normal error.
+
+**Analysis:** `localizability_frames.cpp` links only the backend's headers:
+`synthetic_degeneracy_fixtures.hpp` (Hessian), `localizability_analysis.hpp` (eigenvalues,
+classes) and `persistent_weak_direction.hpp` (3-scan confirmation). Of the 144 scans, 57 are
+degenerate along `tx` and 55 are confirmed. The run is deterministic: the CSV and the GIF are
+byte-identical across runs.
+
+**Render** (needs matplotlib and ffmpeg):
+
+```bash
+g++ -std=c++14 -O2 -Iros/graph_based_slam/include -I/usr/include/eigen3 \
+  tools/readme_media/degeneracy_demo/localizability_frames.cpp -o /tmp/localizability_frames
+python3 tools/readme_media/degeneracy_demo/render_degeneracy_eigen_demo.py \
+  --tool /tmp/localizability_frames --out /tmp/degeneracy_demo
+```
+
+Writes `degeneracy_eigen_demo.mp4` (also `ros/lidarslam/images/degeneracy_eigen_demo.mp4`), the GIF,
+`localizability.csv` and the frames.
+
+## A truck beside the robot (`docs/assets/images/truck_failure_demo.gif`)
+
+**Data:** simulated. Two runs of the `alongside` scenario of
+`tools/rne_active_slam_env/run_truck_scenario.py` (RobotNativeEngine's Livox Mid-360 model, RKO-LIO
+walking preset): plain, and with `--sector-reject 0.12`. The first 20 s of 90 are shown; the closing
+card gives the error at the end of the drive.
+
+**Shown:** per run, the points of the last 2.5 s of scans placed with that run's own odometry (a
+left-out sector's points dropped, as RKO-LIO drops them from its map), the current scan by azimuth
+sector, the street and the truck where they really are, and the true and estimated positions.
+The graphs are the along-track error of both runs and the plain run's sector check with the
+warning `slam_health_monitor` raises from it (1 s median at least 0.12 m, held 5 s). See
+[the simulation note](research/truck-alongside-simulation-2026-12.md).
+
+**Render** (needs matplotlib and ffmpeg; the core built with the RKO-LIO fork pinned in
+`Thirdparty/rko_lio`):
+
+```bash
+python3 tools/rne_active_slam_env/run_truck_scenario.py --scenario alongside --sector-check \
+  --out /tmp/truck_off
+python3 tools/rne_active_slam_env/run_truck_scenario.py --scenario alongside --sector-check \
+  --sector-reject 0.12 --out /tmp/truck_on
+python3 tools/readme_media/truck_demo/render_truck_failure_demo.py \
+  --off /tmp/truck_off --on /tmp/truck_on --out /tmp/truck_demo
+```
+
+Writes `truck_failure_demo.mp4` (also `ros/lidarslam/images/truck_failure_demo.mp4`), the GIF and
+the frames. From the same two runs the render is byte-identical.
+
+## Real traffic, UrbanNav-HK (`docs/assets/images/urbannav_sector_check_demo.gif`)
+
+**Data:** real. [UrbanNav-HK](https://github.com/IPNL-POLYU/UrbanNavDataset) Medium-Urban-1
+(TST, MIT License): a car in Hong Kong traffic with a Velodyne HDL-32E and an Xsens MTi-10.
+`scripts/download_urbannav_hk.py` streams the 35 GB ROS 1 bag once and keeps the LiDAR (thinned
+to one point per 0.2 m voxel) and the IMU as a 2.2 GB ROS 2 bag, plus the SPAN-CPT ground truth
+as local ENU positions. Nothing of it is in the repository.
+
+**Shown:** two clips. A 20 s stop at a junction (drive time 686–712 s) with traffic moving
+beside the car, and the scans around the highest 1 s median of the drive (466–478 s). Centred on
+the car, driving to the right: the last 3 s of scans placed with the odometry (grey), the current
+scan by azimuth sector, and, while the car stands, the 0.5 m cells the current scan hits and no
+scan 1 s earlier did (something moved there). The graphs are the sector check (per scan, 1 s
+median, the 0.12 m warning level) and the ground-truth speed with how far the odometry moved
+since the car stopped. The closing card gives the whole drive: no warning, and with
+`sector_reject_disagreement: 0.12` no scan has a sector left out (identical poses).
+
+**Render** (needs rosbags, matplotlib, ffmpeg and the `lidarslam` Python package built with the
+RKO-LIO fork pinned in `Thirdparty/rko_lio`):
+
+```bash
+python3 scripts/download_urbannav_hk.py ~/urbannav_dl
+python3 tools/readme_media/urbannav_demo/run_urbannav_odometry.py \
+  ~/urbannav_dl/bag /tmp/urbannav_off.csv
+python3 tools/readme_media/urbannav_demo/render_urbannav_sector_demo.py \
+  --bag ~/urbannav_dl/bag --gt ~/urbannav_dl/gt_enu_tum.txt \
+  --odometry /tmp/urbannav_off.csv --out /tmp/urbannav_demo
+```
+
+Writes `urbannav_sector_check_demo.mp4` (also `ros/lidarslam/images/urbannav_sector_check_demo.mp4`),
+the GIF and the frames. Two odometry runs over the bag gave byte-identical CSVs.
+
+## Failure detection on real rosbags (`ros/lidarslam/images/real_data_failure_detection.mp4`)
+
+**Data:** real. HILTI 2022 `exp07_long_corridor` (Hesai PandarXT-32, handheld) and UrbanNav-HK
+TST (see above). The MP4 is 41 s at 1280x720; `docs/assets/images/real_data_failure_detection_open.gif`
+is its first 7.6 s.
+
+**Shown,** all in one dark style by `tools/readme_media/real_data_reel/render_real_data_promo.py`:
+
+1. Cold open: exp07 from above with the camera on the sensor, every 2nd scan up to the first
+   confirmed weak translation axis (6.3 s into the walk), then every scan. The health panel
+   switches from OK to DEGENERATE there, the frame glows red, "Degeneracy detected" shows, then
+   the title.
+2. The whole exp07 walk, every 12th scan: the path green while every translation is observed and
+   red while a weak translation axis is confirmed (3 scans in a row under
+   `translation_weak_ratio` 0.06), the weak axis as red arrows when it is horizontal, and the
+   weakest direction's information share. 700 of 1,321 scans are confirmed; exp01 flags none
+   ([the degeneracy guide](degeneracy-guide.md)).
+3. The whole 13 min UrbanNav drive placed by RKO-LIO (points above the road, no loop closure),
+   building up, with the sector check's warning count (0) and running peak.
+4. UrbanNav, the junction stop at 686–710 s, every 2nd scan: the sector check's 1 s median, the
+   cells where something moved, and how far the odometry moved while the car stood.
+5. The numbers, including that no real recording here shows a vehicle dragging the odometry (the
+   simulated truck demo does).
+
+**Render** (after the UrbanNav commands above):
+
+```bash
+g++ -std=c++14 -O2 -Iros/graph_based_slam/include -I/usr/include/eigen3 \
+  tools/readme_media/degeneracy_demo/localizability_frames.cpp -o /tmp/localizability_frames
+python3 tools/readme_media/degeneracy_demo/render_degeneracy_real_demo.py \
+  --bag exp07_long_corridor.bag --tool /tmp/localizability_frames --out /tmp/exp07_demo \
+  --rko-param point_to_plane_diagnostics=true --source covariance
+python3 tools/readme_media/real_data_reel/render_real_data_promo.py \
+  --exp07 /tmp/exp07_demo --bag ~/urbannav_dl/bag --gt ~/urbannav_dl/gt_enu_tum.txt \
+  --odometry /tmp/urbannav_off.csv --out /tmp/promo
+```
+
+## Covariance estimation on a real rosbag (`ros/lidarslam/images/covariance_estimation_real.mp4`)
+
+**Data:** real. HILTI 2022 `exp07_long_corridor`, the same RKO-LIO run as above
+(`point_to_plane_diagnostics=true`). The MP4 is 28 s at 1280x720 (every 6th scan, then a
+closing card); `docs/assets/images/covariance_estimation_real.gif` is 50 frames from the
+hall into the corridor.
+
+**Shown** by `tools/readme_media/covariance_demo/render_covariance_real_demo.py`: each
+scan's pose covariance (`Σ = H⁻¹` of the final point-to-plane ICP, world-aligned axes),
+translation block, top view, as a 1σ ellipse at the sensor; every 25th left on the map. Green
+is round, red is three times longer than wide. The right panel enlarges the current ellipse
+with the walking direction, and plots the axis ratio over the walk with the scans the
+translation-observability check confirmed shaded red. The closing numbers (moving scans
+only): median 2.9 : 1 where a weak axis is confirmed, 1.9 : 1 elsewhere, long axis 3° from
+the walk. The scale is relative (`H` is not divided by a noise variance).
+
+**Render** (after `render_degeneracy_real_demo.py ... --out /tmp/exp07_demo` above):
+
+```bash
+python3 tools/readme_media/covariance_demo/render_covariance_real_demo.py \
+  --exp07 /tmp/exp07_demo --out /tmp/covariance_demo
+```

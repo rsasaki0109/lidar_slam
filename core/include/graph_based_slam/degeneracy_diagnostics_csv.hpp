@@ -93,6 +93,9 @@ inline std::string degeneracyDiagnosticsCsvHeaderLine()
       header += ",eigenvector_" + std::to_string(i) + "_" + axes[a];
     }
   }
+  header +=
+    ",translation_valid,translation_weakest_ratio,translation_weak,"
+    "translation_weak_direction_x,translation_weak_direction_y,translation_weak_direction_z";
   return header;
 }
 
@@ -132,10 +135,10 @@ inline std::string degeneracyDiagnosticsCsvRowLine(
 
   if (!result.diagnostics_available) {
     // 6 eigenvalue columns + 6 category columns + 4 summary columns + 36
-    // eigenvector columns = 52 empty fields, keeping every row the same
-    // column count for a plain CSV reader (pandas/csv.reader) regardless
-    // of availability.
-    for (int i = 0; i < 52; ++i) {
+    // eigenvector columns + 6 translation columns = 58 empty fields, keeping
+    // every row the same column count for a plain CSV reader
+    // (pandas/csv.reader) regardless of availability.
+    for (int i = 0; i < 58; ++i) {
       line += ",";
     }
     return line;
@@ -157,6 +160,16 @@ inline std::string degeneracyDiagnosticsCsvRowLine(
     for (int a = 0; a < 6; ++a) {
       line += "," + detail::formatDouble(report.directions[i].eigenvector(a));
     }
+  }
+  const TranslationObservability & translation = result.translation;
+  line += translation.valid ? ",1" : ",0";
+  if (!translation.valid) {
+    return line + ",,,,,";
+  }
+  line += "," + detail::formatDouble(translation.weakest_ratio);
+  line += translation.weak ? ",1" : ",0";
+  for (int a = 0; a < 3; ++a) {
+    line += "," + detail::formatDouble(translation.weakest_direction(a));
   }
   return line;
 }

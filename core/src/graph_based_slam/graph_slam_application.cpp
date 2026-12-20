@@ -120,6 +120,8 @@ public:
   mutable std::mutex mutex;
   int next_query_index {1};
   backend_core::LoopEdgeSet loop_edges;
+  // Relocalization: the break (submap index) whose segment is already re-anchored.
+  int relocalized_segment_start {-1};
 };
 
 GraphSlamApplication::GraphSlamApplication(GraphSlamApplicationConfig config)
@@ -170,10 +172,53 @@ std::vector<LoopSearchEvent> GraphSlamApplication::processSubmaps(
         event.graph_changed = engine_->loop_edges.upsert(edge);
       }
     }
+    if (engine_->config.loop_search.relocalization.enable) {
+      relocalizeQuery(ordered_submaps, raw_cloud_provider, event);
+    }
     event.loop_edges = engine_->loop_edges.edges();
     events.push_back(std::move(event));
   }
   return events;
+}
+
+void GraphSlamApplication::relocalizeQuery(
+  const std::vector<backend_core::SubmapMeta> & ordered_submaps,
+  const LocalSubmapProvider & raw_cloud_provider, LoopSearchEvent & event)
+{
+  const int query_index = event.query_index;
+  int segment_start = -1;
+  for (int i = query_index; i > 0; --i) {
+    if (ordered_submaps[static_cast<std::size_t>(i)].odometry_break_before) {
+      segment_start = i;
+      break;
+    }
+  }
+  const auto & reloc = engine_->config.loop_search.relocalization;
+  if (segment_start <= 0 || segment_start == engine_->relocalized_segment_start ||
+    query_index - segment_start >= reloc.max_attempts)
+  {
+    return;
+  }
+  const std::vector<backend_core::SubmapMeta> visible(
+    ordered_submaps.begin(), ordered_submaps.begin() + query_index + 1);
+  const backend_core::LoopSearchOutput output = engine_->backend.relocalizeSubmap(
+    visible, query_index, segment_start, engine_->config.loop_search, raw_cloud_provider,
+    *engine_->registration_bridge, engine_->voxelgrid, engine_->three_d_bbs_verifier);
+  event.search_output.logs.insert(
+    event.search_output.logs.end(), output.logs.begin(), output.logs.end());
+  if (!output.proposal.found) {
+    return;
+  }
+  LoopEdge edge;
+  edge.pair_id = output.proposal.pair_id;
+  edge.relative_pose = output.proposal.relative_pose;
+  edge.fitness_score = output.proposal.fitness_score;
+  edge.registration_information_valid = output.proposal.registration_information_valid;
+  edge.registration_information = output.proposal.registration_information;
+  if (engine_->loop_edges.upsert(edge)) {
+    event.graph_changed = true;
+    engine_->relocalized_segment_start = segment_start;
+  }
 }
 
 bool GraphSlamApplication::upsertLoopEdge(const LoopEdge & edge)

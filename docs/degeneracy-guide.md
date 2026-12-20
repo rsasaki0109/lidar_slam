@@ -35,6 +35,65 @@ If none of these match -- registration is failing outright, or you were
 [Honest limitations](#honest-limitations) below; this guide is about
 graceful *degradation*, not recovery from a lost track.
 
+## What the eigenvalue detector sees
+
+![A simulated LiDAR drives from a room through a 70 m corridor: the smallest eigenvalue of the scan's Hessian drops below the threshold along the corridor axis and the weak axis is confirmed](assets/images/degeneracy_eigen_demo.gif)
+
+A simulated 32-beam LiDAR drives from a furnished room through a
+featureless 70 m corridor into a second room ([MP4](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/ros/lidarslam/images/degeneracy_eigen_demo.mp4)).
+Each scan becomes point-to-plane correspondences, and the detector the
+Hessian gates are built on runs on them unchanged:
+
+- `synthetic_degeneracy_fixtures.hpp` sums the 6x6 Gauss-Newton Hessian `H`
+  (Jacobian rows `[n, p x n]`).
+- `localizability_analysis.hpp` eigen-decomposes `H` (Zhang, Kaess & Singh,
+  ICRA 2016) and divides each eigenvalue by `trace(H)`. Below 1.5e-5 (the
+  threshold calibrated on HILTI 2022 exp01 / exp07, from RKO-LIO's
+  covariance; see the first item under
+  [Honest limitations](#honest-limitations)) a direction is *degenerate*.
+  Two or more equally weak directions are *non-observable* (X-ICP's
+  categories).
+- `persistent_weak_direction.hpp` confirms a weak translation axis only
+  after it holds for 3 scans in a row.
+
+While an end wall is in range, every direction carries at least 5e-5 of the
+trace, three times the threshold. About 18 m into the corridor both end
+walls are beyond the LiDAR's 30 m range. The walls, floor and ceiling then
+say nothing about motion along the corridor: the `tx` eigenvalue drops to
+about 2e-6 of the trace and stays there until the far room comes into
+range, 17 m before the corridor ends. The gate confirms the axis on the
+third scan.
+
+In the top view, the darker a scan point is, the more it constrains the
+weakest direction. In the corridor every point is pale. The scene, the
+scans and a 0.3° normal-estimation error are simulated; every number comes
+from the headers above. To render it, see
+[`tools/readme_media/degeneracy_demo/`](https://github.com/rsasaki0109/lidar_slam_ros2/tree/develop/tools/readme_media/degeneracy_demo)
+and [README media](readme-media.md).
+
+## The pose covariance on a real recording
+
+[![HILTI exp07, real: a 1-sigma ellipse of the pose covariance follows the sensor; round and green in the hall, stretched and red along the corridor axis](assets/images/covariance_estimation_real.gif)](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/ros/lidarslam/images/covariance_estimation_real.mp4)
+
+With `point_to_plane_diagnostics: true`, RKO-LIO fills each scan's pose
+covariance from its final point-to-plane Hessian, `Σ = H⁻¹`, on world-aligned
+axes about the sensor. The video
+([MP4](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/ros/lidarslam/images/covariance_estimation_real.mp4),
+28 s) draws the translation block of that covariance, top view, as a 1σ ellipse at every
+pose of the real HILTI 2022 exp07 walk. On the 870 of 1,321 scans where the sensor moves
+(more than 0.5 m over ±10 scans):
+
+| Scans | Ellipse long : short (median) |
+|---|---|
+| translation-weak axis confirmed (597 scans) | 2.9 : 1 |
+| all other scans (273) | 1.9 : 1 |
+
+In the confirmed scans the long axis lies a median 3° from the walking direction, which is
+the corridor axis (12° in the other scans). The scale is relative: `H` is not divided by a measurement noise
+variance, so the ellipses compare scans with each other, not with metres of error. With
+`use_degeneracy_covariance_weighting: true` (offline pipeline, off by default) the backend
+uses the same covariance to weaken odometry edges along the weak axis.
+
 ## How to enable
 
 Preset files under `ros/lidarslam/param/presets/` contain **only** the
@@ -137,6 +196,27 @@ environment.
 
 ## Honest limitations
 
+- **RKO-LIO's pose covariance does not show corridor degeneracy.** RKO-LIO's
+  ICP is point-to-point, so the translation block of its Hessian is always
+  the identity. Its rotation block grows with the distance from the
+  odometry origin. The backend's classification of that covariance (the
+  degeneracy report and the covariance-weighted adjacent edges) therefore
+  follows the distance from the start, not the scene. On HILTI exp07 its
+  weak direction is perpendicular to the corridor. The 1.5e-5 threshold was
+  calibrated on this signal. Set `point_to_plane_diagnostics: true` in
+  RKO-LIO to fill the covariance from a point-to-plane Hessian instead (no
+  estimate changes; ICP takes about a quarter longer).
+  `rko_lio_slam.launch.py` does this by itself (`point_to_plane_diagnostics:=auto`)
+  when the backend is asked for a degeneracy report or CSV. Then read the
+  report's `translation_weak_*` fields, not the six-direction categories:
+  the translation-only metric (`analyzeTranslationObservability`,
+  threshold 0.06) flags 90 % of exp07's mid-corridor scans and none of
+  exp01, while the six-direction share overlaps between the two. It was
+  calibrated on those two sequences and then checked, unchanged, on a metro
+  tunnel with an Ouster OS1-64 and a Livox AVIA (GEODE `tunnel4_beta`,
+  `tunnel4_gamma`): 78 % of scans flagged on both, along the tunnel axis,
+  and none at the tunnel's far end. See
+  [the research note](research/rko-lio-covariance-degeneracy-confound-2026-12.md).
 - **Intensity gate applicability is narrow and unforgiving.** It only helps
   when geometry is self-similar but reflectivity texture is distinctive
   (the NTNU tunnel). It is *harmful* when the texture is also

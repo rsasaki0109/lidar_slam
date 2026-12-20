@@ -65,6 +65,10 @@ the header, then run the script; a test fails while the page is out of date.
 | `loop_edge_info_constant_rot` | `double` | `0.0` | Fixed rotation information of loop edges; see loop_edge_info_constant_trans. |
 | `loop_edge_robust_kernel_delta` | `double` | `1.0` | Delta of the robust kernel on loop edges (g2o setDelta). |
 | `loop_edge_robust_kernel_type` | `std::string` | `"huber"` | Robust kernel on loop edges: "huber", "dcs" or "cauchy" (any case); any other value means huber. |
+| `loop_prune_inconsistent` | `bool` | `false` | After each optimization, drop the loop edge the other loops disagree with and optimize again (pose_graph_optimization.hpp, LoopEdgeConfig::prune_inconsistent; one loop is never pruned). |
+| `loop_prune_max_translation` | `double` | `0.5` | Loop pruning: translation residual [m] of a loop edge against the optimized poses beyond which it is out of line. |
+| `loop_prune_max_rotation_deg` | `double` | `5.0` | Loop pruning: rotation residual [deg] beyond which a loop edge is out of line. |
+| `loop_prune_max_rounds` | `int` | `3` | Loop pruning: at most this many loop edges dropped per optimization (each costs one more). |
 
 ## Place recognition and verification
 
@@ -136,6 +140,21 @@ the header, then run the script; a test fails while the page is out of date.
 | `three_d_bbs_roll_pitch_search_deg` | `double` | `10.0` |  |
 | `three_d_bbs_yaw_search_deg` | `double` | `180.0` |  |
 
+## Relocalization after an odometry failure (needs odometry_health_gate_enable): the first
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `relocalization_enable` | `bool` | `false` | relocalization_max_attempts submaps after a break are searched for in the map before it with 3D-BBS (whole heading range) and refined with the loop registration, until one is found; it becomes a loop edge that moves the weakly linked segment into place. |
+| `relocalization_target_radius_m` | `double` | `40.0` | Relocalization: earlier submaps whose stored position is within this [m] form the target. |
+| `relocalization_max_target_submaps` | `int` | `60` | Relocalization: at most this many of them (the nearest). |
+| `relocalization_search_margin_m` | `double` | `15.0` | Relocalization: 3D-BBS translation window around the stored position, per axis [m]. |
+| `relocalization_source_submap_num` | `int` | `3` | Relocalization: the source is the query submap and up to this many before it (after the break). |
+| `relocalization_score_threshold_percentage` | `double` | `0.5` | Relocalization: 3D-BBS acceptance (fraction of source points in occupied target voxels). |
+| `relocalization_min_overlap_ratio` | `double` | `0.5` | Relocalization: the source is the query submap and up to this many before it, after the break. |
+| `relocalization_max_refinement_shift_m` | `double` | `3.0` | Relocalization: most the refinement may move the 3D-BBS pose [m]. |
+| `relocalization_timeout_msec` | `int` | `0` | Relocalization: 3D-BBS timeout [ms]; 0 = none (offline runs then repeat exactly). |
+| `relocalization_max_attempts` | `int` | `10` | Relocalization: submaps after a break tried before giving up. |
+
 ## Map filtering, storage and export
 
 | Parameter | Type | Default | Description |
@@ -202,8 +221,16 @@ the header, then run the script; a test fails while the page is out of date.
 | `odom_cloud_sync_queue_size` | `int` | `100` | Odometry input: queue size of the odometry/cloud synchronizer and history depth of both subscriptions. |
 | `odom_cloud_sync_use_exact_time` | `bool` | `false` | Odometry input: pair odometry and cloud only by identical stamps (ExactTime); false: ApproximateTime. |
 | `cloud_subscriber_qos_reliable` | `bool` | `true` | Odometry input: subscribe to the cloud with reliable QoS; false: best effort (sensor data). |
+| `odometry_health_gate_enable` | `bool` | `false` | Odometry input: create no submap while the odometry fails a kinematic check (speed, acceleration, angular rate, non-finite pose; odometry_health_gate.hpp), and mark the first submap after it as a break (odometry_break_info_scale). |
+| `odometry_health_gate_max_linear_speed` | `double` | `30.0` | Odometry health gate: implied speed limit [m/s]. |
+| `odometry_health_gate_max_linear_accel` | `double` | `50.0` | Odometry health gate: implied acceleration limit [m/s^2]; <= 0 disables. |
+| `odometry_health_gate_max_angular_rate` | `double` | `10.0` | Odometry health gate: implied angular rate limit [rad/s]; <= 0 disables. |
+| `odometry_health_gate_recovery_sec` | `double` | `1.0` | Odometry health gate: odometry time without a new anomaly before submaps are created again [s]. |
+| `odometry_health_gate_use_imu` | `bool` | `false` | Odometry health gate: also compare each odometry rotation with the gyro of /imu (offline: offline_imu_topic), and treat a mismatch as a failure. Stamps must share one clock. |
+| `odometry_health_gate_imu_mismatch_rad` | `double` | `0.35` | Odometry health gate: odometry/gyro rotation mismatch summed over 1 s that is a failure [rad]. |
+| `odometry_break_info_scale` | `double` | `1e-5` | Information scale of the adjacent edges spanning an odometry break: weak, so a loop closure or GNSS can undo the jump, but nonzero, so the graph stays connected. |
 | `extrinsic_lidar2base_quat_xyzw_xyz` | `std::vector<double>` | `[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]` | LiDAR-to-base extrinsic of cloud_input, [qx, qy, qz, qw, x, y, z] as in RKO-LIO: its deskewed scan is in the LiDAR frame while the odometry pose is the base frame's (base_from_lidar: p_base = R p_lidar + t). The identity keeps the cloud unchanged. |
 | `degeneracy_diagnostics_csv_path` | `std::string` | `""` |  |
 | `save_degeneracy_report` | `bool` | `false` |  |
 
-167 parameters.
+189 parameters.

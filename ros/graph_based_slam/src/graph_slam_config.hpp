@@ -157,6 +157,16 @@ struct GraphSlamConfig
   // Robust kernel on loop edges: "huber", "dcs" or "cauchy" (any case); any other value means
   // huber.
   std::string loop_edge_robust_kernel_type_ {"huber"};
+  // After each optimization, drop the loop edge the other loops disagree with and optimize again
+  // (pose_graph_optimization.hpp, LoopEdgeConfig::prune_inconsistent; one loop is never pruned).
+  bool loop_prune_inconsistent_ {false};
+  // Loop pruning: translation residual [m] of a loop edge against the optimized poses beyond which
+  // it is out of line.
+  double loop_prune_max_translation_ {0.5};
+  // Loop pruning: rotation residual [deg] beyond which a loop edge is out of line.
+  double loop_prune_max_rotation_deg_ {5.0};
+  // Loop pruning: at most this many loop edges dropped per optimization (each costs one more).
+  int loop_prune_max_rounds_ {3};
 
   // Place recognition and verification.
   // Adds at most one ScanContext candidate per query (not range-limited), registered with its yaw
@@ -232,6 +242,30 @@ struct GraphSlamConfig
   double three_d_bbs_translation_search_margin_m_ {15.0};
   double three_d_bbs_roll_pitch_search_deg_ {10.0};
   double three_d_bbs_yaw_search_deg_ {180.0};
+
+  // Relocalization after an odometry failure (needs odometry_health_gate_enable): the first
+  // relocalization_max_attempts submaps after a break are searched for in the map before it with
+  // 3D-BBS (whole heading range) and refined with the loop registration, until one is found; it
+  // becomes a loop edge that moves the weakly linked segment into place.
+  bool relocalization_enable_ {false};
+  // Relocalization: earlier submaps whose stored position is within this [m] form the target.
+  double relocalization_target_radius_m_ {40.0};
+  // Relocalization: at most this many of them (the nearest).
+  int relocalization_max_target_submaps_ {60};
+  // Relocalization: 3D-BBS translation window around the stored position, per axis [m].
+  double relocalization_search_margin_m_ {15.0};
+  // Relocalization: the source is the query submap and up to this many before it (after the break).
+  int relocalization_source_submap_num_ {3};
+  // Relocalization: 3D-BBS acceptance (fraction of source points in occupied target voxels).
+  double relocalization_score_threshold_percentage_ {0.5};
+  // Relocalization: the source is the query submap and up to this many before it, after the break.
+  double relocalization_min_overlap_ratio_ {0.5};
+  // Relocalization: most the refinement may move the 3D-BBS pose [m].
+  double relocalization_max_refinement_shift_m_ {3.0};
+  // Relocalization: 3D-BBS timeout [ms]; 0 = none (offline runs then repeat exactly).
+  int relocalization_timeout_msec_ {0};
+  // Relocalization: submaps after a break tried before giving up.
+  int relocalization_max_attempts_ {10};
 
   // Map filtering, storage and export.
   // When the map is saved, drops voxels that too few submaps saw within a short index window
@@ -329,6 +363,26 @@ struct GraphSlamConfig
   bool odom_cloud_sync_use_exact_time_ {false};
   // Odometry input: subscribe to the cloud with reliable QoS; false: best effort (sensor data).
   bool cloud_subscriber_qos_reliable_ {true};
+  // Odometry input: create no submap while the odometry fails a kinematic check (speed,
+  // acceleration, angular rate, non-finite pose; odometry_health_gate.hpp), and mark the first
+  // submap after it as a break (odometry_break_info_scale).
+  bool odometry_health_gate_enable_ {false};
+  // Odometry health gate: implied speed limit [m/s].
+  double odometry_health_gate_max_linear_speed_ {30.0};
+  // Odometry health gate: implied acceleration limit [m/s^2]; <= 0 disables.
+  double odometry_health_gate_max_linear_accel_ {50.0};
+  // Odometry health gate: implied angular rate limit [rad/s]; <= 0 disables.
+  double odometry_health_gate_max_angular_rate_ {10.0};
+  // Odometry health gate: odometry time without a new anomaly before submaps are created again [s].
+  double odometry_health_gate_recovery_sec_ {1.0};
+  // Odometry health gate: also compare each odometry rotation with the gyro of /imu (offline:
+  // offline_imu_topic), and treat a mismatch as a failure. Stamps must share one clock.
+  bool odometry_health_gate_use_imu_ {false};
+  // Odometry health gate: odometry/gyro rotation mismatch summed over 1 s that is a failure [rad].
+  double odometry_health_gate_imu_mismatch_rad_ {0.35};
+  // Information scale of the adjacent edges spanning an odometry break: weak, so a loop closure or
+  // GNSS can undo the jump, but nonzero, so the graph stays connected.
+  double odometry_break_info_scale_ {1e-5};
   // LiDAR-to-base extrinsic of cloud_input, [qx, qy, qz, qw, x, y, z] as in
   // RKO-LIO: its deskewed scan is in the LiDAR frame while the odometry pose
   // is the base frame's (base_from_lidar: p_base = R p_lidar + t). The identity keeps the cloud

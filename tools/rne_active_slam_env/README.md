@@ -17,6 +17,15 @@ a robot explores a world while lidar_slam chooses where it goes next.
   controller on the SLAM's own pose. The ground truth is used for the metrics only: floor
   coverage, distance, live position error.
 
+- `run_truck_scenario.py`: a failure scenario. The robot drives down a street while a truck
+  (a `movers` box in the world file, timed per ray) comes up from behind and drives beside it.
+  It compares the live odometry with the truth and writes the run's `odometry.npz`;
+  `sector_consistency.py` measures, per scan, how much the scan's sectors disagree about the
+  pose (an IMU-free check for a moving object that drags the registration). With
+  `--sector-check` the run also records RKO-LIO's own version of that check (`sector.csv`), and
+  `--sector-reject 0.12` lets RKO-LIO leave the sector that disagrees out of registration. See
+  `docs/research/truck-alongside-simulation-2026-12.md`.
+
 This is a prototype kept here while it settles; the simulator part belongs in
 RobotNativeEngine.
 

@@ -103,6 +103,10 @@ struct DegeneracyReportSummary
   std::size_t well_conditioned_scans {0};
   std::size_t degenerate_scans {0};
   std::size_t non_observable_scans {0};
+  /// Scans whose translation-only observability was computed
+  /// (`TranslationObservability::valid`), and how many of them were weak.
+  std::size_t translation_valid_scans {0};
+  std::size_t translation_weak_scans {0};
   DegeneracyWorstInterval worst_interval;
 
   /// Fraction of `total_scans` that had a usable covariance-derived
@@ -120,6 +124,15 @@ struct DegeneracyReportSummary
   double wellConditionedRatio() const {return categoryRatio(well_conditioned_scans);}
   double degenerateRatio() const {return categoryRatio(degenerate_scans);}
   double nonObservableRatio() const {return categoryRatio(non_observable_scans);}
+
+  /// Fraction of `translation_valid_scans` that were translation-weak; 0.0
+  /// when none was valid.
+  double translationWeakRatio() const
+  {
+    if (translation_valid_scans == 0) {return 0.0;}
+    return static_cast<double>(translation_weak_scans) /
+           static_cast<double>(translation_valid_scans);
+  }
 
 private:
   double categoryRatio(std::size_t count) const
@@ -172,6 +185,12 @@ public:
     }
 
     ++summary_.diagnostics_available_scans;
+    if (result.translation.valid) {
+      ++summary_.translation_valid_scans;
+      if (result.translation.weak) {
+        ++summary_.translation_weak_scans;
+      }
+    }
     const LocalizabilityCategory worst = worstCategory(result.report);
     switch (worst) {
       case LocalizabilityCategory::WELL_CONDITIONED:
@@ -286,6 +305,12 @@ inline std::vector<std::string> degeneracyReportYamlLines(const DegeneracyReport
   lines.push_back("  degenerate_ratio: " + detail::reportDouble(summary.degenerateRatio()));
   lines.push_back(
     "  non_observable_ratio: " + detail::reportDouble(summary.nonObservableRatio()));
+  lines.push_back(
+    "  translation_valid_scans: " + std::to_string(summary.translation_valid_scans));
+  lines.push_back(
+    "  translation_weak_scans: " + std::to_string(summary.translation_weak_scans));
+  lines.push_back(
+    "  translation_weak_ratio: " + detail::reportDouble(summary.translationWeakRatio()));
   lines.push_back("  worst_interval:");
   lines.push_back(
     "    valid: " + std::string(summary.worst_interval.valid ? "true" : "false"));

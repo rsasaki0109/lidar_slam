@@ -39,6 +39,7 @@ namespace
 {
 
 using graphslam::degeneracy::analyzeLocalizability;
+using graphslam::degeneracy::analyzeTranslationObservability;
 using graphslam::degeneracy::BoxFixtureConfig;
 using graphslam::degeneracy::buildGaussNewtonSystem;
 using graphslam::degeneracy::CorridorFixtureConfig;
@@ -52,6 +53,7 @@ using graphslam::degeneracy::makeCorridorFixture;
 using graphslam::degeneracy::makeSinglePlaneFixture;
 using graphslam::degeneracy::Matrix6d;
 using graphslam::degeneracy::SinglePlaneFixtureConfig;
+using graphslam::degeneracy::TranslationObservability;
 using graphslam::degeneracy::Vector6d;
 
 // -----------------------------------------------------------------------
@@ -344,6 +346,85 @@ TEST(LocalizabilityAnalysis, ZeroHessianIsNonObservableInAllSixDirections)
   EXPECT_EQ(report.degenerate_count, 0);
   EXPECT_TRUE(std::isinf(report.condition_number));
   EXPECT_FALSE(report.raw_update_valid);
+}
+
+// -----------------------------------------------------------------------
+// Translation-only observability (Schur complement of the rotation block).
+// -----------------------------------------------------------------------
+
+TEST(TranslationObservability, CorridorIsWeakAlongItsAxis)
+{
+  const DegeneracyFixture fixture = makeCorridorFixture(CorridorFixtureConfig());
+  const GaussNewtonSystem system = buildGaussNewtonSystem(fixture.correspondences);
+  const TranslationObservability result = analyzeTranslationObservability(system.h);
+
+  ASSERT_TRUE(result.valid);
+  EXPECT_TRUE(result.weak);
+  EXPECT_NEAR(result.weakest_ratio, 0.0, 1e-9);
+  EXPECT_NEAR(std::abs(result.weakest_direction(0)), 1.0, 1e-6);
+}
+
+TEST(TranslationObservability, ClosedRoomIsNotWeak)
+{
+  const DegeneracyFixture fixture = makeBoxFixture(BoxFixtureConfig());
+  const GaussNewtonSystem system = buildGaussNewtonSystem(fixture.correspondences);
+  const TranslationObservability result = analyzeTranslationObservability(system.h);
+
+  ASSERT_TRUE(result.valid);
+  EXPECT_FALSE(result.weak);
+  EXPECT_GT(result.weakest_ratio, LocalizabilityThresholds().translation_weak_ratio);
+  EXPECT_LE(result.weakest_ratio, 1.0 / 3.0 + 1e-12);
+}
+
+TEST(TranslationObservability, InvariantToScaleAndRotationParameterization)
+{
+  const DegeneracyFixture fixture = makeBoxFixture(BoxFixtureConfig());
+  const GaussNewtonSystem system = buildGaussNewtonSystem(fixture.correspondences);
+  const TranslationObservability base = analyzeTranslationObservability(system.h);
+
+  // H -> c H.
+  const TranslationObservability scaled = analyzeTranslationObservability(7.5 * system.h);
+  EXPECT_NEAR(scaled.weakest_ratio, base.weakest_ratio, 1e-12);
+
+  // Rotation measured in other units: J_r -> J_r * k, so H_tr -> H_tr * k and
+  // H_rr -> H_rr * k^2. The `lambda / trace(H)` contribution moves; the
+  // Schur complement does not.
+  const double k = 25.0;
+  Matrix6d reparameterized = system.h;
+  reparameterized.topRightCorner<3, 3>() *= k;
+  reparameterized.bottomLeftCorner<3, 3>() *= k;
+  reparameterized.bottomRightCorner<3, 3>() *= k * k;
+  const TranslationObservability rescaled = analyzeTranslationObservability(reparameterized);
+  EXPECT_NEAR(rescaled.weakest_ratio, base.weakest_ratio, 1e-9);
+  EXPECT_NEAR(
+    std::abs(rescaled.weakest_direction.dot(base.weakest_direction)), 1.0, 1e-9);
+  EXPECT_GT(
+    std::abs(
+      analyzeLocalizability(reparameterized).directions[0].normalized_contribution -
+      analyzeLocalizability(system.h).directions[0].normalized_contribution),
+    1e-6);
+}
+
+TEST(TranslationObservability, ThresholdIsConfigurable)
+{
+  const DegeneracyFixture fixture = makeBoxFixture(BoxFixtureConfig());
+  const GaussNewtonSystem system = buildGaussNewtonSystem(fixture.correspondences);
+  LocalizabilityThresholds thresholds;
+  thresholds.translation_weak_ratio = 0.5;  // above the 1/3 maximum
+  EXPECT_TRUE(analyzeTranslationObservability(system.h, thresholds).weak);
+}
+
+TEST(TranslationObservability, InvalidWithoutRotationOrTranslationInformation)
+{
+  EXPECT_FALSE(analyzeTranslationObservability(Matrix6d::Zero()).valid);
+
+  Matrix6d translation_only = Matrix6d::Zero();
+  translation_only.topLeftCorner<3, 3>().setIdentity();
+  EXPECT_FALSE(analyzeTranslationObservability(translation_only).valid);
+
+  Matrix6d nan = Matrix6d::Identity();
+  nan(0, 0) = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_FALSE(analyzeTranslationObservability(nan).valid);
 }
 
 }  // namespace
