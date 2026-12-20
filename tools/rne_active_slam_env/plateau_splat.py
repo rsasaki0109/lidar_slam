@@ -23,7 +23,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from plateau import load_buildings, mesh_origin
+from plateau import load_buildings, load_roads, mesh_origin
 
 C0 = 0.28209479177387814  # SH degree-0 constant: colour = 0.5 + C0 * f_dc
 KIND_COLOUR = {'RoofSurface': (96, 98, 104), 'WallSurface': (196, 192, 182),
@@ -65,8 +65,15 @@ class Textures:
         return img[v, u].astype(np.float64)
 
 
+# Untextured (LOD1) buildings: a wall colour and a roof colour per building.
+WALLS = [(222, 218, 206), (236, 232, 222), (205, 196, 178), (190, 190, 192), (214, 200, 182),
+         (176, 160, 140), (226, 222, 214), (200, 206, 210)]
+ROOFS = [(78, 80, 86), (96, 72, 62), (110, 112, 116), (64, 72, 86), (128, 104, 88)]
+
+
 def sample_polygon(poly: dict, spacing: float, rng: np.random.Generator,
-                   textures: Textures) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+                   textures: Textures, palette: tuple | None = None
+                   ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Points, normals and colours on a (fan-triangulated) polygon."""
     v = poly['xyz'][:-1] if np.allclose(poly['xyz'][0], poly['xyz'][-1]) else poly['xyz']
     uv = poly['uv']
@@ -93,6 +100,8 @@ def sample_polygon(poly: dict, spacing: float, rng: np.random.Generator,
             cols.append(textures.sample(poly['image'], tuv))
         else:
             base = np.array(KIND_COLOUR.get(poly['kind'], (180, 180, 180)), float)
+            if palette is not None:
+                base = np.array(palette[1] if abs(n[2]) > 0.7 else palette[0], float)
             cols.append(base * (0.92 + 0.08 * rng.random((k, 1))))
     if not pts:
         return np.zeros((0, 3)), np.zeros((0, 3)), np.zeros((0, 3))
@@ -129,6 +138,7 @@ def main() -> int:
     parser.add_argument('--spacing', type=float, default=0.3, help='building surfaces [m]')
     parser.add_argument('--ground-spacing', type=float, default=0.5)
     parser.add_argument('--hedge-height', type=float, default=1.3)
+    parser.add_argument('--tran', type=Path, help='PLATEAU roads (udx/tran) for the ground')
     args = parser.parse_args()
     x0, x1, y0, y1 = args.window
     rng = np.random.default_rng(0)
@@ -143,6 +153,7 @@ def main() -> int:
         if not (x0 <= centre[0] <= x1 and y0 <= centre[1] <= y1):
             continue
         kept += 1
+        palette = (WALLS[rng.integers(len(WALLS))], ROOFS[rng.integers(len(ROOFS))])
         for poly in b['polygons']:
             poly = {**poly, 'xyz': poly['xyz'] - [x0, y0, 0.0]}
             if poly['kind'] in ('RoofSurface', 'GroundSurface', 'LOD1'):
@@ -150,7 +161,7 @@ def main() -> int:
                            fill=255)
             if poly['kind'] == 'GroundSurface':
                 continue
-            p, n, c = sample_polygon(poly, args.spacing, rng, textures)
+            p, n, c = sample_polygon(poly, args.spacing, rng, textures, palette)
             P.append(p), N.append(n), C.append(c)
             S.append(np.tile([args.spacing * 0.75, args.spacing * 0.75, 0.02], (len(p), 1)))
     w, h = x1 - x0, y1 - y0
@@ -164,9 +175,28 @@ def main() -> int:
                np.clip((gx * 4).astype(int), 0, footprint.width - 1)]
     gx, gy = gx[free], gy[free]
     shade = 118 + 14 * rng.standard_normal(len(gx))
+    ground = np.stack([shade, shade, shade * 1.03], 1)
+    if args.tran:
+        # Roads asphalt, the rest (yards, lots, verges) grass and gravel.
+        roads = Image.new('L', footprint.size, 0)
+        rd = ImageDraw.Draw(roads)
+        for poly in load_roads(args.tran, *mesh_origin(args.gml)):
+            rd.polygon([((x - x0) * 4, footprint.height - (y - y0) * 4) for x, y in poly],
+                       fill=255)
+        on_road = np.asarray(roads)[
+            np.clip((footprint.height - gy * 4).astype(int), 0, footprint.height - 1),
+            np.clip((gx * 4).astype(int), 0, footprint.width - 1)] > 0
+        k = len(gx)
+        asphalt = 74 + 8 * rng.standard_normal(k)
+        grass = np.stack([78 + 18 * rng.random(k), 112 + 26 * rng.random(k),
+                          58 + 14 * rng.random(k)], 1)
+        gravel = np.stack([150 + 20 * rng.random(k)] * 3, 1) * [1.0, 0.97, 0.9]
+        rest = np.where((rng.random(k) < 0.7)[:, None], grass, gravel)
+        ground = np.where(on_road[:, None], np.stack([asphalt, asphalt, asphalt * 1.04], 1),
+                          rest)
     P.append(np.stack([gx, gy, np.zeros_like(gx)], 1))
     N.append(np.tile([0.0, 0.0, 1.0], (len(gx), 1)))
-    C.append(np.stack([shade, shade, shade * 1.03], 1))
+    C.append(ground)
     S.append(np.tile([g * 0.75, g * 0.75, 0.02], (len(gx), 1)))
     # A hedge just inside the window, so the LiDAR sees where the scene ends.
     hp = []

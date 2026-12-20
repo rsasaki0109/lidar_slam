@@ -83,3 +83,18 @@ def mesh_origin(gml: Path) -> tuple[float, float]:
     lat = int(code[0:2]) / 1.5 + int(code[4]) / 12 + int(code[6]) / 120
     lon = 100 + int(code[2:4]) + int(code[5]) / 8 + int(code[7]) / 80
     return lat, lon
+
+
+def load_roads(gml: Path, lat0: float, lon0: float) -> list[np.ndarray]:
+    """Return the road areas (PLATEAU tran:Road LOD1 surfaces) as (n, 2) local polygons."""
+    root = ET.parse(gml).getroot()
+    out = []
+    for road in root.iter('{http://www.opengis.net/citygml/transportation/2.0}Road'):
+        for poly in road.iter(GML + 'Polygon'):
+            ring = poly.find(f'{GML}exterior/{GML}LinearRing')
+            if ring is None:
+                continue
+            pos = np.array(ring.findtext(GML + 'posList').split(), float).reshape(-1, 3)
+            x, y = to_local(pos[:, 0], pos[:, 1], lat0, lon0)
+            out.append(np.stack([x, y], 1))
+    return out
