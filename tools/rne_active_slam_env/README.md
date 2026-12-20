@@ -105,3 +105,38 @@ python3 tools/rne_active_slam_env/lidar_active_slam_gif.py DIR out.gif --mp4 out
 
 `lidarslam/images/lidar_active_slam_drjohnson.mp4` (1920x720) is the full-colour version. The
 GIF next to it is a 640x240 copy made from the MP4 with ffmpeg (palettegen), to stay small.
+
+## Outdoors: a PLATEAU town
+
+![LiDAR active SLAM in a PLATEAU town](../../lidarslam/images/lidar_active_slam_plateau_tsukuba.gif)
+
+`lidarslam/images/lidar_active_slam_plateau_tsukuba.{mp4,gif}` shows the same robot exploring a
+200 m x 200 m residential block of Tsukuba. The block comes from Project PLATEAU's 3D city model:
+- buildings: LOD1, with a wall and a roof colour per building;
+- roads: from PLATEAU's road data, as asphalt, with the yards as grass and gravel.
+
+`plateau_splat.py` samples it into 1.3 M flat Gaussians. The simulated Mid-360 hits those, and RNE
+renders them. Results:
+- 600 s, 452 m driven;
+- final map error 2.7 cm (6.4 cm from the odometry alone);
+- live error at most 19 cm;
+- one collision.
+
+The PLATEAU data is not committed; download it first:
+
+```bash
+# CityGML of Tsukuba (2023): www.geospatial.jp/ckan/dataset/plateau-08220-tsukuba-shi-2023
+python3 tools/rne_active_slam_env/plateau_splat.py udx/bldg/54400098_bldg_6697_op.gml \
+  --tran udx/tran/54400098_tran_6697_op.gml --window 40 240 480 680 --spacing 0.2 \
+  --ground-spacing 0.35 --out /tmp/town
+python3 tools/rne_active_slam_env/splat_world.py /tmp/town/plateau_city.rne.splat.toml \
+  --out /tmp/town/world.json --floor-fill 4 --wall-min 1
+# run_closed_loop.py --world-file /tmp/town/world.json ... --dump DIR, then:
+python3 tools/rne_active_slam_env/lidar_active_slam_gif.py DIR town.gif \
+  --splat-manifest /tmp/town/plateau_city.rne.splat.toml --run RUN_DIR --every 10 \
+  --cam 4.5 2.5 15 --height-max 8 --accumulate 10 --mp4 town.mp4
+```
+
+Source: 3D city model, Project PLATEAU, Ministry of Land, Infrastructure, Transport and Tourism
+(国土交通省), Tsukuba (つくば市) 2023, used under the PLATEAU site policy
+(https://www.mlit.go.jp/plateau/site-policy/). The run's start was moved onto the main road.
