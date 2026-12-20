@@ -120,7 +120,10 @@ TEST_F(GraphSlamConfigTest, LoaderAppliesRosOverridesAndDeclaresCompleteSurface)
   EXPECT_TRUE(node->has_parameter("map_to_odom_tf_rate"));
   EXPECT_TRUE(node->has_parameter("map_export_formats"));
   EXPECT_TRUE(node->has_parameter("map_export_las_scale"));
-  EXPECT_EQ(node->list_parameters({}, 0).names.size() - parameters_before_load, 186U);
+  EXPECT_TRUE(node->has_parameter("loop_max_drift_rotation_lever"));
+  EXPECT_TRUE(node->has_parameter("loop_max_drift_rotation_deg_per_m"));
+  EXPECT_TRUE(node->has_parameter("loop_max_drift_rotation_offset_deg"));
+  EXPECT_EQ(node->list_parameters({}, 0).names.size() - parameters_before_load, 189U);
 }
 
 TEST_F(GraphSlamConfigTest, ValidationChecksMapExportFormats)
@@ -171,6 +174,9 @@ TEST_F(GraphSlamConfigTest, NormalizationRepairsDependentAndBoundedValues)
   config.loop_min_overlap_ratio_ = 2.0;
   config.loop_max_drift_ratio_ = -0.1;
   config.loop_max_drift_offset_m_ = -1.0;
+  config.loop_max_drift_rotation_lever_ = -1.0;
+  config.loop_max_drift_rotation_deg_per_m_ = -0.1;
+  config.loop_max_drift_rotation_offset_deg_ = -1.0;
   config.loop_min_translation_information_ratio_ = -0.5;
   config.map_to_odom_tf_rate_ = 0.0;
   config.loop_edge_info_constant_trans_ = -1.0;
@@ -188,6 +194,9 @@ TEST_F(GraphSlamConfigTest, NormalizationRepairsDependentAndBoundedValues)
   EXPECT_DOUBLE_EQ(config.loop_min_overlap_ratio_, 0.0);
   EXPECT_DOUBLE_EQ(config.loop_max_drift_ratio_, 0.0);
   EXPECT_DOUBLE_EQ(config.loop_max_drift_offset_m_, 0.5);
+  EXPECT_DOUBLE_EQ(config.loop_max_drift_rotation_lever_, 0.0);
+  EXPECT_DOUBLE_EQ(config.loop_max_drift_rotation_deg_per_m_, 0.0);
+  EXPECT_DOUBLE_EQ(config.loop_max_drift_rotation_offset_deg_, 5.0);
   EXPECT_DOUBLE_EQ(config.loop_min_translation_information_ratio_, 0.0);
   EXPECT_DOUBLE_EQ(config.map_to_odom_tf_rate_, 20.0);
   EXPECT_DOUBLE_EQ(config.loop_edge_info_constant_trans_, 0.0);

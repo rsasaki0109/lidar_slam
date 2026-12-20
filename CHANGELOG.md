@@ -94,6 +94,27 @@
   segment into place. On the synthetic jump bag the error drops from RMSE 0.035 m to 0.010 m; on a
   23° heading failure, with loop pruning dropping the two wrong loops the drift produced, from
   2.181 m to 0.009 m. `test_backend_core` covers it.
+- Backend: a rotation-aware loop drift gate. `loop_max_drift_rotation_lever` lets the drift
+  check's cap grow by the travel between the two submaps times the correction's rotation (what
+  heading drift of that size can have displaced the revisit by), so `loop_max_drift_ratio` need
+  only cover the drift along the path; `loop_max_drift_rotation_deg_per_m` (with
+  `loop_max_drift_rotation_offset_deg`, 5°) caps the rotation itself. A match between look-alike
+  places, one aisle over (a large shift, no rotation) or the same aisle driven the other way (a
+  half turn), is rejected. All off by default; `graph_slam_offline_runner` and the browser demo
+  read them too, and the browser backend now also takes `loop_max_drift_offset_m` by that name.
+- pip package: `python -m lidarslam check-mesh` and `check-bim` check what a map was made into. A
+  mesh: on its own (holes, non-manifold and inconsistently oriented edges, pieces, degenerate and
+  sliver triangles, watertight, volume), against the map's points (accuracy, completeness,
+  precision, recall and F-score at 2, 5 and 10 cm, the surface no point supports) and against a
+  reference mesh or cloud (Tanks and Temples). An IFC: on its own (GlobalIds, storeys, openings
+  and their doors and windows, clashes, closed bodies, spaces and their areas), against the map's
+  points (distances per element; each element's coverage within 5 cm, is it where the map has it,
+  and presence within 20 cm, is it there at all; elements no point supports) and against
+  a reference model (the ISPRS indoor benchmark's wall measures, walls found and missed, storey
+  elevations, surface F-score). Reports as JSON and Markdown; `--profile` gates them (exit 1) in
+  the format of `scripts/evaluate_bim_regression_gate.py`. The IFC is read without IfcOpenShell by
+  `lidarslam.ifc_read`, a port of the browser app's reader that the tests compare with it. See
+  docs/model-quality-checks.md.
 - Odometry (RKO-LIO fork): `lidar_timestamps.azimuth_spin` (`none` | `clockwise` |
   `counterclockwise`, with `lidar_timestamps.scan_period_seconds` and
   `lidar_timestamps.azimuth_at_header_deg`) gives each point of a spinning LiDAR's cloud a time
@@ -559,6 +580,12 @@
   alongside cost 3.5 m instead of 2.6 m, and the overtaking truck 2.1 m instead of 0.14 m; the
   check's 0.12 m warnings cover both slips, and the real runs stay at most 0.083 m. Numbers in
   `docs/research/truck-alongside-simulation-2026-12.md` and `docs/failure-detection.md`.
+- Browser demo: the place-recognition drift gate is 2% of the travel plus the rotation lever,
+  with the rotation at most 5° + 0.1°/m, instead of 25% of the travel. In the warehouse of
+  RobotNativeEngine's LiDAR SLAM simulator the old gate let ScanContext close a 37 m, 167° loop
+  between mirrored aisles (SLAM error 0.71 m, odometry 0.03 m); now all look-alikes are rejected
+  and the six true loops kept (0.076 m). On the loop clip the results with 0, 2 and 6°/100 m of
+  heading drift added are unchanged, and at 8°/100 m the loop now closes (it stayed open).
 - `python -m lidarslam backend|map|live -p NAME:=VALUE` warns about a name the backend never
   reads instead of ignoring it without a word, with the closest parameter names. A node-qualified
   name (`graph_based_slam:threshold_loop_closure_score`) is the common case: `-p` takes the bare
@@ -604,9 +631,24 @@
 
 ### Fixed
 
+- `tools/colored_map/bim_export.py --indoor` (and `bim_pipeline.py`): on a scanned office
+  (CRAS) its walls were RANSAC slices through furniture stood upright by regularization, 0.5 to
+  6 m thick, and four of its six slabs were desk tops. The preset now hypothesizes only level
+  slabs and plumb walls (`--max-tilt 5`; the map must be gravity-aligned) and drops patches that
+  fill less than 40 % of their rectangle (`--min-fill 0.4`); regularization leaves a wall more
+  than 15° off the grid as observed. Against the as-built model: clashes 154 → 22, wall
+  distance median 14.7 → 4.9 cm, surface F-score at 20 cm 69 → 84 %. Each solid was also
+  centred on its scanned surface, half a wall off it; `--faces` (on in `--indoor`) puts the
+  surface on a face of the solid, extruded away from the room, or meeting the wall's other face
+  in its middle. Then: wall F-score 58 → 70 %, wall distance 3.1 cm, surface F-score at 5 cm
+  15 → 55 %, points median 10 → 2.4 cm from the model. `--max-tilt 0 --min-fill 0 --no-faces`
+  turns the new steps off; not yet checked on the HILTI regression maps.
 - `lidarslam-map doctor|run|start`: a bag whose LiDAR is a Livox `CustomMsg` (`xfer_format` 1)
   was reported as having no range input, although the core engine reads that message. It now gets
   the MID360/Livox preset on the core engine (`--engine core`), as a Livox PointCloud2 does.
+- Browser app, IFC reader (`docs/demo/ifc_read.js`, and `lidarslam.ifc_read`): an element with no
+  `ObjectPlacement`, which IFC allows and `tools/colored_map/bim_export.py` writes, was dropped, so
+  a model made by `bim_export.py` read as having no elements. Its body is now in the world frame.
 
 ## 0.13.0 - 2026-11-18
 

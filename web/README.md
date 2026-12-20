@@ -28,6 +28,7 @@ holds what it is built from:
 | `velodyne_web.cpp`, `velodyne_check.js`, `make_velodyne_calibrations.py` | Velodyne packets (VelodyneScan) decoded in the odometry module by lidarslam_core's vendored velodyne_pointcloud; the check compares the WebAssembly clouds with the native build and maps `test_velodyne` against the reference trajectory; the calibrations JSON is generated from the YAML files |
 | `make_map_files.py`, `map_import_check.mjs` | saved maps the page opens (`docs/demo/map_import.js`): PCD ascii / binary / binary_compressed (LZF), PLY ascii / binary LE / BE, LAS 1.2 / 1.4, TUM, an Autoware map zip, and the page's own exports, read back exactly |
 | `sim_check.js` | the interactive 2D SLAM simulator (`docs/sim/sim_core.js`) on every world, headless: SLAM error far below the odometry's, no loop edge off the ground truth, and the pose-graph optimizer on a square |
+| `sim3d_check.js` | the interactive 3D SLAM simulator (`docs/sim3d/sim3d_core.js`), headless: SLAM error far below the odometry's on each scene, no loop edge off the ground truth, the tunnel lost without the degeneracy-aware update, and the ray caster, SO(3) and 4-DoF pose graph on known cases |
 | `ouster_check.js` | an Ouster bag maps with the extrinsics read from its `/ouster/metadata` (and fails without them) |
 | `guide_check.py` | every recording-guide section the app links to exists in both `docs/recording-guide*.md` |
 | `voxel_thin_check.mjs` | the map's point budget (`docs/demo/voxel_thin.js`): the voxel set against a JS `Set`, one point per voxel within a block of frames and the revisit in the next block, a saved map thinned until it fits |
@@ -61,7 +62,7 @@ python3 web/make_test_bag.py docs/demo/clip_mid360_60s.lswc2.gz /tmp/bags --gnss
 node web/rosbag2_reader_check.js /tmp/bags/test_sqlite3.zip --iterate --expect-status ready
 node web/rosbag2_reader_check.js /tmp/bags/test_no_point_time --expect-status action_required
 node web/map_export_check.mjs /tmp/export
-g++ -std=c++17 -Iros/graph_based_slam/include web/autoware_tiles_check.cpp -o /tmp/tiles
+g++ -std=c++17 -Icore/include web/autoware_tiles_check.cpp -o /tmp/tiles
 python3 web/map_export_verify.py /tmp/export --tiles /tmp/tiles
 node web/georef_check.mjs /tmp/bags/test_gnss web/demo_reference.tum /tmp/georef
 python3 web/georef_verify.py /tmp/georef --tiles /tmp/tiles

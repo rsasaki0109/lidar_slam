@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D LiDAR SLAM simulator · lidar_slam</title>
+<meta name="description" content="Drive a vehicle with a simulated 3D LiDAR through a town, a tunnel or a forest, and watch motion distortion, scan matching, degeneracy, loop closure and pose-graph optimization in the browser.">
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --line: #2a2f3a; --text: #d8dde6; --muted: #8a93a3;
+    --gt: #f2f2f2; --odom: #ff8a3d; --slam: #36c5f0; --loop: #4cd964; --accent: #36c5f0; --warn: #ffd166;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.45 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif; }
+  #app { display: flex; height: 100%; }
+  aside { width: 310px; flex: none; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line); padding: 12px 14px 24px; }
+  main { position: relative; flex: 1; min-width: 0; }
+  #view { position: absolute; inset: 0; }
+  #view canvas { display: block; touch-action: none; }
+  h1 { font-size: 15px; margin: 0 0 2px; }
+  .sub { color: var(--muted); font-size: 12px; margin-bottom: 10px; }
+  .sub a, .foot a { color: var(--accent); }
+  h2 { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 16px 0 6px; font-weight: 600; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
+  button, select { background: #222733; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; font: inherit; cursor: pointer; }
+  button:hover, select:hover { border-color: #3b4252; }
+  button.on { background: #1d3a47; border-color: var(--accent); color: #fff; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #062430; font-weight: 600; }
+  select { width: 100%; }
+  .ctl { display: grid; grid-template-columns: 1fr auto; align-items: center; margin: 5px 0 2px; }
+  .ctl output { color: var(--muted); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; }
+  .chk { display: flex; align-items: flex-start; gap: 7px; margin: 5px 0; cursor: pointer; }
+  .chk input { accent-color: var(--accent); margin-top: 2px; }
+  .swatch { display: inline-block; width: 10px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 2px; }
+  .stats { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-variant-numeric: tabular-nums; }
+  .stats div:nth-child(even) { text-align: right; }
+  .big { font-size: 15px; font-weight: 600; }
+  .bar { height: 6px; background: #222733; border-radius: 3px; overflow: hidden; margin-top: 3px; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--loop); transition: width .2s; }
+  #spark { width: 100%; height: 70px; display: block; margin-top: 6px; background: #12151b; border-radius: 4px; }
+  .hint { color: var(--muted); font-size: 12px; }
+  #hud { position: absolute; left: 12px; top: 10px; pointer-events: none; font-size: 12px; color: var(--muted);
+    background: rgba(15, 17, 21, .7); padding: 6px 9px; border-radius: 6px; max-width: calc(100% - 24px); }
+  #hud b { color: var(--text); }
+  #toast { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); background: #1b3b26; color: #b8f5c8;
+    border: 1px solid #2f7a45; padding: 6px 12px; border-radius: 6px; opacity: 0; transition: opacity .3s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+  #warn { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); background: rgba(60, 48, 10, .9); color: var(--warn);
+    border: 1px solid #806a20; padding: 6px 12px; border-radius: 6px; pointer-events: none; display: none; max-width: 80%; text-align: center; }
+  .legend { position: absolute; right: 12px; bottom: 10px; font-size: 12px; color: var(--muted); background: rgba(15, 17, 21, .7);
+    padding: 6px 9px; border-radius: 6px; pointer-events: none; }
+  .legend span { margin-left: 10px; }
+  #loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+  .foot { margin-top: 16px; color: var(--muted); font-size: 12px; }
+  @media (max-width: 760px) {
+    #app { flex-direction: column-reverse; }
+    aside { width: 100%; height: 46%; border-right: 0; border-top: 1px solid var(--line); }
+    main { height: 54%; flex: none; }
+    .legend { display: none; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app">
+<aside>
+  <h1 data-t="title">3D LiDAR SLAM simulator</h1>
+  <div class="sub"><span data-t="subtitle">A vehicle, a 3D LiDAR and wheel odometry: watch distortion, drift, degeneracy and loop closure.</span>
+    <a href="#" id="lang-link">日本語</a> · <a href="../sim/index.html" data-t="link_2d">2D version</a> · <a href="../index.html" data-t="real_demo">Real data demo</a></div>
+
+  <div class="row">
+    <button id="play" class="primary" data-t="pause">Pause</button>
+    <button id="stepbtn" data-t="step">Step</button>
+    <button id="reset" data-t="reset">Reset run</button>
+  </div>
+  <div class="ctl"><label data-t="sim_rate">Simulation speed</label><output id="o-rate"></output></div>
+  <input type="range" id="rate" min="1" max="8" step="1" value="2">
+
+  <h2 data-t="h_world">Scene</h2>
+  <select id="scene">
+    <option value="campus" data-t="sc_campus">Town block with a ramp</option>
+    <option value="tunnel" data-t="sc_tunnel">Long tunnel (degenerate)</option>
+    <option value="forest" data-t="sc_forest">Forest trail</option>
+  </select>
+
+  <h2 data-t="h_drive">Driving</h2>
+  <label class="chk"><input type="checkbox" id="auto" checked> <span data-t="autopilot">Autopilot around the loop</span></label>
+  <div class="hint" data-t="keys_hint">Arrow keys / WASD drive by hand. Space pauses.</div>
+  <div class="ctl"><label data-t="speed">Speed</label><output id="o-speed"></output></div>
+  <input type="range" id="speed" min="1" max="15" step="0.5">
+
+  <h2 data-t="h_sensor">LiDAR</h2>
+  <select id="sensor">
+    <option value="spin16" data-t="s_spin16">16-ring spinning (VLP-16-like)</option>
+    <option value="spin32" data-t="s_spin32">32-ring spinning</option>
+    <option value="rosette" data-t="s_rosette">Non-repetitive (MID-360-like)</option>
+  </select>
+  <div class="ctl"><label data-t="range">Max range</label><output id="o-maxRange"></output></div>
+  <input type="range" id="maxRange" min="10" max="120" step="5">
+  <div class="ctl"><label data-t="range_noise">Range noise σ</label><output id="o-rangeNoise"></output></div>
+  <input type="range" id="rangeNoise" min="0" max="0.15" step="0.005">
+  <label class="chk"><input type="checkbox" id="distortion" checked> <span data-t="distortion">Motion distortion (points are measured during the 0.1 s sweep)</span></label>
+  <label class="chk"><input type="checkbox" id="deskew" checked> <span data-t="deskew">Deskew with odometry</span></label>
+
+  <h2 data-t="h_odom">Wheel odometry</h2>
+  <div class="ctl"><label data-t="trans_noise">Distance noise σ</label><output id="o-transNoise"></output></div>
+  <input type="range" id="transNoise" min="0" max="10" step="0.5">
+  <div class="ctl"><label data-t="rot_noise">Heading noise σ</label><output id="o-rotNoise"></output></div>
+  <input type="range" id="rotNoise" min="0" max="2" step="0.05">
+  <div class="ctl"><label data-t="yaw_bias">Heading bias</label><output id="o-yawBias"></output></div>
+  <input type="range" id="yawBias" min="-1" max="1" step="0.05">
+  <div class="row"><button id="slip" data-t="slip">Wheel slip (+20°)</button></div>
+
+  <h2 data-t="h_slam">SLAM</h2>
+  <label class="chk"><input type="checkbox" id="icp" checked> <span data-t="icp">Scan matching (point-to-plane ICP, 6-DoF)</span></label>
+  <label class="chk"><input type="checkbox" id="degeneracyAware" checked> <span data-t="degen_aware">Degeneracy-aware update (keep odometry along unobservable directions)</span></label>
+  <label class="chk"><input type="checkbox" id="gravity" checked> <span data-t="gravity">IMU gravity fixes roll and pitch</span></label>
+  <label class="chk"><input type="checkbox" id="loops" checked> <span data-t="loops">Loop closure + pose-graph optimization</span></label>
+  <div class="ctl"><label data-t="loop_radius">Loop search radius</label><output id="o-loopRadius"></output></div>
+  <input type="range" id="loopRadius" min="2" max="40" step="1">
+
+  <h2 data-t="h_view">View</h2>
+  <div class="row" id="cams">
+    <button data-cam="chase" class="on" data-t="cam_chase">Chase</button>
+    <button data-cam="orbit" data-t="cam_orbit">Free orbit</button>
+    <button data-cam="top" data-t="cam_top">Top</button>
+  </div>
+  <label class="chk"><input type="checkbox" id="show-world" checked> <span data-t="show_world">Scene geometry</span></label>
+  <label class="chk"><input type="checkbox" id="show-scan" checked> <span data-t="show_scan">Current scan</span></label>
+  <label class="chk"><input type="checkbox" id="show-gt" checked> <span><i class="swatch" style="background:var(--gt)"></i> <span data-t="show_gt">Ground truth path</span></span></label>
+  <label class="chk"><input type="checkbox" id="show-odom" checked> <span><i class="swatch" style="background:var(--odom)"></i> <span data-t="show_odom">Odometry path</span></span></label>
+  <div class="ctl"><label data-t="map_from">Map points from</label></div>
+  <select id="map-src">
+    <option value="slam" data-t="map_slam">SLAM poses</option>
+    <option value="odom" data-t="map_odom">Odometry poses</option>
+    <option value="none" data-t="map_none">Hide</option>
+  </select>
+
+  <h2 data-t="h_stats">Results</h2>
+  <div class="stats">
+    <div data-t="s_time">Time</div><div id="s-time">0</div>
+    <div data-t="s_dist">Distance</div><div id="s-dist">0</div>
+    <div data-t="s_pts">Points in this scan</div><div id="s-pts">0</div>
+    <div data-t="s_kfs">Keyframes</div><div id="s-kfs">0</div>
+    <div data-t="s_loops">Loop closures</div><div id="s-loops">0</div>
+    <div data-t="s_ms">Compute per scan</div><div id="s-ms">0</div>
+    <div><i class="swatch" style="background:var(--odom)"></i> <span data-t="s_err_odom">Odometry error (RMSE)</span></div><div id="s-eodom" class="big">0</div>
+    <div><i class="swatch" style="background:var(--slam)"></i> <span data-t="s_err_slam">SLAM error (RMSE)</span></div><div id="s-eslam" class="big">0</div>
+  </div>
+  <canvas id="spark"></canvas>
+  <div class="hint" data-t="spark_hint">Position error of each keyframe, along the run.</div>
+  <div style="margin-top:8px"><span data-t="s_constraint">Scan geometry (how well a scan pins the position)</span>
+    <div class="bar"><i id="degen-bar"></i></div></div>
+  <div class="hint" id="degen-text"></div>
+
+  <div class="foot"><span data-t="foot">A small version of the pipeline lidar_slam runs on real data: deskewed LiDAR odometry, keyframes, loop search, and a pose graph (graph_based_slam).</span>
+    <a href="https://github.com/rsasaki0109/lidar_slam">GitHub</a> · <a href="../slam-simulator.html" data-t="docs">Docs</a></div>
+</aside>
+<main>
+  <div id="view"></div>
+  <div id="loading">Loading three.js…</div>
+  <div id="hud"></div>
+  <div id="toast"></div>
+  <div id="warn"></div>
+  <div class="legend"><i class="swatch" style="background:var(--gt)"></i><span data-t="lg_gt" style="margin-left:2px">truth</span>
+    <span><i class="swatch" style="background:var(--odom)"></i> <span data-t="lg_odom">odometry</span></span>
+    <span><i class="swatch" style="background:var(--slam)"></i> <span data-t="lg_slam">SLAM</span></span>
+    <span><i class="swatch" style="background:var(--loop)"></i> <span data-t="lg_loop">loop</span></span>
+    <span><i class="swatch" style="background:#ffd166"></i> <span data-t="lg_scan">scan</span></span></div>
+</main>
+</div>
+<script src="sim3d_core.js"></script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const { Simulator, DEG, SENSORS, yawOf } = window.LidarSim3D;
+const $ = (id) => document.getElementById(id);
+
+// ---------- language
+const params = new URLSearchParams(location.search);
+const LANG = (params.get('lang') || (navigator.language || '').slice(0, 2)) === 'ja' ? 'ja' : 'en';
+const JA = {
+  title: '3D LiDAR SLAM シミュレータ',
+  subtitle: '車両・3D LiDAR・ホイールオドメトリ。歪み、ドリフト、縮退、ループ閉じ込みを目で見る。',
+  link_2d: '2D 版', real_demo: '実データのデモ', pause: '一時停止', play: '再生', step: '1 スキャン', reset: 'やり直す',
+  sim_rate: 'シミュレーション速度', h_world: 'シーン', sc_campus: 'スロープのある街区', sc_tunnel: '長いトンネル（縮退）',
+  sc_forest: '森の小道', h_drive: '走行', autopilot: 'ループを自動走行', keys_hint: '矢印キー / WASD で手動操縦、Space で一時停止。',
+  speed: '速度', h_sensor: 'LiDAR', s_spin16: '16 ライン回転式（VLP-16 風）', s_spin32: '32 ライン回転式',
+  s_rosette: '非繰り返しパターン（MID-360 風）', range: '最大距離', range_noise: '距離ノイズ σ',
+  distortion: 'モーション歪み（0.1 秒のスキャン中に車両が動く）', deskew: 'オドメトリで歪み補正（deskew）',
+  h_odom: 'ホイールオドメトリ', trans_noise: '移動量ノイズ σ', rot_noise: '向きのノイズ σ', yaw_bias: '向きのバイアス',
+  slip: '車輪のスリップ (+20°)', h_slam: 'SLAM', icp: 'スキャンマッチング（point-to-plane ICP, 6 自由度）',
+  degen_aware: '縮退を考慮した更新（観測できない方向はオドメトリに従う）', gravity: 'IMU の重力でロール・ピッチを固定',
+  loops: 'ループ閉じ込み + ポーズグラフ最適化', loop_radius: 'ループ探索半径', h_view: '表示', cam_chase: '追従',
+  cam_orbit: '自由視点', cam_top: '真上', show_world: 'シーンの形状', show_scan: '現在のスキャン', show_gt: '真の軌跡',
+  show_odom: 'オドメトリの軌跡', map_from: '地図の点群の姿勢', map_slam: 'SLAM の姿勢', map_odom: 'オドメトリの姿勢',
+  map_none: '表示しない', h_stats: '結果', s_time: '時間', s_dist: '走行距離', s_pts: 'このスキャンの点数',
+  s_kfs: 'キーフレーム', s_loops: 'ループ閉じ込み', s_ms: '1 スキャンの計算時間', s_err_odom: 'オドメトリの誤差 (RMSE)',
+  s_err_slam: 'SLAM の誤差 (RMSE)', spark_hint: 'キーフレームごとの位置誤差（走行順）。',
+  s_constraint: 'スキャンの形状（位置をどれだけ拘束できるか）',
+  foot: 'lidar_slam が実データで行う処理（歪み補正した LiDAR オドメトリ、キーフレーム、ループ探索、ポーズグラフ = graph_based_slam）の小さな版です。',
+  docs: 'ドキュメント', lg_gt: '真値', lg_odom: 'オドメトリ', lg_slam: 'SLAM', lg_loop: 'ループ', lg_scan: 'スキャン',
+  degen_ok: '十分に拘束されています', degen_weak: '縮退：黄色の矢印の方向の位置はスキャンから決まりません',
+  degen_off: 'スキャンマッチングはオフです', loop_toast: 'ループ閉じ込み: キーフレーム {i} ↔ {j}',
+  hud_manual: '手動操縦', hud_auto: '自動走行', hud_paused: '一時停止中', hud_stuck: 'ぶつかっています',
+  hud_cam: 'ドラッグで回転、右ドラッグで移動、ホイールで拡大',
+  warn_degen: 'トンネル内：前後方向はスキャンから決まりません。縮退を考慮した更新を切ると推定が置き去りになります。',
+};
+const EN = {
+  pause: 'Pause', play: 'Play',
+  degen_ok: 'Well constrained', degen_weak: 'Degenerate: the scan cannot fix the position along the yellow arrow',
+  degen_off: 'Scan matching is off', loop_toast: 'Loop closed: keyframe {i} ↔ {j}',
+  hud_manual: 'manual', hud_auto: 'autopilot', hud_paused: 'paused', hud_stuck: 'blocked',
+  hud_cam: 'drag to orbit, right-drag to pan, scroll to zoom',
+  warn_degen: 'Inside the tunnel the scans cannot tell how far along it the vehicle is. Turn off the degeneracy-aware update to see the estimate left behind.',
+};
+const tr = (k) => (LANG === 'ja' && JA[k]) || EN[k] || k;
+if (LANG === 'ja') {
+  document.documentElement.lang = 'ja';
+  document.querySelectorAll('[data-t]').forEach((el) => { if (JA[el.dataset.t]) el.textContent = JA[el.dataset.t]; });
+  document.title = JA.title + ' · lidar_slam';
+}
+$('lang-link').textContent = LANG === 'ja' ? 'English' : '日本語';
+$('lang-link').addEventListener('click', (e) => {
+  e.preventDefault();
+  const q = new URLSearchParams(location.search);
+  q.set('lang', LANG === 'ja' ? 'en' : 'ja');
+  location.search = q.toString();
+});
+for (const a of document.querySelectorAll('.sub a[href^=".."]')) if (LANG === 'ja') a.href += (a.href.includes('?') ? '&' : '?') + 'lang=ja';
+
+// ---------- simulator
+const sim = new Simulator({ seed: Number(params.get('seed')) || 1 });
+if (SENSORS[params.get('sensor')]) {
+  $('sensor').value = params.get('sensor');
+  sim.p.sensor = params.get('sensor');
+  sim.p.maxRange = SENSORS[sim.p.sensor].maxRange;
+}
+if (['campus', 'tunnel', 'forest'].includes(params.get('scene'))) $('scene').value = params.get('scene');
+sim.loadScene($('scene').value);
+
+// ---------- three.js scene (z up)
+$('loading').remove();
+const host = $('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+host.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0f1115);
+scene.fog = new THREE.Fog(0x0f1115, 180, 420);
+const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 2000);
+camera.up.set(0, 0, 1);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.12;
+scene.add(new THREE.HemisphereLight(0xdde6ff, 0x202530, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 0.9);
+sun.position.set(60, -40, 120);
+scene.add(sun);
+
+function resize() {
+  const w = host.clientWidth;
+  const h = host.clientHeight;
+  renderer.setSize(w, h);
+  camera.aspect = w / Math.max(1, h);
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+// Ground and grid
+const groundMat = new THREE.MeshLambertMaterial({ color: 0x1a1e26 });
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), groundMat);
+ground.position.z = -0.02;
+scene.add(ground);
+const grid = new THREE.GridHelper(1000, 100, 0x2a3140, 0x1f2530);
+grid.rotation.x = Math.PI / 2;
+grid.position.z = -0.01;
+scene.add(grid);
+
+// Scene geometry
+const KIND_COLORS = { building: 0x5a6478, road: 0x50566a, car: 0x7a5a8c, trunk: 0x6b5236, canopy: 0x2f6b45, pole: 0x8a8f99, rock: 0x6b6f78 };
+const worldGroup = new THREE.Group();
+scene.add(worldGroup);
+const matCache = {};
+const material = (kind) => (matCache[kind] ||= new THREE.MeshLambertMaterial({
+  color: KIND_COLORS[kind] || 0x5a6478, transparent: true, opacity: kind === 'canopy' ? 0.35 : 0.5, depthWrite: false,
+}));
+function buildWorld() {
+  worldGroup.clear();
+  for (const s of sim.world.solids) {
+    let mesh;
+    if (s.type === 'poly') {
+      const pos = [];
+      for (const f of s.faces) {
+        for (let k = 1; k + 1 < f.length; ++k) for (const i of [f[0], f[k], f[k + 1]]) pos.push(...s.verts[i]);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.computeVertexNormals();
+      mesh = new THREE.Mesh(g, material(s.kind));
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({ color: 0x8090a8, transparent: true, opacity: 0.35 }));
+      worldGroup.add(edges);
+    } else if (s.type === 'cyl') {
+      const g = new THREE.CylinderGeometry(s.r, s.r, s.z1 - s.z0, 10);
+      g.rotateX(Math.PI / 2);
+      mesh = new THREE.Mesh(g, material(s.kind));
+      mesh.position.set(s.cx, s.cy, (s.z0 + s.z1) / 2);
+    } else {
+      mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(s.r, 1), material(s.kind));
+      mesh.position.set(s.cx, s.cy, s.cz);
+    }
+    worldGroup.add(mesh);
+  }
+}
+
+// Vehicle
+const vehicle = new THREE.Group();
+const body = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.9, 1.3), new THREE.MeshLambertMaterial({ color: 0xe8ecf2 }));
+body.position.set(0, 0, 0.9);
+vehicle.add(body);
+const puck = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.3, 16).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x222222 }));
+puck.position.set(0.4, 0, 1.75);
+vehicle.add(puck);
+scene.add(vehicle);
+// SLAM estimate of the sensor pose
+const estMarker = new THREE.Group();
+const estBox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(4.4, 1.9, 1.3)), new THREE.LineBasicMaterial({ color: 0x36c5f0 }));
+estBox.position.set(0, 0, -1.0);
+estMarker.add(estBox);
+scene.add(estMarker);
+const odomMarker = estMarker.clone();
+odomMarker.children[0].material = new THREE.LineBasicMaterial({ color: 0xff8a3d });
+scene.add(odomMarker);
+const weakArrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), 8, 0xffd166, 1.6, 1.0);
+scene.add(weakArrow);
+
+function setPose(obj, R, t) {
+  const m = new THREE.Matrix4().set(R[0], R[1], R[2], t[0], R[3], R[4], R[5], t[1], R[6], R[7], R[8], t[2], 0, 0, 0, 1);
+  obj.matrixAutoUpdate = false;
+  obj.matrix.copy(m);
+  obj.matrixWorldNeedsUpdate = true;
+}
+
+// Current scan
+const MAX_SCAN = 40000;
+const scanGeom = new THREE.BufferGeometry();
+scanGeom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_SCAN * 3), 3));
+const scanPts = new THREE.Points(scanGeom, new THREE.PointsMaterial({ color: 0xffd166, size: 2, sizeAttenuation: false }));
+scanPts.frustumCulled = false;
+scene.add(scanPts);
+let drawnScan = -1;
+function updateScan() {
+  if (sim.scanIndex === drawnScan || !sim.scanWorld) return;
+  drawnScan = sim.scanIndex;
+  const a = scanGeom.attributes.position;
+  const n = Math.min(MAX_SCAN, sim.scanWorld.length / 3);
+  a.array.set(sim.scanWorld.length > MAX_SCAN * 3 ? sim.scanWorld.slice(0, MAX_SCAN * 3) : sim.scanWorld);
+  a.needsUpdate = true;
+  scanGeom.setDrawRange(0, n);
+}
+
+// Map from keyframes: appended as keyframes come, rebuilt when the pose graph moves them.
+let mapCap = 200000;
+let mapGeom = null;
+let mapPts = null;
+function makeMapBuffers(cap) {
+  if (mapPts) scene.remove(mapPts);
+  mapCap = cap;
+  mapGeom = new THREE.BufferGeometry();
+  mapGeom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(cap * 3), 3));
+  mapGeom.setAttribute('color', new THREE.BufferAttribute(new Float32Array(cap * 3), 3));
+  mapPts = new THREE.Points(mapGeom, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true }));
+  mapPts.frustumCulled = false;
+  scene.add(mapPts);
+}
+makeMapBuffers(mapCap);
+const mapState = { kfs: 0, graph: -1, src: '', count: 0 };
+const tmpColor = new THREE.Color();
+function heightColor(z, out) {
+  const h = Math.max(0, Math.min(1, z / 16));
+  tmpColor.setHSL(0.55 - 0.55 * h, 0.75, 0.55);
+  out[0] = tmpColor.r;
+  out[1] = tmpColor.g;
+  out[2] = tmpColor.b;
+}
+function appendKf(kf, src) {
+  const T = src === 'slam' ? kf.pose : kf.odom;
+  const R = T.R;
+  const n = kf.pts.length / 3;
+  if (mapState.count + n > mapCap) {
+    makeMapBuffers(mapCap * 2);
+    mapState.count = 0;
+    mapState.kfs = 0;
+    mapState.graph = -1;
+    return false;
+  }
+  const P = mapGeom.attributes.position.array;
+  const C = mapGeom.attributes.color.array;
+  const c = [0, 0, 0];
+  for (let k = 0; k < kf.pts.length; k += 3) {
+    const x = kf.pts[k];
+    const y = kf.pts[k + 1];
+    const z = kf.pts[k + 2];
+    const i = 3 * mapState.count++;
+    P[i] = R[0] * x + R[1] * y + R[2] * z + T.t[0];
+    P[i + 1] = R[3] * x + R[4] * y + R[5] * z + T.t[1];
+    P[i + 2] = R[6] * x + R[7] * y + R[8] * z + T.t[2];
+    if (src === 'slam') heightColor(P[i + 2], c);
+    else { c[0] = 1; c[1] = 0.54; c[2] = 0.24; }
+    C[i] = c[0];
+    C[i + 1] = c[1];
+    C[i + 2] = c[2];
+  }
+  return true;
+}
+function updateMap() {
+  const src = $('map-src').value;
+  mapPts.visible = src !== 'none';
+  if (src === 'none') return;
+  if (mapState.graph !== sim.graphVersion || mapState.src !== src || mapState.kfs > sim.kfs.length) {
+    mapState.count = 0;
+    mapState.kfs = 0;
+    mapState.graph = sim.graphVersion;
+    mapState.src = src;
+  }
+  const start = mapState.kfs;
+  while (mapState.kfs < sim.kfs.length) {
+    if (!appendKf(sim.kfs[mapState.kfs], src)) return;
+    mapState.kfs += 1;
+  }
+  if (mapState.kfs !== start || mapState.count === 0) {
+    mapGeom.attributes.position.needsUpdate = true;
+    mapGeom.attributes.color.needsUpdate = true;
+    mapGeom.setDrawRange(0, mapState.count);
+  }
+}
+
+// Trajectories and loop edges
+function lineObj(color, opacity) {
+  const g = new THREE.BufferGeometry();
+  const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity }));
+  l.frustumCulled = false;
+  scene.add(l);
+  return l;
+}
+const gtLine = lineObj(0xf2f2f2, 0.7);
+const odomLine = lineObj(0xff8a3d, 1);
+const slamLine = lineObj(0x36c5f0, 1);
+const loopGeom = new THREE.BufferGeometry();
+const loopLines = new THREE.LineSegments(loopGeom, new THREE.LineBasicMaterial({ color: 0x4cd964 }));
+loopLines.frustumCulled = false;
+scene.add(loopLines);
+function setLine(line, pts, last) {
+  const arr = new Float32Array((pts.length + (last ? 1 : 0)) * 3);
+  pts.forEach((p, i) => arr.set([p[0], p[1], p[2] + 0.1], 3 * i));
+  if (last) arr.set([last[0], last[1], last[2] + 0.1], 3 * pts.length);
+  line.geometry.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+  line.geometry.computeBoundingSphere();
+}
+let drawnTraj = -1;
+function updateLines() {
+  if (drawnTraj === sim.scanIndex) return;
+  drawnTraj = sim.scanIndex;
+  setLine(gtLine, sim.gtTraj, sim.gt.t);
+  setLine(odomLine, sim.odomTraj, sim.odom.t);
+  setLine(slamLine, sim.kfs.map((k) => k.pose.t), sim.est.t);
+  const arr = new Float32Array(sim.loops.length * 6);
+  sim.loops.forEach((l, i) => {
+    const a = sim.kfs[l.i].pose.t;
+    const b = sim.kfs[l.j].pose.t;
+    arr.set([a[0], a[1], a[2] + 0.2, b[0], b[1], b[2] + 0.2], 6 * i);
+  });
+  loopGeom.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+}
+
+// ---------- camera modes
+let camMode = 'chase';
+const chase = { dist: 22, height: 10 };
+function placeCamera(initial) {
+  const t = sim.body.t;
+  if (camMode === 'chase') {
+    const yaw = sim.planar[2];
+    const target = new THREE.Vector3(t[0] + 6 * Math.cos(yaw), t[1] + 6 * Math.sin(yaw), t[2] + 1);
+    const want = new THREE.Vector3(t[0] - chase.dist * Math.cos(yaw), t[1] - chase.dist * Math.sin(yaw), t[2] + chase.height);
+    if (initial) camera.position.copy(want); else camera.position.lerp(want, 0.08);
+    controls.target.copy(target);
+  } else if (camMode === 'top' && initial) {
+    const b = sim.world.waypoints;
+    let cx = 0;
+    let cy = 0;
+    for (const w of b) { cx += w[0] / b.length; cy += w[1] / b.length; }
+    controls.target.set(cx, cy, 0);
+    camera.position.set(cx, cy - 1, 300);
+  }
+}
+document.querySelectorAll('#cams button').forEach((b) => {
+  b.onclick = () => {
+    camMode = b.dataset.cam;
+    document.querySelectorAll('#cams button').forEach((x) => x.classList.toggle('on', x === b));
+    if (camMode === 'orbit') {
+      const t = sim.body.t;
+      controls.target.set(t[0], t[1], t[2]);
+      camera.position.set(t[0] - 60, t[1] - 60, t[2] + 60);
+    }
+    placeCamera(true);
+  };
+});
+controls.addEventListener('start', () => {
+  if (camMode === 'chase') {
+    camMode = 'orbit';
+    document.querySelectorAll('#cams button').forEach((x) => x.classList.toggle('on', x.dataset.cam === 'orbit'));
+  }
+});
+
+// ---------- controls
+let running = true;
+const keys = new Set();
+function setRunning(v) {
+  running = v;
+  $('play').textContent = tr(v ? 'pause' : 'play');
+}
+$('play').onclick = () => setRunning(!running);
+let lastLoops = 0;
+function newRun() {
+  lastLoops = 0;
+  drawnScan = -1;
+  drawnTraj = -1;
+  mapState.graph = -1;
+  placeCamera(true);
+}
+$('stepbtn').onclick = () => { setRunning(false); doStep(); };
+$('reset').onclick = () => { sim.reset(); newRun(); };
+$('scene').onchange = () => { sim.loadScene($('scene').value); buildWorld(); newRun(); };
+$('slip').onclick = () => sim.slip(20 * DEG);
+$('rate').oninput = () => { $('o-rate').textContent = '×' + $('rate').value; };
+$('rate').oninput();
+
+const sliders = [
+  ['speed', (v) => v, (p) => p, (v) => v.toFixed(1) + ' m/s'],
+  ['maxRange', (v) => v, (p) => p, (v) => v + ' m'],
+  ['rangeNoise', (v) => v, (p) => p, (v) => (v * 100).toFixed(1) + ' cm'],
+  ['transNoise', (v) => v / 100, (p) => p * 100, (v) => v.toFixed(1) + ' %'],
+  ['rotNoise', (v) => v * DEG, (p) => p / DEG, (v) => v.toFixed(2) + ' °/m'],
+  ['yawBias', (v) => v * DEG, (p) => p / DEG, (v) => v.toFixed(2) + ' °/m'],
+  ['loopRadius', (v) => v, (p) => p, (v) => v.toFixed(0) + ' m'],
+];
+function syncSliders() {
+  for (const [id, , from, fmt] of sliders) {
+    $(id).value = from(sim.p[id]);
+    $('o-' + id).textContent = fmt(Number($(id).value));
+  }
+}
+for (const [id, to, , fmt] of sliders) {
+  $(id).oninput = () => {
+    const v = Number($(id).value);
+    sim.p[id] = to(v);
+    $('o-' + id).textContent = fmt(v);
+  };
+}
+syncSliders();
+$('sensor').onchange = () => {
+  sim.p.sensor = $('sensor').value;
+  sim.p.maxRange = SENSORS[sim.p.sensor].maxRange;
+  syncSliders();
+};
+for (const id of ['icp', 'degeneracyAware', 'gravity', 'loops', 'distortion', 'deskew']) {
+  $(id).checked = sim.p[id];
+  $(id).onchange = () => { sim.p[id] = $(id).checked; };
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  const k = e.key.toLowerCase();
+  if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'].includes(k)) {
+    keys.add(k);
+    $('auto').checked = false;
+    e.preventDefault();
+  } else if (k === ' ') {
+    setRunning(!running);
+    e.preventDefault();
+  }
+});
+window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+function manualControl() {
+  const up = keys.has('arrowup') || keys.has('w');
+  const down = keys.has('arrowdown') || keys.has('s');
+  const left = keys.has('arrowleft') || keys.has('a');
+  const right = keys.has('arrowright') || keys.has('d');
+  return { v: ((up ? 1 : 0) - (down ? 0.5 : 0)) * sim.p.speed, w: ((left ? 1 : 0) - (right ? 1 : 0)) * 0.6 };
+}
+
+let toastTimer = 0;
+function doStep() {
+  sim.step($('auto').checked ? null : manualControl());
+  if (sim.loops.length > lastLoops) {
+    const l = sim.loops[sim.loops.length - 1];
+    $('toast').textContent = tr('loop_toast').replace('{i}', l.i).replace('{j}', l.j);
+    $('toast').classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => $('toast').classList.remove('show'), 1500);
+    lastLoops = sim.loops.length;
+  }
+}
+
+// ---------- statistics
+const spark = $('spark');
+const sctx = spark.getContext('2d');
+const fmtM = (v) => (v < 1 ? (v * 100).toFixed(0) + ' cm' : v.toFixed(2) + ' m');
+function updateStats() {
+  const e = sim.errors();
+  $('s-time').textContent = sim.time.toFixed(0) + ' s';
+  $('s-dist').textContent = sim.distance.toFixed(0) + ' m';
+  $('s-pts').textContent = sim.scanCount.toLocaleString();
+  $('s-kfs').textContent = sim.kfs.length;
+  $('s-loops').textContent = sim.loops.length;
+  $('s-ms').textContent = sim.stepMs + ' ms';
+  $('s-eodom').textContent = fmtM(e.odom);
+  $('s-eslam').textContent = fmtM(e.slam);
+  const weak = sim.p.icp && sim.degeneracy < 0.03;
+  if (!sim.p.icp) {
+    $('degen-bar').style.width = '0';
+    $('degen-text').textContent = tr('degen_off');
+  } else {
+    $('degen-bar').style.width = (Math.min(1, Math.sqrt(sim.degeneracy / 0.5)) * 100).toFixed(0) + '%';
+    $('degen-bar').style.background = weak ? '#ffd166' : '#4cd964';
+    $('degen-text').textContent = tr(weak ? 'degen_weak' : 'degen_ok');
+  }
+  $('warn').style.display = weak && sim.world.name === 'tunnel' ? 'block' : 'none';
+  $('warn').textContent = tr('warn_degen');
+  const dpr = window.devicePixelRatio || 1;
+  const w = spark.clientWidth;
+  const h = spark.clientHeight;
+  spark.width = w * dpr;
+  spark.height = h * dpr;
+  sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  sctx.clearRect(0, 0, w, h);
+  const n = sim.kfs.length;
+  if (n > 1) {
+    let maxE = 0.1;
+    const eo = [];
+    const es = [];
+    for (const k of sim.kfs) {
+      const a = Math.hypot(k.odom.t[0] - k.gt.t[0], k.odom.t[1] - k.gt.t[1], k.odom.t[2] - k.gt.t[2]);
+      const b = Math.hypot(k.pose.t[0] - k.gt.t[0], k.pose.t[1] - k.gt.t[1], k.pose.t[2] - k.gt.t[2]);
+      eo.push(a);
+      es.push(b);
+      maxE = Math.max(maxE, a, b);
+    }
+    const plot = (arr, col) => {
+      sctx.strokeStyle = col;
+      sctx.lineWidth = 1.5;
+      sctx.beginPath();
+      arr.forEach((v, i) => {
+        const X = 2 + (i / (n - 1)) * (w - 4);
+        const Y = h - 4 - (v / maxE) * (h - 16);
+        if (i) sctx.lineTo(X, Y); else sctx.moveTo(X, Y);
+      });
+      sctx.stroke();
+    };
+    plot(eo, '#ff8a3d');
+    plot(es, '#36c5f0');
+    sctx.fillStyle = '#8a93a3';
+    sctx.font = '10px system-ui';
+    sctx.fillText('max ' + fmtM(maxE), 4, 10);
+  }
+  const status = ['<b>' + tr($('auto').checked ? 'hud_auto' : 'hud_manual') + '</b>'];
+  if (!running) status.push(tr('hud_paused'));
+  if (sim.stuck) status.push(tr('hud_stuck'));
+  status.push(tr('hud_cam'));
+  $('hud').innerHTML = status.join(' · ');
+}
+
+// ---------- main loop: one sweep per 0.1 s of simulated time, within a time budget per frame
+let acc = 0;
+let prev = performance.now();
+let lastStats = 0;
+function frame(now) {
+  const dtReal = Math.min(0.1, (now - prev) / 1000);
+  prev = now;
+  if (running) {
+    acc += dtReal * Number($('rate').value);
+    const t0 = performance.now();
+    while (acc >= sim.p.dt && performance.now() - t0 < 40) {
+      doStep();
+      acc -= sim.p.dt;
+    }
+    if (acc > sim.p.dt) acc = 0;
+  }
+  setPose(vehicle, sim.body.R, sim.body.t);
+  setPose(estMarker, sim.est.R, sim.est.t);
+  setPose(odomMarker, sim.odom.R, sim.odom.t);
+  odomMarker.visible = $('show-odom').checked;
+  worldGroup.visible = $('show-world').checked;
+  scanPts.visible = $('show-scan').checked;
+  gtLine.visible = $('show-gt').checked;
+  odomLine.visible = $('show-odom').checked;
+  const weak = sim.p.icp && sim.degeneracy < 0.03;
+  weakArrow.visible = weak;
+  if (weak) {
+    weakArrow.position.set(sim.est.t[0], sim.est.t[1], sim.est.t[2] + 1.5);
+    weakArrow.setDirection(new THREE.Vector3(...sim.weakAxis).normalize());
+  }
+  updateScan();
+  updateMap();
+  updateLines();
+  placeCamera(false);
+  controls.update();
+  renderer.render(scene, camera);
+  if (now - lastStats > 250) {
+    updateStats();
+    lastStats = now;
+  }
+  requestAnimationFrame(frame);
+}
+buildWorld();
+placeCamera(true);
+requestAnimationFrame(frame);
+window.__sim = sim;
+</script>
+</body>
+</html>

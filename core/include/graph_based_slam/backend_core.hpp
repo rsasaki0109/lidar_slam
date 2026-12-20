@@ -956,6 +956,18 @@ public:
                 registration_delta.travel_distance_m);
               output.logs.push_back({true, std::string(log_buffer)});
               break;
+            case loop_verifier::GateRejection::DRIFT_ROTATION:
+              std::snprintf(
+                log_buffer, sizeof(log_buffer),
+                "Rejected loop candidate %d -> %d because rotation correction %.3f deg "
+                "exceeds %.3f deg for %.1f m of travel",
+                candidate.index,
+                latest_idx,
+                registration_delta.rotation_deg,
+                gate.drift_rotation_cap_deg,
+                registration_delta.travel_distance_m);
+              output.logs.push_back({true, std::string(log_buffer)});
+              break;
             case loop_verifier::GateRejection::OVERLAP:
               std::snprintf(
                 log_buffer, sizeof(log_buffer),

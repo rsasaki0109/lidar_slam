@@ -9,10 +9,10 @@ on:
       - 'web/**'
       - 'Thirdparty/rko_lio'
       - 'Thirdparty/ndt_omp_ros2'
-      - 'ros/graph_based_slam/src/graph_slam_application.cpp'
-      - 'ros/graph_based_slam/src/three_d_bbs_loop_verifier.cpp'
-      - 'ros/graph_based_slam/include/**'
-      - 'ros/graph_based_slam/third_party/small_gicp/**'
+      - 'core/src/graph_based_slam/graph_slam_application.cpp'
+      - 'core/src/graph_based_slam/three_d_bbs_loop_verifier.cpp'
+      - 'core/include/graph_based_slam/**'
+      - 'core/third_party/small_gicp/**'
       - 'ros/lidarslam_plugin_interfaces/include/**'
       - 'mkdocs.yml'
       - '.github/workflows/docs-site.yml'
@@ -108,7 +108,8 @@ jobs:
             --backend "${RUNNER_TEMP}/wasm-node/slam_backend_mt_node.js" \
             --backend-params docs/demo/backend_params.json \
             --backend-out "${RUNNER_TEMP}/loop_drift_submaps.tum" --drift-yaw 2 --expect-loops 1
-          # At 6 degrees per 100 m the correction is 214 m, 21% of the travel: within the drift gate.
+          # At 6 degrees per 100 m the correction is 214 m and 62 degrees: within the drift
+          # gate, whose lever allows what that rotation can have displaced the revisit by.
           node web/replay_node.js "${RUNNER_TEMP}/wasm-node/slam_web_node.js" \
             docs/demo/clip_mid360_loop.lswc2.gz docs/demo/params.json "${RUNNER_TEMP}/loop_drift6.tum" \
             --backend "${RUNNER_TEMP}/wasm-node/slam_backend_mt_node.js" \

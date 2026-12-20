@@ -97,6 +97,18 @@ struct GraphSlamConfig
   double loop_max_drift_ratio_ {0.0};
   // Constant term (m) of the drift check (loop_max_drift_ratio).
   double loop_max_drift_offset_m_ {0.5};
+  // Heading lever of the drift check: its cap also grows by this x the travel x the correction's
+  // rotation (rad), what a heading error of that size can have displaced the query submap by. With
+  // it loop_max_drift_ratio need only cover the drift along the path, and a match one aisle over
+  // (a large shift, no rotation) is rejected. 0 disables it.
+  double loop_max_drift_rotation_lever_ {0.0};
+  // If above 0, rejects a loop whose correction rotates by more than
+  // loop_max_drift_rotation_offset_deg + this (deg/m) x the distance travelled between the two
+  // submaps: an odometry's heading drifts by a few degrees, a match between look-alike places
+  // often needs a half turn.
+  double loop_max_drift_rotation_deg_per_m_ {0.0};
+  // Constant term (deg) of the rotation drift check (loop_max_drift_rotation_deg_per_m).
+  double loop_max_drift_rotation_offset_deg_ {5.0};
   // If above 0, rejects a loop whose registration constrains its weakest translation direction
   // less than this fraction of its strongest (loop_verifier GateConfig, the degeneracy gate).
   double loop_min_translation_information_ratio_ {0.0};
