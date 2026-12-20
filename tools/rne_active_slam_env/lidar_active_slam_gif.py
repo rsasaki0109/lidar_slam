@@ -290,11 +290,11 @@ def splat_background(n: int, st: dict | None = None) -> tuple[np.ndarray, np.nda
         # The renderer gave no depth (it does not for some scenes): use the splat centres,
         # and paint a sky where nothing is.
         depth = centre_depth(st)
-        sky = ~np.isfinite(depth)
+        sky = img.max(axis=2) < 8  # the renderer's background: no splat there
+        depth[sky] = 1e6
         rows = np.linspace(0, 1, PH)[:, None]
         gradient = np.stack([150 + 60 * rows, 185 + 45 * rows, 225 + 25 * rows], 2)
         img[sky] = np.broadcast_to(gradient, (PH, PW, 3))[sky].astype(np.uint8)
-        depth[sky] = 1e6
     return img, depth
 
 
@@ -432,6 +432,8 @@ def lidar_view(st: dict, history: list[dict]) -> Image.Image:
         draw.text((10, 8), 'robot LiDAR: no map, no goals', font=FONT, fill=WHITE)
         draw.text((10, 30), f'Mid-360, last {len(history)} scans, ceiling cut away, '
                   'colour = height', font=SMALL, fill=(210, 210, 210))
+    if shadow_only:
+        draw.rectangle([0, PH - 40, PW, PH], fill=(10, 11, 15, 150))
     draw.text((10, PH - 24), f"t = {st['t']:4.1f} s", font=SMALL, fill=(230, 230, 230))
     # range legend
     bar = turbo(0.08 + 0.9 * np.linspace(0, 1, 120))
