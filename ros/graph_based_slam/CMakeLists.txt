@@ -285,14 +285,14 @@ if(BUILD_TESTING)
   endif()
   ament_add_gtest(
     test_odometry_health_gate
-    test/test_odometry_health_gate.cpp
+    ${GBS_CORE_TEST}/test_odometry_health_gate.cpp
   )
   if(TARGET test_odometry_health_gate)
     target_include_directories(test_odometry_health_gate PRIVATE include ${EIGEN3_INCLUDE_DIR})
   endif()
   ament_add_gtest(
     test_slam_health_monitor
-    test/test_slam_health_monitor.cpp
+    ${GBS_CORE_TEST}/test_slam_health_monitor.cpp
   )
   if(TARGET test_slam_health_monitor)
     target_include_directories(test_slam_health_monitor PRIVATE include ${EIGEN3_INCLUDE_DIR})
