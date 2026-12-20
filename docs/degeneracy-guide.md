@@ -71,6 +71,29 @@ from the headers above. To render it, see
 [`tools/readme_media/degeneracy_demo/`](https://github.com/rsasaki0109/lidar_slam_ros2/tree/develop/tools/readme_media/degeneracy_demo)
 and [README media](readme-media.md).
 
+## The pose covariance on a real recording
+
+[![HILTI exp07, real: a 1-sigma ellipse of the pose covariance follows the sensor; round and green in the hall, stretched and red along the corridor axis](assets/images/covariance_estimation_real.gif)](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/ros/lidarslam/images/covariance_estimation_real.mp4)
+
+With `point_to_plane_diagnostics: true`, RKO-LIO fills each scan's pose
+covariance from its final point-to-plane Hessian, `Σ = H⁻¹`, on world-aligned
+axes about the sensor. The video
+([MP4](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/ros/lidarslam/images/covariance_estimation_real.mp4),
+28 s) draws the translation block of that covariance, top view, as a 1σ ellipse at every
+pose of the real HILTI 2022 exp07 walk. On the 870 of 1,321 scans where the sensor moves
+(more than 0.5 m over ±10 scans):
+
+| Scans | Ellipse long : short (median) |
+|---|---|
+| translation-weak axis confirmed (597 scans) | 2.9 : 1 |
+| all other scans (273) | 1.9 : 1 |
+
+In the confirmed scans the long axis lies a median 3° from the walking direction, which is
+the corridor axis (12° in the other scans). The scale is relative: `H` is not divided by a measurement noise
+variance, so the ellipses compare scans with each other, not with metres of error. With
+`use_degeneracy_covariance_weighting: true` (offline pipeline, off by default) the backend
+uses the same covariance to weaken odometry edges along the weak axis.
+
 ## How to enable
 
 Preset files under `ros/lidarslam/param/presets/` contain **only** the

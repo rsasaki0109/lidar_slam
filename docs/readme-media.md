@@ -441,3 +441,26 @@ python3 tools/readme_media/real_data_reel/render_real_data_promo.py \
   --exp07 /tmp/exp07_demo --bag ~/urbannav_dl/bag --gt ~/urbannav_dl/gt_enu_tum.txt \
   --odometry /tmp/urbannav_off.csv --out /tmp/promo
 ```
+
+## Covariance estimation on a real rosbag (`ros/lidarslam/images/covariance_estimation_real.mp4`)
+
+**Data:** real. HILTI 2022 `exp07_long_corridor`, the same RKO-LIO run as above
+(`point_to_plane_diagnostics=true`). The MP4 is 28 s at 1280x720 (every 6th scan, then a
+closing card); `docs/assets/images/covariance_estimation_real.gif` is 50 frames from the
+hall into the corridor.
+
+**Shown** by `tools/readme_media/covariance_demo/render_covariance_real_demo.py`: each
+scan's pose covariance (`Σ = H⁻¹` of the final point-to-plane ICP, world-aligned axes),
+translation block, top view, as a 1σ ellipse at the sensor; every 25th left on the map. Green
+is round, red is three times longer than wide. The right panel enlarges the current ellipse
+with the walking direction, and plots the axis ratio over the walk with the scans the
+translation-observability check confirmed shaded red. The closing numbers (moving scans
+only): median 2.9 : 1 where a weak axis is confirmed, 1.9 : 1 elsewhere, long axis 3° from
+the walk. The scale is relative (`H` is not divided by a noise variance).
+
+**Render** (after `render_degeneracy_real_demo.py ... --out /tmp/exp07_demo` above):
+
+```bash
+python3 tools/readme_media/covariance_demo/render_covariance_real_demo.py \
+  --exp07 /tmp/exp07_demo --out /tmp/covariance_demo
+```

@@ -13,6 +13,11 @@
 
 ### Added
 
+- Covariance estimation video on a real rosbag (`ros/lidarslam/images/covariance_estimation_real.mp4`,
+  28 s; `docs/assets/images/covariance_estimation_real.gif`): HILTI 2022 exp07, each scan's
+  point-to-plane pose covariance as a 1σ ellipse. Where a weak translation axis is confirmed it
+  is a median 2.9 : 1 long along the walk (3° off), elsewhere 1.9 : 1. Shown in the
+  degeneracy guide.
 - Real-rosbag failure detection promo (`ros/lidarslam/images/real_data_failure_detection.mp4`,
   41 s; its opening as `docs/assets/images/real_data_failure_detection_open.gif`): it opens on
   the translation observability check firing as the HILTI 2022 exp07 walk enters the corridor,
