@@ -182,7 +182,7 @@ view is a different failure, which it does not see.
 
 The monitor only reports. The backend can also act on an odometry failure
 itself, with the same kinematic checks run on the odometry it builds the map
-from (`ros/graph_based_slam/include/graph_based_slam/odometry_health_gate.hpp`).
+from (`core/include/graph_based_slam/odometry_health_gate.hpp`).
 It is off by default; turn it on in the graph SLAM parameters:
 
 ```yaml
@@ -404,5 +404,5 @@ a `relocalization_timeout_msec` there.
   time never reads as too slow, and the end of a bag reads as a timeout.
 
 The checks are pure functions in
-`ros/graph_based_slam/include/graph_based_slam/slam_health_monitor.hpp`, covered
+`core/include/graph_based_slam/slam_health_monitor.hpp`, covered
 by `ros/graph_based_slam/test/test_slam_health_monitor.cpp`.
