@@ -96,3 +96,28 @@ Next:
 - the spill on by default in the live `Session` and the ROS 2 node;
 - a six-lap check with the timelines off;
 - then merging graph nodes on revisits, for days of running.
+
+## The production-like configuration (2026-12-21)
+
+The configuration:
+- `submap_cloud_spill_path` set;
+- `heap_trim_interval_submaps: 10`;
+- both timelines off;
+- `Session(keep_poses=False)`, because `Session.poses` had kept about 1 KB per scan, 22 MiB over
+  40 minutes at 10 Hz.
+
+Run: six laps of tunnel_loop.
+
+| time | 0 | 4 min | 8 min | 16 min | 24 min | 32 min | 40 min |
+|---|---|---|---|---|---|---|---|
+| RSS (MiB) | 108 | 146 | 190 | 176 | 197 | 208 | 208 |
+
+Results:
+- From 8 to 40 minutes the RSS moves between 176 and 226 MiB and ends 18 MiB higher. That is
+  about 30 MiB per hour, against 506 MiB at 40 minutes for the baseline.
+- The trajectory, loop edges, pose graph and map are byte-identical to the baseline.
+- The spill file (164 MiB) is gone after the run.
+
+Within the 1 GiB budget this lasts days rather than two hours. For a robot that never stops,
+what is left grows with the submap count: the descriptors, records and pose graph. Merging nodes
+on revisits is still the way to make that flat.
