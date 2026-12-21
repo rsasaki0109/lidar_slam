@@ -472,3 +472,30 @@ python3 tools/readme_media/degeneracy_demo/render_degeneracy_real_demo.py \
 python3 tools/readme_media/covariance_demo/render_covariance_contrast.py \
   --city /tmp/urbannav_cov --tunnel /tmp/t4b --out /tmp/covariance_contrast
 ```
+
+## UrbanNav height drift (`ros/lidarslam/images/urbannav_height_drift.mp4`)
+
+**Data:** real. Two RKO-LIO runs over the UrbanNav-HK TST bag (see above), with
+`lidar_elevation_offset_deg` 0 and 0.7 (the shipped `rko_lio_urbannav_hk.yaml`), and the
+SPAN-CPT ground truth. The MP4 is 32 s at 1280x720; `docs/assets/images/urbannav_height_drift.gif`
+is the same at 720 px wide, 8 fps.
+
+**Shown** by `tools/readme_media/height_drift_demo/render_height_drift_demo.py`: the height
+along the 3.5 km loop against the distance driven, odometry against the ground truth, with the
+route from above (the uncorrected run ends 70 m above its start); a side-view sketch of one
+scan, the angle drawn ×4, in which beams that read high turn the flat road into a shallow cone
+and the correction lays it flat again; the corrected run on the same axes; the closing card
+(3D APE 20.0 → 4.3 m, loop end +70 → −1.1 m). Numbers are computed from the CSVs. Details in
+[the height-drift note](research/urbannav-height-drift-2026-12.md).
+
+**Render:**
+
+```bash
+python3 tools/readme_media/urbannav_demo/run_urbannav_odometry.py \
+  ~/urbannav_dl/bag /tmp/urbannav_off.csv
+python3 tools/readme_media/urbannav_demo/run_urbannav_odometry.py \
+  ~/urbannav_dl/bag /tmp/urbannav_no_offset.csv --set lidar_elevation_offset_deg=0
+python3 tools/readme_media/height_drift_demo/render_height_drift_demo.py \
+  --before /tmp/urbannav_no_offset.csv --after /tmp/urbannav_off.csv \
+  --gt ~/urbannav_dl/gt_enu_tum.txt --out /tmp/height_drift
+```
