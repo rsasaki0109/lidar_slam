@@ -36,7 +36,10 @@ The map frame's z is taken as up.
   `stairs` (slope ≥ 0.35), `ramp` (gentler).
 
 A submap in a transition (on stairs, a ramp, in an elevator) may close a loop only with
-submaps less than `floor_min_vertical_change` away in height.
+submaps less than `floor_min_vertical_change` away in height. Two submaps on different floors
+may still close a loop when their current heights are within the level tolerance (0.4 ×
+`floor_min_vertical_change`, or 0.4 × `floor_height_prior`): height drift on one flat floor can
+read as a ramp and split that floor in two (see the HILTI check below).
 
 ## Using it
 
@@ -114,9 +117,52 @@ building, not an accuracy claim for real data.
 MULTI_FLOOR_SCENARIO_LOG=1 ./test_multi_floor_scenario   # also prints every loop-search line
 ```
 
+## HILTI 2022 exp03 (construction stairs)
+
+`exp03_construction_stairs` walks down two storeys of a building site by the stairs and back
+up. Its 17 ground-truth control points lie at three heights: +2.03, −1.03 and −4.08 m. Setup:
+
+- `python -m lidarslam map` on the raw ROS 1 bag;
+- `configs/hilti2022/rko_lio_hilti2022_pandar.yaml` odometry, with `base_frame: base_link`
+  added, which the pip package requires;
+- `ros/lidarslam/param/lidarslam.yaml` backend, `save_floor_maps: true`.
+
+The run has 134 submaps over 208 m, and odometry is byte-identical across runs. APE is
+SE(3)-aligned RMSE at the control points: `scripts/ape_from_tum.py --interpolate`, scored on
+the odometry poses carried by their submap's optimized correction.
+
+| `multi_floor_loop_gate` | loop edges | candidates dropped by the gate | APE RMSE [m] |
+| --- | ---: | ---: | ---: |
+| false | 1 (26 → 114) | 0 | 0.784 |
+| true, labels only (before this change) | 0 | 92 | 0.790 |
+| true (same-height rule) | 1 (26 → 114) | 76 | 0.784 |
+
+Odometry alone scores 0.790 m. The one loop edge joins two submaps at the same spot on the
+bottom floor: for both submaps the nearest control point, 7 s away, is the same point at
+−4.08 m.
+
+The segmentation from pose heights is wrong on this run:
+
+- It found 3 levels at +0.28, −3.73 and −2.01 m, against the 3 storeys 3.05 m apart in the
+  ground truth.
+- The odometry height drifts on the flat bottom floor, up to ±1.7 m after alignment. A
+  1.6 m rise over 27 m (slope 0.06) was taken as a ramp, splitting that floor into levels 1
+  and 2.
+- Gating by label alone therefore dropped the only true loop, at an estimated dz of
+  −0.09 m. With the same-height rule the loop closes again, and the optimized trajectory is
+  byte-identical to the gate-off run.
+
+The gate removed 76 candidates before registration. With the gate off, NDT fitness rejected
+those candidates anyway, so on this sequence the gate saves registrations but does not change
+the map. The floor maps (`floors/floor_NNN.pcd`) follow the wrong levels. On this odometry,
+`save_floor_maps` needs barometer heights or a more stable height estimate.
+
 ## Limits
 
 - The floor change must show up in the pose height. A ride the odometry does not see (an
   elevator without IMU or barometer evidence, a LiDAR-degenerate shaft) leaves two floors in one.
 - Long, slow ramps (car parks) whose slope is below `floor_min_transition_slope` are treated as
   drift; lower the threshold if a ramp should split floors.
+- Slow height drift on a flat floor at a ramp-like slope (above `floor_min_transition_slope`)
+  splits one floor into two levels, as on HILTI exp03. The same-height rule keeps such a split
+  from blocking loops, but the floor report and floor maps follow it.

@@ -375,9 +375,12 @@ inline FloorSegmentation segmentFloors(
 }
 
 // May the backend try a loop closure between keyframes a and b? Two keyframes on
-// levels the segmentation tells apart may not close a loop; a keyframe in a
-// transition may close one only with keyframes less than min_vertical_change away
-// in height.
+// levels the segmentation tells apart may not close a loop unless their heights
+// are within level_tolerance of each other: odometry height drift on a flat floor
+// can look like a ramp and split one floor into two levels (HILTI 2022 exp03), and
+// two keyframes at the same height now are not on different storeys. A keyframe in
+// a transition may close one only with keyframes less than min_vertical_change
+// away in height.
 inline bool loopAllowed(
   const FloorSegmentation & segmentation,
   const std::vector<Eigen::Vector3d> & positions,
@@ -391,10 +394,11 @@ inline bool loopAllowed(
   }
   const int fa = segmentation.floor_ids[a];
   const int fb = segmentation.floor_ids[b];
+  const double dz = std::abs(positions[a].z() - positions[b].z());
   if (fa != kTransitionFloor && fb != kTransitionFloor) {
-    return fa == fb;
+    return fa == fb || dz <= levelTolerance(config);
   }
-  return std::abs(positions[a].z() - positions[b].z()) < config.min_vertical_change;
+  return dz < config.min_vertical_change;
 }
 
 // Keyframe indices of every level (index = level id); transition keyframes in none.

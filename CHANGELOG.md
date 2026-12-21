@@ -20,6 +20,11 @@
   the translation's doubling by 10 s; the size does not rank the errors on the street
   ([note](docs/research/odometry-covariance-scale-2026-12.md)). `download_urbannav_hk.py` now
   writes SPAN's heading as the yaw of `gt_enu_tum.txt` (was identity).
+- `multi_floor_loop_gate` lets submaps on different floors close a loop when their current
+  heights are within the level tolerance. On HILTI 2022 exp03, odometry height drift on the
+  flat bottom floor was segmented as a ramp, and the label-only gate dropped the run's one true
+  loop. With the change, gate on and gate off give the same trajectory (APE 0.784 m) and the
+  gate drops 76 candidates; see `docs/multi-floor.md`.
 - Multi-floor mapping after StrataSLAM's floor manager (`docs/multi-floor.md`): the ROS-free
   `floor_segmentation.hpp` splits the submap trajectory into floors by height (plateau rule for
   stair landings, drift re-anchoring, re-joining known floors) and classifies each floor change
@@ -37,7 +42,7 @@
 - Covariance estimation video on real rosbags (`ros/lidarslam/images/covariance_estimation_real.mp4`,
   38 s; `docs/assets/images/covariance_estimation_real.gif`): each scan's point-to-plane pose
   covariance as a 1σ ellipse, on a Hong Kong street (UrbanNav-HK: median 1.2 : 1 in the video's
-  minute, 1.3 : 1 over the drive, 0 of 7,847 scans flagged) and then in a metro tunnel (GEODE `tunnel4_beta`: 2.7 : 1 along the tunnel, 4°
+  minute and over the drive, 0 of 7,847 scans flagged) and then in a metro tunnel (GEODE `tunnel4_beta`: 2.7 : 1 along the tunnel, 4°
   off the motion). `render_covariance_contrast.py`; `render_covariance_real_demo.py` renders one
   recording. Shown in the degeneracy guide.
 - Real-rosbag failure detection promo (`ros/lidarslam/images/real_data_failure_detection.mp4`,
@@ -49,9 +54,9 @@
   shown in `docs/failure-detection.md`.
 - Real-rosbag sector check video (`docs/assets/images/urbannav_sector_check_demo.gif`,
   `ros/lidarslam/images/urbannav_sector_check_demo.mp4`) on UrbanNav-HK TST (Hong Kong traffic,
-  Velodyne HDL-32E, 13 min): the check stays under 0.12 m (peak 1 s median 0.112 m), no
+  Velodyne HDL-32E, 13 min): the check stays under 0.12 m (peak 1 s median 0.117 m), no
   warning, and `sector_reject_disagreement: 0.12` changes no pose; the odometry moved at most
-  6.0 cm over the drive's stops. The recording holds no drag, so this shows no false alarm, not
+  5.7 cm over the drive's stops. The recording holds no drag, so this shows no false alarm, not
   a caught failure. New: `scripts/download_urbannav_hk.py` (streams LiDAR and IMU out of the
   35 GB ROS 1 bag into a ROS 2 bag, with ENU ground truth),
   `ros/lidarslam/param/rko_lio_urbannav_hk.yaml`,
@@ -59,9 +64,9 @@
   `render_urbannav_sector_demo.py`.
 - `tools/readme_media/urbannav_demo/inject_truck.py`: ray casts a box truck into the real
   UrbanNav scans (points added, real points behind it removed; `alongside` / `crawl` / `none`,
-  bag cut with `--from`/`--to`). Alongside a driving car it costs RKO-LIO up to 1.6 m, from the
-  hidden view rather than drag (hiding alone: 2.2 m), and the sector check does not rise
-  (0.101 m); crawling past a stopped car, 1 cm. `rko_lio_urbannav_hk.yaml` now sets
+  bag cut with `--from`/`--to`). Alongside a driving car it costs RKO-LIO up to 1.7 m, from the
+  hidden view rather than drag (hiding alone: 2.3 m), and the sector check does not rise
+  (0.113 m); crawling past a stopped car, 1 cm. `rko_lio_urbannav_hk.yaml` now sets
   `lidar_timestamps.force_relative` (a scan's first points can be hidden; clean-run poses
   unchanged).
 - Failure detection demo video (`docs/assets/images/truck_failure_demo.gif`,
@@ -605,10 +610,15 @@
 - `rko_lio_urbannav_hk.yaml` turns on `gravity_window_alignment` and
   `gravity_alignment_relevel_map`. Without them the odometry frame tilted by up to 17° (roll
   and pitch, 95th percentile) while the car stayed level; with them 4.7° / 2.9°, and the 2D
-  APE of the 13 min drive goes from 5.18 m to 2.34 m (the height range from 182 m to 75 m).
-  The published UrbanNav numbers and videos are re-measured with it: sector check peak
-  0.112 m (was 0.110 m), at most 6.0 cm of movement over the stops (was 6.4 cm), the truck
-  ray cast alongside 1.6 m (was 1.8 m), and the covariance scale (see the note).
+  APE of the 13 min drive goes from 5.18 m to 2.34 m.
+- `rko_lio_urbannav_hk.yaml` sets `lidar_elevation_offset_deg: 0.7` (RKO-LIO fork, pinned):
+  the HDL-32E's beams read about 0.7° high, so the odometry climbed 70 m over the 3.5 km loop.
+  0.7° makes the loop end at its starting height (chosen without the ground truth); the 3D APE
+  goes from 20.0 m to 4.3 m, the 2D APE from 2.34 m to 2.50 m
+  ([note](docs/research/urbannav-height-drift-2026-12.md)). With both changes the published
+  UrbanNav numbers and videos are measured again: sector check peak 0.117 m (was 0.110 m), at
+  most 5.7 cm of movement over the stops (was 6.4 cm), the truck ray cast alongside 1.7 m (was
+  1.8 m), and the covariance scale (see the note).
 - The truck simulation and the sector consistency check are re-measured with RKO-LIO's centred
   voxel sampler (rko_lio #52, now pinned with #53). The sampler alone makes the simulated truck
   alongside cost 3.5 m instead of 2.6 m, and the overtaking truck 2.1 m instead of 0.14 m; the

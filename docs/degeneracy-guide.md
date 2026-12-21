@@ -85,7 +85,7 @@ scans where the sensor moves (more than 0.5 m over ±10 scans):
 
 | Recording | Ellipse long : short | Scans confirmed translation-weak | Long axis vs motion |
 |---|---|---|---|
-| UrbanNav-HK TST, car, whole 13 min drive | 1.3 : 1 (max 2.1) | 0 / 7,847 | 7° |
+| UrbanNav-HK TST, car, whole 13 min drive | 1.2 : 1 (max 2.2) | 0 / 7,847 | 7° |
 | GEODE `tunnel4_beta`, first 130 s (the video's part) | 2.7 : 1 | 849 / 1,300 | 4° (confirmed scans) |
 | HILTI 2022 exp07, whole walk | 2.9 : 1 confirmed, 1.9 : 1 other | 700 / 1,321 | 3° (confirmed scans) |
 

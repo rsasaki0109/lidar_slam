@@ -25,3 +25,8 @@
     # (2D APE RMSE 5.18 -> 2.34 m; docs/research/odometry-covariance-scale-2026-12.md).
     gravity_window_alignment: true
     gravity_alignment_relevel_map: true
+    # The HDL-32E's beams read about 0.7 deg high: flat ground looks like a shallow cone and the
+    # odometry climbed steadily while driving (+70 m over the 3.5 km loop). 0.7 is the value at
+    # which the loop ends at its starting height, chosen without the ground truth (3D APE RMSE
+    # 20.0 -> 4.3 m; docs/research/urbannav-height-drift-2026-12.md).
+    lidar_elevation_offset_deg: 0.7
