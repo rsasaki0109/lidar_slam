@@ -40,21 +40,24 @@ UrbanNav, along-track (the 3D distance; see the tilt finding below for why not 2
 
 | Horizon | Windows | Error rms | Scale `s` |
 |---|---|---|---|
-| 1 s | 499 | 2.0 cm | 9.4e-6 |
-| 2 s | 258 | 2.8 cm | 9.1e-6 |
-| 5 s | 109 | 5.7 cm | 1.6e-5 |
+| 1 s | 499 | 2.0 cm | 9.5e-6 |
+| 2 s | 258 | 2.8 cm | 9.4e-6 |
+| 5 s | 109 | 5.8 cm | 1.6e-5 |
 | 10 s | 60 | 9.5 cm | 2.1e-5 |
 
 The error grows with the horizon to the power 0.70, not 0.5, so the per-scan errors are
 correlated and `s` doubles from 1 s to 10 s. By predicted variance, the NEES in the three
-thirds of the 1 s windows is 1.78, 0.78 and 0.78: the windows the covariance calls most
-certain have the largest errors. The error does not follow the speed either (2.0, 2.1 and
-1.7 cm rms at 4, 8 and 10 m/s). On this street the covariance's size varies by about ±20 %
+thirds of the 1 s windows is 1.77, 0.79 and 0.79: the windows the covariance calls most
+certain have the largest errors. The error does not follow the speed either (1.8, 2.3 and
+1.6 cm rms at 4, 7.5 and 10 m/s). On this street the covariance's size varies by about ±20 %
 and does not rank the errors.
 
-UrbanNav, yaw: 0.16° rms over 1 s, 0.75° over 10 s; `s` = 1.9e-4 at 1 s, 4–5e-4 at 5–10 s.
-The rotation block needs a scale 20 times the translation block's, so one noise variance
-cannot make both consistent.
+UrbanNav, yaw: 0.03° rms over 1 s, 0.10° over 10 s; `s` = 7–10e-6 at every horizon from 1
+to 10 s, the same as the translation block's at 1–2 s, so one noise variance makes both
+consistent over short horizons. (Before the configuration re-levelled the frame, the yaw read
+from the tilted odometry frame was off by 0.16° rms over 1 s and needed a scale 20 times the
+translation's; see the side finding.) At 1 Hz, SPAN's own heading noise may be a large part
+of the 0.03°.
 
 GEODE `tunnel4_beta`: the along-track error is 17–21 cm rms at every horizon from 1 to 10 s
 (fit: a floor of 19 cm and no growth). That is the ground truth's own noise; the odometry's
@@ -62,11 +65,10 @@ error in the tunnel is below it and cannot be measured with this ground truth.
 
 ## What this means
 
-- As a metric covariance for a consumer such as an EKF, `s · H⁻¹` with `s ≈ 1e-5`
-  (translation) and `s ≈ 2e-4` (rotation) matches the error over 1–2 s for this LiDAR and
-  configuration; over 10 s, double it. Since 1 Hz SPAN differences carry the reference's own
-  noise, these are upper bounds. Per scan that is about 6 mm along the track and 0.05° of
-  yaw on UrbanNav.
+- As a metric covariance for a consumer such as an EKF, `s · H⁻¹` with `s ≈ 1e-5` (both
+  blocks) matches the error over 1–2 s for this LiDAR and configuration; for the translation
+  over 10 s, double it. Since 1 Hz SPAN differences carry the reference's own noise, these
+  are upper bounds. Per scan that is about 6 mm along the track and 0.01° of yaw on UrbanNav.
 - The scale depends on the configuration: `H` sums over the correspondences, so the voxel
   size and the number of points change it. Calibrate per sensor and configuration with the
   tool; do not reuse these numbers.
@@ -86,14 +88,16 @@ gyro-to-LiDAR rotation fitted from the data is within 1° of identity, so the ex
 not the cause; RKO-LIO's per-scan gravity regularization tracks the slow drift instead of
 removing it. The fork's `gravity_window_alignment` fixes most of it:
 
-| UrbanNav run (voxel 0.5, the shipped config) | Roll / pitch, 95th pct | 2D APE RMSE |
+| UrbanNav run (voxel 0.5) | Roll / pitch, 95th pct | 2D APE RMSE |
 |---|---|---|
-| default | 16.7° / 15.2° | 5.18 m |
+| without either | 16.7° / 15.2° | 5.18 m |
 | `gravity_window_alignment: true` | 6.0° / 4.8° | 2.78 m |
-| + `gravity_alignment_relevel_map: true` | 4.7° / 2.9° | 2.34 m |
+| + `gravity_alignment_relevel_map: true` (now in `rko_lio_urbannav_hk.yaml`) | 4.7° / 2.9° | 2.34 m |
 
-The height still drifts (75 m with re-levelling). The shipped UrbanNav configuration and the
-numbers published with it (sector check, failure-detection video) are unchanged here.
+The height still drifts (75 m range with re-levelling, 182 m without). The shipped UrbanNav
+configuration now sets both, and the numbers published with it (sector check, truck ray cast,
+the videos, the results above) were measured again with it; the translation results barely
+moved, the yaw results did (above).
 
 ## Reproduce
 
@@ -107,6 +111,6 @@ python3 scripts/evaluate_covariance_consistency.py --odometry /tmp/urbannav_cov/
   --gt ~/urbannav_dl/gt_enu_tum.txt
 python3 scripts/evaluate_covariance_consistency.py --odometry /tmp/t4b/odometry.npz \
   --gt Tunneling_tunnel4_gt.txt
-# the tilt table: run_urbannav_odometry.py with --set gravity_window_alignment=true
-# [--set gravity_alignment_relevel_map=true]
+# the tilt table: run_urbannav_odometry.py with --set gravity_window_alignment=false
+# --set gravity_alignment_relevel_map=false (and with only the second false)
 ```

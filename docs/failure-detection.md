@@ -159,8 +159,9 @@ The real recording with the most traffic we checked,
 Tsui, Hong Kong; 3.6 km, 13 min, buses and cars on every side;
 [MP4](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/ros/lidarslam/images/urbannav_sector_check_demo.mp4)),
 did not drag RKO-LIO: over its ten stops of 4–62 s, several with traffic passing, the odometry moved at
-most 6.4 cm, and the 1 s median peaked at 0.110 m while the car drove at 10 m/s with no local
-error (10 s windows against the SPAN-CPT ground truth: 0.10 m). So the check raised no warning
+most 6.0 cm, and the 1 s median peaked at 0.112 m while the car drove at 9.5 m/s with no local
+error (the 10 s window around it, aligned to the SPAN-CPT ground truth: 0.04 m, the median
+of the drive's windows). So the check raised no warning
 and `sector_reject_disagreement: 0.12` changed no pose. This shows the threshold does not fire in
 dense real traffic; it does not show a real drag caught, which this recording does not contain.
 The bag is made by `scripts/download_urbannav_hk.py` (LiDAR and IMU streamed out of the 35 GB
@@ -171,11 +172,11 @@ A truck ray cast into the same real scans (`tools/readme_media/urbannav_demo/inj
 a 12 x 2.5 x 3.5 m box 1.5 m off the car's right flank, its points added and the real points
 behind it removed) did not make one either. Coming up at 2 m/s, keeping pace for 20 s and
 pulling ahead while the car drove at 9 m/s (drive time 80–133 s), it moved the odometry up to
-1.8 m from the run without it, mostly vertically (2.9 m) and sideways (1.2 m), and the 1 s median
-stayed at 0.097 m (0.096 m without it). That error is not drag: hiding the same points without
-adding the truck's moved the odometry 2.2 m, adding the truck's points without hiding any moved it
-0.5 m. Crawling past at 2.5 m/s while the car stood at a junction (688–704 s), it moved the
-odometry 3 cm. The sector check is for a moving object pulling the registration; losing half the
+1.6 m from the run without it (horizontally; 1.0 m of it sideways, 0.7 m vertically), and the
+1 s median stayed at 0.101 m (0.096 m without it). That error is not drag: hiding the same
+points without adding the truck's moved the odometry 2.2 m, adding the truck's points without
+hiding any moved it 0.5 m. Crawling past at 2.5 m/s while the car stood at a junction
+(688–704 s), it moved the odometry 1 cm. The sector check is for a moving object pulling the registration; losing half the
 view is a different failure, which it does not see.
 
 ## Protecting the map: the odometry health gate

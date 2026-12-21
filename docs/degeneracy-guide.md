@@ -85,7 +85,7 @@ scans where the sensor moves (more than 0.5 m over ±10 scans):
 
 | Recording | Ellipse long : short | Scans confirmed translation-weak | Long axis vs motion |
 |---|---|---|---|
-| UrbanNav-HK TST, car, whole 13 min drive | 1.2 : 1 (max 1.9) | 0 / 7,847 | 8° |
+| UrbanNav-HK TST, car, whole 13 min drive | 1.3 : 1 (max 2.1) | 0 / 7,847 | 7° |
 | GEODE `tunnel4_beta`, first 130 s (the video's part) | 2.7 : 1 | 849 / 1,300 | 4° (confirmed scans) |
 | HILTI 2022 exp07, whole walk | 2.9 : 1 confirmed, 1.9 : 1 other | 700 / 1,321 | 3° (confirmed scans) |
 
@@ -93,7 +93,7 @@ Buildings on every side constrain a car in every direction. Where the walls of a
 corridor say nothing about motion along it, the ellipse stretches along that axis. The scale is
 relative: `H` is not divided by a measurement noise variance, so the ellipses compare scans
 with each other, not with metres of error. Checked against ground truth, `s · H⁻¹` with
-`s ≈ 1e-5` (translation) and `2e-4` (rotation) matches UrbanNav's errors over 1–2 s, but the
+`s ≈ 1e-5` (translation and rotation) matches UrbanNav's errors over 1–2 s, but the
 size does not rank the errors within the street, and the scale depends on the configuration;
 see [the covariance-scale note](research/odometry-covariance-scale-2026-12.md) and
 `scripts/evaluate_covariance_consistency.py`. With `use_degeneracy_covariance_weighting: true`
