@@ -20,6 +20,11 @@
   the translation's doubling by 10 s; the size does not rank the errors on the street
   ([note](docs/research/odometry-covariance-scale-2026-12.md)). `download_urbannav_hk.py` now
   writes SPAN's heading as the yaw of `gt_enu_tum.txt` (was identity).
+- `multi_floor_loop_gate` lets submaps on different floors close a loop when their current
+  heights are within the level tolerance. On HILTI 2022 exp03, odometry height drift on the
+  flat bottom floor was segmented as a ramp, and the label-only gate dropped the run's one true
+  loop. With the change, gate on and gate off give the same trajectory (APE 0.784 m) and the
+  gate drops 76 candidates; see `docs/multi-floor.md`.
 - Multi-floor mapping after StrataSLAM's floor manager (`docs/multi-floor.md`): the ROS-free
   `floor_segmentation.hpp` splits the submap trajectory into floors by height (plateau rule for
   stair landings, drift re-anchoring, re-joining known floors) and classifies each floor change
