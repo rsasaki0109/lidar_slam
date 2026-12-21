@@ -13,6 +13,11 @@
 
 ### Added
 
+- UrbanNav height drift video (`ros/lidarslam/images/urbannav_height_drift.mp4`, 32 s;
+  `docs/assets/images/urbannav_height_drift.gif`): the odometry climbing 70 m over the flat
+  3.5 km loop, why (beams 0.7° high make the road a shallow cone), and the corrected run
+  (3D APE 20.0 → 4.3 m). `tools/readme_media/height_drift_demo/render_height_drift_demo.py`;
+  shown in the height-drift note.
 - `scripts/evaluate_covariance_consistency.py`: checks an odometry's per-scan covariance
   against ground truth with frame-free errors (travelled 3D distance and yaw change): the scale
   that makes `s · H⁻¹` consistent per horizon, the error growth, and whether the covariance's

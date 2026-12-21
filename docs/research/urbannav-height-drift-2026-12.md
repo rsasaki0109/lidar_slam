@@ -7,6 +7,11 @@ odometry ended the loop 70 m above where it started, while the SPAN-CPT ground t
 within -1.4 to +2.4 m. The 2D APE RMSE was 2.34 m, the 3D APE 20.0 m. This note finds the
 cause and the fix: the HDL-32E's beams read about 0.7° high.
 
+![UrbanNav-HK: the odometry's height climbs 70 m over a flat 3.5 km loop; beams that read 0.7 degrees high make the road a shallow cone; with the correction the loop ends at its starting height](../assets/images/urbannav_height_drift.gif)
+
+[MP4, 32 s](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/ros/lidarslam/images/urbannav_height_drift.mp4)
+([how it is made](../readme-media.md#urbannav-height-drift-roslidarslamimagesurbannav_height_driftmp4))
+
 ## What it is not: the IMU mounting
 
 The climb is steady, 2.1 % of the distance driven (1.2° on average), and it depends little on
