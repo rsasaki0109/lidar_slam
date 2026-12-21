@@ -192,6 +192,18 @@ the header, then run the script; a test fails while the page is out of date.
 | `map_export_las_scale` | `double` | `0.001` | LAS/LAZ coordinate quantum (m). |
 | `save_floor_maps` | `bool` | `false` | One map per floor: also writes floors/floor_NNN.pcd and floors.yaml, the submaps segmented into floors with the floor_* parameters. Stair, ramp and elevator submaps are in no floor map. |
 
+## Barometer for the multi-floor gate
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `barometer_topic` | `std::string` | `""` | sensor_msgs/FluidPressure topic of a barometer; empty: none. Its filtered height (graph_based_slam/barometric_height.hpp) replaces the pose height in the floor segmentation of multi_floor_loop_gate and save_floor_maps once every submap has one. |
+| `barometer_reference_topic` | `std::string` | `""` | FluidPressure topic of a static reference barometer (cancels the weather); empty: none. |
+| `barometer_temperature_k` | `double` | `288.15` | Air temperature of the pressure-to-height conversion [K]. |
+| `barometer_settle_time_s` | `double` | `2.0` | Low-pass: time to settle within 1 % of a height step [s]. |
+| `barometer_max_vertical_speed` | `double` | `5.0` | Fastest plausible climb [m/s]; faster jumps (plus barometer_jump_margin_m) are held back. |
+| `barometer_jump_margin_m` | `double` | `0.6` | Margin of that jump test [m]. |
+| `barometer_step_confirm_s` | `double` | `0.5` | A held-back jump that persists this long is an air-pressure step (door, ventilation) and is absorbed, not taken as a height change [s]. |
+
 ## Optional absolute and inertial constraints
 
 | Parameter | Type | Default | Description |
@@ -244,4 +256,4 @@ the header, then run the script; a test fails while the page is out of date.
 | `degeneracy_diagnostics_csv_path` | `std::string` | `""` |  |
 | `save_degeneracy_report` | `bool` | `false` |  |
 
-195 parameters.
+202 parameters.

@@ -322,6 +322,25 @@ struct GraphSlamConfig
   // into floors with the floor_* parameters. Stair, ramp and elevator submaps are in no floor map.
   bool save_floor_maps_ {false};
 
+  // Barometer for the multi-floor gate
+  // sensor_msgs/FluidPressure topic of a barometer; empty: none. Its filtered height
+  // (graph_based_slam/barometric_height.hpp) replaces the pose height in the floor segmentation
+  // of multi_floor_loop_gate and save_floor_maps once every submap has one.
+  std::string barometer_topic_;
+  // FluidPressure topic of a static reference barometer (cancels the weather); empty: none.
+  std::string barometer_reference_topic_;
+  // Air temperature of the pressure-to-height conversion [K].
+  double barometer_temperature_k_ {288.15};
+  // Low-pass: time to settle within 1 % of a height step [s].
+  double barometer_settle_time_s_ {2.0};
+  // Fastest plausible climb [m/s]; faster jumps (plus barometer_jump_margin_m) are held back.
+  double barometer_max_vertical_speed_ {5.0};
+  // Margin of that jump test [m].
+  double barometer_jump_margin_m_ {0.6};
+  // A held-back jump that persists this long is an air-pressure step (door, ventilation) and is
+  // absorbed, not taken as a height change [s].
+  double barometer_step_confirm_s_ {0.5};
+
   // Optional absolute and inertial constraints.
   bool use_gnss_ {false};
   std::string gnss_topic_ {"/gnss/fix"};

@@ -63,6 +63,31 @@ With `save_floor_maps`, a map save writes
 
 Submaps on stairs, ramps and in elevators belong to no floor map; `map.pcd` keeps everything.
 
+## Barometer
+
+A ride the LiDAR odometry hardly sees (a closed elevator cabin) still changes the air pressure
+by about 12 Pa per metre. With `barometer_topic` (`sensor_msgs/FluidPressure`), the live node
+filters the pressure into a height (`core/include/graph_based_slam/barometric_height.hpp`) and,
+once every submap has one, segments floors on it instead of on the pose height, for the loop
+gate, relocalization and `save_floor_maps` alike:
+
+- hypsometric conversion at `barometer_temperature_k` (288.15 K);
+- `barometer_reference_topic`: a static reference barometer; heights are taken against it,
+  which cancels the weather (about 1 hPa, 8 m, over a day);
+- a jump beyond `barometer_max_vertical_speed` × dt + `barometer_jump_margin_m` (5 m/s,
+  0.6 m) is held back as a spike; if it persists `barometer_step_confirm_s` (0.5 s) it is an
+  air-pressure step (a door, ventilation) and is absorbed instead of moving the height;
+- a first-order low-pass that settles within 1 % in `barometer_settle_time_s` (2 s).
+
+The barometer must publish from the first submap on (a submap without a height makes the gate
+fall back to pose heights). The offline runner does not read barometer messages.
+
+```yaml
+    multi_floor_loop_gate: true
+    barometer_topic: /barometer/pressure
+    barometer_reference_topic: ""   # optional base station
+```
+
 ## Synthetic check
 
 `core/test/gtest/test_multi_floor_scenario.cpp` builds a two-storey building whose storeys are

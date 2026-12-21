@@ -356,7 +356,54 @@ void GraphBasedSlamComponent::Impl::initializePubSub()
       config_.gnss_subscriber_qos_reliable_ ? "reliable" : "best effort");
   }
 
+  if (!config_.barometer_topic_.empty()) {
+    barometric_height::BarometerConfig baro;
+    baro.temperature_k = config_.barometer_temperature_k_;
+    baro.settle_time_s = config_.barometer_settle_time_s_;
+    baro.max_vertical_speed_mps = config_.barometer_max_vertical_speed_;
+    baro.jump_margin_m = config_.barometer_jump_margin_m_;
+    baro.step_confirm_s = config_.barometer_step_confirm_s_;
+    barometer_ = barometric_height::BarometricHeightFilter(baro);
+    const rclcpp::QoS baro_qos = rclcpp::SensorDataQoS().keep_last(1000);
+    if (!config_.barometer_reference_topic_.empty()) {
+      barometer_reference_sub_ = node_.create_subscription<sensor_msgs::msg::FluidPressure>(
+        config_.barometer_reference_topic_, baro_qos,
+        [this](const sensor_msgs::msg::FluidPressure::SharedPtr msg) {
+          std::lock_guard<std::mutex> lock(barometer_mtx_);
+          barometer_reference_pa_ = msg->fluid_pressure;
+        });
+    }
+    barometer_sub_ = node_.create_subscription<sensor_msgs::msg::FluidPressure>(
+      config_.barometer_topic_, baro_qos,
+      [this](const sensor_msgs::msg::FluidPressure::SharedPtr msg) {receiveBarometer(*msg);});
+    RCLCPP_INFO(
+      node_.get_logger(), "Barometer floor evidence: subscribed to %s%s%s",
+      config_.barometer_topic_.c_str(),
+      config_.barometer_reference_topic_.empty() ? "" : ", reference ",
+      config_.barometer_reference_topic_.c_str());
+  }
+
   RCLCPP_INFO(node_.get_logger(), "initialization end");
+}
+
+void GraphBasedSlamComponent::Impl::receiveBarometer(const sensor_msgs::msg::FluidPressure & msg)
+{
+  std::lock_guard<std::mutex> lock(barometer_mtx_);
+  if (!config_.barometer_reference_topic_.empty() && barometer_reference_pa_ <= 0.0) {
+    return;  // wait for the reference, so every height is taken against it
+  }
+  barometer_.update(
+    rclcpp::Time(msg.header.stamp).nanoseconds(), msg.fluid_pressure, barometer_reference_pa_);
+}
+
+bool GraphBasedSlamComponent::Impl::barometricHeightAt(
+  const builtin_interfaces::msg::Time & stamp, double & height_m)
+{
+  if (config_.barometer_topic_.empty()) {
+    return false;
+  }
+  std::lock_guard<std::mutex> lock(barometer_mtx_);
+  return barometer_.heightAt(rclcpp::Time(stamp).nanoseconds(), height_m);
 }
 
 void GraphBasedSlamComponent::Impl::handleMapSaveRequest(
@@ -434,6 +481,8 @@ GraphBasedSlamComponent::Impl::searchPendingLoopQueries(GraphStateStore::Snapsho
       backend_core::SubmapMeta meta;
       tf2::fromMsg(submap.pose, meta.pose);
       meta.travel_distance = submap.distance;
+      meta.has_height_observation =
+        barometricHeightAt(submap.header.stamp, meta.height_observation_m);
       ordered_submaps.push_back(meta);
     }
     {
@@ -825,7 +874,7 @@ void GraphBasedSlamComponent::Impl::doPoseAdjustment(
   if (stream_save) {
     save_map.reset();
     saveStreamedMap(clouds, opt_result.poses);
-    saveFloorMaps(clouds, opt_result.poses);
+    saveFloorMaps(map_array_msg, clouds, opt_result.poses);
     writeMapBundleArtifacts(
       map_array_msg, application_result.artifacts, opt_result.poses);
     writeDegeneracyReport();
@@ -857,7 +906,7 @@ void GraphBasedSlamComponent::Impl::doPoseAdjustment(
     save_map.reset();
     dynamic_filter_submaps.clear();
     saveGridDividedMap(std::move(map_to_save));
-    saveFloorMaps(clouds, opt_result.poses);
+    saveFloorMaps(map_array_msg, clouds, opt_result.poses);
     writeMapBundleArtifacts(
       map_array_msg, application_result.artifacts, opt_result.poses);
     writeDegeneracyReport();
@@ -1384,15 +1433,29 @@ void GraphBasedSlamComponent::Impl::saveStreamedMap(
 }
 
 void GraphBasedSlamComponent::Impl::saveFloorMaps(
+  const lidarslam_msgs::msg::MapArray & map_array_msg,
   const std::vector<GraphStateStore::CloudPtr> & clouds,
   const std::vector<Eigen::Isometry3d> & poses)
 {
   if (!config_.save_floor_maps_) {
     return;
   }
+  // Barometric heights when every submap has one (as the multi-floor gate), else none.
+  std::vector<double> heights;
+  if (map_array_msg.submaps.size() == poses.size()) {
+    for (const auto & submap : map_array_msg.submaps) {
+      double height = 0.0;
+      if (!barometricHeightAt(submap.header.stamp, height)) {
+        heights.clear();
+        break;
+      }
+      heights.push_back(height);
+    }
+  }
   map_export::writeFloorMaps(
     [&](std::size_t i) {return loadSubmapCloud(clouds, static_cast<int>(i));}, poses,
-    config_.map_save_dir_, makeMapExportConfig(config_), *io_ports_.map_output, mapExportLog());
+    config_.map_save_dir_, makeMapExportConfig(config_), *io_ports_.map_output, mapExportLog(),
+    heights);
 }
 
 }  // namespace graphslam

@@ -238,6 +238,13 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(map_export_formats_, "map_export_formats");
   LOAD(map_export_las_scale_, "map_export_las_scale");
   LOAD(save_floor_maps_, "save_floor_maps");
+  LOAD(barometer_topic_, "barometer_topic");
+  LOAD(barometer_reference_topic_, "barometer_reference_topic");
+  LOAD(barometer_temperature_k_, "barometer_temperature_k");
+  LOAD(barometer_settle_time_s_, "barometer_settle_time_s");
+  LOAD(barometer_max_vertical_speed_, "barometer_max_vertical_speed");
+  LOAD(barometer_jump_margin_m_, "barometer_jump_margin_m");
+  LOAD(barometer_step_confirm_s_, "barometer_step_confirm_s");
   LOAD(use_gnss_, "use_gnss");
   LOAD(gnss_topic_, "gnss_topic");
   LOAD(gnss_info_weight_, "gnss_info_weight");
@@ -573,6 +580,14 @@ ConfigNormalization normalizeGraphSlamConfig(GraphSlamConfig & config)
     config.relocalization_max_attempts_ = 10;
   }
   positiveOr(config.floor_min_vertical_change_, 1.5, "floor_min_vertical_change");
+  positiveOr(config.barometer_temperature_k_, 288.15, "barometer_temperature_k");
+  positiveOr(config.barometer_settle_time_s_, 2.0, "barometer_settle_time_s");
+  positiveOr(config.barometer_max_vertical_speed_, 5.0, "barometer_max_vertical_speed");
+  positiveOr(config.barometer_jump_margin_m_, 0.6, "barometer_jump_margin_m");
+  if (config.barometer_step_confirm_s_ < 0.0) {
+    warn("barometer_step_confirm_s", "must be non-negative; reset to 0.5");
+    config.barometer_step_confirm_s_ = 0.5;
+  }
   if (config.floor_plateau_travel_m_ < 0.0) {
     warn("floor_plateau_travel_m", "must be non-negative; reset to 10.0");
     config.floor_plateau_travel_m_ = 10.0;

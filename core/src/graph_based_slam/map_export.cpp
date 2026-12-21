@@ -272,16 +272,22 @@ void writeExtraMapFormats(
 floor_segmentation::FloorSegmentation writeFloorMaps(
   const SubmapCloudLoader & load, const std::vector<Eigen::Isometry3d> & poses,
   const std::string & save_dir, const MapExportConfig & config,
-  ports::MapOutputPort & output, const MapExportLog & log)
+  ports::MapOutputPort & output, const MapExportLog & log,
+  const std::vector<double> & height_observations)
 {
   floor_segmentation::FloorSegmentation segmentation;
   if (!config.save_floor_maps || poses.empty()) {
     return segmentation;
   }
+  const bool use_heights = height_observations.size() == poses.size();
   std::vector<Eigen::Vector3d> positions;
   positions.reserve(poses.size());
-  for (const auto & pose : poses) {
-    positions.push_back(pose.translation());
+  for (std::size_t i = 0; i < poses.size(); ++i) {
+    Eigen::Vector3d p = poses[i].translation();
+    if (use_heights) {
+      p.z() = poses[0].translation().z() + (height_observations[i] - height_observations[0]);
+    }
+    positions.push_back(p);
   }
   segmentation = floor_segmentation::segmentFloors(positions, config.floor_segmentation);
 
@@ -324,7 +330,8 @@ floor_segmentation::FloorSegmentation writeFloorMaps(
     floor_segmentation::formatFloorReportYaml(segmentation) + files.str());
   std::ostringstream message;
   message << "[map save] floors: " << segmentation.levels.size() << " level(s), " <<
-    segmentation.transitions.size() << " transition(s); wrote " << floors_dir;
+    segmentation.transitions.size() << " transition(s) from " <<
+    (use_heights ? "barometric" : "pose") << " heights; wrote " << floors_dir;
   log.line(message.str());
   return segmentation;
 }

@@ -63,11 +63,13 @@
 #include <message_filters/synchronizer.h>  // NOLINT(build/include_order)
 #include <nav_msgs/msg/odometry.hpp>
 #include <nav_msgs/msg/path.hpp>
+#include <sensor_msgs/msg/fluid_pressure.hpp>
 #include <sensor_msgs/msg/imu.hpp>
 #include <sensor_msgs/msg/nav_sat_fix.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <std_srvs/srv/empty.hpp>
 #include "graph_based_slam/background_work_drain.hpp"
+#include "graph_based_slam/barometric_height.hpp"
 #include "graph_based_slam/cloud_input_extrinsic.hpp"
 #include "graph_based_slam/degeneracy_report_summary.hpp"
 #include "graph_based_slam/external_io_ports.hpp"
@@ -183,6 +185,7 @@ private:
     const std::vector<Eigen::Isometry3d> & poses);
   // save_floor_maps: one map per floor (floors/floor_NNN.pcd + floors.yaml).
   void saveFloorMaps(
+    const lidarslam_msgs::msg::MapArray & map_array_msg,
     const std::vector<GraphStateStore::CloudPtr> & clouds,
     const std::vector<Eigen::Isometry3d> & poses);
   // The GNSS origin for map_projector_info.yaml, and where the map export's lines go.
@@ -262,6 +265,17 @@ private:
   std::mutex gnss_mtx_;
   void receiveNavSatFix(const sensor_msgs::msg::NavSatFix & msg);
   bool isGnssOriginSet();
+
+    // Barometer (barometer_topic): floor evidence for the multi-floor gate and floor maps.
+  rclcpp::Subscription<sensor_msgs::msg::FluidPressure>::SharedPtr barometer_sub_;
+  rclcpp::Subscription<sensor_msgs::msg::FluidPressure>::SharedPtr barometer_reference_sub_;
+  std::mutex barometer_mtx_;
+  barometric_height::BarometricHeightFilter barometer_;
+  // Latest reference pressure [Pa]; 0 until the first reference message.
+  double barometer_reference_pa_ {0.0};
+  void receiveBarometer(const sensor_msgs::msg::FluidPressure & msg);
+  // The barometric height at a stamp; false without a barometer or a sample near it.
+  bool barometricHeightAt(const builtin_interfaces::msg::Time & stamp, double & height_m);
 
     // IMU preintegration
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_sub_;

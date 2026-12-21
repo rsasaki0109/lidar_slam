@@ -317,6 +317,20 @@ TEST(MapExport, WritesOneMapPerFloor)
   ASSERT_FALSE(lines.empty());
   EXPECT_NE(lines.back().find("2 level(s), 1 transition(s)"), std::string::npos);
 
+  // Barometer heights override the pose heights: the same building with flat poses.
+  std::vector<Eigen::Isometry3d> flat = s.poses;
+  std::vector<double> heights;
+  for (auto & pose : flat) {
+    heights.push_back(pose.translation().z() - 50.0);
+    pose.translation().z() = 0.0;
+  }
+  graphslam::ports::InMemoryMapOutput baro_output;
+  std::vector<std::string> baro_lines;
+  const auto baro_segmentation = graphslam::map_export::writeFloorMaps(
+    s.loader(), flat, "out", config, baro_output, quietLog(&baro_lines), heights);
+  EXPECT_EQ(baro_segmentation.floor_ids, expected_ids);
+  EXPECT_NE(baro_lines.back().find("from barometric heights"), std::string::npos);
+
   // Off by default: nothing is written.
   graphslam::ports::InMemoryMapOutput untouched;
   config.save_floor_maps = false;

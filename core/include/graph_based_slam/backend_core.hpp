@@ -118,7 +118,39 @@ struct SubmapMeta
   // The odometry failed just before this submap (SubmapNode::odometry_break_before); the live
   // shell's relocalization searches from here.
   bool odometry_break_before{false};
+  // An independent height of this submap (barometric_height.hpp) [m], any datum. When every
+  // submap of a query prefix has one, the multi-floor gate segments floors on it instead of the
+  // pose height.
+  bool has_height_observation{false};
+  double height_observation_m{0.0};
 };
+
+// The positions the multi-floor gate segments floors on: the stored positions, with the height
+// replaced by the height observations (anchored at submap 0's pose height) when every submap up
+// to latest_idx has one.
+inline std::vector<Eigen::Vector3d> floorSegmentationPositions(
+  const std::vector<SubmapMeta> & submaps, int latest_idx)
+{
+  std::vector<Eigen::Vector3d> positions;
+  if (latest_idx < 0 || submaps.empty()) {
+    return positions;
+  }
+  const int last = std::min(latest_idx, static_cast<int>(submaps.size()) - 1);
+  bool all_heights = true;
+  for (int i = 0; i <= last; ++i) {
+    all_heights = all_heights && submaps[i].has_height_observation;
+  }
+  positions.reserve(static_cast<std::size_t>(last) + 1);
+  for (int i = 0; i <= last; ++i) {
+    Eigen::Vector3d p = submaps[i].pose.translation();
+    if (all_heights) {
+      p.z() = submaps[0].pose.translation().z() +
+        (submaps[i].height_observation_m - submaps[0].height_observation_m);
+    }
+    positions.push_back(p);
+  }
+  return positions;
+}
 
 struct LoopEdgeProposal
 {
@@ -563,15 +595,17 @@ public:
       }
     }
     if (search_config.multi_floor_loop_gate && !candidates.empty()) {
+      const std::vector<Eigen::Vector3d> floor_positions =
+        floorSegmentationPositions(submaps, latest_idx);
       const floor_segmentation::FloorSegmentation floors =
-        floor_segmentation::segmentFloors(submap_positions, search_config.floor_segmentation);
+        floor_segmentation::segmentFloors(floor_positions, search_config.floor_segmentation);
       std::vector<LoopCandidate> same_floor;
       same_floor.reserve(candidates.size());
       for (const auto & candidate : candidates) {
         if (
           candidate.index < 0 || candidate.index >= latest_idx ||
           floor_segmentation::loopAllowed(
-            floors, submap_positions, latest_idx, candidate.index,
+            floors, floor_positions, latest_idx, candidate.index,
             search_config.floor_segmentation))
         {
           same_floor.push_back(candidate);
@@ -582,7 +616,7 @@ public:
             << loop_verifier::sourceName(candidate.source) << ", floor "
             << floors.floor_ids[candidate.index] << ") for submap " << latest_idx
             << " (floor " << floors.floor_ids[latest_idx] << ", dz="
-            << submap_positions[latest_idx].z() - submap_positions[candidate.index].z()
+            << floor_positions[latest_idx].z() - floor_positions[candidate.index].z()
             << " m)";
         output.logs.push_back(candidate_aggregator::LogLine{true, oss.str()});
       }
@@ -1188,10 +1222,7 @@ public:
     floor_segmentation::FloorSegmentation floors;
     std::vector<Eigen::Vector3d> positions;
     if (search_config.multi_floor_loop_gate) {
-      positions.reserve(static_cast<std::size_t>(latest_idx) + 1);
-      for (int idx = 0; idx <= latest_idx; ++idx) {
-        positions.push_back(submaps[idx].pose.translation());
-      }
+      positions = floorSegmentationPositions(submaps, latest_idx);
       floors = floor_segmentation::segmentFloors(positions, search_config.floor_segmentation);
     }
     std::vector<std::pair<double, int>> nearby;
