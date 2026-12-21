@@ -236,6 +236,19 @@ TEST(FloorSegmentation, DeterministicAndReportIsStable)
   EXPECT_NE(report.find("levels:\n  - {id: 0"), std::string::npos);
 }
 
+TEST(FloorSegmentation, LevelsAtTheSameHeightNowMayCloseLoops)
+{
+  // Height drift along a flat floor can read as a ramp and split it into two levels; keyframes
+  // of the two levels that sit at the same height now are not on different storeys.
+  graphslam::floor_segmentation::FloorSegmentation seg;
+  seg.floor_ids = {0, 1, 1};
+  const std::vector<Eigen::Vector3d> positions = {
+    Eigen::Vector3d(0.0, 0.0, 0.0), Eigen::Vector3d(1.0, 0.0, 0.1), Eigen::Vector3d(0.0, 0.0, 3.0)};
+  const FloorSegmentationConfig config;  // level tolerance 0.4 x 1.5 m = 0.6 m
+  EXPECT_TRUE(loopAllowed(seg, positions, 0, 1, config));
+  EXPECT_FALSE(loopAllowed(seg, positions, 0, 2, config));
+}
+
 TEST(FloorSegmentation, EmptyAndOutOfRangeInputs)
 {
   const std::vector<Eigen::Vector3d> empty;
