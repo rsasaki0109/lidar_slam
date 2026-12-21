@@ -456,7 +456,8 @@ def main(argv: list[str] | None = None) -> int:
     latest: dict[str, Any] = {}
     backend_log = open(out / 'backend.log', 'w', encoding='utf-8')
     session = Session(odometry, graph, out / 'slam', on_pose=lambda p: latest.update(p),
-                      log=lambda level, msg: backend_log.write(f'[{level}] {msg}\n'))
+                      log=lambda level, msg: backend_log.write(f'[{level}] {msg}\n'),
+                      keep_poses=False)  # the harness reads `latest`, not session.poses
     env = Env(world_file)
     start = world['start']
     c0, s0 = math.cos(start[2]), math.sin(start[2])

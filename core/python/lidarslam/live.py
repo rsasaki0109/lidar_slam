@@ -91,9 +91,12 @@ class Session:
                  relocalize_anywhere: bool = False, background_search: bool = False,
                  max_height_drift: float | None = MAX_HEIGHT_DRIFT_M,
                  correct_tilt: bool = True, height_profile: bool = True,
-                 assess_update: bool = False, rollback_unless_update: bool = False):
+                 assess_update: bool = False, rollback_unless_update: bool = False,
+                 keep_poses: bool = True):
         filter_new_points = filter_new_points or refine_visibility
         detect_changes = detect_changes or filter_new_points
+        if not keep_poses and store is not None:
+            raise ValueError('a store session needs every pose: keep_poses must stay True')
         if sum([initial_pose is not None, start_near_first_submap, relocalize_anywhere]) > 1:
             raise ValueError('choose one of initial_pose, start_near_first_submap and '
                              'relocalize_anywhere')
@@ -177,6 +180,11 @@ class Session:
         if self._store is not None:
             self._pipeline.keep_session_map(True)
         self._pipeline.begin()
+        # keep_poses=False keeps only the first and the latest pose: a long live run (lifelong
+        # mapping, docs/roadmap/edge-lifelong-2026-12.md) then does not grow by ~1 KB per scan.
+        # A store session or replay()'s report needs every pose.
+        self._keep_poses = keep_poses
+        self.pose_count = 0
         self.poses: list[LivePose] = []
         self.imu_messages = 0
         self.lidar_messages = 0
@@ -231,7 +239,11 @@ class Session:
                 self._windows.add_keyframe(pose)
             if self._startup is not None:
                 self._startup.add_keyframe(pose)
-        self.poses.append(pose)
+        self.pose_count += 1
+        if self._keep_poses or len(self.poses) < 2:
+            self.poses.append(pose)
+        else:
+            self.poses[-1] = pose
         if self._on_pose is not None:
             self._on_pose(pose)
 
@@ -240,7 +252,7 @@ class Session:
             if self._windows is not None:
                 self._windows.add_scan(output)
             lidar_frame = self._lidar_frame.lstrip('/')
-            previous_count = len(self.poses)
+            previous_count = self.pose_count
             # The ROS 2 offline node publishes the frame first, then the odometry.
             self._pipeline.add_cloud(deskewed_cloud(output, lidar_frame))
             self._pipeline.add_odometry(odometry_message(output, self._odom_frame,
@@ -251,7 +263,7 @@ class Session:
                     if self._startup is not None:
                         self._startup.observe(stamp, *window)
             if self._changes is not None:
-                pose = self.poses[-1] if len(self.poses) > previous_count else None
+                pose = self.poses[-1] if self.pose_count > previous_count else None
                 self._changes.observe(pose, output['deskewed_scan'], self._startup)
 
     def add_imu(self, imu: Any) -> None:
