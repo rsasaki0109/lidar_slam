@@ -10,7 +10,8 @@ reads it once from the download stream (no copy on disk) and keeps:
   - ``/imu/data`` (Xsens MTi 10, 400 Hz) as ``/imu/data``.
 
 It also fetches the ground truth (NovAtel SPAN-CPT, 1 Hz) and writes it as TUM positions in a local
-ENU frame at its first fix (``gt_enu_tum.txt``; the orientation column is identity). Extrinsics
+ENU frame at its first fix (``gt_enu_tum.txt``; the orientation is the yaw ``90 deg - heading``
+of SPAN's heading, roll and pitch left 0). Extrinsics
 (``extrinsic.yaml`` of the dataset): the LiDAR is 0.28 m above the IMU, axes aligned; the SPAN
 reference point 0.14 m above the IMU.
 
@@ -153,9 +154,10 @@ def write_gt(raw_path, tum_path):
         try:
             t = float(v[0])
             lat, lon, h = dms(*v[3:6]), dms(*v[6:9]), float(v[9])
+            heading = float(v[18]) if len(v) > 18 else 90.0
         except ValueError:
             continue
-        rows.append((t, lat, lon, h))
+        rows.append((t, lat, lon, h, heading))
     a, f = 6378137.0, 1 / 298.257223563
     e2 = f * (2 - f)
 
@@ -165,16 +167,18 @@ def write_gt(raw_path, tum_path):
         return np.array([(n + h) * math.cos(la) * math.cos(lo),
                          (n + h) * math.cos(la) * math.sin(lo),
                          (n * (1 - e2) + h) * math.sin(la)])
-    _, lat0, lon0, h0 = rows[0]
+    _, lat0, lon0, h0, _ = rows[0]
     origin = ecef(lat0, lon0, h0)
     la, lo = math.radians(lat0), math.radians(lon0)
     r = np.array([[-math.sin(lo), math.cos(lo), 0.0],
                   [-math.sin(la) * math.cos(lo), -math.sin(la) * math.sin(lo), math.cos(la)],
                   [math.cos(la) * math.cos(lo), math.cos(la) * math.sin(lo), math.sin(la)]])
     with open(tum_path, 'w', encoding='utf-8') as out:
-        for t, lat, lon, h in rows:
+        for t, lat, lon, h, heading in rows:
             e, n, u = r @ (ecef(lat, lon, h) - origin)
-            out.write(f'{t:.3f} {e:.4f} {n:.4f} {u:.4f} 0 0 0 1\n')
+            yaw = math.radians(90.0 - heading)  # heading: clockwise from north
+            out.write(f'{t:.3f} {e:.4f} {n:.4f} {u:.4f} 0 0 '
+                      f'{math.sin(yaw / 2):.8f} {math.cos(yaw / 2):.8f}\n')
     return len(rows)
 
 

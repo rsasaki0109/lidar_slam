@@ -1079,6 +1079,7 @@ if(BUILD_TESTING)
     test_record_backend_input_script
     test_hilti_overlap_crossval_script
     test_sparse_checkpoint_errors
+    test_covariance_consistency
     test_las_export
     test_map_export_gis
   )

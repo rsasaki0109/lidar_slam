@@ -13,6 +13,13 @@
 
 ### Added
 
+- `scripts/evaluate_covariance_consistency.py`: checks an odometry's per-scan covariance
+  against ground truth with frame-free errors (travelled 3D distance and yaw change): the scale
+  that makes `s · H⁻¹` consistent per horizon, the error growth, and whether the covariance's
+  size ranks the errors. On UrbanNav-HK, `s ≈ 1e-5` (translation) and `2e-4` (rotation) over
+  1–2 s, doubling by 10 s; the size does not rank the errors on the street
+  ([note](docs/research/odometry-covariance-scale-2026-12.md)). `download_urbannav_hk.py` now
+  writes SPAN's heading as the yaw of `gt_enu_tum.txt` (was identity).
 - Covariance estimation video on real rosbags (`ros/lidarslam/images/covariance_estimation_real.mp4`,
   38 s; `docs/assets/images/covariance_estimation_real.gif`): each scan's point-to-plane pose
   covariance as a 1σ ellipse, on a Hong Kong street (UrbanNav-HK: median 1.2 : 1, 0 of 7,847

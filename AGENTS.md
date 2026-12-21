@@ -94,6 +94,7 @@ lint は `flake8` / `pep257` / `lint_cmake` / `copyright` / `cpplint` / `xmllint
 | `record_backend_input.sh` | 任意frontend実行中のbackend入力2 topicを検証付きでMCAP記録 |
 | `run_hilti_overlap_crossval.sh` | HILTI exp01/exp07の固定backend入力生成＋overlap gate OFF/ON比較 |
 | `analyze_sparse_checkpoint_errors.py` | sparse位置GTで候補別・checkpoint別のSE(3)整列誤差をJSON/Markdown化 |
+| `evaluate_covariance_consistency.py` | odometry の per-scan 共分散（H⁻¹）を GT と照合（進行方向距離・yaw の NEES、ホライズン別スケール、予測分散三分位）|
 | `run_autoware_quickstart.sh` | NTU VIRAL → Autoware マップ E2E |
 | `download_ntu_viral_tnp01.sh` | NTU VIRAL データダウンロード |
 | `download_hilti2022.sh` | HILTI 2022 DL + ROS2 変換（`--sequence exp01\|exp07`、外部 mm-GT 評価基盤、PandarXT-32）|

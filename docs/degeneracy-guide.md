@@ -92,7 +92,11 @@ scans where the sensor moves (more than 0.5 m over ±10 scans):
 Buildings on every side constrain a car in every direction. Where the walls of a tube or a
 corridor say nothing about motion along it, the ellipse stretches along that axis. The scale is
 relative: `H` is not divided by a measurement noise variance, so the ellipses compare scans
-with each other, not with metres of error. With `use_degeneracy_covariance_weighting: true`
+with each other, not with metres of error. Checked against ground truth, `s · H⁻¹` with
+`s ≈ 1e-5` (translation) and `2e-4` (rotation) matches UrbanNav's errors over 1–2 s, but the
+size does not rank the errors within the street, and the scale depends on the configuration;
+see [the covariance-scale note](research/odometry-covariance-scale-2026-12.md) and
+`scripts/evaluate_covariance_consistency.py`. With `use_degeneracy_covariance_weighting: true`
 (offline pipeline, off by default) the backend uses the same covariance to weaken odometry
 edges along the weak axis.
 
