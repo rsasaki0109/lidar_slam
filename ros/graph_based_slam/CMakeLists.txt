@@ -313,6 +313,13 @@ if(BUILD_TESTING)
     target_include_directories(test_gnss_geometry PRIVATE include ${EIGEN3_INCLUDE_DIR})
   endif()
   ament_add_gtest(
+    test_floor_segmentation
+    ${GBS_CORE_TEST}/test_floor_segmentation.cpp
+  )
+  if(TARGET test_floor_segmentation)
+    target_include_directories(test_floor_segmentation PRIVATE include ${EIGEN3_INCLUDE_DIR})
+  endif()
+  ament_add_gtest(
     test_gnss_anchor_matching
     ${GBS_CORE_TEST}/test_gnss_anchor_matching.cpp
   )

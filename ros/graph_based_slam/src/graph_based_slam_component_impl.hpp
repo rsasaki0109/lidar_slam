@@ -181,6 +181,10 @@ private:
   void saveStreamedMap(
     const std::vector<GraphStateStore::CloudPtr> & clouds,
     const std::vector<Eigen::Isometry3d> & poses);
+  // save_floor_maps: one map per floor (floors/floor_NNN.pcd + floors.yaml).
+  void saveFloorMaps(
+    const std::vector<GraphStateStore::CloudPtr> & clouds,
+    const std::vector<Eigen::Isometry3d> & poses);
   // The GNSS origin for map_projector_info.yaml, and where the map export's lines go.
   map_export::ProjectorOrigin projectorOrigin();
   map_export::MapExportLog mapExportLog();

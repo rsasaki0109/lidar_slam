@@ -1034,6 +1034,15 @@ void readLoopSearchConfig(const RunnerParameters & node, RunnerConfig & config)
     node.get_parameter_or("relocalization_timeout_msec", reloc.timeout_msec, 0);
     node.get_parameter_or("relocalization_max_attempts", reloc.max_attempts, 10);
   }
+  node.get_parameter_or("multi_floor_loop_gate", search_config.multi_floor_loop_gate, false);
+  {
+    graphslam::floor_segmentation::FloorSegmentationConfig & floors =
+      search_config.floor_segmentation;
+    node.get_parameter_or("floor_min_vertical_change", floors.min_vertical_change, 1.5);
+    node.get_parameter_or("floor_height_prior", floors.floor_height_prior, 0.0);
+    node.get_parameter_or("floor_plateau_travel_m", floors.plateau_travel_m, 10.0);
+    node.get_parameter_or("floor_min_transition_slope", floors.min_transition_slope, 0.02);
+  }
 
   graphslam::candidate_aggregator::Config & aggregator = search_config.aggregator;
   aggregator.debug = config.debug_flag;
@@ -1196,6 +1205,19 @@ graphslam::map_export::MapExportConfig readMapExportConfig(const RunnerParameter
     "dynamic_object_filter_max_range_from_sensor_m",
     m.dynamic_object_filter.max_range_from_sensor_m,
     d.dynamic_object_filter.max_range_from_sensor_m);
+  node.get_parameter_or("save_floor_maps", m.save_floor_maps, d.save_floor_maps);
+  node.get_parameter_or(
+    "floor_min_vertical_change", m.floor_segmentation.min_vertical_change,
+    d.floor_segmentation.min_vertical_change);
+  node.get_parameter_or(
+    "floor_height_prior", m.floor_segmentation.floor_height_prior,
+    d.floor_segmentation.floor_height_prior);
+  node.get_parameter_or(
+    "floor_plateau_travel_m", m.floor_segmentation.plateau_travel_m,
+    d.floor_segmentation.plateau_travel_m);
+  node.get_parameter_or(
+    "floor_min_transition_slope", m.floor_segmentation.min_transition_slope,
+    d.floor_segmentation.min_transition_slope);
   return m;
 }
 

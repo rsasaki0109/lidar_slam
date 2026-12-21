@@ -267,6 +267,20 @@ struct GraphSlamConfig
   // Relocalization: submaps after a break tried before giving up.
   int relocalization_max_attempts_ {10};
 
+  // Multi-floor loop gate
+  // Segments the submap trajectory into floors (graph_based_slam/floor_segmentation.hpp) and
+  // refuses loop candidates on another floor than the query: look-alike storeys may not close a
+  // loop with each other.
+  bool multi_floor_loop_gate_ {false};
+  // Height change that leaves the current floor [m].
+  double floor_min_vertical_change_ {1.5};
+  // Typical storey height [m]; <= 0 disables the prior (widens the floor match to 0.4 x prior).
+  double floor_height_prior_ {0.0};
+  // Horizontal travel on a plateau before a climb counts as a floor [m].
+  double floor_plateau_travel_m_ {10.0};
+  // Climbs flatter than this (height change over horizontal travel) are odometry z-drift.
+  double floor_min_transition_slope_ {0.02};
+
   // Map filtering, storage and export.
   // When the map is saved, drops voxels that too few submaps saw within a short index window
   // (transient objects). Not applied to the published map.
@@ -304,6 +318,9 @@ struct GraphSlamConfig
   std::string map_export_formats_;
   // LAS/LAZ coordinate quantum (m).
   double map_export_las_scale_ {0.001};
+  // One map per floor: also writes floors/floor_NNN.pcd and floors.yaml, the submaps segmented
+  // into floors with the floor_* parameters. Stair, ramp and elevator submaps are in no floor map.
+  bool save_floor_maps_ {false};
 
   // Optional absolute and inertial constraints.
   bool use_gnss_ {false};

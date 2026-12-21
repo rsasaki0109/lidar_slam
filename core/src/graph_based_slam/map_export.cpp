@@ -269,6 +269,66 @@ void writeExtraMapFormats(
   }
 }
 
+floor_segmentation::FloorSegmentation writeFloorMaps(
+  const SubmapCloudLoader & load, const std::vector<Eigen::Isometry3d> & poses,
+  const std::string & save_dir, const MapExportConfig & config,
+  ports::MapOutputPort & output, const MapExportLog & log)
+{
+  floor_segmentation::FloorSegmentation segmentation;
+  if (!config.save_floor_maps || poses.empty()) {
+    return segmentation;
+  }
+  std::vector<Eigen::Vector3d> positions;
+  positions.reserve(poses.size());
+  for (const auto & pose : poses) {
+    positions.push_back(pose.translation());
+  }
+  segmentation = floor_segmentation::segmentFloors(positions, config.floor_segmentation);
+
+  const std::string floors_dir = save_dir + "/floors";
+  output.prepareDirectory(floors_dir);
+  output.removeByExtension(floors_dir, {".pcd"});
+  const float leaf_size = static_cast<float>(config.map_leaf_size);
+  const std::vector<std::vector<int>> per_level =
+    floor_segmentation::keyframesPerLevel(segmentation);
+  std::ostringstream files;
+  files << "files:\n";
+  for (std::size_t level = 0; level < per_level.size(); ++level) {
+    MapCloud::Ptr floor_map(new MapCloud);
+    pcl::PointCloud<pcl::PointXYZI> transformed;
+    for (const int i : per_level[level]) {
+      transformSubmapCloud(load, poses, static_cast<std::size_t>(i), transformed);
+      for (const auto & p : transformed.points) {
+        floor_map->points.emplace_back(p);
+      }
+    }
+    floor_map->width = static_cast<std::uint32_t>(floor_map->size());
+    floor_map->height = 1;
+    if (floor_map->empty()) {
+      continue;
+    }
+    MapCloud downsampled;
+    if (map_saver::voxelGridWouldCopyInput(*floor_map, leaf_size)) {
+      map_saver::voxelGridFilterInParts(*floor_map, leaf_size, downsampled);
+    } else {
+      map_saver::voxelGridFilter(floor_map, leaf_size, downsampled);
+    }
+    std::ostringstream name;
+    name << "floor_" << std::setw(3) << std::setfill('0') << level << ".pcd";
+    output.writeMapCloud(floors_dir + "/" + name.str(), downsampled);
+    files << "  - {id: " << level << ", file: floors/" << name.str() << ", submaps: " <<
+      per_level[level].size() << ", points: " << downsampled.size() << "}\n";
+  }
+  output.writeBytes(
+    save_dir + "/floors.yaml",
+    floor_segmentation::formatFloorReportYaml(segmentation) + files.str());
+  std::ostringstream message;
+  message << "[map save] floors: " << segmentation.levels.size() << " level(s), " <<
+    segmentation.transitions.size() << " transition(s); wrote " << floors_dir;
+  log.line(message.str());
+  return segmentation;
+}
+
 map_saver::BundleManifest bundleManifest(
   const MapExportConfig & config, const std::string & frame_id, std::size_t submap_count,
   std::size_t loop_edge_count)
@@ -324,6 +384,7 @@ void writeBundle(
     saveGridDividedMap(
       assembleMap(load, poses, map_points), save_dir, config, origin, output, log);
   }
+  writeFloorMaps(load, poses, save_dir, config, output, log);
   output.writeBytes(
     save_dir + "/map_bundle.yaml",
     map_saver::bundleManifestYaml(bundleManifest(config, "map", poses.size(), loop_edge_count)));

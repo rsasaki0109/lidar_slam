@@ -13,6 +13,12 @@
 
 ### Added
 
+- Multi-floor mapping after StrataSLAM's floor manager (`docs/multi-floor.md`): the ROS-free
+  `floor_segmentation.hpp` splits the submap trajectory into floors by height (plateau rule for
+  stair landings, drift re-anchoring, re-joining known floors) and classifies each floor change
+  as stairs, ramp or elevator. `multi_floor_loop_gate` refuses loop candidates on another floor
+  before registration; `save_floor_maps` writes `floors/floor_NNN.pcd` and `floors.yaml` with
+  the map. Both off by default; live node and `graph_slam_offline_runner`.
 - Covariance estimation video on a real rosbag (`ros/lidarslam/images/covariance_estimation_real.mp4`,
   28 s; `docs/assets/images/covariance_estimation_real.gif`): HILTI 2022 exp07, each scan's
   point-to-plane pose covariance as a 1σ ellipse. Where a weak translation axis is confirmed it

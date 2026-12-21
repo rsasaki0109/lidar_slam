@@ -61,6 +61,7 @@
 #include <lidarslam_plugin_interfaces/registration.hpp>
 
 #include "graph_based_slam/candidate_aggregator.hpp"
+#include "graph_based_slam/floor_segmentation.hpp"
 #include "graph_based_slam/loop_edge_information.hpp"
 #include "graph_based_slam/loop_edge_set.hpp"
 #include "graph_based_slam/loop_verifier.hpp"
@@ -199,6 +200,12 @@ struct LoopSearchConfig
   candidate_aggregator::Config aggregator;
   loop_verifier::GateConfig gates;
   RelocalizationConfig relocalization;
+  // Off by default. Segments the submap trajectory into floors
+  // (floor_segmentation.hpp, after StrataSLAM's floor manager) on every loop
+  // search and drops candidates on another floor than the query before any
+  // registration: look-alike storeys may not close a loop with each other.
+  bool multi_floor_loop_gate{false};
+  floor_segmentation::FloorSegmentationConfig floor_segmentation;
 };
 
 // Registration output is already expressed in the target/world frame.
@@ -553,6 +560,32 @@ public:
             << yaw * 180.0 / M_PI << " (sc_dist=" << alignment.distance << ")";
         output.logs.push_back(candidate_aggregator::LogLine{false, oss.str()});
       }
+    }
+    if (search_config.multi_floor_loop_gate && !candidates.empty()) {
+      const floor_segmentation::FloorSegmentation floors =
+        floor_segmentation::segmentFloors(submap_positions, search_config.floor_segmentation);
+      std::vector<LoopCandidate> same_floor;
+      same_floor.reserve(candidates.size());
+      for (const auto & candidate : candidates) {
+        if (
+          candidate.index < 0 || candidate.index >= latest_idx ||
+          floor_segmentation::loopAllowed(
+            floors, submap_positions, latest_idx, candidate.index,
+            search_config.floor_segmentation))
+        {
+          same_floor.push_back(candidate);
+          continue;
+        }
+        std::ostringstream oss;
+        oss << "Multi-floor gate rejects loop candidate " << candidate.index << " ("
+            << loop_verifier::sourceName(candidate.source) << ", floor "
+            << floors.floor_ids[candidate.index] << ") for submap " << latest_idx
+            << " (floor " << floors.floor_ids[latest_idx] << ", dz="
+            << submap_positions[latest_idx].z() - submap_positions[candidate.index].z()
+            << " m)";
+        output.logs.push_back(candidate_aggregator::LogLine{true, oss.str()});
+      }
+      candidates.swap(same_floor);
     }
     if (candidates.empty()) {
       return output;

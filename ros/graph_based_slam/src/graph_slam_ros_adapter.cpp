@@ -825,6 +825,7 @@ void GraphBasedSlamComponent::Impl::doPoseAdjustment(
   if (stream_save) {
     save_map.reset();
     saveStreamedMap(clouds, opt_result.poses);
+    saveFloorMaps(clouds, opt_result.poses);
     writeMapBundleArtifacts(
       map_array_msg, application_result.artifacts, opt_result.poses);
     writeDegeneracyReport();
@@ -856,6 +857,7 @@ void GraphBasedSlamComponent::Impl::doPoseAdjustment(
     save_map.reset();
     dynamic_filter_submaps.clear();
     saveGridDividedMap(std::move(map_to_save));
+    saveFloorMaps(clouds, opt_result.poses);
     writeMapBundleArtifacts(
       map_array_msg, application_result.artifacts, opt_result.poses);
     writeDegeneracyReport();
@@ -1379,6 +1381,18 @@ void GraphBasedSlamComponent::Impl::saveStreamedMap(
     [&](std::size_t i) {return loadSubmapCloud(clouds, static_cast<int>(i));}, poses, map_points,
     config_.map_save_dir_, makeMapExportConfig(config_), projectorOrigin(),
     *io_ports_.map_output, mapExportLog());
+}
+
+void GraphBasedSlamComponent::Impl::saveFloorMaps(
+  const std::vector<GraphStateStore::CloudPtr> & clouds,
+  const std::vector<Eigen::Isometry3d> & poses)
+{
+  if (!config_.save_floor_maps_) {
+    return;
+  }
+  map_export::writeFloorMaps(
+    [&](std::size_t i) {return loadSubmapCloud(clouds, static_cast<int>(i));}, poses,
+    config_.map_save_dir_, makeMapExportConfig(config_), *io_ports_.map_output, mapExportLog());
 }
 
 }  // namespace graphslam
