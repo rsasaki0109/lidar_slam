@@ -277,3 +277,65 @@ TEST(MapExport, WritesNoExtraFormatsByDefault)
   EXPECT_TRUE(output.bytes("out/map.las").empty());
   EXPECT_TRUE(output.bytes("out/map.ply").empty());
 }
+
+TEST(MapExport, WritesOneMapPerFloor)
+{
+  // Three submaps on the ground floor, a stair flight, three on the floor above.
+  Submaps s = makeSubmaps();
+  const std::vector<Eigen::Vector3d> positions {
+    {0.0, 0.0, 0.0}, {8.0, 0.0, 0.0}, {16.0, 0.0, 0.0},
+    {16.0, 6.0, 3.0}, {8.0, 6.0, 3.0}, {0.0, 6.0, 3.0}};
+  for (std::size_t i = 0; i < s.poses.size(); ++i) {
+    s.poses[i] = Eigen::Isometry3d::Identity();
+    s.poses[i].translation() = positions[i];
+  }
+  MapExportConfig config;
+  config.map_leaf_size = 0.5;
+  config.save_floor_maps = true;
+  config.floor_segmentation.plateau_travel_m = 8.0;
+  graphslam::ports::InMemoryMapOutput output;
+  std::vector<std::string> lines;
+  const auto segmentation = graphslam::map_export::writeFloorMaps(
+    s.loader(), s.poses, "out", config, output, quietLog(&lines));
+
+  ASSERT_EQ(segmentation.levels.size(), 2U);
+  const std::vector<int> expected_ids {0, 0, 0, 1, 1, 1};
+  EXPECT_EQ(segmentation.floor_ids, expected_ids);
+  const Cloud::Ptr ground = output.pointCloud("out/floors/floor_000.pcd");
+  const Cloud::Ptr upper = output.pointCloud("out/floors/floor_001.pcd");
+  ASSERT_GT(ground->size(), 100U);
+  ASSERT_GT(upper->size(), 100U);
+  for (const auto & p : ground->points) {
+    EXPECT_LT(p.z, 1.5F);
+  }
+  for (const auto & p : upper->points) {
+    EXPECT_GT(p.z, 1.5F);
+  }
+  const std::string report = output.bytes("out/floors.yaml");
+  EXPECT_NE(report.find("type: stairs"), std::string::npos) << report;
+  EXPECT_NE(report.find("file: floors/floor_001.pcd"), std::string::npos) << report;
+  ASSERT_FALSE(lines.empty());
+  EXPECT_NE(lines.back().find("2 level(s), 1 transition(s)"), std::string::npos);
+
+  // Barometer heights override the pose heights: the same building with flat poses.
+  std::vector<Eigen::Isometry3d> flat = s.poses;
+  std::vector<double> heights;
+  for (auto & pose : flat) {
+    heights.push_back(pose.translation().z() - 50.0);
+    pose.translation().z() = 0.0;
+  }
+  graphslam::ports::InMemoryMapOutput baro_output;
+  std::vector<std::string> baro_lines;
+  const auto baro_segmentation = graphslam::map_export::writeFloorMaps(
+    s.loader(), flat, "out", config, baro_output, quietLog(&baro_lines), heights);
+  EXPECT_EQ(baro_segmentation.floor_ids, expected_ids);
+  EXPECT_NE(baro_lines.back().find("from barometric heights"), std::string::npos);
+
+  // Off by default: nothing is written.
+  graphslam::ports::InMemoryMapOutput untouched;
+  config.save_floor_maps = false;
+  EXPECT_TRUE(
+    graphslam::map_export::writeFloorMaps(s.loader(), s.poses, "out", config, untouched,
+    quietLog()).levels.empty());
+  EXPECT_TRUE(untouched.bytes("out/floors.yaml").empty());
+}

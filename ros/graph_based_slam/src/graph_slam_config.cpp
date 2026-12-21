@@ -207,6 +207,11 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(relocalization_max_refinement_shift_m_, "relocalization_max_refinement_shift_m");
   LOAD(relocalization_timeout_msec_, "relocalization_timeout_msec");
   LOAD(relocalization_max_attempts_, "relocalization_max_attempts");
+  LOAD(multi_floor_loop_gate_, "multi_floor_loop_gate");
+  LOAD(floor_min_vertical_change_, "floor_min_vertical_change");
+  LOAD(floor_height_prior_, "floor_height_prior");
+  LOAD(floor_plateau_travel_m_, "floor_plateau_travel_m");
+  LOAD(floor_min_transition_slope_, "floor_min_transition_slope");
   LOAD(use_dynamic_object_filter_, "use_dynamic_object_filter");
   LOAD(dynamic_object_filter_voxel_size_, "dynamic_object_filter_voxel_size");
   LOAD(dynamic_object_filter_min_observations_, "dynamic_object_filter_min_observations");
@@ -232,6 +237,14 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(map_save_points_per_pass_, "map_save_points_per_pass");
   LOAD(map_export_formats_, "map_export_formats");
   LOAD(map_export_las_scale_, "map_export_las_scale");
+  LOAD(save_floor_maps_, "save_floor_maps");
+  LOAD(barometer_topic_, "barometer_topic");
+  LOAD(barometer_reference_topic_, "barometer_reference_topic");
+  LOAD(barometer_temperature_k_, "barometer_temperature_k");
+  LOAD(barometer_settle_time_s_, "barometer_settle_time_s");
+  LOAD(barometer_max_vertical_speed_, "barometer_max_vertical_speed");
+  LOAD(barometer_jump_margin_m_, "barometer_jump_margin_m");
+  LOAD(barometer_step_confirm_s_, "barometer_step_confirm_s");
   LOAD(use_gnss_, "use_gnss");
   LOAD(gnss_topic_, "gnss_topic");
   LOAD(gnss_info_weight_, "gnss_info_weight");
@@ -565,6 +578,23 @@ ConfigNormalization normalizeGraphSlamConfig(GraphSlamConfig & config)
   if (config.relocalization_max_attempts_ < 0) {
     warn("relocalization_max_attempts", "must be non-negative; reset to 10");
     config.relocalization_max_attempts_ = 10;
+  }
+  positiveOr(config.floor_min_vertical_change_, 1.5, "floor_min_vertical_change");
+  positiveOr(config.barometer_temperature_k_, 288.15, "barometer_temperature_k");
+  positiveOr(config.barometer_settle_time_s_, 2.0, "barometer_settle_time_s");
+  positiveOr(config.barometer_max_vertical_speed_, 5.0, "barometer_max_vertical_speed");
+  positiveOr(config.barometer_jump_margin_m_, 0.6, "barometer_jump_margin_m");
+  if (config.barometer_step_confirm_s_ < 0.0) {
+    warn("barometer_step_confirm_s", "must be non-negative; reset to 0.5");
+    config.barometer_step_confirm_s_ = 0.5;
+  }
+  if (config.floor_plateau_travel_m_ < 0.0) {
+    warn("floor_plateau_travel_m", "must be non-negative; reset to 10.0");
+    config.floor_plateau_travel_m_ = 10.0;
+  }
+  if (config.floor_min_transition_slope_ < 0.0) {
+    warn("floor_min_transition_slope", "must be non-negative; reset to 0.02");
+    config.floor_min_transition_slope_ = 0.02;
   }
 
   positiveOr(
