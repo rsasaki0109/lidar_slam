@@ -382,6 +382,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--dump', type=Path,
                         help='for a GIF: write each frame (pose, goal, path, a subsample of the '
                         'scan) and the explorer grid every 5 frames to this directory')
+    parser.add_argument('--route-repeat', type=int, default=1,
+                        help='--route: drive the route this many times (a long, revisiting run)')
+    parser.add_argument('--rss-log', action='store_true',
+                        help='write OUT/rss.csv: the process RSS and the submap count every 10 s')
     args = parser.parse_args(argv)
 
     from lidarslam import _core, backend
@@ -397,7 +401,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         world = world_for(args.world, args.seed, args.pilaster_spacing, args.imu_noise_scale,
                           route=args.route)
-    route_path = densify(world['route']) if args.route else []
+    route_path = densify(world['route'] * max(1, args.route_repeat)) if args.route else []
     world_file = out / 'world.json'
     world_file.write_text(json.dumps(world, indent=1) + '\n', encoding='utf-8')
 
@@ -460,6 +464,10 @@ def main(argv: list[str] | None = None) -> int:
     frames.write('frame,t,truth_x,truth_y,truth_yaw,est_x,est_y,est_yaw,v,w,status,kind,'
                  'coverage,collided,blind\n')
     decisions = open(out / 'decisions.jsonl', 'w', encoding='utf-8')
+    rss_log = None
+    if args.rss_log:
+        rss_log = open(out / 'rss.csv', 'w', encoding='utf-8')
+        rss_log.write('t,distance_m,rss_mib,submaps\n')
     dump_steps = None
     if args.dump:
         args.dump.mkdir(parents=True, exist_ok=True)
@@ -655,6 +663,12 @@ def main(argv: list[str] | None = None) -> int:
                 blind_policy.active = None
                 blind_policy.log.pop()
                 done_count = 0
+        if rss_log is not None and frame % 100 == 0:
+            with open('/proc/self/status', encoding='utf-8') as status:
+                rss = next(int(line.split()[1]) for line in status if line.startswith('VmRSS'))
+            rss_log.write(f'{frame * FRAME_S:.1f},{distance:.1f},{rss / 1024:.1f},'
+                          f'{latest.get("submaps", "")}\n')
+            rss_log.flush()
         if done_count >= 3 or diverged:
             break
     try:
