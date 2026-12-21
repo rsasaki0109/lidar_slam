@@ -11,6 +11,10 @@ Per run directory (written by run_closed_loop.py):
 - per loop edge: ``loop_drift`` (truth relative pose vs the odometry's: the drift the loop can
   correct), ``loop_meas_err`` (truth relative pose vs the loop's measurement).
 - ``sigma_err_spearman``: rank correlation of the final graph's per-submap sigma with its error.
+- ``edge_sigma_err_spearman``: over consecutive submaps (k-1, k), rank correlation of the
+  adjacent edge's predicted translation sigma (sqrt of the largest eigenvalue of the translation
+  block of its inverse information, final ``pose_graph.g2o``) with the odometry's actual error on
+  that segment (raw relative translation in submap k-1's frame minus the truth's, 2D norm).
 
 The truth in frames.csv is the pose at the frame's end (``t`` + 0.1 s).
 
@@ -110,6 +114,33 @@ def diagnose(run: Path) -> dict:
     ref_ids = truth(opt[ids, 0])[0]
     err = np.linalg.norm(align(xy, ref_ids)[0] - ref_ids, axis=1)
     out['sigma_err_spearman'] = float(np.corrcoef(ranks(sigma), ranks(err))[0, 1])
+
+    edge_sigma, edge_err = [], []
+    with open(run / 'slam' / 'pose_graph.g2o', encoding='utf-8') as f:
+        for line in f:
+            p = line.split()
+            if not p or p[0] != 'EDGE_SE3:QUAT' or int(p[2]) - int(p[1]) != 1:
+                continue
+            a, b = int(p[1]), int(p[2])
+            if b >= len(raw):
+                continue
+            upper = iter(float(v) for v in p[10:31])
+            info = np.zeros((6, 6))
+            for i in range(6):
+                for j in range(i, 6):
+                    info[i, j] = info[j, i] = next(upper)
+            edge_sigma.append(float(np.sqrt(np.linalg.eigvalsh(np.linalg.inv(info)[:3, :3])[-1])))
+            rel = []
+            for pa, pb, wa in ((raw[a, 1:3], raw[b, 1:3], yaw_of(raw[a, 4:8])),
+                               (*truth(raw[[a, b], 0])[0], truth(raw[[a], 0])[1][0])):
+                dx, dy = pb - pa
+                rel.append(np.array([np.cos(wa) * dx + np.sin(wa) * dy,
+                                     -np.sin(wa) * dx + np.cos(wa) * dy]))
+            edge_err.append(float(np.hypot(*(rel[0] - rel[1]))))
+    out['edges'] = len(edge_sigma)
+    out['edge_sigma_err_spearman'] = (
+        float(np.corrcoef(ranks(np.array(edge_sigma)), ranks(np.array(edge_err)))[0, 1])
+        if len(edge_sigma) > 2 and np.ptp(edge_sigma) > 0 else 0.0)
     return out
 
 

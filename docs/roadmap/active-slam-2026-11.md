@@ -1539,6 +1539,449 @@ Reading:
   not lockstep; the harness saw 1.0-1.3 m raw on other seeds of this world. The ROS 2 runs are
   not deterministic, so a single run here says nothing about a policy.
 
+### Does the backend know where the odometry is weak? Rule (written before its runs, 2026-11-29)
+
+Why: the diagnosis above found the final graph's sigma uncorrelated with the error (rank
+correlation -0.05 / 0.07) and 74 % of the tunnels' squared error along the heading. The adjacent
+edges' information is a fixed tuning weight (`adjacent_edge_info_weight_trans/rot`, chi-square
+auto scale); RKO-LIO's per-scan Hessian covariance reaches the backend but only feeds the
+report-only degeneracy diagnostics. So the sigma an active policy acts on cannot know which
+stretch of the odometry was weakly constrained. Question: if the frontend's covariance shapes
+the adjacent edges (the existing `use_degeneracy_covariance_weighting`: information scaled by
+0.25 along DEGENERATE and 0.05 along NON_OBSERVABLE directions of the Phase-1 localizability
+categories), does the edges' uncertainty track where the odometry actually erred? This decides
+whether a loosely coupled stack can give an active policy a usable signal, or whether a tighter
+coupling is needed. Development worlds only; no holdout is used.
+
+- Runs: `frontier_info` (no revisits, so the route does not depend on sigma), `eval_config.yaml`
+  otherwise, worlds `tunnel_loop`, `long_tunnels` (seeds 1-3) and `ladder_tunnels` (seeds
+  101-110): 16 runs per arm. Arm A: as configured. Arm B: plus
+  `use_degeneracy_covariance_weighting: true` with its default scales. Both arms from the same
+  clean commit; `degeneracy_diagnostics_csv_path` on in both (report-only).
+- Validity check first (one 120 s run of `tunnel_loop` seed 1, arm B): at least half the scans
+  have `diagnostics_available`, and some are DEGENERATE or NON_OBSERVABLE. If not, the frontend
+  passes no direction information and the comparison is void: reported as such, not run.
+- Primary metric, per run: Spearman rank correlation, over consecutive submap pairs (k-1, k),
+  between the edge's predicted translation sigma (square root of the largest eigenvalue of the
+  translation block of the inverse of its 6x6 information in the final `pose_graph.g2o`) and
+  the odometry's actual error on that segment (2D norm of the raw trajectory's relative
+  translation, in submap k-1's frame, minus the truth's).
+- Signal exists if, in arm B, the median correlation is >= 0.3 and B's correlation exceeds A's
+  in >= 11 of the 16 paired runs.
+- Guard (reported, not part of the verdict on the signal): diverged runs per arm, median
+  final-map ATE (B more than 10 % above A means the weighting costs accuracy even if the signal
+  exists), the final-graph `sigma_err_spearman`, and the share of scans with diagnostics.
+- Then: signal exists -> the weighted sigma becomes the active policy's input (next rule).
+  No signal -> the loosely coupled interface does not carry it, and a tighter LiDAR-IMU
+  coupling (or degeneracy handled inside the LIO) is the next thing to examine.
+
+### Does the backend know where the odometry is weak? Result (2026-11-29)
+
+**Fail.** Weighting the adjacent edges by RKO-LIO's covariance does not make
+the backend's edge uncertainty track the actual odometry error. The weighted
+σ points the wrong way slightly more often than the right way.
+
+Validity check: passed. Diagnostics were present on 99.99 % of the 128,958
+scans in arm B. 86 % of scans had at least one degenerate or non-observable
+direction (34 % non-observable).
+
+| | A (constant edges) | B (covariance-weighted) |
+|---|---|---|
+| median per-run edge σ–error Spearman | 0 (constant σ, all ties) | **−0.107** |
+| pairs B > A | | 6 / 16 (rule: ≥ 11) |
+| median final-map ATE | 0.0903 m | 0.0905 m (+0.2 %) |
+| median per-pose sigma_err_spearman | 0.193 | 0.188 |
+| diverged runs | 0 | 0 |
+
+Per run, B's edge Spearman ranged from −0.28 (long_tunnels s1) to +0.14
+(ladder s105). 10 of 16 runs were negative. Map accuracy and the per-pose
+uncertainty ranking did not move: the weighting reshapes the information
+matrix, but loop closures dominate the final graph.
+
+Reading: the directions RKO-LIO flags as weak are flagged on most scans,
+including segments whose odometry was fine. In this simulator the IMU-coupled
+odometry carries the robot through the geometrically degenerate stretches, so
+"degenerate in the scan-matching Hessian" is not "large error in the
+odometry". Passing a better covariance through a loosely coupled interface
+does not supply the missing information. The covariance itself is not
+predictive here.
+
+Then, per the rule: do not feed the weighted σ to the active policy. Look at
+tighter coupling, meaning a covariance that reflects the fused LiDAR+IMU
+estimate (the filter's own posterior) rather than the LiDAR-only Hessian,
+before building a policy on top of it. Runs: frontier_info, eval_config,
+tunnel_loop and long_tunnels s1-3, ladder_tunnels s101-110; analysis via
+diagnose_map_error.py `edge_sigma_err_spearman`.
+
+### Where the bad maps break (diagnosis, 2026-11-29)
+
+Exploratory analysis of the 16 arm-A runs above, not a pre-registered test.
+
+**The three bad maps.** These are ladder_tunnels s106 (ATE 1.30 m), s108 (0.82 m) and s109
+(2.06 m). The other 13 runs are all ≤ 0.22 m. The three bad runs are also the only runs with
+collisions (12, 6 and 13), but the collisions come after the error, not before. At each
+collision the live position error was already 1.0–4.7 m, and the robot was backing into a
+wall it had mislocated.
+
+**The error is raw odometry slipping along the corridor axis.** In s109 the RKO-LIO odometry
+error went from 0.36 m to 4.5 m in four seconds (t = 400–404 s), along the direction of
+travel. Over the same four seconds the degeneracy diagnostics were constant: 2 non-observable
+directions, as on most scans. They did not mark the moment.
+
+**Every large slip is in the sensor's axial blind zone.** A large slip means the odometry
+error jumping by more than 0.3 m within one second. There were 30 across the 16 runs. The
+blind zone is defined as follows: along the corridor axis, no surface wider than 1 m within
+70 m (the Mid-360 range) in either direction. Pilasters do not count.
+
+| | time | large slips | per 100 s |
+|---|---|---|---|
+| in the blind zone | 2652 s (20 %) | 30 | 1.13 |
+| elsewhere | 10254 s | 0 | 0 |
+
+The 70 m threshold is the sensor's specified range, not fitted. At 100 m the blind zone
+vanishes in these worlds.
+
+In ladder_tunnels the blind zone is the middle of the 60–110 m stretch of both tunnels. The
+120–170 stretch has the same 50 m between features and as much traversal time (858 s versus
+960 s), but no slips: the tunnel's end wall at x = 200 is in range from there. Pilasters at
+13–30 m (0.3 × 0.2 m, seen at grazing incidence) are not enough to hold the axis.
+
+Slip rate inside the zone by motion:
+
+| motion | per 100 s | time |
+|---|---|---|
+| straight | 0.85 | 2128 s |
+| curving | 2.90 | 345 s |
+| turning in place | 1.20 | 166 s |
+
+The counts are small (18, 10 and 2 slips).
+
+**Why loops do not repair it.** All loop closures form near junctions, and none spans the blind
+zone, because scan matching there is as unconstrained as the odometry. A slip is therefore
+carried by the one odometry edge that crosses the zone. With constant edge information, that
+edge is trusted like any other. In s108 the map ends up in two rigid blocks offset by about
+1.7 m along x, joined through the slipped crossing at the start of the run.
+
+**What this means.**
+- Accuracy failures in these worlds are not spread across the run. They are a few discrete
+  events at places the robot's own map can predict: an axial raycast against the occupancy
+  map, compared with the sensor range.
+- RKO-LIO's per-scan degeneracy flag, on about 86 % of scans, does not single these places out.
+- The predictor is geometric and available before the robot enters the zone. An active policy
+  or the backend can therefore act on it:
+  - the policy can avoid curving, stopping and starting inside the zone, and cross each zone as
+    few times as possible;
+  - the backend can down-weight the odometry edge that crosses a zone.
+
+Reproduce with `tools/rne_active_slam_env/diagnose_axial_blind_zone.py 'RUNS/*'`.
+
+### Down-weighting blind-zone edges, offline check (2026-11-29)
+
+Exploratory analysis on the 16 arm-A runs, not a pre-registered test. Script:
+`tools/rne_active_slam_env/analysis/blind_reweight/run_b.py`.
+
+The blind-zone flag is computed from the true world geometry. A robot would raycast its own
+occupancy map instead. At a 70 m threshold the two should agree, but this has not been tested.
+
+**Does the flag predict edge error? Yes.**
+- Per run, the Spearman correlation between an adjacent edge's blind fraction and its actual
+  odometry error is positive in all 16 runs, median 0.23. The RKO-LIO covariance weighting
+  scored −0.107.
+- Blind edges are 10–27 % of the edges but carry:
+  - 24–77 % of the squared edge error in the good runs;
+  - 95–100 % in the three bad runs.
+- The median error of a blind edge is about twice that of the other edges.
+
+**Does down-weighting them fix the map? Only where a loop brackets the slip.**
+
+Method:
+- Re-optimize each run's g2o in 2D, using the same optimizer for every variant.
+- In each variant, scale the information of the odometry edges that touch the zone (all hop
+  lengths).
+- Control: an equal number of random non-blind edges.
+
+| variant | median ATE vs re-optimized baseline | better / worse (> 1 %) |
+|---|---|---|
+| axis-only ×0.05 | −0.5 % | 7 / 3 |
+| axis-only ×0.01 | −0.8 % | 8 / 4 |
+| translation ×0.05 | −0.1 % | 6 / 3 |
+| random edges ×0.05 (control) | 0.0 % | 1 / 0 |
+
+- Large gains:
+  - ladder s104: 0.103 → 0.064 m (axis ×0.01);
+  - ladder s108: 0.680 → 0.541 m;
+  - long_tunnels s2: 0.153 → 0.132 m.
+- s106 (1.26 m) and s109 (2.06 m) barely move.
+- The deciding factor is whether a loop brackets the slip:
+  - s104's slip lies inside 17 loops' spans;
+  - s108's early slips have none and its later slips one;
+  - s106's slips have none.
+- Down-weighting the slipped edge adds no information. It only lets an existing loop pull the
+  slip out. s109 has bracketing loops yet barely improves; not yet explained.
+
+**Reading.** The map-predicted blind zone is the right signal for the backend. RKO-LIO's
+covariance was not. But the backend alone cannot repair a slip that no loop spans. The worst
+maps need the policy to create a constraint across the zone: close a loop around it, or reach
+the end wall, after crossing it. That makes it an active-SLAM problem.
+
+Candidate next comparison, with the rule to be written first:
+- **Backend**: blind-zone axis down-weighting, on everywhere.
+- **Policy**: after a blind crossing, a revisit goal that closes a loop around the crossed
+  stretch.
+### Closing a loop around a blind crossing. Rule (written before its runs, 2026-11-29)
+
+**Question.** On top of the backend's blind-zone down-weighting, does returning after a blind
+crossing to close a loop around it reduce broken maps?
+
+**Implementation** (`tools/rne_active_slam_env/blind_zone.py`, commits ea416e9 and 53e04dc).
+Both parts read the blind zone from the robot's own exploration grid (70 m axial raycast).
+- `--blind-weighting`: inside the zone, the odometry covariance sent to the backend is weak
+  along the corridor axis only, and `use_degeneracy_covariance_weighting` scales that
+  direction's adjacent-edge information by 0.01. Outside the zone the covariance is isotropic,
+  so edges are unchanged. RKO-LIO's own covariance is not used.
+- `--blind-loop-policy`: after a crossing of at least 10 m, plan a route back to a point 5 m
+  before the entry. The route avoids the crossed stretch (except 5 m at each end) and is at
+  most 400 m. The policy takes this route as soon as it exists, with up to 5 attempts without
+  progress. Crossings made on a loop route are not queued, nor are stretches already looped.
+- The smoke runs used ladder s108 only, to check that the policy engages and does not loop
+  forever. In the last smoke run ATE was 0.87 m against 0.82 m for the baseline. That run
+  does not count.
+
+**Runs.** `frontier_info`, eval_config otherwise, `--degeneracy-csv` off.
+- Worlds: tunnels (tunnel_loop and long_tunnels, s1-3), ladder (s101-110) and the new ladder2
+  (ladder_tunnels s111-120: same starts, new noise). 26 runs per arm.
+- Arm B: `--blind-weighting`.
+- Arm C: `--blind-weighting --blind-loop-policy`.
+- Arm A (reference, flags off): reuse the 16 arm-A runs of the covariance comparison (a rerun
+  of ladder s101 on the new harness reproduced them exactly) and run ladder2.
+
+**Validity** (otherwise the comparison is void):
+1. The grid's blind flag agrees with the true-geometry flag (the diagnosis's definition) on at
+   least 80 % of frames, pooled over arm B.
+2. Arm C sets at least one loop goal in at least half of its 20 ladder runs.
+3. Every ladder run of B and C sends at least one blind-weighted odometry message.
+
+**Primary.** A broken map is final-map ATE above 0.5 m, or a diverged run. **Pass** needs both:
+- C has at least 2 fewer broken maps than B, out of 26;
+- C's mean ATE over the 26 runs is lower than B's.
+
+**Guards** (failing any one fails the comparison):
+- the median of C/B per-run ATE ratios is at most 1.05 (typical maps are not made worse);
+- median time to 90 % coverage is at most 1.25 × B's;
+- median final coverage is not more than 0.02 below B's.
+
+**Reported:**
+- collisions per arm;
+- for each arm, the share of blind crossings bracketed by a loop edge;
+- B vs A: broken maps and median ATE, the backend part alone (secondary, no verdict).
+
+**Then:**
+- pass: the policy and the weighting become the frontier_info configuration for the tunnel
+  worlds, and a holdout run needs new worlds;
+- fail: report which part failed (no loop goals, loops that do not form, or loops that do not
+  repair the slip).
+
+### Closing a loop around a blind crossing. Result (2026-11-29)
+
+**Void.** Validity check 1 failed. The grid's blind flag agreed with the true-geometry flag on
+78.8 % of frames, below the 80 % the rule set. Most disagreements are frames the grid calls
+blind and the truth does not (7858, against 1845 the other way). The grid treats unmapped
+cells beyond the corridor as "no wall seen", so it calls the zone early. The other two checks
+passed:
+- C set loop goals in all 20 ladder runs;
+- every ladder run of B and C sent weighted messages.
+
+No verdict is drawn. The numbers, for the record:
+
+| arm | broken maps / 26 | mean ATE | median ATE | median t(90 %) | collisions | crossings bracketed by a loop |
+|---|---|---|---|---|---|---|
+| A (flags off) | 8 | 0.552 | 0.103 | 752 s | 56 | 65 / 101 |
+| B (weighting) | 8 | 0.545 | 0.101 | 752 s | 56 | 65 / 101 |
+| C (weighting + loop policy) | 9 | 0.578 | 0.084 | 809 s | 87 | 122 / 138 |
+
+Had the check passed, the primary would have failed: C has 9 broken maps against B's 8 (the
+rule needed 6 or fewer), and a higher mean ATE. The guards would have passed: median C/B
+ratio 0.90, t(90 %) +8 %, coverage not lower.
+
+**What the runs show** (descriptive):
+- **The backend weighting alone changes almost nothing live.** A and B are within a few
+  millimetres on every run, the same 8 broken maps. This is consistent with the offline check:
+  down-weighting needs a loop around the slip, and A has as many as B.
+- **The policy does what it was built to do.**
+  - Crossings bracketed by a loop rose from 64 % to 88 %.
+  - Five of B's broken maps were repaired: ladder s106 1.30 → 0.03, s109 2.05 → 0.07,
+    s113 1.77 → 0.08, s120 1.90 → 0.08, s112 0.70 → 0.25.
+  - The median ATE fell 17 %.
+- **It breaks about as many as it repairs.** Five maps that were fine in B break in C: ladder
+  s103, s105, s107, s111 and s114 (1.2–2.1 m).
+  - Four of the five collide in C (7, 14, 7 and 23 collisions, against 0 in B).
+  - 28 of C's 93 large slips happen while driving a loop route. That is 0.47 per 100 s on loop
+    routes, against 0.31 while exploring. The routes cross the other tunnel's blind stretch and
+    turn through rung corners on an estimate that may already be off.
+
+**Next.** Before running a new rule:
+- fix the detector: treat unknown cells as "unseen", and call a direction blind only when the
+  ray reaches the sensor's range through free cells;
+- make the loop routes safer: more clearance at corners, slower in the zone, and plan to the
+  anchor in the map frame. That attacks the collisions that cause the new breaks.
+
+Run directories: scratchpad `bl/` (not kept). Judged with
+`tools/rne_active_slam_env/analysis/blind_loop_compare.py`.
+
+### Loop policy fixes: development check (2026-11-29, not a test)
+
+Ten ladder runs: the five that the loop policy broke (s103, s105, s107, s111, s114) and the
+five it repaired (s106, s109, s112, s113, s120). Settings (commit d47f585):
+- the stricter detector: free cells to 70 m both ways, unknown cells unseen;
+- route cost ×4 through blind cells;
+- 0.5 m/s inside the zone and on loop routes.
+
+| seed | A | B | C (old) | C2 (fixes) | loop goals C2 |
+|---|---|---|---|---|---|
+| s103 | 0.10 | 0.10 | 2.03 | 0.94 | 1 |
+| s105 | 0.08 | 0.08 | 1.49 | 0.70 | 0 |
+| s107 | 0.14 | 0.13 | 1.24 | 0.30 | 1 |
+| s111 | 0.05 | 0.05 | 1.51 | 0.47 | 1 |
+| s114 | 0.05 | 0.05 | 2.13 | 1.15 | 2 |
+| s106 | 1.30 | 1.30 | 0.03 | 2.08 | 0 |
+| s109 | 2.06 | 2.05 | 0.07 | 2.06 | 0 |
+| s112 | 0.70 | 0.70 | 0.25 | 0.70 | 0 |
+| s113 | 1.77 | 1.77 | 0.08 | 1.39 | 4 |
+| s120 | 1.91 | 1.90 | 0.08 | 1.89 | 0 |
+
+**Worse overall.** The detector now agrees with the truth on 86 % of frames (it was 78.8 %),
+but it fires far less often. Five runs set no loop goal at all, and every repair is lost. The
+grid rarely holds 70 m of free cells both ways, so the early "false" calls of the old detector
+were what started the useful loops.
+
+**The slow speed hurts.** s105 sets no loop goal, so it differs from B only by driving at
+0.5 m/s in the zone, and its ATE goes from 0.08 to 0.70. s106 goes from 1.30 to 2.08 the same
+way. Slower means more time with the axis held only by the IMU. Crossing the zone fast is
+likely the better rule, and it is worth testing on its own.
+
+Kept from this round: the route cost, which is not yet separated from the rest.
+
+### Loop policy, second try. Rule (written before its runs, 2026-11-29)
+
+**Development check C3** (ten ladder runs, not a test). Settings (commit 5414b31):
+- the first ("loose") detector;
+- route cost ×4 through blind cells;
+- no slow speed.
+
+| seed | B | C (old) | C3 |
+|---|---|---|---|
+| s103 | 0.10 | 2.03 | 2.03 |
+| s105 | 0.08 | 1.49 | 1.21 |
+| s107 | 0.13 | 1.24 | 0.10 |
+| s111 | 0.05 | 1.51 | 0.06 |
+| s114 | 0.05 | 2.13 | 0.29 |
+| s106 | 1.30 | 0.03 | 0.37 |
+| s109 | 2.05 | 0.07 | 0.06 |
+| s112 | 0.70 | 0.25 | 0.10 |
+| s113 | 1.77 | 0.08 | 0.11 |
+| s120 | 1.90 | 0.08 | 0.07 |
+
+Broken maps among these ten: B 5, C 5, C3 2. The two left (s103, s105) slip while turning
+inside the zone during frontier exploration, not on a loop route.
+
+**Question.** Does C3 (weighting, loop policy, loose detector, route cost ×4) reduce broken
+maps against B (weighting only)?
+
+**Runs.**
+- Arm C3: `frontier_info`, eval_config, `--blind-weighting --blind-loop-policy
+  --blind-route-cost 4 --blind-detector loose`, on tunnels, ladder and ladder2 (26 runs).
+- Arm B: reuse the 26 B runs of the void comparison. Its flags behave the same at this commit:
+  the loose detector is the first one, and the runs are deterministic.
+- Ten of C3's runs are the development runs above. They are deterministic and will reproduce.
+
+**Validity** (otherwise void):
+1. C3 sets at least one loop goal in at least half of its 20 ladder runs.
+2. Every ladder run of C3 sends at least one blind-weighted odometry message.
+
+Detector agreement with the truth is reported, not gated. The loose detector calls the zone
+early by design, because those calls are what start the loops (roadmap "Loop policy fixes:
+development check").
+
+**Primary. Pass** needs all of:
+- C3 has at most 6 broken maps out of 26 (B has 8);
+- C3's mean ATE is lower than B's;
+- on the 16 runs not used in development, C3 does not have more broken maps than B.
+
+**Guards** (same as before; failing one fails):
+- median C3/B ATE ratio ≤ 1.05;
+- median t(90 %) ≤ 1.25 × B's;
+- median coverage not more than 0.02 below B's.
+
+**Reported:** collisions, share of crossings bracketed by a loop, detector agreement, and
+slips by goal kind.
+
+### Loop policy, second try. Result (2026-11-29)
+
+**Fail.** Validity passed:
+- C3 set loop goals in all 20 ladder runs;
+- every ladder run sent weighted messages;
+- the ten development runs reproduced exactly.
+
+Two of the three primary conditions failed.
+
+| | B | C3 | rule |
+|---|---|---|---|
+| broken maps / 26 | 8 | **7** | ≤ 6: fail |
+| mean ATE | 0.545 | **0.412** (−24 %) | lower: pass |
+| broken maps, 16 runs not used in development | 3 | **4** | not more than B: fail |
+| median C3/B ATE ratio | | 0.853 | ≤ 1.05: pass |
+| median t(90 %) | 752 s | 775 s | ≤ 940 s: pass |
+| median coverage | 0.990 | 0.998 | pass |
+| collisions | 56 | 99 | reported |
+| crossings bracketed by a loop | 65 / 101 | 117 / 133 | reported |
+
+What C3 does:
+- **Repairs five maps:** ladder s106 1.30 → 0.37, s109 2.05 → 0.06, s112 0.70 → 0.10,
+  s113 1.77 → 0.11, s120 1.90 → 0.07.
+- **Halves two more,** which stay broken: s115 2.61 → 1.69, s117 1.53 → 0.95.
+- **Breaks three:**
+  - s103 0.10 → 2.03: one 9 m slip while turning in place in the zone during frontier
+    exploration;
+  - s105 0.08 → 1.21: 28 collisions;
+  - s116 0.07 → 1.83: 11 collisions; this run was not used in development.
+- s108 stays broken (0.70 → 0.88, 14 collisions).
+
+On average the policy helps: mean ATE −24 %, median per-run ratio 0.85. It still turns some
+good runs bad, almost always with collisions on the way. That is the remaining problem. The
+next lever is not when to close loops but how the robot moves while its estimate is off:
+- clearance on loop routes;
+- no turning in place inside the zone.
+
+Run directories: scratchpad `bl/C3_*` (not kept).
+
+### Loop policy, C4: development check (2026-11-29, not a test)
+
+C3 plus two changes (commit 34a93de):
+- 0.4 m extra wall clearance on loop routes (`--blind-route-clearance 0.4`);
+- inside the zone, an arc of radius 0.8 m at 0.4 m/s instead of a turn in place
+  (`--blind-arc-turn`).
+
+Ten ladder runs: C3's broken or colliding runs (s103, s104, s105, s108, s115, s116, s117) and
+three it repaired (s106, s109, s113).
+
+| seed | B | C3 | C4 | collisions C3 / C4 |
+|---|---|---|---|---|
+| s103 | 0.10 | 2.03 | 2.79 | 0 / 10 |
+| s104 | 0.10 | 0.05 | 2.26 | 11 / 3 |
+| s105 | 0.08 | 1.21 | 1.23 | 28 / 25 |
+| s106 | 1.30 | 0.37 | 1.39 | 4 / 12 |
+| s108 | 0.70 | 0.88 | 2.40 | 14 / 8 |
+| s109 | 2.05 | 0.06 | 1.94 | 0 / 10 |
+| s113 | 1.77 | 0.11 | 0.11 | 0 / 0 |
+| s115 | 2.61 | 1.69 | 2.85 | 15 / 21 |
+| s116 | 0.07 | 1.83 | 1.11 | 11 / 2 |
+| s117 | 1.53 | 0.95 | 1.70 | 8 / 0 |
+
+**Much worse:** 9 of 10 broken (B 6, C3 7), and two of C3's three repairs are lost. The arc
+turn is the likely cause: a goal behind the robot now means driving forward into the zone, and
+on a corridor's end into a wall. s103 and s109 go from 0 to 10 collisions. The two changes were
+not separated. Not taken further; C3 remains the best configuration.
+
 ### To build before the runs
 
 `--seed` in the harness (start pose and noise seeds), the two holdout worlds, the final-map ATE

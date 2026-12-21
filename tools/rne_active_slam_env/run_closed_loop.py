@@ -30,6 +30,7 @@ import sys
 from typing import Any
 
 import numpy as np
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 ENV_BINARY = Path(__file__).resolve().parent / 'target' / 'release' / 'rne_active_slam_env'
@@ -45,6 +46,7 @@ ACCEL_SCALE = 1.0  # the env sends g, as the Mid-360 driver does
 
 
 from worlds import world_for, WORLDS  # noqa: E402  (this directory)
+from blind_zone import BlindEdgeWeighting, BlindLoopPolicy, blind_state  # noqa: E402
 
 # ------------------------------------------------------------------------------------- env
 
@@ -304,6 +306,9 @@ def final_map_ate(tum_path: Path, truth_stamps: list[float],
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--world', default='ring', choices=sorted(WORLDS))
+    parser.add_argument('--world-file', type=Path,
+                        help="a world JSON (boxes, start, free_region) instead of --world's; "
+                        '--world then only names it in the outputs')
     parser.add_argument('--policy', default='active', choices=POLICIES)
     parser.add_argument('--seed', type=int, default=1,
                         help="start pose (seed %% 10 of the world's starts) and noise seeds")
@@ -347,6 +352,36 @@ def main(argv: list[str] | None = None) -> int:
                         'lidarslam_mid360_rko_graph_walking.yaml',
                         help='graph_based_slam parameters (the indoor preset, as the odometry; '
                         'the car preset only searches loops 100 m of travel apart)')
+    parser.add_argument('--degeneracy-csv', action='store_true',
+                        help='write the per-scan degeneracy diagnostics to OUT/degeneracy.csv')
+    parser.add_argument('--backend-param', action='append', default=[], metavar='KEY=VALUE',
+                        help='extra backend parameter (YAML value), repeatable')
+    parser.add_argument('--blind-weighting', action='store_true',
+                        help='backend: down-weight adjacent edges along the corridor axis in '
+                        "the axial blind zone (from the explorer's grid; blind_zone.py)")
+    parser.add_argument('--blind-loop-policy', action='store_true',
+                        help='after a blind-zone crossing, return to its entry side by a route '
+                        'avoiding the crossed stretch (blind_zone.py)')
+    parser.add_argument('--blind-range', type=float, default=70.0,
+                        help='LiDAR range for the blind zone [m] (Mid-360: 70)')
+    parser.add_argument('--blind-detector', choices=('loose', 'strict'), default='loose',
+                        help='loose: unknown cells count as no surface (calls the zone early); '
+                        'strict: free cells must reach the range')
+    parser.add_argument('--blind-route-clearance', type=float, default=0.0,
+                        help='--blind-loop-policy: extra wall clearance of loop routes [m]')
+    parser.add_argument('--blind-arc-turn', action='store_true',
+                        help='inside the blind zone, turn on an arc instead of in place')
+    parser.add_argument('--blind-route-cost', type=float, default=0.0,
+                        help='--blind-loop-policy: extra cost factor of a loop route through '
+                        'blind cells (0: none)')
+    parser.add_argument('--blind-slow-speed', type=float, default=0.0,
+                        help='drive at this speed inside the blind zone and on loop routes '
+                        '(0: --speed everywhere)')
+    parser.add_argument('--blind-edge-scale', type=float, default=0.01,
+                        help='--blind-weighting: information scale along the axis')
+    parser.add_argument('--dump', type=Path,
+                        help='for a GIF: write each frame (pose, goal, path, a subsample of the '
+                        'scan) and the explorer grid every 5 frames to this directory')
     args = parser.parse_args(argv)
 
     from lidarslam import _core, backend
@@ -356,8 +391,12 @@ def main(argv: list[str] | None = None) -> int:
 
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    world = world_for(args.world, args.seed, args.pilaster_spacing, args.imu_noise_scale,
-                      route=args.route)
+    if args.world_file:
+        world = json.loads(args.world_file.read_text(encoding='utf-8'))
+        world.setdefault('route', [])
+    else:
+        world = world_for(args.world, args.seed, args.pilaster_spacing, args.imu_noise_scale,
+                          route=args.route)
     route_path = densify(world['route']) if args.route else []
     world_file = out / 'world.json'
     world_file.write_text(json.dumps(world, indent=1) + '\n', encoding='utf-8')
@@ -374,12 +413,39 @@ def main(argv: list[str] | None = None) -> int:
                                    args.revisit_release_sigma, args.uncertainty_weight,
                                    args.min_predicted_drop, args.absolute_gain,
                                    args.map_objective))
+    for item in args.backend_param:
+        key, _, value = item.partition('=')
+        graph[key] = yaml.safe_load(value)
+    blind_weighting = None
+    if args.blind_weighting:
+        import lidarslam.live as live_module
+        blind_weighting = BlindEdgeWeighting()
+        live_module.odometry_message = blind_weighting.wrap(live_module.odometry_message)
+        graph.update({'use_degeneracy_covariance_weighting': True,
+                      'degeneracy_adjacent_edge_information_scale': args.blind_edge_scale,
+                      'non_observable_adjacent_edge_information_scale': args.blind_edge_scale})
+    blind_policy = (BlindLoopPolicy(args.inflation_radius, blind_cost=args.blind_route_cost,
+                                    range_m=args.blind_range,
+                                    strict=args.blind_detector == 'strict',
+                                    extra_clearance_m=args.blind_route_clearance)
+                    if args.blind_loop_policy else None)
+    track_blind = (args.blind_weighting or args.blind_loop_policy or args.blind_slow_speed > 0
+                   or args.blind_arc_turn)
+    blind_now = False
+    blind_frames = 0
+    if args.degeneracy_csv:
+        graph['degeneracy_diagnostics_csv_path'] = str(out / 'degeneracy.csv')
     if args.loop_min_translation_information_ratio > 0.0:
         graph['loop_min_translation_information_ratio'] = \
             args.loop_min_translation_information_ratio
     (out / 'params.json').write_text(json.dumps(
         {'odometry': odometry, 'backend': graph, 'policy': args.policy, 'world': args.world,
-         'seed': args.seed},
+         'seed': args.seed, 'blind_weighting': args.blind_weighting,
+         'blind_loop_policy': args.blind_loop_policy, 'blind_range': args.blind_range,
+         'blind_route_cost': args.blind_route_cost, 'blind_detector': args.blind_detector,
+         'blind_route_clearance': args.blind_route_clearance,
+         'blind_arc_turn': args.blind_arc_turn,
+         'blind_slow_speed': args.blind_slow_speed},
         indent=2, sort_keys=True, default=str) + '\n', encoding='utf-8')
 
     latest: dict[str, Any] = {}
@@ -392,8 +458,14 @@ def main(argv: list[str] | None = None) -> int:
     coverage = Coverage(world['free_region'])
     frames = open(out / 'frames.csv', 'w', encoding='utf-8')
     frames.write('frame,t,truth_x,truth_y,truth_yaw,est_x,est_y,est_yaw,v,w,status,kind,'
-                 'coverage,collided\n')
+                 'coverage,collided,blind\n')
     decisions = open(out / 'decisions.jsonl', 'w', encoding='utf-8')
+    dump_steps = None
+    if args.dump:
+        args.dump.mkdir(parents=True, exist_ok=True)
+        dump_steps = open(args.dump / 'steps.jsonl', 'w', encoding='utf-8')
+        dump_rng = np.random.default_rng(0)
+        dump_grid = -1
 
     v = w = 0.0
     backing_off = 0  # frames left of backing away after a collision
@@ -456,12 +528,24 @@ def main(argv: list[str] | None = None) -> int:
             if errors[-1] > args.divergence_m:
                 diverged = True
 
+        if track_blind and 'odometry' in latest and frame % 5 == 0:
+            blind_now, axis = blind_state(session.exploration_grid(), est[0], est[1],
+                                          args.blind_range, args.blind_detector == 'strict')
+            if blind_weighting is not None:
+                blind_weighting.blind, blind_weighting.axis = bool(blind_now), axis
+            if blind_policy is not None:
+                blind_policy.update((est[0], est[1]), bool(blind_now), frame * FRAME_S)
+        blind_frames += int(bool(blind_now))
         v = w = 0.0
         if header['collided']:
             backing_off = 8  # back away 0.8 s, then plan again
             path = []
             goal_collisions += 1
-            if goal_collisions >= 3 and decision.get('status') == 'goal':
+            if (goal_collisions >= 3 and blind_policy is not None and blind_policy.active
+                    and decision.get('kind') == 'blind_loop'):
+                blind_policy.abandon(frame * FRAME_S, 'collisions')
+                goal_collisions = 0
+            elif goal_collisions >= 3 and decision.get('status') == 'goal':
                 # As a navigation stack aborts a goal it cannot reach: the explorer drops it.
                 session.reject_exploration_goal(*decision['goal'])
                 rejected += 1
@@ -482,7 +566,31 @@ def main(argv: list[str] | None = None) -> int:
             v = -0.3
         elif frame >= settle_frames and 'odometry' in latest:
             reached = bool(path) and math.hypot(path[-1][0] - est[0], path[-1][1] - est[1]) < 0.6
-            if not path or reached or frames_since_decision >= 10 or header['collided']:
+            on_loop = blind_policy is not None and blind_policy.active is not None
+            if on_loop and blind_policy.reached(est, frame * FRAME_S):
+                on_loop = False
+                path = []
+            elif on_loop and not path:
+                # Backed off a collision (or the route ran out): plan the same loop again.
+                blind_policy.requeue(frame * FRAME_S)
+                on_loop = False
+            loop_route = None
+            if (not on_loop and blind_policy is not None and blind_policy.pending
+                    and (not path or reached or frames_since_decision >= 10)):
+                loop_route = blind_policy.plan(session.exploration_grid(), (est[0], est[1]))
+            if loop_route:
+                decision = {'status': 'goal', 'kind': 'blind_loop', 'goal': list(loop_route[-1]),
+                            'path': loop_route, 'route_m': blind_policy.active['route_m']}
+                goal_collisions = 0
+                frames_since_decision = 0
+                path = [tuple(p) for p in loop_route]
+                record = {k: decision[k] for k in decision if k != 'path'}
+                record.update({'frame': frame, 'path_points': len(loop_route)})
+                decisions.write(json.dumps(record) + '\n')
+                done_count = 0
+            elif on_loop:
+                pass  # keep following the loop route
+            elif not path or reached or frames_since_decision >= 10 or header['collided']:
                 previous_goal = decision.get('goal')
                 decision = session.decide_exploration(est[0], est[1])
                 if previous_goal is None or math.hypot(
@@ -501,17 +609,52 @@ def main(argv: list[str] | None = None) -> int:
             frames_since_decision += 1
             status = decision.get('status', 'init')
             if path and len(path) > 1:
-                v, w, _ = pure_pursuit(est, path, speed=args.speed)
+                slow = args.blind_slow_speed > 0 and (
+                    blind_now or (blind_policy is not None and blind_policy.active is not None))
+                v, w, _ = pure_pursuit(est, path,
+                                       speed=args.blind_slow_speed if slow else args.speed)
+                if args.blind_arc_turn and blind_now and v < 0.05:
+                    # No turning in place where the LiDAR does not hold the axis: an arc of
+                    # radius 0.8 m keeps the robot moving (it fits the 3-4 m corridors).
+                    v, w = 0.4, (0.5 if w >= 0 else -0.5)
             elif path:
                 v, w = 0.0, 0.0
                 path = []
         frames.write(f'{frame},{frame * FRAME_S:.1f},{truth[0]:.4f},{truth[1]:.4f},'
                      f'{truth[2]:.5f},{est[0]:.4f},{est[1]:.4f},{est[2]:.5f},{v:.3f},{w:.3f},'
                      f'{status},{decision.get("kind", "")},{coverage.fraction():.4f},'
-                     f'{int(header["collided"])}\n')
+                     f'{int(header["collided"])},{int(bool(blind_now))}\n')
+        if dump_steps is not None:
+            pick = (dump_rng.choice(len(points), 6000, replace=False) if len(points) > 6000
+                    else np.arange(len(points)))
+            np.save(args.dump / f'scan_{frame:05d}.npy', np.stack(
+                [points['x'][pick], points['y'][pick], points['z'][pick]], 1).astype(np.float32))
+            if frame % 5 == 0 and 'odometry' in latest:
+                g = session.exploration_grid()
+                if g['width']:
+                    dump_grid = frame
+                    (args.dump / f'grid_{frame:05d}.bin').write_bytes(bytes(g['cells']))
+                    (args.dump / f'grid_{frame:05d}.json').write_text(json.dumps(
+                        {k: g[k] for k in ('width', 'height', 'resolution', 'x0', 'y0')}))
+            dump_steps.write(json.dumps({
+                'frame': frame, 't': round(frame * FRAME_S, 2), 'truth': list(truth),
+                'est': list(est), 'map': (latest['map'][:2] if 'map' in latest else None),
+                'status': status, 'kind': decision.get('kind', ''),
+                'goal': decision.get('goal') if path else None,
+                'path': [list(p) for p in path[::2]] if path else [], 'grid': dump_grid,
+                'coverage': round(coverage.fraction(), 4), 'v': v, 'w': w},
+                default=float) + '\n')
         revisit_frames += int(path != [] and decision.get('kind') == 'revisit')
         if coverage_90 is None and coverage.fraction() >= 0.9:
             coverage_90 = ((frame + 1) * FRAME_S, distance)
+        if done_count >= 3 and blind_policy is not None and blind_policy.pending:
+            if blind_policy.plan(session.exploration_grid(), (est[0], est[1])) is not None:
+                # A loop is still reachable: put it back and let the next decision take it.
+                blind_policy.active['attempts'] -= 1
+                blind_policy.pending.insert(0, blind_policy.active)
+                blind_policy.active = None
+                blind_policy.log.pop()
+                done_count = 0
         if done_count >= 3 or diverged:
             break
     try:
@@ -521,6 +664,8 @@ def main(argv: list[str] | None = None) -> int:
     env.close()
     frames.close()
     decisions.close()
+    if dump_steps is not None:
+        dump_steps.close()
     session.finish()
     backend_log.close()
     ate = final_map_ate(out / 'slam' / 'trajectory_optimized.tum', truth_stamps, truth_xy)
@@ -546,7 +691,18 @@ def main(argv: list[str] | None = None) -> int:
         'collisions': collisions, 'rejected_goals': rejected,
         'exploration_done': done_count >= 3, 'diverged': diverged,
         'failed': diverged or cov < 0.5,
+        'blind_seconds': round(blind_frames * FRAME_S, 1),
+        'blind_weighting_messages': blind_weighting.blind_messages if blind_weighting else None,
+        'blind_crossings': (sum(e['event'] == 'crossing' for e in blind_policy.log)
+                            if blind_policy else None),
+        'blind_loop_goals': (sum(e['event'] == 'loop_goal' for e in blind_policy.log)
+                             if blind_policy else None),
+        'blind_loops_reached': (sum(e['event'] == 'loop_reached' for e in blind_policy.log)
+                                if blind_policy else None),
     }
+    if blind_policy is not None:
+        (out / 'blind_loop.jsonl').write_text(''.join(
+            json.dumps(e, default=float) + '\n' for e in blind_policy.log), encoding='utf-8')
     (out / 'metrics.json').write_text(json.dumps(metrics, indent=2) + '\n', encoding='utf-8')
     print(json.dumps(metrics))
     return 0
