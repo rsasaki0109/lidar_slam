@@ -49,6 +49,10 @@
 #include <map>
 #include <memory>
 #include <sstream>
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -117,6 +121,69 @@ makeOfflineHostBuiltinNdtRegistration()
 // The backend keeps ROS-free copies of the input messages (graph_based_slam/cloud_message.hpp).
 using StoredCloud = graphslam::cloud_compression::BasicStoredCloud<graphslam::msg::PointCloud2>;
 
+// The compressed submap clouds that left RAM (submap_cloud_spill_path): one append-only file.
+// Reads (pread) may come from the background loop search while the main thread appends.
+class CloudSpillFile
+{
+public:
+  explicit CloudSpillFile(const std::string & path)
+  : path_(path), fd_(::open(path.c_str(), O_RDWR | O_CREAT | O_TRUNC, 0644))
+  {
+    if (fd_ < 0) {
+      throw std::runtime_error("submap_cloud_spill_path: cannot open " + path);
+    }
+  }
+  ~CloudSpillFile()
+  {
+    ::close(fd_);
+    ::unlink(path_.c_str());
+  }
+  CloudSpillFile(const CloudSpillFile &) = delete;
+  CloudSpillFile & operator=(const CloudSpillFile &) = delete;
+
+  std::int64_t append(const std::vector<std::uint8_t> & bytes)
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const std::int64_t offset = end_;
+    std::size_t done = 0U;
+    while (done < bytes.size()) {
+      const ssize_t n = ::pwrite(fd_, bytes.data() + done, bytes.size() - done, offset + done);
+      if (n <= 0) {
+        throw std::runtime_error("submap_cloud_spill_path: write failed on " + path_);
+      }
+      done += static_cast<std::size_t>(n);
+    }
+    end_ += static_cast<std::int64_t>(bytes.size());
+    return offset;
+  }
+
+  std::vector<std::uint8_t> read(std::int64_t offset, std::size_t size) const
+  {
+    std::vector<std::uint8_t> bytes(size);
+    std::size_t done = 0U;
+    while (done < size) {
+      const ssize_t n = ::pread(fd_, bytes.data() + done, size - done, offset + done);
+      if (n <= 0) {
+        throw std::runtime_error("submap_cloud_spill_path: read failed on " + path_);
+      }
+      done += static_cast<std::size_t>(n);
+    }
+    return bytes;
+  }
+
+  std::int64_t bytes() const
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return end_;
+  }
+
+private:
+  std::string path_;
+  int fd_;
+  mutable std::mutex mutex_;
+  std::int64_t end_ = 0;
+};
+
 struct SubmapRecord
 {
   graphslam::backend_core::SubmapMeta meta;
@@ -130,7 +197,41 @@ struct SubmapRecord
   // source of every new submap read exactly those.
   std::shared_ptr<const StoredCloud> stored_cloud;
   CloudPtr cloud;
+  // With submap_cloud_spill_path, a submap out of the latest ones keeps only the message's
+  // header in `stored_cloud`; its compressed bytes are at spill_offset in `spill`.
+  std::shared_ptr<CloudSpillFile> spill;
+  std::int64_t spill_offset = -1;
+  std::size_t spill_bytes = 0U;
 };
+
+// The submap's stored cloud with its compressed bytes, read back when they were spilled.
+std::shared_ptr<const StoredCloud> loadStoredCloud(const SubmapRecord & record)
+{
+  if (record.spill_offset < 0 || !record.spill || !record.stored_cloud) {
+    return record.stored_cloud;
+  }
+  auto full = std::make_shared<StoredCloud>(*record.stored_cloud);
+  full->compressed = record.spill->read(record.spill_offset, record.spill_bytes);
+  return full;
+}
+
+// Moves the submap's compressed bytes to the spill file (a no-op without one, when already
+// spilled, or when the cloud is not compressed: zstd missing keeps the data in the message).
+void spillSubmapCloud(SubmapRecord & record, const std::shared_ptr<CloudSpillFile> & spill)
+{
+  if (!spill || record.spill_offset >= 0 || !record.stored_cloud ||
+    record.stored_cloud->compressed.empty())
+  {
+    return;
+  }
+  record.spill_offset = spill->append(record.stored_cloud->compressed);
+  record.spill_bytes = record.stored_cloud->compressed.size();
+  auto header = std::make_shared<StoredCloud>();
+  header->message = record.stored_cloud->message;
+  header->quantization_step = record.stored_cloud->quantization_step;
+  record.stored_cloud = header;
+  record.spill = spill;
+}
 
 // What keeping the submap clouds compressed costs, for the run log.
 struct SubmapCloudStats
@@ -173,7 +274,7 @@ CloudPtr submapCloud(const SubmapRecord & record, SubmapCloudStats & stats)
   const auto start = std::chrono::steady_clock::now();
   CloudPtr cloud(new pcl::PointCloud<pcl::PointXYZI>);
   graphslam::pointcloud2_conversion::fromRosMsgPointXYZI(
-    graphslam::cloud_compression::restore(*record.stored_cloud), *cloud);
+    graphslam::cloud_compression::restore(*loadStoredCloud(record)), *cloud);
   ++stats.restored;
   stats.restore_sec +=
     std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
@@ -499,6 +600,12 @@ struct RunnerConfig
   // 0.3-0.45 x the bytes (0.001-0.005 m on six recorded runs,
   // bench_report/data/sz3_cloud_store_2026-11-17); outputs then differ slightly.
   double submap_cloud_max_error_m = 0.0;
+
+  // Edge memory (docs/roadmap/edge-lifelong-2026-12.md). Non-empty: the compressed cloud of every
+  // submap out of the latest search_submap_num is moved to this file (created, removed at the
+  // end) and read back only when a loop search, the final copy or the map store needs it, so the
+  // clouds no longer grow RAM with run time. Every output is the same with it on or off.
+  std::string submap_cloud_spill_path;
 
   // Pose uncertainty (docs/roadmap/active-slam-2026-11.md, P1). Report-only: the optimized
   // poses and every other output are the same with these on or off.
@@ -1416,6 +1523,8 @@ void readPoseGraphConfig(const RunnerParameters & node, RunnerConfig & config)
   node.get_parameter_or("background_loop_search", config.background_loop_search, false);
   // See RunnerConfig::submap_cloud_max_error_m.
   node.get_parameter_or("submap_cloud_max_error_m", config.submap_cloud_max_error_m, 0.0);
+  node.get_parameter_or(
+    "submap_cloud_spill_path", config.submap_cloud_spill_path, std::string());
   // See RunnerConfig::pose_uncertainty_output and pose_uncertainty_timeline.
   node.get_parameter_or("pose_uncertainty_output", config.pose_uncertainty_output, false);
   node.get_parameter_or("pose_uncertainty_timeline", config.pose_uncertainty_timeline, false);
@@ -1787,6 +1896,9 @@ struct BagPass
   : config(runner_config), registration(backend_registration), backend(loop_search_backend),
     degeneracy_sink(diagnostics_sink), logger(runner_logger), bag(result)
   {
+    if (!config.submap_cloud_spill_path.empty()) {
+      cloud_spill = std::make_shared<CloudSpillFile>(config.submap_cloud_spill_path);
+    }
   }
 
   const RunnerConfig & config;
@@ -1859,6 +1971,9 @@ struct BagPass
   };
   std::future<LoopJobResult> loop_job;
   std::size_t clouds_released = 0U;
+  // submap_cloud_spill_path: where the clouds out of the latest submaps go (records hold it too,
+  // so it lives until the last record that was spilled is gone).
+  std::shared_ptr<CloudSpillFile> cloud_spill;
 
   std::map<uint64_t, graphslam::msg::Odometry> pending_odoms;
   std::map<uint64_t, graphslam::msg::PointCloud2> pending_clouds;
@@ -2002,6 +2117,11 @@ struct BagPass
       "%zu restored in %.3f s",
       bag.cloud_stats.stored_bytes / 1048576.0, bag.cloud_stats.pcl_bytes / 1048576.0,
       bag.cloud_stats.store_sec, bag.cloud_stats.restored, bag.cloud_stats.restore_sec);
+    if (cloud_spill) {
+      GRAPHSLAM_LOG_INFO(
+        logger, "Submap clouds spilled to %s: %.1f MiB",
+        config.submap_cloud_spill_path.c_str(), cloud_spill->bytes() / 1048576.0);
+    }
     if (config.submap_cloud_max_error_m > 0.0) {
       GRAPHSLAM_LOG_INFO(
         logger,
@@ -2128,6 +2248,7 @@ struct BagPass
         releaseClouds(kept);
       } else if (bag.records.size() > kept) {
         bag.records[bag.records.size() - 1U - kept].cloud.reset();
+        spillSubmapCloud(bag.records[bag.records.size() - 1U - kept], cloud_spill);
       }
 
       const auto work_start = std::chrono::steady_clock::now();
@@ -2513,6 +2634,7 @@ struct BagPass
     const std::int64_t last = std::min(by_count, by_query);
     while (static_cast<std::int64_t>(clouds_released) <= last) {
       bag.records[clouds_released].cloud.reset();
+      spillSubmapCloud(bag.records[clouds_released], cloud_spill);
       ++clouds_released;
     }
   }
@@ -4173,7 +4295,7 @@ bool OfflinePipeline::finish()
       submap.stamp_sec = record.stamp_sec;
       submap.odometry_pose = Eigen::Isometry3d(record.meta.pose.matrix());
       submap.pose = graph.optimized_poses[i];
-      submap.cloud = record.stored_cloud;
+      submap.cloud = loadStoredCloud(record);
       session.submaps.push_back(std::move(submap));
     }
     session.loop_edge_count = p.bag.edge_set.edges().size();
