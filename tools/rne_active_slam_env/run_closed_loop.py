@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -667,6 +668,15 @@ def main(argv: list[str] | None = None) -> int:
         if rss_log is not None and frame % 100 == 0:
             with open('/proc/self/status', encoding='utf-8') as status:
                 rss = next(int(line.split()[1]) for line in status if line.startswith('VmRSS'))
+            if os.environ.get('RSS_LOG_MALLOC_TRIM'):  # diagnosis: does freed memory stay?
+                import ctypes
+                before = rss
+                ctypes.CDLL('libc.so.6').malloc_trim(0)
+                with open('/proc/self/status', encoding='utf-8') as status:
+                    rss = next(int(line.split()[1]) for line in status
+                               if line.startswith('VmRSS'))
+                (out / 'malloc_trim.csv').open('a', encoding='utf-8').write(
+                    f'{frame * FRAME_S:.1f},{before / 1024:.1f},{rss / 1024:.1f}\n')
             traced = (f'{tracemalloc.get_traced_memory()[0] / 2**20:.1f}'
                       if tracemalloc.is_tracing() else '')  # PYTHONTRACEMALLOC=1
             rss_log.write(f'{frame * FRAME_S:.1f},{distance:.1f},{rss / 1024:.1f},'
