@@ -267,6 +267,20 @@ struct GraphSlamConfig
   // Relocalization: submaps after a break tried before giving up.
   int relocalization_max_attempts_ {10};
 
+  // Multi-floor loop gate
+  // Segments the submap trajectory into floors (graph_based_slam/floor_segmentation.hpp) and
+  // refuses loop candidates on another floor than the query: look-alike storeys may not close a
+  // loop with each other.
+  bool multi_floor_loop_gate_ {false};
+  // Height change that leaves the current floor [m].
+  double floor_min_vertical_change_ {1.5};
+  // Typical storey height [m]; <= 0 disables the prior (widens the floor match to 0.4 x prior).
+  double floor_height_prior_ {0.0};
+  // Horizontal travel on a plateau before a climb counts as a floor [m].
+  double floor_plateau_travel_m_ {10.0};
+  // Climbs flatter than this (height change over horizontal travel) are odometry z-drift.
+  double floor_min_transition_slope_ {0.02};
+
   // Map filtering, storage and export.
   // When the map is saved, drops voxels that too few submaps saw within a short index window
   // (transient objects). Not applied to the published map.
@@ -304,6 +318,28 @@ struct GraphSlamConfig
   std::string map_export_formats_;
   // LAS/LAZ coordinate quantum (m).
   double map_export_las_scale_ {0.001};
+  // One map per floor: also writes floors/floor_NNN.pcd and floors.yaml, the submaps segmented
+  // into floors with the floor_* parameters. Stair, ramp and elevator submaps are in no floor map.
+  bool save_floor_maps_ {false};
+
+  // Barometer for the multi-floor gate
+  // sensor_msgs/FluidPressure topic of a barometer; empty: none. Its filtered height
+  // (graph_based_slam/barometric_height.hpp) replaces the pose height in the floor segmentation
+  // of multi_floor_loop_gate and save_floor_maps once every submap has one.
+  std::string barometer_topic_;
+  // FluidPressure topic of a static reference barometer (cancels the weather); empty: none.
+  std::string barometer_reference_topic_;
+  // Air temperature of the pressure-to-height conversion [K].
+  double barometer_temperature_k_ {288.15};
+  // Low-pass: time to settle within 1 % of a height step [s].
+  double barometer_settle_time_s_ {2.0};
+  // Fastest plausible climb [m/s]; faster jumps (plus barometer_jump_margin_m) are held back.
+  double barometer_max_vertical_speed_ {5.0};
+  // Margin of that jump test [m].
+  double barometer_jump_margin_m_ {0.6};
+  // A held-back jump that persists this long is an air-pressure step (door, ventilation) and is
+  // absorbed, not taken as a height change [s].
+  double barometer_step_confirm_s_ {0.5};
 
   // Optional absolute and inertial constraints.
   bool use_gnss_ {false};

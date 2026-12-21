@@ -313,6 +313,20 @@ if(BUILD_TESTING)
     target_include_directories(test_gnss_geometry PRIVATE include ${EIGEN3_INCLUDE_DIR})
   endif()
   ament_add_gtest(
+    test_floor_segmentation
+    ${GBS_CORE_TEST}/test_floor_segmentation.cpp
+  )
+  if(TARGET test_floor_segmentation)
+    target_include_directories(test_floor_segmentation PRIVATE include ${EIGEN3_INCLUDE_DIR})
+  endif()
+  ament_add_gtest(
+    test_barometric_height
+    ${GBS_CORE_TEST}/test_barometric_height.cpp
+  )
+  if(TARGET test_barometric_height)
+    target_include_directories(test_barometric_height PRIVATE include)
+  endif()
+  ament_add_gtest(
     test_gnss_anchor_matching
     ${GBS_CORE_TEST}/test_gnss_anchor_matching.cpp
   )
@@ -540,6 +554,30 @@ if(BUILD_TESTING)
       graph_slam_application
       ${PCL_LIBRARIES}
       graph_based_slam_3d_bbs_vendor
+    )
+  endif()
+  # The two-storey scenario runs the backend twice (about a minute).
+  ament_add_gtest(
+    test_multi_floor_scenario
+    ${GBS_CORE_TEST}/test_multi_floor_scenario.cpp
+    ${GBS_CORE_SRC}/three_d_bbs_loop_verifier.cpp
+    TIMEOUT 300
+  )
+  if(TARGET test_multi_floor_scenario AND TARGET test_graph_slam_application)
+    # The same build as test_graph_slam_application (its include directories, definitions and
+    # libraries, NDT provider included), taken from that target so the provider package is
+    # named only where docs/contracts/canonical-ndt-convergence-v1.json expects it.
+    target_include_directories(
+      test_multi_floor_scenario PRIVATE
+      $<TARGET_PROPERTY:test_graph_slam_application,INCLUDE_DIRECTORIES>
+    )
+    target_compile_definitions(
+      test_multi_floor_scenario PRIVATE
+      $<TARGET_PROPERTY:test_graph_slam_application,COMPILE_DEFINITIONS>
+    )
+    target_link_libraries(
+      test_multi_floor_scenario
+      $<TARGET_PROPERTY:test_graph_slam_application,LINK_LIBRARIES>
     )
   endif()
   ament_add_gtest(

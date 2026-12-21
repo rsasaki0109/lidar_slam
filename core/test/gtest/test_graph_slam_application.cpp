@@ -30,6 +30,7 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "graph_based_slam/graph_slam_application.hpp"
@@ -134,6 +135,173 @@ TEST(GraphSlamApplication, OwnsDeterministicDescriptorAggregationAndFiltering)
   ASSERT_EQ(events.size(), 2U);
   const std::vector<int> expected {0, 1, 0, 2, 1, 0};
   EXPECT_EQ(requested_indices, expected);
+}
+
+TEST(GraphSlamApplication, MultiFloorLoopGateRejectsCandidatesOnAnotherFloor)
+{
+  // Ground floor along +x, a stair flight up 3 m, the upper floor back along -x: the last
+  // submap is 3 m straight above the first, a distance candidate that must not be registered.
+  const std::vector<Eigen::Vector3d> positions {
+    {0.0, 0.0, 0.0}, {10.0, 0.0, 0.0}, {20.0, 0.0, 0.0}, {30.0, 0.0, 0.0}, {40.0, 0.0, 0.0},
+    {40.0, 8.0, 3.0}, {30.0, 8.0, 3.0}, {20.0, 8.0, 3.0}, {10.0, 8.0, 3.0}, {0.0, 8.0, 3.0},
+    {0.0, 0.0, 3.0}};
+  std::vector<backend_core::SubmapMeta> metas(positions.size());
+  double travel = 0.0;
+  for (std::size_t i = 0; i < positions.size(); ++i) {
+    if (i > 0) {
+      travel += (positions[i] - positions[i - 1]).norm();
+    }
+    metas[i].pose.translation() = positions[i];
+    metas[i].travel_distance = travel;
+  }
+
+  GraphSlamApplicationConfig config;
+  config.registration_method = "GICP";
+  config.loop_search.aggregator.distance_loop_closure = 20.0;
+  config.loop_search.aggregator.range_of_searching_loop_closure = 10.0;
+  config.loop_search.aggregator.max_loop_candidate_count = 3;
+  config.loop_search.multi_floor_loop_gate = true;
+  GraphSlamApplication application(config);
+  int requested_ground_floor_clouds = 0;
+  const auto provider = [&requested_ground_floor_clouds, &positions](int index) {
+      if (positions[static_cast<std::size_t>(index)].z() < 1.0) {
+        ++requested_ground_floor_clouds;
+      }
+      backend_core::BackendCore::CloudPtr cloud(new Cloud);
+      pcl::PointXYZI point;
+      point.x = static_cast<float>(index);
+      cloud->push_back(point);
+      return cloud;
+    };
+
+  const auto events = application.processSubmaps(metas, provider);
+
+  ASSERT_EQ(events.size(), positions.size() - 1);
+  int rejections = 0;
+  bool last_rejects_first = false;
+  for (const auto & event : events) {
+    EXPECT_TRUE(event.loop_edges.empty());
+    for (const auto & line : event.search_output.logs) {
+      if (line.text.find("Multi-floor gate rejects") != std::string::npos) {
+        ++rejections;
+        if (event.query_index == 10 && line.text.find("candidate 0 ") != std::string::npos) {
+          last_rejects_first = true;
+        }
+      }
+    }
+  }
+  EXPECT_GE(rejections, 3);
+  EXPECT_TRUE(last_rejects_first);
+  // Every candidate was refused before registration, so no target cloud was assembled.
+  EXPECT_EQ(requested_ground_floor_clouds, 0);
+}
+
+TEST(GraphSlamApplication, MultiFloorLoopGateUsesHeightObservations)
+{
+  // The odometry misses the 3 m ride (every pose at z = 0); the barometer heights show it.
+  const std::vector<Eigen::Vector3d> positions {
+    {0.0, 0.0, 0.0}, {10.0, 0.0, 0.0}, {20.0, 0.0, 0.0}, {30.0, 0.0, 0.0}, {40.0, 0.0, 0.0},
+    {40.0, 0.0, 3.0}, {30.0, 0.0, 3.0}, {20.0, 0.0, 3.0}, {10.0, 0.0, 3.0}, {0.0, 0.0, 3.0}};
+  std::vector<backend_core::SubmapMeta> metas(positions.size());
+  double travel = 0.0;
+  for (std::size_t i = 0; i < positions.size(); ++i) {
+    if (i > 0) {
+      travel += (positions[i] - positions[i - 1]).head<2>().norm() + 1.0;
+    }
+    metas[i].pose.translation() = Eigen::Vector3d(positions[i].x(), positions[i].y(), 0.0);
+    metas[i].travel_distance = travel;
+    metas[i].has_height_observation = true;
+    metas[i].height_observation_m = 100.0 + positions[i].z();  // any datum
+  }
+  const auto floor_positions = backend_core::floorSegmentationPositions(metas, 9);
+  ASSERT_EQ(floor_positions.size(), 10U);
+  EXPECT_DOUBLE_EQ(floor_positions[9].z(), 3.0);
+  // One submap without an observation: the pose heights are used for all.
+  auto partial = metas;
+  partial[3].has_height_observation = false;
+  EXPECT_DOUBLE_EQ(backend_core::floorSegmentationPositions(partial, 9)[9].z(), 0.0);
+
+  GraphSlamApplicationConfig config;
+  config.registration_method = "GICP";
+  config.loop_search.aggregator.distance_loop_closure = 20.0;
+  config.loop_search.aggregator.range_of_searching_loop_closure = 5.0;
+  config.loop_search.aggregator.max_loop_candidate_count = 3;
+  config.loop_search.multi_floor_loop_gate = true;
+  GraphSlamApplication application(config);
+  int requested_clouds = 0;
+  const auto provider = [&requested_clouds](int index) {
+      ++requested_clouds;
+      backend_core::BackendCore::CloudPtr cloud(new Cloud);
+      pcl::PointXYZI point;
+      point.x = static_cast<float>(index);
+      cloud->push_back(point);
+      return cloud;
+    };
+  int rejections = 0;
+  for (const auto & event : application.processSubmaps(metas, provider)) {
+    for (const auto & line : event.search_output.logs) {
+      if (line.text.find("Multi-floor gate rejects") != std::string::npos) {
+        ++rejections;
+      }
+    }
+  }
+  // Submaps 5..9 lie (in the stored poses) on top of 4..0: every candidate is refused.
+  EXPECT_GE(rejections, 4);
+  EXPECT_EQ(requested_clouds, 0);
+}
+
+TEST(GraphSlamApplication, MultiFloorLoopGateLimitsRelocalizationTargetsToTheQueryFloor)
+{
+  // Ground floor, a stair flight, the upper floor; the odometry fails before submap 6, the
+  // first submap that completes the upper floor's plateau.
+  const std::vector<Eigen::Vector3d> positions {
+    {0.0, 0.0, 0.0}, {10.0, 0.0, 0.0}, {20.0, 0.0, 0.0}, {30.0, 0.0, 0.0}, {40.0, 0.0, 0.0},
+    {40.0, 8.0, 3.0}, {30.0, 8.0, 3.0}, {20.0, 8.0, 3.0}};
+  std::vector<backend_core::SubmapMeta> metas(positions.size());
+  double travel = 0.0;
+  for (std::size_t i = 0; i < positions.size(); ++i) {
+    if (i > 0) {
+      travel += (positions[i] - positions[i - 1]).norm();
+    }
+    metas[i].pose.translation() = positions[i];
+    metas[i].travel_distance = travel;
+  }
+  metas[6].odometry_break_before = true;
+  const auto provider = [](int index) {
+      backend_core::BackendCore::CloudPtr cloud(new Cloud);
+      pcl::PointXYZI point;
+      point.x = static_cast<float>(index);
+      cloud->push_back(point);
+      return cloud;
+    };
+  const auto relocalization_lines = [&](bool gate) {
+      GraphSlamApplicationConfig config;
+      config.registration_method = "GICP";
+      config.loop_search.relocalization.enable = true;
+      config.loop_search.relocalization.max_attempts = 1;
+      config.loop_search.multi_floor_loop_gate = gate;
+      GraphSlamApplication application(config);
+      std::vector<std::string> lines;
+      for (const auto & event : application.processSubmaps(metas, provider)) {
+        for (const auto & line : event.search_output.logs) {
+          if (line.text.find("[relocalization]") != std::string::npos) {
+            lines.push_back(line.text);
+          }
+        }
+      }
+      return lines;
+    };
+
+  const std::vector<std::string> gated = relocalization_lines(true);
+  bool dropped = false;
+  for (const auto & line : gated) {
+    dropped = dropped ||
+      line.find("submap 6: multi-floor gate drops 5 target submap(s)") != std::string::npos;
+  }
+  EXPECT_TRUE(dropped);
+  for (const auto & line : relocalization_lines(false)) {
+    EXPECT_EQ(line.find("multi-floor gate"), std::string::npos) << line;
+  }
 }
 
 TEST(GraphSlamApplication, OwnsTheCanonicalDeduplicatedLoopEdgeSet)

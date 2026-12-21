@@ -61,6 +61,7 @@
 #include <lidarslam_plugin_interfaces/registration.hpp>
 
 #include "graph_based_slam/candidate_aggregator.hpp"
+#include "graph_based_slam/floor_segmentation.hpp"
 #include "graph_based_slam/loop_edge_information.hpp"
 #include "graph_based_slam/loop_edge_set.hpp"
 #include "graph_based_slam/loop_verifier.hpp"
@@ -117,7 +118,39 @@ struct SubmapMeta
   // The odometry failed just before this submap (SubmapNode::odometry_break_before); the live
   // shell's relocalization searches from here.
   bool odometry_break_before{false};
+  // An independent height of this submap (barometric_height.hpp) [m], any datum. When every
+  // submap of a query prefix has one, the multi-floor gate segments floors on it instead of the
+  // pose height.
+  bool has_height_observation{false};
+  double height_observation_m{0.0};
 };
+
+// The positions the multi-floor gate segments floors on: the stored positions, with the height
+// replaced by the height observations (anchored at submap 0's pose height) when every submap up
+// to latest_idx has one.
+inline std::vector<Eigen::Vector3d> floorSegmentationPositions(
+  const std::vector<SubmapMeta> & submaps, int latest_idx)
+{
+  std::vector<Eigen::Vector3d> positions;
+  if (latest_idx < 0 || submaps.empty()) {
+    return positions;
+  }
+  const int last = std::min(latest_idx, static_cast<int>(submaps.size()) - 1);
+  bool all_heights = true;
+  for (int i = 0; i <= last; ++i) {
+    all_heights = all_heights && submaps[i].has_height_observation;
+  }
+  positions.reserve(static_cast<std::size_t>(last) + 1);
+  for (int i = 0; i <= last; ++i) {
+    Eigen::Vector3d p = submaps[i].pose.translation();
+    if (all_heights) {
+      p.z() = submaps[0].pose.translation().z() +
+        (submaps[i].height_observation_m - submaps[0].height_observation_m);
+    }
+    positions.push_back(p);
+  }
+  return positions;
+}
 
 struct LoopEdgeProposal
 {
@@ -199,6 +232,13 @@ struct LoopSearchConfig
   candidate_aggregator::Config aggregator;
   loop_verifier::GateConfig gates;
   RelocalizationConfig relocalization;
+  // Off by default. Segments the submap trajectory into floors
+  // (floor_segmentation.hpp, after StrataSLAM's floor manager) on every loop
+  // search and drops candidates on another floor than the query before any
+  // registration: look-alike storeys may not close a loop with each other. Relocalization
+  // takes its target submaps from the query's floor only.
+  bool multi_floor_loop_gate{false};
+  floor_segmentation::FloorSegmentationConfig floor_segmentation;
 };
 
 // Registration output is already expressed in the target/world frame.
@@ -553,6 +593,34 @@ public:
             << yaw * 180.0 / M_PI << " (sc_dist=" << alignment.distance << ")";
         output.logs.push_back(candidate_aggregator::LogLine{false, oss.str()});
       }
+    }
+    if (search_config.multi_floor_loop_gate && !candidates.empty()) {
+      const std::vector<Eigen::Vector3d> floor_positions =
+        floorSegmentationPositions(submaps, latest_idx);
+      const floor_segmentation::FloorSegmentation floors =
+        floor_segmentation::segmentFloors(floor_positions, search_config.floor_segmentation);
+      std::vector<LoopCandidate> same_floor;
+      same_floor.reserve(candidates.size());
+      for (const auto & candidate : candidates) {
+        if (
+          candidate.index < 0 || candidate.index >= latest_idx ||
+          floor_segmentation::loopAllowed(
+            floors, floor_positions, latest_idx, candidate.index,
+            search_config.floor_segmentation))
+        {
+          same_floor.push_back(candidate);
+          continue;
+        }
+        std::ostringstream oss;
+        oss << "Multi-floor gate rejects loop candidate " << candidate.index << " ("
+            << loop_verifier::sourceName(candidate.source) << ", floor "
+            << floors.floor_ids[candidate.index] << ") for submap " << latest_idx
+            << " (floor " << floors.floor_ids[latest_idx] << ", dz="
+            << floor_positions[latest_idx].z() - floor_positions[candidate.index].z()
+            << " m)";
+        output.logs.push_back(candidate_aggregator::LogLine{true, oss.str()});
+      }
+      candidates.swap(same_floor);
     }
     if (candidates.empty()) {
       return output;
@@ -1149,14 +1217,38 @@ public:
       pcl::transformPointCloud(*cloud, transformed, submaps[idx].pose.matrix().cast<float>());
       *source_world += transformed;
     }
-    // Target: the nearest earlier submaps, in the world frame of the stored poses.
+    // Target: the nearest earlier submaps, in the world frame of the stored poses. With the
+    // multi-floor gate, only those on the query's floor (as the loop search).
+    floor_segmentation::FloorSegmentation floors;
+    std::vector<Eigen::Vector3d> positions;
+    if (search_config.multi_floor_loop_gate) {
+      positions = floorSegmentationPositions(submaps, latest_idx);
+      floors = floor_segmentation::segmentFloors(positions, search_config.floor_segmentation);
+    }
     std::vector<std::pair<double, int>> nearby;
+    int other_floor = 0;
     for (int idx = 0; idx < segment_start; ++idx) {
       const double distance =
         (submaps[idx].pose.translation() - latest_affine.translation()).norm();
-      if (distance <= cfg.target_radius_m) {
-        nearby.emplace_back(distance, idx);
+      if (distance > cfg.target_radius_m) {
+        continue;
       }
+      if (
+        search_config.multi_floor_loop_gate &&
+        !floor_segmentation::loopAllowed(
+          floors, positions, latest_idx, idx, search_config.floor_segmentation))
+      {
+        ++other_floor;
+        continue;
+      }
+      nearby.emplace_back(distance, idx);
+    }
+    if (other_floor > 0) {
+      std::snprintf(
+        log_buffer, sizeof(log_buffer),
+        "[relocalization] submap %d: multi-floor gate drops %d target submap(s) on another floor",
+        latest_idx, other_floor);
+      output.logs.push_back({true, std::string(log_buffer)});
     }
     std::sort(nearby.begin(), nearby.end());
     if (static_cast<int>(nearby.size()) > std::max(1, cfg.max_target_submaps)) {

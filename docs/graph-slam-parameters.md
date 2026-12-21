@@ -155,6 +155,16 @@ the header, then run the script; a test fails while the page is out of date.
 | `relocalization_timeout_msec` | `int` | `0` | Relocalization: 3D-BBS timeout [ms]; 0 = none (offline runs then repeat exactly). |
 | `relocalization_max_attempts` | `int` | `10` | Relocalization: submaps after a break tried before giving up. |
 
+## Multi-floor loop gate
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `multi_floor_loop_gate` | `bool` | `false` | Segments the submap trajectory into floors (graph_based_slam/floor_segmentation.hpp) and refuses loop candidates on another floor than the query: look-alike storeys may not close a loop with each other. |
+| `floor_min_vertical_change` | `double` | `1.5` | Height change that leaves the current floor [m]. |
+| `floor_height_prior` | `double` | `0.0` | Typical storey height [m]; <= 0 disables the prior (widens the floor match to 0.4 x prior). |
+| `floor_plateau_travel_m` | `double` | `10.0` | Horizontal travel on a plateau before a climb counts as a floor [m]. |
+| `floor_min_transition_slope` | `double` | `0.02` | Climbs flatter than this (height change over horizontal travel) are odometry z-drift. |
+
 ## Map filtering, storage and export
 
 | Parameter | Type | Default | Description |
@@ -180,6 +190,19 @@ the header, then run the script; a test fails while the page is out of date.
 | `map_save_points_per_pass` | `int` | `2000000` | The saved map is downsampled from the submap clouds in passes of at most this many points, without assembling the whole map (map_saver::voxelGridFilterStreamed). 0: assemble it and downsample it with one VoxelGrid, as before Phase 4. Not used when the map is also published or the dynamic object filter is on (both need the whole map). |
 | `map_export_formats` | `std::string` | `""` | Extra formats of the saved map besides map.pcd: comma-separated las, laz, ply (map.las / map.laz / map.ply next to map.pcd). Empty: PCD only. |
 | `map_export_las_scale` | `double` | `0.001` | LAS/LAZ coordinate quantum (m). |
+| `save_floor_maps` | `bool` | `false` | One map per floor: also writes floors/floor_NNN.pcd and floors.yaml, the submaps segmented into floors with the floor_* parameters. Stair, ramp and elevator submaps are in no floor map. |
+
+## Barometer for the multi-floor gate
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `barometer_topic` | `std::string` | `""` | sensor_msgs/FluidPressure topic of a barometer; empty: none. Its filtered height (graph_based_slam/barometric_height.hpp) replaces the pose height in the floor segmentation of multi_floor_loop_gate and save_floor_maps once every submap has one. |
+| `barometer_reference_topic` | `std::string` | `""` | FluidPressure topic of a static reference barometer (cancels the weather); empty: none. |
+| `barometer_temperature_k` | `double` | `288.15` | Air temperature of the pressure-to-height conversion [K]. |
+| `barometer_settle_time_s` | `double` | `2.0` | Low-pass: time to settle within 1 % of a height step [s]. |
+| `barometer_max_vertical_speed` | `double` | `5.0` | Fastest plausible climb [m/s]; faster jumps (plus barometer_jump_margin_m) are held back. |
+| `barometer_jump_margin_m` | `double` | `0.6` | Margin of that jump test [m]. |
+| `barometer_step_confirm_s` | `double` | `0.5` | A held-back jump that persists this long is an air-pressure step (door, ventilation) and is absorbed, not taken as a height change [s]. |
 
 ## Optional absolute and inertial constraints
 
@@ -233,4 +256,4 @@ the header, then run the script; a test fails while the page is out of date.
 | `degeneracy_diagnostics_csv_path` | `std::string` | `""` |  |
 | `save_degeneracy_report` | `bool` | `false` |  |
 
-189 parameters.
+202 parameters.

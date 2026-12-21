@@ -13,6 +13,20 @@
 
 ### Added
 
+- Multi-floor mapping after StrataSLAM's floor manager (`docs/multi-floor.md`): the ROS-free
+  `floor_segmentation.hpp` splits the submap trajectory into floors by height (plateau rule for
+  stair landings, drift re-anchoring, re-joining known floors) and classifies each floor change
+  as stairs, ramp or elevator. `multi_floor_loop_gate` refuses loop candidates on another floor
+  before registration; `save_floor_maps` writes `floors/floor_NNN.pcd` and `floors.yaml` with
+  the map. Both off by default; live node and `graph_slam_offline_runner`. Relocalization after
+  an odometry failure takes its targets from the query's floor only.
+- Barometer floor evidence (`barometer_topic`, `sensor_msgs/FluidPressure`; live node): the
+  ROS-free `barometric_height.hpp` (hypsometric height, optional reference station, spike
+  rejection, pressure-step absorption, low-pass) gives each submap a height that the multi-floor
+  gate and `save_floor_maps` segment floors on when every submap has one.
+- `test_multi_floor_scenario`: a synthetic building with identical storeys through the backend;
+  without the gate 2 cross-storey loops pull part of the upper floor down by 3.25 m, with it none
+  are accepted (RMSE 1.50 m → 0.48 m).
 - Covariance estimation video on real rosbags (`ros/lidarslam/images/covariance_estimation_real.mp4`,
   38 s; `docs/assets/images/covariance_estimation_real.gif`): each scan's point-to-plane pose
   covariance as a 1σ ellipse, on a Hong Kong street (UrbanNav-HK: median 1.2 : 1, 0 of 7,847
