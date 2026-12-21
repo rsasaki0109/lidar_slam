@@ -203,7 +203,8 @@ struct LoopSearchConfig
   // Off by default. Segments the submap trajectory into floors
   // (floor_segmentation.hpp, after StrataSLAM's floor manager) on every loop
   // search and drops candidates on another floor than the query before any
-  // registration: look-alike storeys may not close a loop with each other.
+  // registration: look-alike storeys may not close a loop with each other. Relocalization
+  // takes its target submaps from the query's floor only.
   bool multi_floor_loop_gate{false};
   floor_segmentation::FloorSegmentationConfig floor_segmentation;
 };
@@ -1182,14 +1183,41 @@ public:
       pcl::transformPointCloud(*cloud, transformed, submaps[idx].pose.matrix().cast<float>());
       *source_world += transformed;
     }
-    // Target: the nearest earlier submaps, in the world frame of the stored poses.
+    // Target: the nearest earlier submaps, in the world frame of the stored poses. With the
+    // multi-floor gate, only those on the query's floor (as the loop search).
+    floor_segmentation::FloorSegmentation floors;
+    std::vector<Eigen::Vector3d> positions;
+    if (search_config.multi_floor_loop_gate) {
+      positions.reserve(static_cast<std::size_t>(latest_idx) + 1);
+      for (int idx = 0; idx <= latest_idx; ++idx) {
+        positions.push_back(submaps[idx].pose.translation());
+      }
+      floors = floor_segmentation::segmentFloors(positions, search_config.floor_segmentation);
+    }
     std::vector<std::pair<double, int>> nearby;
+    int other_floor = 0;
     for (int idx = 0; idx < segment_start; ++idx) {
       const double distance =
         (submaps[idx].pose.translation() - latest_affine.translation()).norm();
-      if (distance <= cfg.target_radius_m) {
-        nearby.emplace_back(distance, idx);
+      if (distance > cfg.target_radius_m) {
+        continue;
       }
+      if (
+        search_config.multi_floor_loop_gate &&
+        !floor_segmentation::loopAllowed(
+          floors, positions, latest_idx, idx, search_config.floor_segmentation))
+      {
+        ++other_floor;
+        continue;
+      }
+      nearby.emplace_back(distance, idx);
+    }
+    if (other_floor > 0) {
+      std::snprintf(
+        log_buffer, sizeof(log_buffer),
+        "[relocalization] submap %d: multi-floor gate drops %d target submap(s) on another floor",
+        latest_idx, other_floor);
+      output.logs.push_back({true, std::string(log_buffer)});
     }
     std::sort(nearby.begin(), nearby.end());
     if (static_cast<int>(nearby.size()) > std::max(1, cfg.max_target_submaps)) {

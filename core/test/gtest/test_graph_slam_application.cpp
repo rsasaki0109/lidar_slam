@@ -196,6 +196,60 @@ TEST(GraphSlamApplication, MultiFloorLoopGateRejectsCandidatesOnAnotherFloor)
   EXPECT_EQ(requested_ground_floor_clouds, 0);
 }
 
+TEST(GraphSlamApplication, MultiFloorLoopGateLimitsRelocalizationTargetsToTheQueryFloor)
+{
+  // Ground floor, a stair flight, the upper floor; the odometry fails before submap 6, the
+  // first submap that completes the upper floor's plateau.
+  const std::vector<Eigen::Vector3d> positions {
+    {0.0, 0.0, 0.0}, {10.0, 0.0, 0.0}, {20.0, 0.0, 0.0}, {30.0, 0.0, 0.0}, {40.0, 0.0, 0.0},
+    {40.0, 8.0, 3.0}, {30.0, 8.0, 3.0}, {20.0, 8.0, 3.0}};
+  std::vector<backend_core::SubmapMeta> metas(positions.size());
+  double travel = 0.0;
+  for (std::size_t i = 0; i < positions.size(); ++i) {
+    if (i > 0) {
+      travel += (positions[i] - positions[i - 1]).norm();
+    }
+    metas[i].pose.translation() = positions[i];
+    metas[i].travel_distance = travel;
+  }
+  metas[6].odometry_break_before = true;
+  const auto provider = [](int index) {
+      backend_core::BackendCore::CloudPtr cloud(new Cloud);
+      pcl::PointXYZI point;
+      point.x = static_cast<float>(index);
+      cloud->push_back(point);
+      return cloud;
+    };
+  const auto relocalization_lines = [&](bool gate) {
+      GraphSlamApplicationConfig config;
+      config.registration_method = "GICP";
+      config.loop_search.relocalization.enable = true;
+      config.loop_search.relocalization.max_attempts = 1;
+      config.loop_search.multi_floor_loop_gate = gate;
+      GraphSlamApplication application(config);
+      std::vector<std::string> lines;
+      for (const auto & event : application.processSubmaps(metas, provider)) {
+        for (const auto & line : event.search_output.logs) {
+          if (line.text.find("[relocalization]") != std::string::npos) {
+            lines.push_back(line.text);
+          }
+        }
+      }
+      return lines;
+    };
+
+  const std::vector<std::string> gated = relocalization_lines(true);
+  bool dropped = false;
+  for (const auto & line : gated) {
+    dropped = dropped ||
+      line.find("submap 6: multi-floor gate drops 5 target submap(s)") != std::string::npos;
+  }
+  EXPECT_TRUE(dropped);
+  for (const auto & line : relocalization_lines(false)) {
+    EXPECT_EQ(line.find("multi-floor gate"), std::string::npos) << line;
+  }
+}
+
 TEST(GraphSlamApplication, OwnsTheCanonicalDeduplicatedLoopEdgeSet)
 {
   Fixture fixture;

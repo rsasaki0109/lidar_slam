@@ -8,7 +8,8 @@ After the floor manager of [StrataSLAM](https://github.com/EasyNavigation/Strata
 graph-based backend can segment the submap trajectory into floors and
 
 - refuse every loop candidate on another floor than the query (`multi_floor_loop_gate`),
-  before any registration is run, and
+  before any registration is run (relocalization after an odometry failure takes its target
+  submaps from the query's floor only, too), and
 - save one map per floor next to `map.pcd` (`save_floor_maps`).
 
 Both are off by default. The segmentation lives in
@@ -94,4 +95,3 @@ MULTI_FLOOR_SCENARIO_LOG=1 ./test_multi_floor_scenario   # also prints every loo
   elevator without IMU or barometer evidence, a LiDAR-degenerate shaft) leaves two floors in one.
 - Long, slow ramps (car parks) whose slope is below `floor_min_transition_slope` are treated as
   drift; lower the threshold if a ramp should split floors.
-- Relocalization after an odometry failure does not use the floor gate yet.
