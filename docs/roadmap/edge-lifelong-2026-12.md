@@ -52,3 +52,47 @@ pass 1 GiB in under two hours. The backend's log puts the compressed submap clou
 164.1 MiB, which would be 580.9 MiB as PCL clouds. That is 41 % of the 400 MiB growth. The rest,
 236 MiB, is still to be found. The harness's per-step timelines (`pose_uncertainty_timeline`,
 `active_exploration_timeline`) are the first suspect.
+
+## Where the growth comes from (2026-12-21)
+
+One lap of the route is 254 submaps. The checks behind the table:
+- jemalloc heap profiles, first against last dump before `finish`;
+- tracemalloc on the Python side;
+- `/proc/PID/smaps` per mapping during a run;
+- `malloc_trim(0)` at every RSS sample.
+
+| part | size | what to do |
+|---|---|---|
+| compressed submap clouds | 0.11 MiB per submap | spill to disk (`submap_cloud_spill_path`) |
+| freed memory glibc keeps in `[heap]`: loop-search and registration temporaries | 30–40 MiB per lap | `malloc_trim` |
+| harness timelines (`pose_uncertainty_timeline`, `active_exploration_timeline`) | about 8 MiB per lap | off outside the evaluation harness |
+| the rest: RKO-LIO's local map, descriptors, records | about 10 MiB per lap | bounded or small |
+
+Ruled out:
+- jemalloc or `MALLOC_ARENA_MAX=2` changes nothing;
+- the Python heap grows by about 3 MiB over 200 s;
+- dense-scan retention and RKO-LIO's recovery map are off.
+
+The 26 MiB `downsampleByVoxelCentroid` in the profiles is the refinement in `finish`, which is
+temporary.
+
+**Spill equivalence** (one lap): trajectories, loop edges, pose graph and map are byte-identical
+with the spill on and off. RSS at the end is 194.6 MiB against 221.1 MiB, with 27.0 MiB spilled.
+
+## Six laps with the fixes (2026-12-21)
+
+| configuration | RSS at 40 min | growth from 8 to 40 min | ATE / loop edges |
+|---|---|---|---|
+| baseline | 506 MiB | +265 MiB | 3.09 cm / 113 |
+| spill + `malloc_trim` at each 10 s sample | **214 MiB** | **+59 MiB** | 3.09 cm / 113 |
+| spill + glibc tunables only (`MALLOC_MMAP_THRESHOLD_=131072`, `MALLOC_TRIM_THRESHOLD_=4194304`, `MALLOC_ARENA_MAX=2`) | 317 MiB | +117 MiB | 3.09 cm / 113 |
+
+The spill with `malloc_trim` cuts the RSS by 58 % with identical results. The tunables alone keep
+too much. What still grows, about 0.05 MiB per submap (about 90 MiB per hour at 1 m/s), is mostly
+the harness's timelines.
+
+Next:
+- a backend parameter that trims the heap after each optimization;
+- the spill on by default in the live `Session` and the ROS 2 node;
+- a six-lap check with the timelines off;
+- then merging graph nodes on revisits, for days of running.
