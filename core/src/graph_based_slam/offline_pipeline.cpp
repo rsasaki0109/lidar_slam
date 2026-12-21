@@ -58,6 +58,7 @@
 #include "graph_based_slam/active_exploration.hpp"
 #include "graph_based_slam/backend_core.hpp"
 #include "graph_based_slam/backend_registration_preflight.hpp"
+#include "graph_based_slam/barometric_height.hpp"
 #include "graph_based_slam/cloud_compression_core.hpp"
 #include "graph_based_slam/cloud_message.hpp"
 #include "graph_based_slam/cloud_input_extrinsic.hpp"
@@ -121,6 +122,7 @@ struct SubmapRecord
 {
   graphslam::backend_core::SubmapMeta meta;
   double stamp_sec{0.0};
+  std::int64_t stamp_ns{0};
   std::array<double, 36> odometry_covariance {};
   // First submap after an odometry failure (odometry_health_gate.hpp).
   bool odometry_break_before {false};
@@ -369,6 +371,11 @@ struct RunnerConfig
   // odometry_health_gate_use_imu: the IMU topic the gate compares the odometry rotation with.
   bool use_imu = false;
   std::string imu_topic = "/imu";
+  // barometer_topic (FluidPressure; empty: none): the filtered height is each submap's height
+  // observation, as in the live node (barometric_height.hpp).
+  std::string barometer_topic;
+  std::string barometer_reference_topic;
+  graphslam::barometric_height::BarometerConfig barometer;
   graphslam::gnss::AnchorStoreConfig gnss;
   // gravity_prior_info > 0: each submap's up axis is held to its odometry's (the live node's).
   double gravity_prior_info = 0.0;
@@ -1316,6 +1323,41 @@ bool readGnssConfig(const RunnerParameters & node, const RunnerLog & logger, Run
   return true;
 }
 
+// The live node's barometer parameters (graph_slam_config.cpp: same names, defaults, validation).
+void readBarometerConfig(
+  const RunnerParameters & node, const RunnerLog & logger, RunnerConfig & config)
+{
+  graphslam::barometric_height::BarometerConfig & baro = config.barometer;
+  node.get_parameter_or("barometer_topic", config.barometer_topic, std::string());
+  node.get_parameter_or(
+    "barometer_reference_topic", config.barometer_reference_topic, std::string());
+  node.get_parameter_or("barometer_temperature_k", baro.temperature_k, 288.15);
+  node.get_parameter_or("barometer_settle_time_s", baro.settle_time_s, 2.0);
+  node.get_parameter_or("barometer_max_vertical_speed", baro.max_vertical_speed_mps, 5.0);
+  node.get_parameter_or("barometer_jump_margin_m", baro.jump_margin_m, 0.6);
+  node.get_parameter_or("barometer_step_confirm_s", baro.step_confirm_s, 0.5);
+  const auto positiveOr = [&logger](double & value, double fallback, const char * name) {
+      if (value <= 0.0) {
+        GRAPHSLAM_LOG_WARN(logger, "%s must be positive; reset to its safe default", name);
+        value = fallback;
+      }
+    };
+  positiveOr(baro.temperature_k, 288.15, "barometer_temperature_k");
+  positiveOr(baro.settle_time_s, 2.0, "barometer_settle_time_s");
+  positiveOr(baro.max_vertical_speed_mps, 5.0, "barometer_max_vertical_speed");
+  positiveOr(baro.jump_margin_m, 0.6, "barometer_jump_margin_m");
+  if (baro.step_confirm_s < 0.0) {
+    GRAPHSLAM_LOG_WARN(logger, "barometer_step_confirm_s must be non-negative; reset to 0.5");
+    baro.step_confirm_s = 0.5;
+  }
+  if (!config.barometer_topic.empty()) {
+    GRAPHSLAM_LOG_INFO(
+      logger, "Barometer floor evidence: %s%s%s from the input", config.barometer_topic.c_str(),
+      config.barometer_reference_topic.empty() ? "" : ", reference ",
+      config.barometer_reference_topic.c_str());
+  }
+}
+
 void readPoseGraphConfig(const RunnerParameters & node, RunnerConfig & config)
 {
   int num_adjacent_pose_constraints;
@@ -1863,9 +1905,15 @@ struct BagPass
   std::map<uint64_t, graphslam::msg::Odometry> pending_odoms;
   std::map<uint64_t, graphslam::msg::PointCloud2> pending_clouds;
 
+  graphslam::barometric_height::BarometricHeightFilter barometer;
+  std::size_t barometer_samples = 0U;
+  // Latest pressure of the reference station [Pa]; <= 0: none yet.
+  double barometer_reference_pa = 0.0;
+
   // Before the first message.
   void begin()
   {
+    barometer = graphslam::barometric_height::BarometricHeightFilter(config.barometer);
     bag.gnss = graphslam::gnss::AnchorStore(config.gnss);
     bag.edge_set.configure(
       config.loop_edge_dedup_index_window < 0 ? 0 : config.loop_edge_dedup_index_window);
@@ -1931,6 +1979,34 @@ struct BagPass
     odometry_gate.observeImu(stamp_sec, gyro, accel);
   }
 
+  // A sample of barometer_topic / barometer_reference_topic, as the live node takes them.
+  void addBarometer(std::int64_t stamp_ns, double pressure_pa)
+  {
+    if (!config.barometer_reference_topic.empty() && barometer_reference_pa <= 0.0) {
+      return;  // wait for the reference, so every height is taken against it
+    }
+    barometer.update(stamp_ns, pressure_pa, barometer_reference_pa);
+    ++barometer_samples;
+  }
+
+  void addBarometerReference(double pressure_pa) {barometer_reference_pa = pressure_pa;}
+
+  // The barometric height of every submap from the samples so far (a later sample may refine the
+  // height of the newest submaps, so each search takes them anew, as the live node does).
+  std::size_t updateHeightObservations()
+  {
+    std::size_t with_height = 0U;
+    if (config.barometer_topic.empty()) {
+      return with_height;
+    }
+    for (SubmapRecord & record : bag.records) {
+      record.meta.has_height_observation =
+        barometer.heightAt(record.stamp_ns, record.meta.height_observation_m);
+      with_height += record.meta.has_height_observation ? 1U : 0U;
+    }
+    return with_height;
+  }
+
   // A NavSatFix of gnss_topic, in recorded order with the odometry and the clouds.
   void addGnssFix(const graphslam::gnss::Fix & fix)
   {
@@ -1964,6 +2040,18 @@ struct BagPass
   // after logging why, when those cannot be loaded.
   bool finish()
   {
+    if (!config.barometer_topic.empty()) {
+      const std::size_t with_height = updateHeightObservations();
+      GRAPHSLAM_LOG_INFO(
+        logger, "Barometer: %zu samples, %zu of %zu submaps have a height; %d spikes held back, "
+        "%d pressure steps absorbed", barometer_samples, with_height, bag.records.size(),
+        barometer.rejectedSpikes(), barometer.absorbedSteps());
+      if (with_height != bag.records.size()) {
+        GRAPHSLAM_LOG_WARN(
+          logger, "Barometer: floors are segmented on pose heights, because not every submap has "
+          "a sample of %s near its stamp", config.barometer_topic.c_str());
+      }
+    }
     if (backgroundLoopSearch()) {
       collectLoopJob(latest_pair_stamp_sec, true);
       drainQueries();
@@ -2110,6 +2198,8 @@ struct BagPass
       record.meta.content_revision = graphslam::backend_core::targetCloudContentRevision(
         *scan_cloud);
       record.stamp_sec = graphslam::cloud_msg::stampSeconds(odom.header.stamp);
+      record.stamp_ns = static_cast<std::int64_t>(odom.header.stamp.sec) * 1000000000 +
+        odom.header.stamp.nanosec;
       record.odometry_covariance = odom.pose.covariance;
       record.odometry_break_before = odometry_gate.takeBreak() && !bag.records.empty();
       record.cloud = scan_cloud;
@@ -2220,6 +2310,7 @@ struct BagPass
   // fixed loop edges there is no search.
   void drainQueries()
   {
+    updateHeightObservations();
     bool changed = false;
     runQueries(bag.records, bag.cloud_stats, next_query_idx, changed, nullptr);
     if (changed) {
@@ -2523,6 +2614,7 @@ struct BagPass
     if (loop_job.valid() || next_query_idx >= static_cast<int>(bag.records.size())) {
       return;
     }
+    updateHeightObservations();
     loop_job = std::async(
       std::launch::async,
       [this, snapshot = bag.records, start = next_query_idx]() {
@@ -3985,9 +4077,18 @@ void writeMapBundle(
       record.stored_cloud->message.height;
   }
 
+  // Barometric heights when every submap has one (as the multi-floor gate), else none.
+  std::vector<double> heights;
+  for (const auto & record : bag.records) {
+    if (!record.meta.has_height_observation) {
+      heights.clear();
+      break;
+    }
+    heights.push_back(record.meta.height_observation_m);
+  }
   graphslam::map_export::writeBundle(
     load, poses, map_points, bag.edge_set.edges().size(), graph.pose_graph_g2o,
-    config.output_dir, map_config, origin, output, log);
+    config.output_dir, map_config, origin, output, log, heights);
   GRAPHSLAM_LOG_INFO(
     logger, "Wrote the map bundle (pointcloud_map/, map.pcd, map_projector_info.yaml, "
     "map_bundle.yaml, pose_graph.g2o) to %s", config.output_dir.c_str());
@@ -4052,6 +4153,7 @@ bool OfflinePipeline::configure()
   if (!readGnssConfig(p.node, p.logger, p.config)) {
     return false;
   }
+  readBarometerConfig(p.node, p.logger, p.config);
 
   if (!setupBackendRegistration(p.config, p.logger, p.registration)) {
     return false;
@@ -4130,6 +4232,35 @@ void OfflinePipeline::addImu(
 {
   if (impl_->config.use_imu) {
     impl_->bag_pass->addImu(stamp_sec, gyro, accel);
+  }
+}
+
+bool OfflinePipeline::usesBarometer() const {return !impl_->config.barometer_topic.empty();}
+const std::string & OfflinePipeline::barometerTopic() const
+{
+  return impl_->config.barometer_topic;
+}
+
+bool OfflinePipeline::usesBarometerReference() const
+{
+  return usesBarometer() && !impl_->config.barometer_reference_topic.empty();
+}
+const std::string & OfflinePipeline::barometerReferenceTopic() const
+{
+  return impl_->config.barometer_reference_topic;
+}
+
+void OfflinePipeline::addBarometer(std::int64_t stamp_ns, double pressure_pa)
+{
+  if (usesBarometer()) {
+    impl_->bag_pass->addBarometer(stamp_ns, pressure_pa);
+  }
+}
+
+void OfflinePipeline::addBarometerReference(double pressure_pa)
+{
+  if (usesBarometerReference()) {
+    impl_->bag_pass->addBarometerReference(pressure_pa);
   }
 }
 

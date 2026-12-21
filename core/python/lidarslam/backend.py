@@ -2,7 +2,8 @@
 
 Takes the parameter file of the ROS 2 runner (``graph_slam_offline_runner``, node name
 ``graph_based_slam``), reads the odometry and deskewed clouds (and, with ``use_gnss``, the
-NavSatFix messages of ``gnss_topic``) of a backend-input log with
+NavSatFix messages of ``gnss_topic``, and the FluidPressure messages of ``barometer_topic`` and
+``barometer_reference_topic``) of a backend-input log with
 :mod:`lidarslam.io` in log-time order, and runs the shared pipeline
 (``graphslam::offline::OfflinePipeline``): submaps, loop search, pose graph, refinement and the
 same output files, byte for byte, as the ROS 2 runner.
@@ -14,11 +15,30 @@ from pathlib import Path
 from typing import Any, Callable
 
 from lidarslam import _core
-from lidarslam.io import NAV_SAT_FIX, ODOMETRY, POINT_CLOUD2, SensorLog
+from lidarslam.io import FLUID_PRESSURE, NAV_SAT_FIX, ODOMETRY, POINT_CLOUD2, SensorLog
 from lidarslam.params import (
     load_parameters as _load_parameters, overridden_names, warn_unread_overrides)
 
 NODE_NAME = 'graph_based_slam'
+
+
+def barometer_handlers(pipeline: Any, types: dict[str, str | None]) -> dict[str, Callable[[Any], None]]:
+    """The backend's barometer topics that a log with these topic types has, and what takes them.
+
+    Raises KeyError when ``barometer_topic`` or ``barometer_reference_topic`` is set and the log
+    has no FluidPressure topic of that name: its floors would silently be those of the pose heights.
+    """
+    handlers = {}
+    for name, topic, add in (
+            ('barometer_topic', pipeline.barometer_topic, pipeline.add_barometer),
+            ('barometer_reference_topic', pipeline.barometer_reference_topic,
+             pipeline.add_barometer_reference)):
+        if not topic:
+            continue
+        if types.get(topic) != FLUID_PRESSURE:
+            raise KeyError(f'{name} {topic}: not a {FLUID_PRESSURE} topic of the log')
+        handlers[topic] = add
+    return handlers
 
 
 def load_parameters(*paths: str | Path) -> dict[str, Any]:
@@ -45,7 +65,7 @@ def run(log_path: str | Path, params: dict[str, Any], out_dir: str | Path | None
     if not pipeline.configure():
         raise RuntimeError('the backend could not be configured (see its log)')
     warn_unread_overrides(overrides, pipeline.requested_parameters, log)
-    counts = {'odometry': 0, 'clouds': 0, 'gnss_fixes': 0}
+    counts = {'odometry': 0, 'clouds': 0, 'gnss_fixes': 0, 'barometer': 0}
     with SensorLog(log_path) as sensor_log:
         types = {t.name: t.msgtype for t in sensor_log.topics()}
         for topic, expected in ((pipeline.odometry_topic, ODOMETRY),
@@ -57,6 +77,8 @@ def run(log_path: str | Path, params: dict[str, Any], out_dir: str | Path | None
         # GNSS origin was set).
         if pipeline.uses_gnss and types.get(pipeline.gnss_topic) == NAV_SAT_FIX:
             topics.append(pipeline.gnss_topic)
+        barometer = barometer_handlers(pipeline, types)
+        topics.extend(barometer)
         pipeline.begin()
         for record in sensor_log.records(topics):
             if record.topic == pipeline.odometry_topic:
@@ -65,6 +87,9 @@ def run(log_path: str | Path, params: dict[str, Any], out_dir: str | Path | None
             elif record.topic == pipeline.cloud_topic:
                 pipeline.add_cloud(record.message)
                 counts['clouds'] += 1
+            elif record.topic in barometer:
+                barometer[record.topic](record.message)
+                counts['barometer'] += record.topic == pipeline.barometer_topic
             else:
                 pipeline.add_gnss_fix(record.message)
                 counts['gnss_fixes'] += 1
@@ -75,4 +100,5 @@ def run(log_path: str | Path, params: dict[str, Any], out_dir: str | Path | None
         'odometry_messages': counts['odometry'],
         'cloud_messages': counts['clouds'],
         'gnss_fixes': counts['gnss_fixes'],
+        'barometer_messages': counts['barometer'],
     }

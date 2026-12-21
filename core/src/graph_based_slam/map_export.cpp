@@ -363,7 +363,8 @@ void writeBundle(
   const SubmapCloudLoader & load, const std::vector<Eigen::Isometry3d> & poses,
   std::size_t map_points, std::size_t loop_edge_count, const std::string & pose_graph_g2o,
   const std::string & save_dir, const MapExportConfig & config, const ProjectorOrigin & origin,
-  ports::MapOutputPort & output, const MapExportLog & log)
+  ports::MapOutputPort & output, const MapExportLog & log,
+  const std::vector<double> & height_observations)
 {
   output.prepareDirectory(save_dir);
   if (!pose_graph_g2o.empty()) {
@@ -391,7 +392,7 @@ void writeBundle(
     saveGridDividedMap(
       assembleMap(load, poses, map_points), save_dir, config, origin, output, log);
   }
-  writeFloorMaps(load, poses, save_dir, config, output, log);
+  writeFloorMaps(load, poses, save_dir, config, output, log, height_observations);
   output.writeBytes(
     save_dir + "/map_bundle.yaml",
     map_saver::bundleManifestYaml(bundleManifest(config, "map", poses.size(), loop_edge_count)));

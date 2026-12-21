@@ -69,7 +69,7 @@ Submaps on stairs, ramps and in elevators belong to no floor map; `map.pcd` keep
 ## Barometer
 
 A ride the LiDAR odometry hardly sees (a closed elevator cabin) still changes the air pressure
-by about 12 Pa per metre. With `barometer_topic` (`sensor_msgs/FluidPressure`), the live node
+by about 12 Pa per metre. With `barometer_topic` (`sensor_msgs/FluidPressure`), the backend
 filters the pressure into a height (`core/include/graph_based_slam/barometric_height.hpp`) and,
 once every submap has one, segments floors on it instead of on the pose height, for the loop
 gate, relocalization and `save_floor_maps` alike:
@@ -83,7 +83,13 @@ gate, relocalization and `save_floor_maps` alike:
 - a first-order low-pass that settles within 1 % in `barometer_settle_time_s` (2 s).
 
 The barometer must publish from the first submap on (a submap without a height makes the gate
-fall back to pose heights). The offline runner does not read barometer messages.
+fall back to pose heights).
+
+The live node subscribes to the topics. `python -m lidarslam map`, `backend` and `live` and
+`graph_slam_offline_runner` read them from the log. The offline run logs how many submaps got a
+height and warns when some did not; the Python commands stop when a configured topic is missing.
+`map --backend-input` records the pressures with the backend input. `record_backend_input.sh`
+does not, so a capture made with it has no barometer to replay.
 
 ```yaml
     multi_floor_loop_gate: true
@@ -156,6 +162,21 @@ The gate removed 76 candidates before registration. With the gate off, NDT fitne
 those candidates anyway, so on this sequence the gate saves registrations but does not change
 the map. The floor maps (`floors/floor_NNN.pcd`) follow the wrong levels. On this odometry,
 `save_floor_maps` needs barometer heights or a more stable height estimate.
+
+HILTI 2022 has no barometer. To test the barometer path on this run, a **simulated** pressure
+was added to its backend input: the odometry height, corrected to the control points (so it
+uses the ground truth), with 1.5 Pa (0.13 m) of white noise. This shows what the segmentation
+does with good heights, not how a real barometer performs.
+
+| Floor heights | levels [m] | loop edges |
+| --- | --- | ---: |
+| pose | +0.28, −3.73, −2.01 | 1 (26 → 114) |
+| simulated barometer | +0.30, −5.08 | 1 (26 → 114) |
+
+The bottom floor is one level again (107 submaps) and the true loop stays; the optimized
+trajectory is unchanged. The middle storey is not a level: the segmentation found no
+plateau of `floor_plateau_travel_m` (10 m) there, so it counts as part of the
+stairs. The climb back up stays an open transition, because the walk ends right after it.
 
 ## Limits
 
