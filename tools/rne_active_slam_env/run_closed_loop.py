@@ -467,7 +467,8 @@ def main(argv: list[str] | None = None) -> int:
     rss_log = None
     if args.rss_log:
         rss_log = open(out / 'rss.csv', 'w', encoding='utf-8')
-        rss_log.write('t,distance_m,rss_mib,submaps\n')
+        rss_log.write('t,distance_m,rss_mib,submaps,python_traced_mib\n')
+        import tracemalloc
     dump_steps = None
     if args.dump:
         args.dump.mkdir(parents=True, exist_ok=True)
@@ -666,8 +667,14 @@ def main(argv: list[str] | None = None) -> int:
         if rss_log is not None and frame % 100 == 0:
             with open('/proc/self/status', encoding='utf-8') as status:
                 rss = next(int(line.split()[1]) for line in status if line.startswith('VmRSS'))
+            traced = (f'{tracemalloc.get_traced_memory()[0] / 2**20:.1f}'
+                      if tracemalloc.is_tracing() else '')  # PYTHONTRACEMALLOC=1
             rss_log.write(f'{frame * FRAME_S:.1f},{distance:.1f},{rss / 1024:.1f},'
-                          f'{latest.get("submaps", "")}\n')
+                          f'{latest.get("submaps", "")},{traced}\n')
+            if tracemalloc.is_tracing() and frame % 1000 == 0 and frame:
+                top = tracemalloc.take_snapshot().statistics('lineno')[:8]
+                (out / f'tracemalloc_{frame:05d}.txt').write_text(
+                    '\n'.join(str(t) for t in top) + '\n', encoding='utf-8')
             rss_log.flush()
         if done_count >= 3 or diverged:
             break
