@@ -73,26 +73,32 @@ and [README media](readme-media.md).
 
 ## The pose covariance on a real recording
 
-[![HILTI exp07, real: a 1-sigma ellipse of the pose covariance follows the sensor; round and green in the hall, stretched and red along the corridor axis](assets/images/covariance_estimation_real.gif)](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/ros/lidarslam/images/covariance_estimation_real.mp4)
+[![Real recordings: a 1-sigma ellipse of the pose covariance follows the sensor; nearly round and green on a Hong Kong street, stretched and red along a metro tunnel](assets/images/covariance_estimation_real.gif)](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/ros/lidarslam/images/covariance_estimation_real.mp4)
 
 With `point_to_plane_diagnostics: true`, RKO-LIO fills each scan's pose
 covariance from its final point-to-plane Hessian, `Σ = H⁻¹`, on world-aligned
 axes about the sensor. The video
 ([MP4](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/ros/lidarslam/images/covariance_estimation_real.mp4),
-28 s) draws the translation block of that covariance, top view, as a 1σ ellipse at every
-pose of the real HILTI 2022 exp07 walk. On the 870 of 1,321 scans where the sensor moves
-(more than 0.5 m over ±10 scans):
+38 s) draws the translation block of that covariance, top view, as a 1σ ellipse at every
+pose, first on a city street, then in a metro tunnel, on one colour scale. Medians over the
+scans where the sensor moves (more than 0.5 m over ±10 scans):
 
-| Scans | Ellipse long : short (median) |
-|---|---|
-| translation-weak axis confirmed (597 scans) | 2.9 : 1 |
-| all other scans (273) | 1.9 : 1 |
+| Recording | Ellipse long : short | Scans confirmed translation-weak | Long axis vs motion |
+|---|---|---|---|
+| UrbanNav-HK TST, car, whole 13 min drive | 1.3 : 1 (max 2.1) | 0 / 7,847 | 7° |
+| GEODE `tunnel4_beta`, first 130 s (the video's part) | 2.7 : 1 | 849 / 1,300 | 4° (confirmed scans) |
+| HILTI 2022 exp07, whole walk | 2.9 : 1 confirmed, 1.9 : 1 other | 700 / 1,321 | 3° (confirmed scans) |
 
-In the confirmed scans the long axis lies a median 3° from the walking direction, which is
-the corridor axis (12° in the other scans). The scale is relative: `H` is not divided by a measurement noise
-variance, so the ellipses compare scans with each other, not with metres of error. With
-`use_degeneracy_covariance_weighting: true` (offline pipeline, off by default) the backend
-uses the same covariance to weaken odometry edges along the weak axis.
+Buildings on every side constrain a car in every direction. Where the walls of a tube or a
+corridor say nothing about motion along it, the ellipse stretches along that axis. The scale is
+relative: `H` is not divided by a measurement noise variance, so the ellipses compare scans
+with each other, not with metres of error. Checked against ground truth, `s · H⁻¹` with
+`s ≈ 1e-5` (translation and rotation) matches UrbanNav's errors over 1–2 s, but the
+size does not rank the errors within the street, and the scale depends on the configuration;
+see [the covariance-scale note](research/odometry-covariance-scale-2026-12.md) and
+`scripts/evaluate_covariance_consistency.py`. With `use_degeneracy_covariance_weighting: true`
+(offline pipeline, off by default) the backend uses the same covariance to weaken odometry
+edges along the weak axis.
 
 ## How to enable
 

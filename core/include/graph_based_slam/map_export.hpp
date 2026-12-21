@@ -48,6 +48,7 @@
 
 #include "graph_based_slam/dynamic_object_filter.hpp"
 #include "graph_based_slam/external_io_ports.hpp"
+#include "graph_based_slam/floor_segmentation.hpp"
 #include "graph_based_slam/map_file_formats.hpp"
 #include "graph_based_slam/map_point.hpp"
 #include "graph_based_slam/map_saver.hpp"
@@ -76,6 +77,11 @@ struct MapExportConfig
   std::string map_export_formats;
   // LAS/LAZ coordinate quantum (m).
   double map_export_las_scale {0.001};
+  // One map per floor (after StrataSLAM): the submaps are segmented into floors by height
+  // (floor_segmentation.hpp) and floors/floor_NNN.pcd plus floors.yaml are written next to
+  // map.pcd. Submaps on stairs, ramps or in an elevator belong to no floor map.
+  bool save_floor_maps {false};
+  floor_segmentation::FloorSegmentationConfig floor_segmentation;
 
   map_saver::GridConfig gridConfig() const;
 };
@@ -135,6 +141,17 @@ void saveDownsampledMap(
   MapCloud::Ptr downsampled, std::size_t map_points, const std::string & save_dir,
   const MapExportConfig & config, const ProjectorOrigin & origin,
   ports::MapOutputPort & output, const MapExportLog & log);
+
+// With config.save_floor_maps: segments the submap poses into floors and writes
+// save_dir/floors.yaml (levels, transitions, file of each level) and one map per level,
+// save_dir/floors/floor_NNN.pcd, downsampled at map_leaf_size. Returns the segmentation (empty
+// without save_floor_maps). height_observations, when it has one height per pose (barometer,
+// any datum), replaces the pose heights in the segmentation, as in the multi-floor loop gate.
+floor_segmentation::FloorSegmentation writeFloorMaps(
+  const SubmapCloudLoader & load, const std::vector<Eigen::Isometry3d> & poses,
+  const std::string & save_dir, const MapExportConfig & config,
+  ports::MapOutputPort & output, const MapExportLog & log,
+  const std::vector<double> & height_observations = std::vector<double>());
 
 // The map_bundle.yaml manifest of a bundle saved with `config`.
 map_saver::BundleManifest bundleManifest(

@@ -19,3 +19,9 @@
     double_downsample: true
     max_iterations: 50
     convergence_criterion: 3.0e-05
+    # Without these the odometry frame tilts by up to 17 deg (roll and pitch, 95th pct) over the
+    # drive while the car stays level: the per-scan gravity regularization follows the slow
+    # drift. A 20 s window of accelerometer samples re-levels the frame and the local map
+    # (2D APE RMSE 5.18 -> 2.34 m; docs/research/odometry-covariance-scale-2026-12.md).
+    gravity_window_alignment: true
+    gravity_alignment_relevel_map: true

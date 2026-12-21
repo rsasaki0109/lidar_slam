@@ -203,7 +203,8 @@ def side_panel(fig, data, cov, i):
 
 
 def walk_frames(frames, data, cov, stride=6, label='HILTI 2022 exp07  \u00b7  handheld '
-                'PandarXT-32  \u00b7  real recording', view=18.0, cell=0.1, trail_every=25):
+                'PandarXT-32  \u00b7  real recording', view=18.0, cell=0.1, trail_every=25,
+                intro=True, chapter=None, intro_sub='on a real rosbag'):
     """Follow the sensor with the ellipse of every scan; leave every trail_every-th on the map."""
     scans, xy = data['scans'], data['xy']
     n = len(scans)
@@ -242,15 +243,18 @@ def walk_frames(frames, data, cov, stride=6, label='HILTI 2022 exp07  \u00b7  ha
         ax.set_ylim(xy[i, 1] - half * aspect, xy[i, 1] + half * aspect)
         ax.axis('off')
         side_panel(fig, data, cov, i)
-        intro = 1 - ease((f - 30) / 8)
-        if intro > 0:
+        if chapter:
+            PROMO.chapter_tag(fig, *chapter, ease(f / 5))
+        fade = 1 - ease((f - 30) / 8) if intro else 0.0
+        if fade > 0:
             fig.text(0.035, 0.2, 'COVARIANCE ESTIMATION', color=TEXT, fontsize=38,
-                     fontweight='bold', alpha=intro)
-            fig.text(0.035, 0.13, 'on a real rosbag', color=CYAN, fontsize=26,
-                     fontweight='bold', alpha=intro)
+                     fontweight='bold', alpha=fade)
+            fig.text(0.035, 0.13, intro_sub, color=CYAN, fontsize=26,
+                     fontweight='bold', alpha=fade)
             fig.text(0.035, 0.08, 'per-scan pose uncertainty from the ICP Hessian',
-                     color=MUTED, fontsize=13, alpha=intro)
-        fig.text(0.035, 0.93, label, color=MUTED, fontsize=12, family='DejaVu Sans Mono')
+                     color=MUTED, fontsize=13, alpha=fade)
+        if not chapter:
+            fig.text(0.035, 0.93, label, color=MUTED, fontsize=12, family='DejaVu Sans Mono')
         fig.text(0.035, 0.035, f't = {data["times"][i]:5.1f} s   \u00b7   1\u03c3 ellipses, '
                  'relative scale', color=MUTED, fontsize=11, family='DejaVu Sans Mono')
         frames.save(fig)
@@ -299,6 +303,19 @@ def closing(frames, data, cov, seconds=6.0):
         frames.save(fig)
 
 
+def load_run(directory, scans=None):
+    """Load a render_degeneracy_real_demo.py output directory, optionally cropped to FIRST:LAST."""
+    data = PROMO.load_exp07(directory)
+    data['origin'] = data['positions'][0, :2]
+    odom = PROMO.DEGEN.load_odometry(directory / 'odometry.npz')
+    cov = horizontal_covariances(data, odom)
+    del odom
+    if scans:
+        first, last = (int(v) for v in scans.split(':'))
+        data, cov = crop(data, cov, first, last)
+    return data, cov
+
+
 def main(argv=None):
     """Render the frames and encode an MP4 and a GIF of its opening."""
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
@@ -321,14 +338,7 @@ def main(argv=None):
     args.out.mkdir(parents=True, exist_ok=True)
     frames = PROMO.Frames(args.out / 'frames')
     RATIO_RANGE[:] = [float(v) for v in args.ratio_range.split(':')]
-    data = PROMO.load_exp07(args.exp07)
-    data['origin'] = data['positions'][0, :2]
-    odom = PROMO.DEGEN.load_odometry(args.exp07 / 'odometry.npz')
-    cov = horizontal_covariances(data, odom)
-    del odom
-    if args.scans:
-        first, last = (int(v) for v in args.scans.split(':'))
-        data, cov = crop(data, cov, first, last)
+    data, cov = load_run(args.exp07, args.scans)
     walk_frames(frames, data, cov, args.stride, view=args.view, cell=args.cell,
                 trail_every=args.trail_every,
                 **({'label': args.label} if args.label else {}))

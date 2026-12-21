@@ -123,7 +123,14 @@ TEST_F(GraphSlamConfigTest, LoaderAppliesRosOverridesAndDeclaresCompleteSurface)
   EXPECT_TRUE(node->has_parameter("loop_max_drift_rotation_lever"));
   EXPECT_TRUE(node->has_parameter("loop_max_drift_rotation_deg_per_m"));
   EXPECT_TRUE(node->has_parameter("loop_max_drift_rotation_offset_deg"));
-  EXPECT_EQ(node->list_parameters({}, 0).names.size() - parameters_before_load, 189U);
+  EXPECT_TRUE(node->has_parameter("multi_floor_loop_gate"));
+  EXPECT_TRUE(node->has_parameter("floor_min_transition_slope"));
+  EXPECT_TRUE(node->has_parameter("save_floor_maps"));
+  EXPECT_TRUE(node->has_parameter("barometer_topic"));
+  EXPECT_TRUE(node->has_parameter("barometer_step_confirm_s"));
+  EXPECT_FALSE(config.multi_floor_loop_gate_);
+  EXPECT_TRUE(config.barometer_topic_.empty());
+  EXPECT_EQ(node->list_parameters({}, 0).names.size() - parameters_before_load, 202U);
 }
 
 TEST_F(GraphSlamConfigTest, ValidationChecksMapExportFormats)

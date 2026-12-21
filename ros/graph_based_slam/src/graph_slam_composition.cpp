@@ -94,6 +94,11 @@ backend_core::LoopSearchConfig makeLoopSearchConfig(const GraphSlamConfig & conf
   reloc.max_refinement_shift_m = config.relocalization_max_refinement_shift_m_;
   reloc.timeout_msec = config.relocalization_timeout_msec_;
   reloc.max_attempts = config.relocalization_max_attempts_;
+  result.multi_floor_loop_gate = config.multi_floor_loop_gate_;
+  result.floor_segmentation.min_vertical_change = config.floor_min_vertical_change_;
+  result.floor_segmentation.floor_height_prior = config.floor_height_prior_;
+  result.floor_segmentation.plateau_travel_m = config.floor_plateau_travel_m_;
+  result.floor_segmentation.min_transition_slope = config.floor_min_transition_slope_;
 
   candidate_aggregator::Config & aggregator = result.aggregator;
   aggregator.debug = config.debug_flag_;
@@ -259,6 +264,11 @@ map_export::MapExportConfig makeMapExportConfig(const GraphSlamConfig & config)
   result.planar_map_filter = makePlanarMapFilterConfig(config);
   result.use_dynamic_object_filter = config.use_dynamic_object_filter_;
   result.dynamic_object_filter = makeDynamicObjectFilterConfig(config);
+  result.save_floor_maps = config.save_floor_maps_;
+  result.floor_segmentation.min_vertical_change = config.floor_min_vertical_change_;
+  result.floor_segmentation.floor_height_prior = config.floor_height_prior_;
+  result.floor_segmentation.plateau_travel_m = config.floor_plateau_travel_m_;
+  result.floor_segmentation.min_transition_slope = config.floor_min_transition_slope_;
   return result;
 }
 
