@@ -556,6 +556,25 @@ if(BUILD_TESTING)
       graph_based_slam_3d_bbs_vendor
     )
   endif()
+  # The two-storey scenario runs the backend twice (about a minute).
+  ament_add_gtest(
+    test_multi_floor_scenario
+    ${GBS_CORE_TEST}/test_multi_floor_scenario.cpp
+    ${GBS_CORE_SRC}/three_d_bbs_loop_verifier.cpp
+    TIMEOUT 300
+  )
+  if(TARGET test_multi_floor_scenario)
+    target_include_directories(
+      test_multi_floor_scenario PRIVATE include ${EIGEN3_INCLUDE_DIR}
+    )
+    ament_target_dependencies(test_multi_floor_scenario ndt_omp_ros2 lidarslam_plugin_interfaces)
+    target_link_libraries(
+      test_multi_floor_scenario
+      graph_slam_application
+      ${PCL_LIBRARIES}
+      graph_based_slam_3d_bbs_vendor
+    )
+  endif()
   ament_add_gtest(
     test_external_io_ports
     ${GBS_CORE_TEST}/test_external_io_ports.cpp
