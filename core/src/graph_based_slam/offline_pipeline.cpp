@@ -132,11 +132,12 @@ public:
     if (fd_ < 0) {
       throw std::runtime_error("submap_cloud_spill_path: cannot open " + path);
     }
+    // Unlinked at once: the file lives as long as the descriptor and goes even on a crash.
+    ::unlink(path.c_str());
   }
   ~CloudSpillFile()
   {
     ::close(fd_);
-    ::unlink(path_.c_str());
   }
   CloudSpillFile(const CloudSpillFile &) = delete;
   CloudSpillFile & operator=(const CloudSpillFile &) = delete;
