@@ -382,7 +382,7 @@ to one point per 0.2 m voxel) and the IMU as a 2.2 GB ROS 2 bag, plus the SPAN-C
 as local ENU positions. Nothing of it is in the repository.
 
 **Shown:** two clips. A 20 s stop at a junction (drive time 686–712 s) with traffic moving
-beside the car, and the scans around the highest 1 s median of the drive (466–478 s). Centred on
+beside the car, and the scans around the highest 1 s median of the drive (19.5–31.5 s). Centred on
 the car, driving to the right: the last 3 s of scans placed with the odometry (grey), the current
 scan by azimuth sector, and, while the car stands, the 0.5 m cells the current scan hits and no
 scan 1 s earlier did (something moved there). The graphs are the sector check (per scan, 1 s

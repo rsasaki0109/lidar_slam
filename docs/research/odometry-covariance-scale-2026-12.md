@@ -1,0 +1,116 @@
+# Is the odometry covariance metric? A check against ground truth (2026-12)
+
+The RKO-LIO fork with `point_to_plane_diagnostics: true` reports each scan's pose covariance
+as `H⁻¹`, the inverse of its final point-to-plane Hessian (translation, then rotation, on
+world-aligned axes about the sensor). Its shape follows the scene: round on a city street,
+long along a tunnel ([the degeneracy guide](../degeneracy-guide.md#the-pose-covariance-on-a-real-recording)).
+`H` is not divided by a measurement noise variance, so the size has no unit. This note
+measures what scale `s` would make `s · H⁻¹` a covariance in metres and radians, and how far
+it can be trusted. Tool: `scripts/evaluate_covariance_consistency.py`.
+
+## Method
+
+Two errors that do not depend on how the odometry frame is placed against the ground truth:
+
+- **Along-track.** Over windows of 1–10 s between ground-truth samples, the error of the
+  travelled 3D distance, `|Δp_odom| − |Δp_gt|`, against `Σᵢ uᵀ Σᵢ,tt u`: the per-scan
+  translation variances along the direction of travel, summed over the window's scans.
+- **Yaw.** The error of the yaw change over the window against `Σᵢ Σᵢ,yaw`.
+
+`s = mean(e²) / mean(predicted)` makes the mean NEES 1. With independent per-scan errors `s`
+is the same at every horizon. The windows of the shortest horizon are also split into thirds
+by their predicted variance: if the covariance's size ranks the errors, the NEES is about the
+same in each third. A synthetic odometry with independent errors drawn from `s · H⁻¹`
+gives back `s` at every horizon, a growth exponent of 0.5 and a NEES near 1 in each third
+(`ros/graph_based_slam/test/test_covariance_consistency.py`).
+
+## Data
+
+- **UrbanNav-HK TST** (car, Velodyne HDL-32E, 13 min, 3.6 km): RKO-LIO with
+  `rko_lio_urbannav_hk.yaml`, `--voxel 0.4` and `point_to_plane_diagnostics=true`. Ground
+  truth: NovAtel SPAN-CPT at 1 Hz, with the yaw from SPAN's heading
+  (`download_urbannav_hk.py` writes it into the TUM orientation).
+- **GEODE Metro Tunneling `tunnel4_beta`** (handheld, Ouster OS1-64, 230 s): the run from
+  [the RKO-LIO covariance note](rko-lio-covariance-degeneracy-confound-2026-12.md). Ground
+  truth: `Tunneling_tunnel4_gt.txt`, positions at about 3 Hz, no orientation.
+
+## Results
+
+UrbanNav, along-track (the 3D distance; see the tilt finding below for why not 2D):
+
+| Horizon | Windows | Error rms | Scale `s` |
+|---|---|---|---|
+| 1 s | 499 | 2.0 cm | 9.5e-6 |
+| 2 s | 258 | 2.8 cm | 9.4e-6 |
+| 5 s | 109 | 5.8 cm | 1.6e-5 |
+| 10 s | 60 | 9.5 cm | 2.1e-5 |
+
+The error grows with the horizon to the power 0.70, not 0.5, so the per-scan errors are
+correlated and `s` doubles from 1 s to 10 s. By predicted variance, the NEES in the three
+thirds of the 1 s windows is 1.77, 0.79 and 0.79: the windows the covariance calls most
+certain have the largest errors. The error does not follow the speed either (1.8, 2.3 and
+1.6 cm rms at 4, 7.5 and 10 m/s). On this street the covariance's size varies by about ±20 %
+and does not rank the errors.
+
+UrbanNav, yaw: 0.03° rms over 1 s, 0.10° over 10 s; `s` = 7–10e-6 at every horizon from 1
+to 10 s, the same as the translation block's at 1–2 s, so one noise variance makes both
+consistent over short horizons. (Before the configuration re-levelled the frame, the yaw read
+from the tilted odometry frame was off by 0.16° rms over 1 s and needed a scale 20 times the
+translation's; see the side finding.) At 1 Hz, SPAN's own heading noise may be a large part
+of the 0.03°.
+
+GEODE `tunnel4_beta`: the along-track error is 17–21 cm rms at every horizon from 1 to 10 s
+(fit: a floor of 19 cm and no growth). That is the ground truth's own noise; the odometry's
+error in the tunnel is below it and cannot be measured with this ground truth.
+
+## What this means
+
+- As a metric covariance for a consumer such as an EKF, `s · H⁻¹` with `s ≈ 1e-5` (both
+  blocks) matches the error over 1–2 s for this LiDAR and configuration; for the translation
+  over 10 s, double it. Since 1 Hz SPAN differences carry the reference's own noise, these
+  are upper bounds. Per scan that is about 6 mm along the track and 0.01° of yaw on UrbanNav.
+- The scale depends on the configuration: `H` sums over the correspondences, so the voxel
+  size and the number of points change it. Calibrate per sensor and configuration with the
+  tool; do not reuse these numbers.
+- Trust the covariance's shape (which direction is weak; see the degeneracy guide), not its
+  size within a well-constrained scene. No ground truth here is accurate enough to check the
+  size in a degenerate tunnel.
+- The backend's `use_degeneracy_covariance_weighting` uses only the shape (normalized
+  eigenvalues), so none of this changes it.
+
+## Side finding: the UrbanNav odometry frame tilts
+
+Compared in 2D, the odometry's travelled distance was 1.2 % shorter than the ground truth's;
+in 3D the two agree within 0.03 %. The odometry frame tilts: its roll and pitch reach
+±13–17° (95th percentile) over the drive while the car stays near level (the LiDAR's ground
+plane is within about 1° of its x-y plane, and the IMU sees gravity on its z axis). The
+gyro-to-LiDAR rotation fitted from the data is within 1° of identity, so the extrinsic is
+not the cause; RKO-LIO's per-scan gravity regularization tracks the slow drift instead of
+removing it. The fork's `gravity_window_alignment` fixes most of it:
+
+| UrbanNav run (voxel 0.5) | Roll / pitch, 95th pct | 2D APE RMSE |
+|---|---|---|
+| without either | 16.7° / 15.2° | 5.18 m |
+| `gravity_window_alignment: true` | 6.0° / 4.8° | 2.78 m |
+| + `gravity_alignment_relevel_map: true` (now in `rko_lio_urbannav_hk.yaml`) | 4.7° / 2.9° | 2.34 m |
+
+The height still drifts (75 m range with re-levelling, 182 m without). The shipped UrbanNav
+configuration now sets both, and the numbers published with it (sector check, truck ray cast,
+the videos, the results above) were measured again with it; the translation results barely
+moved, the yaw results did (above).
+
+## Reproduce
+
+```bash
+python3 tools/readme_media/degeneracy_demo/render_degeneracy_real_demo.py \
+  --bag ~/urbannav_dl/bag --tool /tmp/localizability_frames --out /tmp/urbannav_cov \
+  --params ros/lidarslam/param/rko_lio_urbannav_hk.yaml \
+  --lidar-topic /velodyne_points --imu-topic /imu/data --voxel 0.4 \
+  --rko-param point_to_plane_diagnostics=true --source covariance --summary-only
+python3 scripts/evaluate_covariance_consistency.py --odometry /tmp/urbannav_cov/odometry.npz \
+  --gt ~/urbannav_dl/gt_enu_tum.txt
+python3 scripts/evaluate_covariance_consistency.py --odometry /tmp/t4b/odometry.npz \
+  --gt Tunneling_tunnel4_gt.txt
+# the tilt table: run_urbannav_odometry.py with --set gravity_window_alignment=false
+# --set gravity_alignment_relevel_map=false (and with only the second false)
+```
