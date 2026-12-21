@@ -166,7 +166,8 @@ void writeBundle(
   const SubmapCloudLoader & load, const std::vector<Eigen::Isometry3d> & poses,
   std::size_t map_points, std::size_t loop_edge_count, const std::string & pose_graph_g2o,
   const std::string & save_dir, const MapExportConfig & config, const ProjectorOrigin & origin,
-  ports::MapOutputPort & output, const MapExportLog & log);
+  ports::MapOutputPort & output, const MapExportLog & log,
+  const std::vector<double> & height_observations = std::vector<double>());
 
 }  // namespace map_export
 }  // namespace graphslam

@@ -59,6 +59,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp/serialization.hpp>
 #include <rosbag2_cpp/reader.hpp>
+#include <sensor_msgs/msg/fluid_pressure.hpp>
 #include <sensor_msgs/msg/imu.hpp>
 #include <sensor_msgs/msg/nav_sat_fix.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
@@ -89,6 +90,7 @@ int main(int argc, char ** argv)
   rclcpp::Serialization<sensor_msgs::msg::PointCloud2> cloud_serialization;
   rclcpp::Serialization<sensor_msgs::msg::NavSatFix> fix_serialization;
   rclcpp::Serialization<sensor_msgs::msg::Imu> imu_serialization;
+  rclcpp::Serialization<sensor_msgs::msg::FluidPressure> pressure_serialization;
   pipeline.begin();
   while (reader.has_next()) {
     auto bag_message = reader.read_next();
@@ -113,6 +115,17 @@ int main(int argc, char ** argv)
       sensor_msgs::msg::NavSatFix ros_fix;
       fix_serialization.deserialize_message(&serialized, &ros_fix);
       pipeline.addGnssFix(graphslam::offline::toPlain(ros_fix));
+    } else if (pipeline.usesBarometer() && bag_message->topic_name == pipeline.barometerTopic()) {
+      sensor_msgs::msg::FluidPressure pressure;
+      pressure_serialization.deserialize_message(&serialized, &pressure);
+      pipeline.addBarometer(
+        rclcpp::Time(pressure.header.stamp).nanoseconds(), pressure.fluid_pressure);
+    } else if (pipeline.usesBarometerReference() &&  // NOLINT(readability/braces)
+      bag_message->topic_name == pipeline.barometerReferenceTopic())
+    {
+      sensor_msgs::msg::FluidPressure pressure;
+      pressure_serialization.deserialize_message(&serialized, &pressure);
+      pipeline.addBarometerReference(pressure.fluid_pressure);
     }
   }
 

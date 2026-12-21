@@ -182,6 +182,17 @@ public:
   const std::string & imuTopic() const;
   void addImu(double stamp_sec, const Eigen::Vector3d & gyro, const Eigen::Vector3d & accel);
 
+  // barometer_topic / barometer_reference_topic: their sensor_msgs/FluidPressure messages, in
+  // recorded order with the odometry and the clouds (pressure in Pa; ignored without a topic).
+  // The filtered height (barometric_height.hpp) replaces the pose height in the floor
+  // segmentation of multi_floor_loop_gate and save_floor_maps once every submap has one.
+  bool usesBarometer() const;
+  const std::string & barometerTopic() const;
+  bool usesBarometerReference() const;
+  const std::string & barometerReferenceTopic() const;
+  void addBarometer(std::int64_t stamp_ns, double pressure_pa);
+  void addBarometerReference(double pressure_pa);
+
   // The remaining stages and all outputs. Returns false, after logging why, when the fixed loop
   // edges (fixed_loop_edges_path) cannot be loaded.
   bool finish();

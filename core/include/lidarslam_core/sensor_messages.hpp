@@ -66,6 +66,14 @@ struct ImuSample
   std::array<double, 9> linear_acceleration_covariance{};
 };
 
+// sensor_msgs/FluidPressure (pressure in Pa).
+struct FluidPressure
+{
+  Header header;
+  double fluid_pressure {0.0};
+  double variance {0.0};
+};
+
 // sensor_msgs/NavSatFix (status flattened).
 struct NavSatFix
 {

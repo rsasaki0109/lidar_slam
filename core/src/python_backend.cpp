@@ -237,6 +237,16 @@ public:
     fix.position_covariance_type = in.position_covariance_type;
     pipeline_->addGnssFix(fix);
   }
+  void addBarometer(const lidarslam_core::FluidPressure & in)
+  {
+    pipeline_->addBarometer(
+      static_cast<std::int64_t>(in.header.stamp.sec) * 1000000000 + in.header.stamp.nanosec,
+      in.fluid_pressure);
+  }
+  void addBarometerReference(const lidarslam_core::FluidPressure & in)
+  {
+    pipeline_->addBarometerReference(in.fluid_pressure);
+  }
   bool finish() {return pipeline_->finish();}
   void keepSessionMap(bool keep) {pipeline_->keepSessionMap(keep);}
   std::size_t writeSessionMap(const std::string & directory) const
@@ -899,11 +909,22 @@ void bind_backend(py::module_ & m)
   .def_property_readonly("gnss_topic", [](const BackendPipeline & b) {
       return b.pipeline().gnssTopic();
     })
+  .def_property_readonly("barometer_topic", [](const BackendPipeline & b) {
+      return b.pipeline().barometerTopic();
+    }, "barometer_topic; empty: no barometer.")
+  .def_property_readonly("barometer_reference_topic", [](const BackendPipeline & b) {
+      return b.pipeline().usesBarometerReference() ?
+             b.pipeline().barometerReferenceTopic() : std::string();
+    }, "barometer_reference_topic when a barometer_topic is set, else empty.")
   .def("begin", &BackendPipeline::begin)
   .def("add_odometry", &BackendPipeline::addOdometry, py::arg("odometry"))
   .def("add_cloud", &BackendPipeline::addCloud, py::arg("cloud"))
   .def("add_gnss_fix", &BackendPipeline::addGnssFix, py::arg("fix"),
     "With use_gnss: a NavSatFix of gnss_topic, in recorded order with the odometry and clouds.")
+  .def("add_barometer", &BackendPipeline::addBarometer, py::arg("pressure"),
+    "A FluidPressure of barometer_topic, in recorded order with the odometry and clouds.")
+  .def("add_barometer_reference", &BackendPipeline::addBarometerReference, py::arg("pressure"),
+    "A FluidPressure of barometer_reference_topic (the static station), in recorded order.")
   .def("reject_exploration_goal", [](BackendPipeline & self, double x, double y) {
       self.rejectExplorationGoal(x, y);
     }, py::arg("x"), py::arg("y"),
