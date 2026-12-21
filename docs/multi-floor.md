@@ -62,6 +62,32 @@ With `save_floor_maps`, a map save writes
 
 Submaps on stairs, ramps and in elevators belong to no floor map; `map.pcd` keeps everything.
 
+## Synthetic check
+
+`core/test/gtest/test_multi_floor_scenario.cpp` builds a two-storey building whose storeys are
+identical (a 40 × 20 m ring corridor with the same irregular pillars on both, 3 m storey height)
+and drives the backend (`GraphSlamApplication`: ScanContext and distance candidates, NDT, the
+loop gates and g2o, with the loop settings of `lidarslam_mid360_rko_graph.yaml`) through it:
+ground floor, elevator up, upper floor, elevator down, ground floor (163 submaps). The odometry
+has a 1 % scale error, 0.6 mrad/m heading drift and 2 mm/m climb drift. Loops are counted by
+the ground-truth storey of their two submaps.
+
+| run | cross-storey loops | same-storey loops | elevator loops | RMSE [m] | max abs(dz) [m] |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| odometry only | - | - | - | 1.829 | - |
+| `multi_floor_loop_gate: false` | 2 | 2 | 0 | 1.499 | 3.252 |
+| `multi_floor_loop_gate: true` | 0 | 2 | 1 | 0.478 | 0.373 |
+
+Without the gate, ScanContext (which keeps no absolute height) matches upper-floor submaps
+with the ones below, registration aligns the identical storeys, and the accepted loops pull
+part of the upper floor down by a full storey. With the gate those candidates are dropped
+before registration, and the loops within each storey still close. This is one synthetic
+building, not an accuracy claim for real data.
+
+```bash
+MULTI_FLOOR_SCENARIO_LOG=1 ./test_multi_floor_scenario   # also prints every loop-search line
+```
+
 ## Limits
 
 - The floor change must show up in the pose height. A ride the odometry does not see (an
