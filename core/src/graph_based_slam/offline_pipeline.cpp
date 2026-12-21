@@ -50,6 +50,9 @@
 #include <memory>
 #include <sstream>
 #include <fcntl.h>
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
 #include <unistd.h>
 
 #include <mutex>
@@ -607,6 +610,10 @@ struct RunnerConfig
   // end) and read back only when a loop search, the final copy or the map store needs it, so the
   // clouds no longer grow RAM with run time. Every output is the same with it on or off.
   std::string submap_cloud_spill_path;
+  // > 0: every this many submaps, hand the heap's free memory back to the OS (glibc malloc_trim).
+  // glibc keeps what the loop search and registration free, so the RSS climbs with run time
+  // without it (30-40 MiB per 254 submaps on the tunnel_loop route). Results are unchanged.
+  int heap_trim_interval_submaps = 0;
 
   // Pose uncertainty (docs/roadmap/active-slam-2026-11.md, P1). Report-only: the optimized
   // poses and every other output are the same with these on or off.
@@ -1526,6 +1533,8 @@ void readPoseGraphConfig(const RunnerParameters & node, RunnerConfig & config)
   node.get_parameter_or("submap_cloud_max_error_m", config.submap_cloud_max_error_m, 0.0);
   node.get_parameter_or(
     "submap_cloud_spill_path", config.submap_cloud_spill_path, std::string());
+  node.get_parameter_or(
+    "heap_trim_interval_submaps", config.heap_trim_interval_submaps, 0);
   // See RunnerConfig::pose_uncertainty_output and pose_uncertainty_timeline.
   node.get_parameter_or("pose_uncertainty_output", config.pose_uncertainty_output, false);
   node.get_parameter_or("pose_uncertainty_timeline", config.pose_uncertainty_timeline, false);
@@ -2251,6 +2260,13 @@ struct BagPass
         bag.records[bag.records.size() - 1U - kept].cloud.reset();
         spillSubmapCloud(bag.records[bag.records.size() - 1U - kept], cloud_spill);
       }
+#if defined(__GLIBC__)
+      if (config.heap_trim_interval_submaps > 0 &&
+        bag.records.size() % static_cast<std::size_t>(config.heap_trim_interval_submaps) == 0U)
+      {
+        ::malloc_trim(0);
+      }
+#endif
 
       const auto work_start = std::chrono::steady_clock::now();
       if (backgroundLoopSearch()) {
