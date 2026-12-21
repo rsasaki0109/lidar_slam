@@ -27,11 +27,12 @@
 - `test_multi_floor_scenario`: a synthetic building with identical storeys through the backend;
   without the gate 2 cross-storey loops pull part of the upper floor down by 3.25 m, with it none
   are accepted (RMSE 1.50 m → 0.48 m).
-- Covariance estimation video on a real rosbag (`ros/lidarslam/images/covariance_estimation_real.mp4`,
-  28 s; `docs/assets/images/covariance_estimation_real.gif`): HILTI 2022 exp07, each scan's
-  point-to-plane pose covariance as a 1σ ellipse. Where a weak translation axis is confirmed it
-  is a median 2.9 : 1 long along the walk (3° off), elsewhere 1.9 : 1. Shown in the
-  degeneracy guide.
+- Covariance estimation video on real rosbags (`ros/lidarslam/images/covariance_estimation_real.mp4`,
+  38 s; `docs/assets/images/covariance_estimation_real.gif`): each scan's point-to-plane pose
+  covariance as a 1σ ellipse, on a Hong Kong street (UrbanNav-HK: median 1.2 : 1, 0 of 7,847
+  scans flagged) and then in a metro tunnel (GEODE `tunnel4_beta`: 2.7 : 1 along the tunnel, 4°
+  off the motion). `render_covariance_contrast.py`; `render_covariance_real_demo.py` renders one
+  recording. Shown in the degeneracy guide.
 - Real-rosbag failure detection promo (`ros/lidarslam/images/real_data_failure_detection.mp4`,
   41 s; its opening as `docs/assets/images/real_data_failure_detection_open.gif`): it opens on
   the translation observability check firing as the HILTI 2022 exp07 walk enters the corridor,
