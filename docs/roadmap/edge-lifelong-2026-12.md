@@ -32,3 +32,23 @@ index). Graph growth on revisits is the second candidate (merging nodes in mappe
 
 Baseline: tunnel_loop route (398 m) six times, about 2.4 km and 40 simulated minutes, with
 the core built from `develop`.
+
+## Baseline (2026-12-21)
+
+Core built from `develop` (3162be5). tunnel_loop route six times, 2,393 m in 2,421 simulated
+seconds, 1,541 submaps, 113 loop edges, final-map ATE 3.1 cm.
+
+| time | distance | RSS | submaps |
+|---|---|---|---|
+| 0 s | 0 m | 108 MiB | 0 |
+| 480 s | 472 m | 242 MiB | 305 |
+| 960 s | 948 m | 293 MiB | 612 |
+| 1,440 s | 1,421 m | 313 MiB | 916 |
+| 1,920 s | 1,897 m | 446 MiB | 1,222 |
+| 2,400 s | 2,371 m | 506 MiB | 1,527 |
+
+The process grows about 10 MiB per simulated minute, 0.26 MiB per submap. At that rate it would
+pass 1 GiB in under two hours. The backend's log puts the compressed submap clouds at
+164.1 MiB, which would be 580.9 MiB as PCL clouds. That is 41 % of the 400 MiB growth. The rest,
+236 MiB, is still to be found. The harness's per-step timelines (`pose_uncertainty_timeline`,
+`active_exploration_timeline`) are the first suspect.
