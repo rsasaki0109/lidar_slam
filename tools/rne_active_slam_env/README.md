@@ -17,6 +17,15 @@ a robot explores a world while lidar_slam chooses where it goes next.
   controller on the SLAM's own pose. The ground truth is used for the metrics only: floor
   coverage, distance, live position error.
 
+- `run_truck_scenario.py`: a failure scenario. The robot drives down a street while a truck
+  (a `movers` box in the world file, timed per ray) comes up from behind and drives beside it.
+  It compares the live odometry with the truth and writes the run's `odometry.npz`;
+  `sector_consistency.py` measures, per scan, how much the scan's sectors disagree about the
+  pose (an IMU-free check for a moving object that drags the registration). With
+  `--sector-check` the run also records RKO-LIO's own version of that check (`sector.csv`), and
+  `--sector-reject 0.12` lets RKO-LIO leave the sector that disagrees out of registration. See
+  `docs/research/truck-alongside-simulation-2026-12.md`.
+
 This is a prototype kept here while it settles; the simulator part belongs in
 RobotNativeEngine.
 
@@ -28,7 +37,7 @@ python3 tools/rne_active_slam_env/run_closed_loop.py --world ring --policy activ
   --revisit-trigger-sigma 1.5 --revisit-release-sigma 0.5 --out /tmp/ring_active
 ```
 
-Needs the `lidarslam` package built from this tree (`pip install ./lidarslam_core`).
+Needs the `lidarslam` package built from this tree (`pip install ./core`).
 
 Checks of the simulated data (see the roadmap): a frame's points, moved to the world with the
 true pose at each point's own time, all land on the world's surfaces; with one pose for the
@@ -66,15 +75,15 @@ python3 tools/rne_active_slam_env/render_splat_run.py /tmp/splat_run \
   --robot RNE/assets/robots/lekiwi.rne.robot.toml --robot-yaw-offset -1.5708
 ```
 
-`lidarslam/images/active_exploration_3dgs_drjohnson.{gif,mp4}`: RobotNativeEngine's Dr Johnson
+`ros/lidarslam/images/active_exploration_3dgs_drjohnson.{gif,mp4}`: RobotNativeEngine's Dr Johnson
 scene, a real indoor capture from the Voxel51 Gaussian Splatting dataset (author Paula Ramos,
 Apache-2.0; RNE keeps every fourth Gaussian), the LiDAR on the Gaussians. Exploration done in
 16 s, 4.8 m driven, 66 % of the free area seen (81 % in 31 s with the box-proxy LiDAR), no collision, final map error 0.024 m. The splat units are taken as metres.
 The robot is RNE's LeKiwi asset, vendored from SIGRobotics-UIUC/LeKiwi (Apache-2.0).
 
-![LiDAR active SLAM in the Dr Johnson room](../../lidarslam/images/lidar_active_slam_drjohnson.gif)
+![LiDAR active SLAM in the Dr Johnson room](../../ros/lidarslam/images/lidar_active_slam_drjohnson.gif)
 
-`lidarslam/images/lidar_active_slam_drjohnson.gif` shows the same run from the robot's side.
+`ros/lidarslam/images/lidar_active_slam_drjohnson.gif` shows the same run from the robot's side.
 The layout follows RNE's visual active SLAM GIF.
 
 - **Left:** the photoreal 3DGS scene, rendered by RNE from a chase camera, with the last three
@@ -103,14 +112,14 @@ python3 tools/rne_active_slam_env/lidar_active_slam_gif.py DIR out.gif --mp4 out
   --splat-manifest SCENE.rne.splat.toml --run RUN_DIR
 ```
 
-`lidarslam/images/lidar_active_slam_drjohnson.mp4` (1920x720) is the full-colour version. The
+`ros/lidarslam/images/lidar_active_slam_drjohnson.mp4` (1920x720) is the full-colour version. The
 GIF next to it is a 640x240 copy made from the MP4 with ffmpeg (palettegen), to stay small.
 
 ## Outdoors: a PLATEAU town
 
-![LiDAR active SLAM in a PLATEAU town](../../lidarslam/images/lidar_active_slam_plateau_tsukuba.gif)
+![LiDAR active SLAM in a PLATEAU town](../../ros/lidarslam/images/lidar_active_slam_plateau_tsukuba.gif)
 
-`lidarslam/images/lidar_active_slam_plateau_tsukuba.{mp4,gif}` shows the same robot exploring a
+`ros/lidarslam/images/lidar_active_slam_plateau_tsukuba.{mp4,gif}` shows the same robot exploring a
 200 m x 200 m residential block of Tsukuba. The block comes from Project PLATEAU's 3D city model:
 - buildings: LOD1, with a wall and a roof colour per building;
 - roads: from PLATEAU's road data, as asphalt, with the yards as grass and gravel.

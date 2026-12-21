@@ -125,7 +125,7 @@ Optional inputs:
 
 Internal wiring in this launch:
 
-- `scanmatcher` publishes `lidarslam_msgs/msg/MapArray` on `map_array`
+- `scanmatcher` publishes `ros/lidarslam_msgs/msg/MapArray` on `map_array`
 - `graph_based_slam` subscribes to `map_array`
 
 Voxel-grid safety:
@@ -324,7 +324,7 @@ ros2 launch graph_based_slam graphbasedslam.launch.py
 
 Default required input:
 
-- `map_array`: `lidarslam_msgs/msg/MapArray`
+- `map_array`: `ros/lidarslam_msgs/msg/MapArray`
 
 Optional backend aids:
 
@@ -641,10 +641,10 @@ ros2 launch lidarslam rko_lio_slam.launch.py \
 
 Useful parameter files:
 
-- default graph backend: `graph_based_slam/param/graphbasedslam.yaml`
-- default scanmatcher frontend: `lidarslam/param/lidarslam.yaml`
-- NTU VIRAL RKO-LIO profile: `lidarslam/param/rko_lio_ntu_viral.yaml`
-- MID360 tuned profile: `lidarslam/param/lidarslam_mid360_rko_graph.yaml`
+- default graph backend: `ros/graph_based_slam/param/graphbasedslam.yaml`
+- default scanmatcher frontend: `ros/lidarslam/param/lidarslam.yaml`
+- NTU VIRAL RKO-LIO profile: `ros/lidarslam/param/rko_lio_ntu_viral.yaml`
+- MID360 tuned profile: `ros/lidarslam/param/lidarslam_mid360_rko_graph.yaml`
 
 ## Save Maps
 
@@ -661,6 +661,35 @@ Typical outputs:
 - `pointcloud_map/pointcloud_map_metadata.yaml`
 - `pointcloud_map/*.pcd`
 - `map_projector_info.yaml`
+
+### LAS / LAZ / PLY output
+
+Set `map_export_formats` to also write the saved map in other formats next to `map.pcd`
+(the same downsampled points):
+
+```bash
+ros2 run graph_based_slam graph_based_slam_node --ros-args \
+  -p map_export_formats:="las,laz,ply"
+```
+
+| Format | File | Contents |
+|--------|------|----------|
+| `las` | `map.las` | LAS 1.2, point format 0 (x, y, z, intensity), 1 mm quantum (`map_export_las_scale`) |
+| `laz` | `map.laz` | the same as `map.las`, LASzip-compressed (needs `liblaszip-dev` at build time) |
+| `ply` | `map.ply` | binary little-endian PLY, float x, y, z, intensity |
+
+With a GNSS origin, LAS/LAZ carry it as a `LIDARSLAM` VLR (record 2,
+`enu_origin_wgs84 lat=... lon=...`), which `tools/colored_map/las_export.py`'s
+`read_origin()` reads. The files do not embed a creation date, so repeated runs give the same
+bytes. `graph_slam_offline_runner` bundles (`offline_map_bundle:=true`) read the same
+parameters.
+
+To convert a map saved earlier:
+
+```bash
+ros2 run graph_based_slam map_format_convert map.pcd map.las map.laz map.ply \
+  --projector-info map_projector_info.yaml
+```
 
 ## Autoware Map Output Notes
 

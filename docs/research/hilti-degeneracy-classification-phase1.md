@@ -252,6 +252,21 @@ the majority of mid-corridor frames, and essentially absent on exp01
 momentary `tz`-dominant -- i.e. vertical, not along-travel -- blip, not a
 recurring structural direction).
 
+> Update (2026-12): the cause is not a tangent-space convention. RKO-LIO's
+> ICP is point-to-point, so this `H` has an identity translation block and a
+> rotation block that grows with the distance from the odometry origin. The
+> weak rate above follows that distance, and the threshold calibrated here
+> does not detect the corridor. See
+> [RKO-LIO's pose covariance does not carry corridor degeneracy](rko-lio-covariance-degeneracy-confound-2026-12.md).
+>
+> That note also recalibrates on the same two sequences with a point-to-plane
+> covariance (RKO-LIO `point_to_plane_diagnostics`). It replaces the
+> six-direction share with a translation-only metric,
+> `translation_weak_ratio` = 0.06, which flags 90 % of exp07's mid-corridor
+> scans and none of exp01. Checked afterwards on GEODE `tunnel4_beta` (an
+> Ouster OS1-64 in a metro tunnel) and `tunnel4_gamma` (a Livox AVIA on the
+> same route): 78 % flagged on both, along the tunnel axis.
+
 **Limitation, stated honestly.** A direct check against the odometry's own
 world/map-frame direction of travel (net displacement between trajectory
 poses, transformed through the published orientation quaternion) did

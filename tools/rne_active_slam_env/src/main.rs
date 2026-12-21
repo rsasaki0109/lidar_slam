@@ -21,6 +21,13 @@
 //! The world file is JSON in a z-up frame (metres): `{"boxes": [{"min": [x, y, z], "max":
 //! [x, y, z]}, ...], "start": [x, y, yaw], "seed": 1}`. The floor is part of the world (a box).
 //!
+//! Optional `"movers"`: boxes that move, such as a truck driving beside the robot. Each has
+//! `min` and `max` (at offset zero) and `keyframes`: `[[t_s, dx, dy], ...]`, sorted by time,
+//! the offset at a time since the first frame. The offset is interpolated linearly and held
+//! before the first and after the last keyframe. Each ray sees the movers where they are at
+//! that ray's own time, so a mover is drawn with its motion during the frame. The robot does
+//! not collide with movers: a scenario keeps them clear of it.
+//!
 //! RobotNativeEngine's world is y-up; this program maps z-up (x, y, z) to y-up (x, z, -y).
 
 use std::io::{self, BufRead, BufWriter, Write};
@@ -55,9 +62,40 @@ struct BoxSpec {
     max: [f64; 3],
 }
 
+#[derive(Deserialize, Clone)]
+struct MoverSpec {
+    min: [f64; 3],
+    max: [f64; 3],
+    keyframes: Vec<[f64; 3]>,
+}
+
+impl MoverSpec {
+    /// The (dx, dy) offset at `t_s` since the first frame.
+    fn offset(&self, t_s: f64) -> [f64; 2] {
+        let k = &self.keyframes;
+        match k.len() {
+            0 => return [0.0, 0.0],
+            _ if t_s <= k[0][0] => return [k[0][1], k[0][2]],
+            _ => {}
+        }
+        for pair in k.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            if t_s <= b[0] {
+                let span = b[0] - a[0];
+                let f = if span > 0.0 { (t_s - a[0]) / span } else { 1.0 };
+                return [a[1] + f * (b[1] - a[1]), a[2] + f * (b[2] - a[2])];
+            }
+        }
+        let last = k[k.len() - 1];
+        [last[1], last[2]]
+    }
+}
+
 #[derive(Deserialize)]
 struct WorldSpec {
     boxes: Vec<BoxSpec>,
+    #[serde(default)]
+    movers: Vec<MoverSpec>,
     start: [f64; 3],
     #[serde(default = "default_seed")]
     seed: u64,
@@ -87,6 +125,11 @@ struct BoxWorld {
     boxes: Vec<(Vec3, Vec3, Entity)>,
     // z-up footprints of the boxes that reach above the floor, for collision checks.
     obstacles_2d: Vec<([f64; 2], [f64; 2])>,
+    movers: Vec<(MoverSpec, Entity)>,
+    // The frame being sampled: the sensor origin (y-up) at its start and end, and the times
+    // (s since the first frame) of both. A ray's time is read from where its origin lies on
+    // that segment; RNE's ray query carries no time.
+    sweep: (Vec3, Vec3, f64, f64),
 }
 
 impl BoxWorld {
@@ -129,6 +172,18 @@ impl BoxWorld {
         Some((t_near, normal))
     }
 
+    /// The time of a ray cast from `origin` during the current frame.
+    fn ray_time(&self, origin: Vec3) -> f64 {
+        let (a, b, t0, t1) = self.sweep;
+        let d = b - a;
+        let length2 = d.dot(d);
+        if length2 < 1e-8 {
+            return 0.5 * (t0 + t1); // standing still: the movers at the frame's middle
+        }
+        let f = ((origin - a).dot(d) / length2).clamp(0.0, 1.0);
+        t0 + f * (t1 - t0)
+    }
+
     fn collides(&self, x: f64, y: f64) -> bool {
         self.obstacles_2d.iter().any(|(lo, hi)| {
             let cx = x.clamp(lo[0], hi[0]);
@@ -156,6 +211,22 @@ impl LidarRaycaster for BoxWorld {
                 })
             })
             .collect();
+        if !self.movers.is_empty() {
+            let t = self.ray_time(query.origin_m);
+            for (mover, entity) in &self.movers {
+                let [dx, dy] = mover.offset(t);
+                let lo = to_y_up([mover.min[0] + dx, mover.min[1] + dy, mover.min[2]]);
+                let hi = to_y_up([mover.max[0] + dx, mover.max[1] + dy, mover.max[2]]);
+                if let Some((t_hit, normal)) = Self::hit(lo.min(hi), lo.max(hi), &query) {
+                    hits.push(RaycastHit {
+                        entity: *entity,
+                        point_m: query.origin_m + query.direction * t_hit,
+                        normal,
+                        distance_m: t_hit,
+                    });
+                }
+            }
+        }
         hits.sort_by(|a, b| {
             a.distance_m
                 .total_cmp(&b.distance_m)
@@ -256,6 +327,12 @@ impl Env {
             }
             None => None,
         };
+        let movers = world_spec
+            .movers
+            .iter()
+            .enumerate()
+            .map(|(index, m)| (m.clone(), spawn_named(&mut world, format!("mover{index}"))))
+            .collect();
         let mut noise = Noise(world_spec.seed ^ 0xA5A5_5A5A_1234_5678);
         let gyro_bias = [
             0.001 * noise.gaussian(),
@@ -267,6 +344,8 @@ impl Env {
             boxes: BoxWorld {
                 boxes,
                 obstacles_2d,
+                movers,
+                sweep: (Vec3::ZERO, Vec3::ZERO, 0.0, 0.0),
             },
             splat,
             spec: livox_mid360_spec(),
@@ -335,6 +414,13 @@ impl Env {
         }
 
         let sweep = LidarSweep::new(sensor_transform(&start), sensor_transform(&self.state));
+        let frame_t0 = self.frame as f64 * LIVOX_MID360_FRAME_PERIOD_S;
+        self.boxes.sweep = (
+            sensor_transform(&start).translation,
+            sensor_transform(&self.state).translation,
+            frame_t0,
+            frame_t0 + LIVOX_MID360_FRAME_PERIOD_S,
+        );
         let key = SensorNoiseKey::new(self.seed, self.spec.seed, 1, self.frame);
         let cloud = match &self.splat {
             Some(splat) => sample_livox_mid360(
@@ -523,4 +609,60 @@ mod tests {
     }
 
     const FRAC_PI_2_TEST: f64 = std::f64::consts::FRAC_PI_2;
+
+    /// Livox-frame (y, time since the first frame) of a frame's points.
+    fn lateral_points_with_time(frame: &Frame) -> Vec<(f32, f32, f64)> {
+        frame
+            .points
+            .chunks_exact(26)
+            .map(|r| {
+                let y = f32::from_le_bytes(r[4..8].try_into().unwrap());
+                let z = f32::from_le_bytes(r[8..12].try_into().unwrap());
+                let stamp = f64::from_le_bytes(r[18..26].try_into().unwrap());
+                (y, z, (stamp - START_TIME_NS as f64) * 1e-9)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_mover_is_seen_where_it_is_at_each_rays_time() {
+        // The robot drives along +x; a long slab beside it (y = 3 at t = 0, its near face)
+        // moves away at 5 m/s. Each point on the slab must sit at y = 3 + 5 t for its own t.
+        let spec = r#"{"boxes": [{"min": [-50, -50, -0.1], "max": [150, 50, 0]}],
+            "movers": [{"min": [-50, 3, 0], "max": [150, 3.5, 3],
+                        "keyframes": [[0, 0, 0], [100, 0, 500]]}],
+            "start": [0, 0, 0], "seed": 1}"#;
+        let mut env = Env::new(spec).expect("world");
+        let mut checked = 0;
+        for k in 0..30 {
+            let frame = env.step(1.0, 0.0);
+            if k < 10 {
+                continue; // let the robot speed up, so the rays' origins spread along x
+            }
+            for (y, z, t) in lateral_points_with_time(&frame) {
+                if z > 0.2 && y > 1.0 {
+                    let expected = 3.0 + 5.0 * t;
+                    // Range noise is a few cm; a whole frame of motion is 0.5 m.
+                    assert!(
+                        (y as f64 - expected).abs() < 0.1,
+                        "y {y} at t {t}: {expected}"
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 1000, "{checked}");
+    }
+
+    #[test]
+    fn mover_offsets_interpolate_and_hold() {
+        let m = MoverSpec {
+            min: [0.0; 3],
+            max: [1.0; 3],
+            keyframes: vec![[1.0, 0.0, 0.0], [3.0, 4.0, -2.0]],
+        };
+        assert_eq!(m.offset(0.0), [0.0, 0.0]);
+        assert_eq!(m.offset(2.0), [2.0, -1.0]);
+        assert_eq!(m.offset(9.0), [4.0, -2.0]);
+    }
 }
