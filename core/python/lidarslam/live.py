@@ -319,13 +319,13 @@ class Session:
                 pass
         summary = {
             'output_dir': str(self.out),
-            'live_poses': len(self.poses),
+            'live_poses': self.pose_count,
             'imu_messages': self.imu_messages,
             'lidar_messages': self.lidar_messages,
             'dropped_trailing_frames': self._driver.pending_lidar_frames,
         }
         if self._store is not None:
-            info = {'live_poses': len(self.poses), 'lidar_messages': self.lidar_messages,
+            info = {'live_poses': self.pose_count, 'lidar_messages': self.lidar_messages,
                     'first_stamp_sec': self.poses[0]['stamp_sec'] if self.poses else None,
                     'last_stamp_sec': self.poses[-1]['stamp_sec'] if self.poses else None}
             if self._startup is not None:

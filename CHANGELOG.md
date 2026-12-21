@@ -13,6 +13,11 @@
 
 ### Added
 
+- Bounded memory for long runs (`docs/roadmap/edge-lifelong-2026-12.md`), off by default, in the
+  offline runner and the Python `Session` (not yet the live ROS 2 node). `submap_cloud_spill_path`
+  moves old submaps' compressed clouds to a file; `heap_trim_interval_submaps` returns freed heap
+  to the OS; `Session(keep_poses=False)` drops the pose history. In simulation, 40 minutes of laps
+  took 208 MiB instead of 506 MiB, with byte-identical trajectory, loop edges and map.
 - `scripts/evaluate_covariance_consistency.py`: checks an odometry's per-scan covariance
   against ground truth with frame-free errors (travelled 3D distance and yaw change): the scale
   that makes `s · H⁻¹` consistent per horizon, the error growth, and whether the covariance's

@@ -33,10 +33,17 @@
 // ROS 2 runner (graph_slam_offline_runner.cpp) reads the bag with rosbag2_cpp and the Python
 // package (lidarslam_core) with rosbags; both feed the same messages in the same order.
 
+#include <fcntl.h>
+#if defined(__linux__)
+#include <malloc.h>
+#endif
+#include <unistd.h>
+
 #include <pcl/io/pcd_io.h>  // NOLINT(build/include_order)
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -48,14 +55,8 @@
 #include <limits>
 #include <map>
 #include <memory>
-#include <sstream>
-#include <fcntl.h>
-#if defined(__GLIBC__)
-#include <malloc.h>
-#endif
-#include <unistd.h>
-
 #include <mutex>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -130,10 +131,11 @@ class CloudSpillFile
 {
 public:
   explicit CloudSpillFile(const std::string & path)
-  : path_(path), fd_(::open(path.c_str(), O_RDWR | O_CREAT | O_TRUNC, 0644))
+  : path_(path), fd_(::open(path.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600))
   {
     if (fd_ < 0) {
-      throw std::runtime_error("submap_cloud_spill_path: cannot open " + path);
+      throw std::runtime_error(
+        "submap_cloud_spill_path: cannot create " + path + " (it must not exist yet)");
     }
     // Unlinked at once: the file lives as long as the descriptor and goes even on a crash.
     ::unlink(path.c_str());
@@ -145,6 +147,7 @@ public:
   CloudSpillFile(const CloudSpillFile &) = delete;
   CloudSpillFile & operator=(const CloudSpillFile &) = delete;
 
+  // Where the bytes went, or -1 when they could not be written (a full disk).
   std::int64_t append(const std::vector<std::uint8_t> & bytes)
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -152,8 +155,12 @@ public:
     std::size_t done = 0U;
     while (done < bytes.size()) {
       const ssize_t n = ::pwrite(fd_, bytes.data() + done, bytes.size() - done, offset + done);
+      if (n < 0 && errno == EINTR) {
+        continue;
+      }
       if (n <= 0) {
-        throw std::runtime_error("submap_cloud_spill_path: write failed on " + path_);
+        ++failed_;
+        return -1;
       }
       done += static_cast<std::size_t>(n);
     }
@@ -167,6 +174,9 @@ public:
     std::size_t done = 0U;
     while (done < size) {
       const ssize_t n = ::pread(fd_, bytes.data() + done, size - done, offset + done);
+      if (n < 0 && errno == EINTR) {
+        continue;
+      }
       if (n <= 0) {
         throw std::runtime_error("submap_cloud_spill_path: read failed on " + path_);
       }
@@ -181,11 +191,18 @@ public:
     return end_;
   }
 
+  std::size_t failed() const
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return failed_;
+  }
+
 private:
   std::string path_;
   int fd_;
   mutable std::mutex mutex_;
   std::int64_t end_ = 0;
+  std::size_t failed_ = 0U;
 };
 
 struct SubmapRecord
@@ -228,7 +245,11 @@ void spillSubmapCloud(SubmapRecord & record, const std::shared_ptr<CloudSpillFil
   {
     return;
   }
-  record.spill_offset = spill->append(record.stored_cloud->compressed);
+  const std::int64_t offset = spill->append(record.stored_cloud->compressed);
+  if (offset < 0) {
+    return;  // the cloud stays in RAM
+  }
+  record.spill_offset = offset;
   record.spill_bytes = record.stored_cloud->compressed.size();
   auto header = std::make_shared<StoredCloud>();
   header->message = record.stored_cloud->message;
@@ -2131,6 +2152,11 @@ struct BagPass
       GRAPHSLAM_LOG_INFO(
         logger, "Submap clouds spilled to %s: %.1f MiB",
         config.submap_cloud_spill_path.c_str(), cloud_spill->bytes() / 1048576.0);
+      if (cloud_spill->failed() > 0U) {
+        GRAPHSLAM_LOG_WARN(
+          logger, "submap_cloud_spill_path: %zu submap clouds could not be written and stayed in RAM",
+          cloud_spill->failed());
+      }
     }
     if (config.submap_cloud_max_error_m > 0.0) {
       GRAPHSLAM_LOG_INFO(

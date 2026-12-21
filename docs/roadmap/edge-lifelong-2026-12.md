@@ -118,6 +118,8 @@ Results:
 - The trajectory, loop edges, pose graph and map are byte-identical to the baseline.
 - The spill file (164 MiB) is gone after the run.
 
-Within the 1 GiB budget this lasts days rather than two hours. For a robot that never stops,
+At that rate the 1 GiB budget lasts about a day of continuous driving (816 MiB / 30 MiB per hour
+is 27 hours), against under two hours before. This is an extrapolation from one 40-minute run on
+x86-64 whose RSS varies by 50 MiB; no Jetson and no longer run was measured. For a robot that never stops,
 what is left grows with the submap count: the descriptors, records and pose graph. Merging nodes
 on revisits is still the way to make that flat.
