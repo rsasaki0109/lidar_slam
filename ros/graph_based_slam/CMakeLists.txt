@@ -563,16 +563,21 @@ if(BUILD_TESTING)
     ${GBS_CORE_SRC}/three_d_bbs_loop_verifier.cpp
     TIMEOUT 300
   )
-  if(TARGET test_multi_floor_scenario)
+  if(TARGET test_multi_floor_scenario AND TARGET test_graph_slam_application)
+    # The same build as test_graph_slam_application (its include directories, definitions and
+    # libraries, NDT provider included), taken from that target so the provider package is
+    # named only where docs/contracts/canonical-ndt-convergence-v1.json expects it.
     target_include_directories(
-      test_multi_floor_scenario PRIVATE include ${EIGEN3_INCLUDE_DIR}
+      test_multi_floor_scenario PRIVATE
+      $<TARGET_PROPERTY:test_graph_slam_application,INCLUDE_DIRECTORIES>
     )
-    ament_target_dependencies(test_multi_floor_scenario ndt_omp_ros2 lidarslam_plugin_interfaces)
+    target_compile_definitions(
+      test_multi_floor_scenario PRIVATE
+      $<TARGET_PROPERTY:test_graph_slam_application,COMPILE_DEFINITIONS>
+    )
     target_link_libraries(
       test_multi_floor_scenario
-      graph_slam_application
-      ${PCL_LIBRARIES}
-      graph_based_slam_3d_bbs_vendor
+      $<TARGET_PROPERTY:test_graph_slam_application,LINK_LIBRARIES>
     )
   endif()
   ament_add_gtest(
