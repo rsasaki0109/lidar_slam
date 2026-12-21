@@ -40,19 +40,19 @@ UrbanNav, along-track (the 3D distance; see the tilt finding below for why not 2
 
 | Horizon | Windows | Error rms | Scale `s` |
 |---|---|---|---|
-| 1 s | 499 | 2.0 cm | 9.5e-6 |
-| 2 s | 258 | 2.8 cm | 9.4e-6 |
-| 5 s | 109 | 5.8 cm | 1.6e-5 |
-| 10 s | 60 | 9.5 cm | 2.1e-5 |
+| 1 s | 499 | 2.0 cm | 1.1e-5 |
+| 2 s | 258 | 2.9 cm | 1.0e-5 |
+| 5 s | 109 | 5.9 cm | 1.7e-5 |
+| 10 s | 60 | 9.8 cm | 2.4e-5 |
 
 The error grows with the horizon to the power 0.70, not 0.5, so the per-scan errors are
 correlated and `s` doubles from 1 s to 10 s. By predicted variance, the NEES in the three
-thirds of the 1 s windows is 1.77, 0.79 and 0.79: the windows the covariance calls most
-certain have the largest errors. The error does not follow the speed either (1.8, 2.3 and
+thirds of the 1 s windows is 1.70, 0.87 and 0.73: the windows the covariance calls most
+certain have the largest errors. The error does not follow the speed either (1.8, 2.4 and
 1.6 cm rms at 4, 7.5 and 10 m/s). On this street the covariance's size varies by about ±20 %
 and does not rank the errors.
 
-UrbanNav, yaw: 0.03° rms over 1 s, 0.10° over 10 s; `s` = 7–10e-6 at every horizon from 1
+UrbanNav, yaw: 0.03° rms over 1 s, 0.11° over 10 s; `s` = 0.9–1.4e-5 at every horizon from 1
 to 10 s, the same as the translation block's at 1–2 s, so one noise variance makes both
 consistent over short horizons. (Before the configuration re-levelled the frame, the yaw read
 from the tilted odometry frame was off by 0.16° rms over 1 s and needed a scale 20 times the
@@ -88,16 +88,18 @@ gyro-to-LiDAR rotation fitted from the data is within 1° of identity, so the ex
 not the cause; RKO-LIO's per-scan gravity regularization tracks the slow drift instead of
 removing it. The fork's `gravity_window_alignment` fixes most of it:
 
-| UrbanNav run (voxel 0.5) | Roll / pitch, 95th pct | 2D APE RMSE |
+| UrbanNav run (voxel 0.5, no elevation offset) | Roll / pitch, 95th pct | 2D APE RMSE |
 |---|---|---|
 | without either | 16.7° / 15.2° | 5.18 m |
 | `gravity_window_alignment: true` | 6.0° / 4.8° | 2.78 m |
 | + `gravity_alignment_relevel_map: true` (now in `rko_lio_urbannav_hk.yaml`) | 4.7° / 2.9° | 2.34 m |
 
-The height still drifts (75 m range with re-levelling, 182 m without). The shipped UrbanNav
-configuration now sets both, and the numbers published with it (sector check, truck ray cast,
-the videos, the results above) were measured again with it; the translation results barely
-moved, the yaw results did (above).
+The height still drifted (75 m range with re-levelling, 182 m without): the HDL-32E's beams
+read about 0.7° high, which `lidar_elevation_offset_deg: 0.7` corrects
+([height-drift note](urbannav-height-drift-2026-12.md); 3D APE 20.0 → 4.3 m). The shipped
+UrbanNav configuration now sets all three, and the numbers published with it (sector check,
+truck ray cast, the videos, the results above) were measured again with it; the translation
+results barely moved, the yaw results did (above).
 
 ## Reproduce
 
@@ -111,6 +113,7 @@ python3 scripts/evaluate_covariance_consistency.py --odometry /tmp/urbannav_cov/
   --gt ~/urbannav_dl/gt_enu_tum.txt
 python3 scripts/evaluate_covariance_consistency.py --odometry /tmp/t4b/odometry.npz \
   --gt Tunneling_tunnel4_gt.txt
-# the tilt table: run_urbannav_odometry.py with --set gravity_window_alignment=false
-# --set gravity_alignment_relevel_map=false (and with only the second false)
+# the tilt table: run_urbannav_odometry.py with --set lidar_elevation_offset_deg=0 and
+# --set gravity_window_alignment=false --set gravity_alignment_relevel_map=false
+# (and with only the second false)
 ```

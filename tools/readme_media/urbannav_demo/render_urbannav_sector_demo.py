@@ -91,8 +91,8 @@ CLIPS = [
       (3.0, 'Traffic moves close by (cells hit now and not 1 s ago, outlined)'),
       (9.0, 'Each sector agrees with the rest: no warning, the odometry stays put'),
       (20.0, 'The car pulls away')]),
-    (19.5, 31.5, 'Highest sector disagreement of the whole drive',
-     [(0.0, 'The highest 1 s median of the 13 min drive: 0.11 m, under 0.12 m'),
+    (466.0, 478.0, 'Highest sector disagreement of the whole drive',
+     [(0.0, 'The highest 1 s median of the 13 min drive: 0.117 m, under 0.12 m'),
       (6.0, 'Single scans cross 0.12 m; the 1 s median does not, so no warning')]),
 ]
 
