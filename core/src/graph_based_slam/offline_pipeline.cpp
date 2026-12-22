@@ -506,6 +506,8 @@ struct RunnerConfig
   // Adds the floor changes the odometry missed to the pose graph's odometry poses
   // (floor_height_correction.hpp), as the live node does.
   bool barometer_height_correction = false;
+  // Also removes the odometry's climb within each stay on a floor.
+  bool barometer_climb_correction = false;
   graphslam::gnss::AnchorStoreConfig gnss;
   // gravity_prior_info > 0: each submap's up axis is held to its odometry's (the live node's).
   double gravity_prior_info = 0.0;
@@ -682,12 +684,12 @@ struct RunnerConfig
 
 // barometer_height_correction: adds the floor changes the odometry missed to the nodes' poses
 // from the barometric heights. Returns how many floor changes it corrected.
-int correctFloorHeights(
+graphslam::floor_height_correction::HeightCorrection correctFloorHeights(
   const RunnerConfig & config, const std::vector<SubmapRecord> & records,
   std::vector<graphslam::pose_graph::SubmapNode> & nodes)
 {
   if (!config.barometer_height_correction) {
-    return 0;
+    return {};
   }
   std::vector<double> heights;
   heights.reserve(records.size());
@@ -698,7 +700,7 @@ int correctFloorHeights(
     heights.push_back(record.meta.height_observation_m);
   }
   return graphslam::floor_height_correction::correctNodes(
-    heights, config.search_config.floor_segmentation, nodes);
+    heights, config.search_config.floor_segmentation, nodes, config.barometer_climb_correction);
 }
 
 // Reads the bag and output locations and the registration and submap
@@ -1499,6 +1501,8 @@ void readBarometerConfig(
   node.get_parameter_or("barometer_step_confirm_s", baro.step_confirm_s, 0.5);
   node.get_parameter_or(
     "barometer_height_correction", config.barometer_height_correction, false);
+  node.get_parameter_or(
+    "barometer_climb_correction", config.barometer_climb_correction, false);
   const auto positiveOr = [&logger](double & value, double fallback, const char * name) {
       if (value <= 0.0) {
         GRAPHSLAM_LOG_WARN(logger, "%s must be positive; reset to its safe default", name);
@@ -1516,6 +1520,11 @@ void readBarometerConfig(
   if (config.barometer_height_correction && config.barometer_topic.empty()) {
     GRAPHSLAM_LOG_WARN(logger, "barometer_height_correction needs barometer_topic; disabled");
     config.barometer_height_correction = false;
+  }
+  if (config.barometer_climb_correction && !config.barometer_height_correction) {
+    GRAPHSLAM_LOG_WARN(
+      logger, "barometer_climb_correction needs barometer_height_correction; disabled");
+    config.barometer_climb_correction = false;
   }
   if (!config.barometer_topic.empty()) {
     GRAPHSLAM_LOG_INFO(
@@ -3385,11 +3394,17 @@ void optimizeFinalPoseGraph(
     }
     graph.submap_nodes.push_back(submap_node);
   }
-  const int corrected_floor_changes = correctFloorHeights(config, bag.records, graph.submap_nodes);
+  const graphslam::floor_height_correction::HeightCorrection height_correction =
+    correctFloorHeights(config, bag.records, graph.submap_nodes);
   if (config.barometer_height_correction) {
     GRAPHSLAM_LOG_INFO(
       logger, "Barometer: %d floor changes the odometry missed were added to the pose graph",
-      corrected_floor_changes);
+      height_correction.corrected_transitions);
+  }
+  if (config.barometer_climb_correction) {
+    GRAPHSLAM_LOG_INFO(
+      logger, "Barometer: the odometry's climb was removed in %d stays on a floor",
+      height_correction.levelled_stays);
   }
   if (config.use_gnss) {
     anchorToGnss(config, bag, logger, graph);

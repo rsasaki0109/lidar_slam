@@ -179,6 +179,77 @@ TEST(FloorHeightCorrection, WithoutAHeightPerPoseNothingChanges)
   EXPECT_TRUE(fhc::correctMissedFloorChanges({}, {}).offsets.empty());
 }
 
+// Adds the climb of an odometry that gains `rate` metres of height per metre travelled.
+void addClimb(Walk & walk, double rate)
+{
+  double travel = 0.0;
+  for (std::size_t i = 1; i < walk.odometry.size(); ++i) {
+    travel += (walk.odometry[i] - walk.odometry[i - 1]).head<2>().norm();
+    walk.odometry[i].z() += rate * travel;
+  }
+}
+
+TEST(FloorHeightCorrection, TheClimbWithinAStayIsRemoved)
+{
+  Walk walk;
+  walk.stay(0.0, 0.0);
+  walk.stay(0.0, 4.0);
+  walk.stay(0.0, 0.0);
+  addClimb(walk, 0.01);
+  const fhc::HeightCorrection result =
+    fhc::correctMissedFloorChanges(walk.odometry, walk.heights, {}, true);
+  EXPECT_EQ(result.levelled_stays, 3);
+  EXPECT_EQ(result.corrected_transitions, 2);
+  for (std::size_t i = 0; i < walk.odometry.size(); ++i) {
+    EXPECT_NEAR(walk.odometry[i].z() + result.offsets[i], walk.heights[i], 1e-9) << i;
+  }
+  EXPECT_EQ(fhc::correctMissedFloorChanges(walk.odometry, walk.heights).levelled_stays, 0);
+}
+
+TEST(FloorHeightCorrection, ARampKeepsItsHeight)
+{
+  // Up a 1 m ramp and back down: the same place has the same height, so nothing climbs.
+  Walk walk;
+  walk.stay(0.0, 0.0);
+  for (std::size_t i = 0; i < walk.odometry.size(); ++i) {
+    walk.odometry[i].z() = 0.05 * walk.odometry[i].x();
+    walk.heights[i] = walk.odometry[i].z();
+  }
+  const fhc::HeightCorrection result =
+    fhc::correctMissedFloorChanges(walk.odometry, walk.heights, {}, true);
+  for (const double offset : result.offsets) {
+    EXPECT_NEAR(offset, 0.0, 1e-9);
+  }
+}
+
+TEST(FloorHeightCorrection, WithoutRevisitsTheClimbStays)
+{
+  Walk walk;
+  for (int i = 0; i < 100; ++i) {
+    walk.odometry.emplace_back(i, 0.0, 0.01 * i);
+    walk.heights.push_back(0.0);
+  }
+  const fhc::HeightCorrection result =
+    fhc::correctMissedFloorChanges(walk.odometry, walk.heights, {}, true);
+  EXPECT_EQ(result.levelled_stays, 0);
+  EXPECT_DOUBLE_EQ(result.offsets.back(), 0.0);
+}
+
+TEST(FloorHeightCorrection, PlacesTheHeightsTellApartAreNotTheSamePlace)
+{
+  // A walk back 1.6 m higher (a mezzanine, below the floor threshold) is no climb.
+  Walk walk;
+  walk.stay(0.0, 0.0);
+  for (int i = 21; i < kStay; ++i) {
+    walk.odometry[i].z() = 1.6;
+    walk.heights[i] = 1.6;
+  }
+  const fhc::HeightCorrection result =
+    fhc::correctMissedFloorChanges(walk.odometry, walk.heights, {}, true);
+  EXPECT_EQ(result.levelled_stays, 0);
+  EXPECT_DOUBLE_EQ(result.offsets.back(), 0.0);
+}
+
 struct Node
 {
   Eigen::Isometry3d pose {Eigen::Isometry3d::Identity()};
@@ -196,7 +267,7 @@ TEST(FloorHeightCorrection, NodesKeepTheirOrientationAndHorizontalPosition)
       Eigen::AngleAxisd(0.1, Eigen::Vector3d::UnitX()).toRotationMatrix();
   }
   const Eigen::Isometry3d before = nodes.back().pose;
-  EXPECT_EQ(fhc::correctNodes(walk.heights, {}, nodes), 1);
+  EXPECT_EQ(fhc::correctNodes(walk.heights, {}, nodes).corrected_transitions, 1);
   EXPECT_TRUE(nodes.back().pose.linear() == before.linear());
   EXPECT_NEAR(
     (nodes.back().pose.translation() - before.translation() - Eigen::Vector3d(0, 0, 4)).norm(),
@@ -213,9 +284,9 @@ TEST(FloorHeightCorrection, NodesWithoutAHeightYetKeepTheFloorBelowThem)
     nodes[i].pose.translation() = walk.odometry[i];
   }
   walk.heights.resize(walk.heights.size() - 3);
-  EXPECT_EQ(fhc::correctNodes(walk.heights, {}, nodes), 1);
+  EXPECT_EQ(fhc::correctNodes(walk.heights, {}, nodes).corrected_transitions, 1);
   EXPECT_NEAR(nodes.back().pose.translation().z(), 4.0, 1e-9);
-  EXPECT_EQ(fhc::correctNodes({}, {}, nodes), 0);
+  EXPECT_EQ(fhc::correctNodes({}, {}, nodes).corrected_transitions, 0);
 }
 
 }  // namespace

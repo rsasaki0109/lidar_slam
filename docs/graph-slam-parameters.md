@@ -204,6 +204,7 @@ the header, then run the script; a test fails while the page is out of date.
 | `barometer_jump_margin_m` | `double` | `0.6` | Margin of that jump test [m]. |
 | `barometer_step_confirm_s` | `double` | `0.5` | A held-back jump that persists this long is an air-pressure step (door, ventilation) and is absorbed, not taken as a height change [s]. |
 | `barometer_height_correction` | `bool` | `false` | Adds the floor changes the odometry missed (elevator rides) to the pose graph from the barometric heights, so floors are not stacked in the map; needs barometer_topic and a height for every submap. Heights within a floor stay the odometry's (graph_based_slam/floor_height_correction.hpp). |
+| `barometer_climb_correction` | `bool` | `false` | Also takes out the height the odometry gains per metre travelled within each stay on a floor, from the places it comes back to there. Needs barometer_height_correction. |
 
 ## Optional absolute and inertial constraints
 
@@ -257,4 +258,4 @@ the header, then run the script; a test fails while the page is out of date.
 | `degeneracy_diagnostics_csv_path` | `std::string` | `""` |  |
 | `save_degeneracy_report` | `bool` | `false` |  |
 
-203 parameters.
+204 parameters.

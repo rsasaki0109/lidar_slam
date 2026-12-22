@@ -138,6 +138,17 @@ def test_height_correction_separates_the_storeys(tmp_path: Path) -> None:
     _, _, _, text = _run(log, tmp_path / 'no_topic', barometer_height_correction=True)
     assert 'barometer_height_correction needs barometer_topic; disabled' in text
 
+    _, _, _, text = _run(log, tmp_path / 'climb', barometer_topic=BARO,
+                         barometer_height_correction=True, barometer_climb_correction=True)
+    assert "climb was removed in" in text
+    climb_removed = _heights(tmp_path / 'climb')
+    assert climb_removed[climb['kf_after']] - climb_removed[climb['kf_before']] == pytest.approx(
+        3.0, abs=0.3)
+
+    _, _, _, text = _run(
+        log, tmp_path / 'no_height', barometer_topic=BARO, barometer_climb_correction=True)
+    assert 'barometer_climb_correction needs barometer_height_correction; disabled' in text
+
 
 def test_reference_station_cancels_the_weather(tmp_path: Path) -> None:
     # 5 Pa/s falling: 6.7 m of false climb over the walk without the reference.

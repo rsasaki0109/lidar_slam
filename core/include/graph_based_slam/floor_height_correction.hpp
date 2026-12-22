@@ -46,6 +46,13 @@
 //    can drift by a metre within it and its entrance alone would carry that to the rest. Without
 //    such a pair the measured height change is used.
 //
+// Optionally (remove_climb) the climb within each stay is taken out first. A LiDAR mounted a
+// fraction of a degree off, or a world frame that tilted with the robot, makes the odometry climb
+// in proportion to the distance travelled; the same place then comes back at another height. The
+// climb per metre is a least-squares fit over the pairs of submaps of one stay at the same place.
+// The independent heights only tell the stays apart: their own slope is no use for this, their
+// noise and drift over one stay are as large as the climb.
+//
 // The result is a height to add to each odometry pose before the pose-graph optimization. A pure
 // function of the poses and heights: the same input gives the same correction.
 
@@ -69,7 +76,16 @@ struct HeightCorrection
   std::vector<double> offsets;
   // Floor changes whose height was corrected.
   int corrected_transitions{0};
+  // Stays (plateaus between floor changes) whose climb was removed.
+  int levelled_stays{0};
 };
+
+// Two submaps of a stay at the same place: nearest earlier one within this distance [m] ...
+constexpr double kRevisitRadius = 2.0;
+// ... and at least this much travel [m] before.
+constexpr double kRevisitMinTravel = 20.0;
+// Fewer pairs than this in a stay: its climb is left alone.
+constexpr std::size_t kMinRevisits = 10U;
 
 namespace detail
 {
@@ -107,25 +123,114 @@ double meanOver(const std::vector<int> & indices, const Value & value)
   return indices.empty() ? 0.0 : sum / static_cast<double>(indices.size());
 }
 
+// Height the odometry gained per metre travelled over the submaps `stay` (ascending indices), from
+// the places it came back to. `travel`: horizontal distance travelled up to each position. Submaps
+// the independent heights put min_vertical_change / 2 or more apart are not the same place.
+// False without enough such places.
+inline bool climbRate(
+  const std::vector<Eigen::Vector3d> & positions, const std::vector<double> & heights,
+  const std::vector<double> & travel, const std::vector<int> & stay, double min_vertical_change,
+  double & rate)
+{
+  double numerator = 0.0;
+  double denominator = 0.0;
+  std::size_t revisits = 0U;
+  for (const int i : stay) {
+    double nearest = kRevisitRadius;
+    int match = -1;
+    for (const int k : stay) {
+      if (travel[i] - travel[k] < kRevisitMinTravel) {
+        break;
+      }
+      const double distance =
+        std::hypot(positions[i].x() - positions[k].x(), positions[i].y() - positions[k].y());
+      if (distance < nearest && std::abs(heights[i] - heights[k]) < 0.5 * min_vertical_change) {
+        nearest = distance;
+        match = k;
+      }
+    }
+    if (match >= 0) {
+      const double between = travel[i] - travel[match];
+      numerator += (positions[i].z() - positions[match].z()) * between;
+      denominator += between * between;
+      ++revisits;
+    }
+  }
+  if (revisits < kMinRevisits) {
+    return false;
+  }
+  rate = numerator / denominator;
+  return true;
+}
+
+// Heights to add to each position so that no stay climbs; continuous, 0 at the first one. Returns
+// the number of stays with a climb to remove.
+inline int climbOffsets(
+  const std::vector<Eigen::Vector3d> & positions, const std::vector<double> & heights,
+  const floor_segmentation::FloorSegmentation & floors, double min_vertical_change,
+  std::vector<double> & offsets)
+{
+  const int n = static_cast<int>(positions.size());
+  std::vector<double> travel(positions.size(), 0.0);
+  for (int i = 1; i < n; ++i) {
+    const Eigen::Vector3d d = positions[i] - positions[i - 1];
+    travel[i] = travel[i - 1] + std::hypot(d.x(), d.y());
+  }
+  int levelled = 0;
+  double offset = 0.0;
+  for (std::size_t s = 0; s <= floors.transitions.size(); ++s) {
+    const int first = s == 0U ? 0 : floors.transitions[s - 1U].kf_after;
+    const int last = s < floors.transitions.size() ? floors.transitions[s].kf_before : n - 1;
+    const int next = s < floors.transitions.size() ? floors.transitions[s].kf_after : n;
+    std::vector<int> stay;
+    for (int i = first; i <= last; ++i) {
+      if (floors.floor_ids[i] == floors.floor_ids[first]) {
+        stay.push_back(i);
+      }
+    }
+    double rate = 0.0;
+    if (climbRate(positions, heights, travel, stay, min_vertical_change, rate)) {
+      ++levelled;
+    }
+    for (int i = first; i < next; ++i) {
+      offsets[i] = offset - rate * (travel[std::min(i, last)] - travel[first]);
+    }
+    if (last >= first) {
+      offset = offsets[last];
+    }
+  }
+  return levelled;
+}
+
 }  // namespace detail
 
-// positions: the odometry's; heights: one independent height per position [m], any datum.
+// odometry: its positions; heights: one independent height per position [m], any datum.
 inline HeightCorrection correctMissedFloorChanges(
-  const std::vector<Eigen::Vector3d> & positions, const std::vector<double> & heights,
+  const std::vector<Eigen::Vector3d> & odometry, const std::vector<double> & heights,
   const floor_segmentation::FloorSegmentationConfig & config =
-  floor_segmentation::FloorSegmentationConfig())
+  floor_segmentation::FloorSegmentationConfig(),
+  bool remove_climb = false)
 {
   HeightCorrection result;
-  result.offsets.assign(positions.size(), 0.0);
-  if (positions.empty() || heights.size() != positions.size()) {
+  result.offsets.assign(odometry.size(), 0.0);
+  if (odometry.empty() || heights.size() != odometry.size()) {
     return result;
   }
-  std::vector<Eigen::Vector3d> measured = positions;
+  std::vector<Eigen::Vector3d> measured = odometry;
   for (std::size_t i = 0; i < measured.size(); ++i) {
     measured[i].z() = heights[i];
   }
   const floor_segmentation::FloorSegmentation floors =
     floor_segmentation::segmentFloors(measured, config);
+  std::vector<double> climb(odometry.size(), 0.0);
+  std::vector<Eigen::Vector3d> positions = odometry;
+  if (remove_climb) {
+    result.levelled_stays =
+      detail::climbOffsets(odometry, heights, floors, config.min_vertical_change, climb);
+    for (std::size_t i = 0; i < positions.size(); ++i) {
+      positions[i].z() += climb[i];
+    }
+  }
   const int n = static_cast<int>(positions.size());
   const auto poseHeight = [&](int i) {return positions[i].z();};
   const auto measuredHeight = [&](int i) {return heights[i];};
@@ -186,16 +291,19 @@ inline HeightCorrection correctMissedFloorChanges(
       result.offsets[i] = offset;
     }
   }
+  for (std::size_t i = 0; i < result.offsets.size(); ++i) {
+    result.offsets[i] += climb[i];
+  }
   return result;
 }
 
 // The same correction added to pose-graph nodes (anything with an Eigen isometry `pose`).
 // The newest nodes may lack a height (a barometer that stalls); they take the last one, so the
-// floors below them keep their correction. Returns the corrected floor changes.
+// floors below them keep their correction. Returns the correction that was added.
 template<typename Node>
-int correctNodes(
+HeightCorrection correctNodes(
   const std::vector<double> & heights, const floor_segmentation::FloorSegmentationConfig & config,
-  std::vector<Node> & nodes)
+  std::vector<Node> & nodes, bool remove_climb = false)
 {
   std::vector<Eigen::Vector3d> positions;
   positions.reserve(nodes.size());
@@ -206,13 +314,13 @@ int correctNodes(
   if (!held.empty() && held.size() < nodes.size()) {
     held.resize(nodes.size(), held.back());
   }
-  const HeightCorrection correction = correctMissedFloorChanges(positions, held, config);
-  if (correction.corrected_transitions > 0) {
+  const HeightCorrection correction = correctMissedFloorChanges(positions, held, config, remove_climb);
+  if (correction.corrected_transitions > 0 || correction.levelled_stays > 0) {
     for (std::size_t i = 0; i < nodes.size(); ++i) {
       nodes[i].pose.translation().z() += correction.offsets[i];
     }
   }
-  return correction.corrected_transitions;
+  return correction;
 }
 
 }  // namespace floor_height_correction
