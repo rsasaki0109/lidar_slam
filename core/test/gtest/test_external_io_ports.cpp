@@ -165,6 +165,12 @@ TEST(ExternalIoPorts, FilesystemAdaptersRoundTripWithoutLeakingIntoEngine)
   EXPECT_EQ(storage.pointCount(8), 1U);
   EXPECT_EQ(storage.pointCount(9), 0U);
 
+  // A later run on the same directory never reads the clouds an earlier one left there.
+  adapters::PcdSubmapStorage next_run((directory / "cache").string());
+  EXPECT_TRUE(next_run.load(7)->empty());
+  ASSERT_TRUE(next_run.store(7, cloud));
+  EXPECT_EQ(next_run.load(7)->size(), 1U);
+
   ASSERT_TRUE(output.writeBytes((directory / "stale.yaml").string(), "stale"));
   ASSERT_TRUE(output.writeBytes((directory / "keep.txt").string(), "keep"));
   ASSERT_TRUE(output.removeByExtension(directory.string(), {".yaml"}));

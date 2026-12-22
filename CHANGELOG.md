@@ -13,6 +13,13 @@
 
 ### Added
 
+- `ros/lidarslam/param/lidarslam_long_running.yaml`, loaded after a preset, for long live runs next
+  to Nav2: submap clouds on disk (`use_pcd_cache`) and no whole-map rewrite at every loop closure
+  (`use_save_map_in_loop: false`). In a 20-minute simulated recording the live node used 98 MiB
+  instead of 219 MiB before `/map_save`, with byte-identical outputs
+  (`docs/roadmap/edge-lifelong-2026-12.md`).
+- `use_pcd_cache` no longer reads a cloud an earlier run left in the directory when writing the
+  current one failed; the copy in RAM is used.
 - Bounded memory for long runs (`docs/roadmap/edge-lifelong-2026-12.md`), off by default, in the
   offline runner and the Python `Session` (not yet the live ROS 2 node). `submap_cloud_spill_path`
   moves old submaps' compressed clouds to a file; `heap_trim_interval_submaps` returns freed heap

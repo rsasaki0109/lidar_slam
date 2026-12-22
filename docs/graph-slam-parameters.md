@@ -47,7 +47,7 @@ the header, then run the script; a test fails while the page is out of date.
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `num_adjacent_pose_cnstraints` | `int` | `5` | Each submap gets odometry edges to its previous N submaps; an edge across k submaps has 1/k of the information. |
-| `use_save_map_in_loop` | `bool` | `true` | Write the whole map bundle (map, pose graph, trajectory, loop edges) to map_save_dir after every accepted loop edge, not only on the map_save service. |
+| `use_save_map_in_loop` | `bool` | `true` | Write the whole map bundle (map, pose graph, trajectory, loop edges) to map_save_dir after every accepted loop edge, not only on the map_save service. The cost grows with the map: turn it off for long runs. |
 | `debug_flag` | `bool` | `false` | Extra loop-search logging; it changes no result. |
 | `adjacent_edge_info_weight` | `double` | `1000.0` | Information (times the identity) of an odometry edge between neighbouring submaps. The starting value when adjacent_edge_info_auto_scale is on. |
 | `adjacent_edge_info_auto_scale` | `bool` | `false` |  |
@@ -180,8 +180,8 @@ the header, then run the script; a test fails while the page is out of date.
 | `planar_map_filter_max_small_eigenvalue_ratio` | `double` | `0.24` |  |
 | `planar_map_filter_min_middle_eigenvalue_ratio` | `double` | `0.0` |  |
 | `planar_map_filter_min_retained_ratio` | `double` | `0.90` |  |
-| `use_pcd_cache` | `bool` | `false` |  |
-| `pcd_cache_dir` | `std::string` | `"/tmp/graph_slam_pcd_cache"` |  |
+| `use_pcd_cache` | `bool` | `false` | Keep each submap's cloud in a compressed PCD in pcd_cache_dir instead of in RAM; every output stays the same. For long live runs (ros/lidarslam/param/lidarslam_long_running.yaml). |
+| `pcd_cache_dir` | `std::string` | `"/tmp/graph_slam_pcd_cache"` | On a disk (a tmpfs takes RAM) and used by one running node at a time. |
 | `map_save_dir` | `std::string` | `"."` |  |
 | `save_pose_graph_path` | `std::string` | `"pose_graph.g2o"` |  |
 | `map_grid_size_x` | `double` | `20.0` |  |

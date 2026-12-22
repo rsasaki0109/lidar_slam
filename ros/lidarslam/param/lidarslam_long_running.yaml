@@ -1,0 +1,18 @@
+# Long live runs (hours, next to Nav2). Load it after a preset; it only sets these three:
+#
+#   ros2 run graph_based_slam graph_based_slam_node --ros-args \
+#     --params-file lidarslam_mid360_rko_graph_walking.yaml \
+#     --params-file lidarslam_long_running.yaml
+#
+# The results are the same as without it; what it saves is in
+# docs/roadmap/edge-lifelong-2026-12.md. Call /map_save to write the map.
+graph_based_slam:
+  ros__parameters:
+    # Keep the submap clouds on disk (one compressed PCD each), not in RAM.
+    use_pcd_cache: true
+    # Must be on a disk: under a tmpfs /tmp the clouds would still take RAM. One directory per
+    # running node. The files stay after the run and are overwritten by the next one.
+    pcd_cache_dir: "/var/tmp/graph_slam_pcd_cache"
+    # Do not rewrite the whole map after every accepted loop closure. If the node dies before
+    # /map_save, the map is lost: call the service from time to time.
+    use_save_map_in_loop: false

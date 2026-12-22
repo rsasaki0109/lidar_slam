@@ -92,7 +92,10 @@ ports::PointCloudPtr PcdSubmapStorage::load(int index) const
 {
   std::lock_guard<std::mutex> lock(mutex_);
   ports::PointCloudPtr cloud(new ports::PointCloud);
-  if (index < 0 ||
+  // Only what this instance stored: after a failed write, the file at the index may be cut short
+  // or left by an earlier run, and the caller still has the cloud.
+  const auto stored = point_counts_.find(index);
+  if (stored == point_counts_.end() || stored->second == 0 ||
     pcl::io::loadPCDFile(map_saver::submapCachePath(directory_, index), *cloud) == -1)
   {
     cloud->clear();
