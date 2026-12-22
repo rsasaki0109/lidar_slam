@@ -49,9 +49,11 @@ refused, because the scans do not fix the position along it.
 | `~/finish` (service) | `std_srvs/Trigger` | ends the run and adds it to the store |
 
 Ctrl-C also finishes the run and adds it. That takes from seconds to minutes with the size of the
-map; the launch file allows 10 minutes before it kills the node. It is also when the node needs the
-most memory: about 350 MiB for a third session in a small simulated world, against 190-250 MiB
-while driving, and about 10 MiB more with every session.
+map; the launch file allows 10 minutes before it kills the node. Two hours
+of driving (7.2 km in a small simulated world, on a desktop computer) took 9 minutes, so for longer
+sessions or a slower computer call `~/finish` first and wait for its answer. In that run the node needed
+up to 720 MiB while driving and 760 MiB while finishing. Memory grows with the length of the session,
+by about 275 MiB in the second hour: plan for sessions of up to two hours with 1 GiB.
 
 `/map` is the map as it was when the node started. What has changed since is for Nav2's local costmap.
 The height bands of the grid (`grid.*` in `config/lifelong.yaml`) are relative to `base_frame`:

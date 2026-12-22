@@ -409,3 +409,31 @@ jemalloc's heap profile. From 1500 to 2700 s the live heap grew by 64 MB. About 
 pose-graph optimization: after each accepted loop closure it solves the graph of all submaps from the start,
 and on a loop driven again and again the matrix fills in faster than the distance grows. It is freed after
 each solve, but one is running most of the time. The loop search itself kept up (16 submaps behind at 2640 s).
+
+**Result: pass.** 7,231 m driven in 7,319 simulated seconds.
+
+| rule | first run | this run | |
+|---|---|---|---|
+| node below 1 GiB, driving | 827 MiB at most | 719 MiB at most | pass |
+| node below 1 GiB, adding the session | 2,627 MiB at most | **759 MiB** at most | pass |
+| pose within 0.5 m at its own stamp | 0.22 m at most, 0.11 m rmse | 0.22 m at most, 0.09 m rmse | pass |
+| goals, collisions | 245 of 245, none | 250 of 250, none | pass |
+| session added | yes, after 612 s | yes, after 539 s | pass |
+
+(The first run's table above says 0.24 m; both columns here come from one script.) Node and Nav2 together
+reached 866 MiB (PSS).
+
+**Growth remains.** The mean RSS was 358 MiB halfway and 632 MiB in the last ten minutes: about 275 MiB in
+the second hour, against 310 before. At that rate the node passes 1 GiB between three and four hours, and
+eight hours need at least 2.3 GiB; the growth speeds up, so rather more. One session of two hours fits,
+a working day does not.
+
+**Also open.**
+- Finishing takes 9 minutes here, and the launch file kills the node 10 minutes after Ctrl-C. A longer session
+  on a slower computer would be cut off before it is stored. `~/finish` has no such limit, but its
+  caller has to wait as long.
+- The pose in TF was still up to 1.4 m behind at twice real time (99 % within 0.5 s in the worst ten minutes).
+- The store again grew to about 750 MB: every lap is kept in full.
+
+All of these get worse with the number of times a place is driven, so the next step is not to keep places
+again that the map already covers.
