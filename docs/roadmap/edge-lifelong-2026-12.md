@@ -341,3 +341,7 @@ at the end the session is added to the store. `default_server_timeout` is 200 ms
 - every goal is reached, without a collision, and the session is added.
 
 Reported besides: the node's growth over the second hour, and what that means for 8 hours.
+
+The first attempt did not drive: Nav2 started 3 s after the simulator process, before its first
+`/clock`, and aborted its bringup. The launch file now starts it 1 s after the simulator's first
+frame instead of after a fixed delay. That attempt was stopped and the run started again.

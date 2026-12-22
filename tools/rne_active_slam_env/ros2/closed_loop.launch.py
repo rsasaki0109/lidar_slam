@@ -27,7 +27,7 @@ import os
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, EmitEvent, ExecuteProcess, OpaqueFunction,
                             RegisterEventHandler, TimerAction)
-from launch.event_handlers import OnProcessExit
+from launch.event_handlers import OnProcessExit, OnProcessIO
 from launch.events import Shutdown
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
@@ -63,17 +63,27 @@ def stored_map_parameters(out_dir):
     return path
 
 
-def navigation_nodes(parameters):
+def navigation_nodes(parameters, bridge):
     """Return Nav2's servers for a parameter file and their lifecycle manager."""
     servers = [('nav2_controller', 'controller_server'), ('nav2_planner', 'planner_server'),
                ('nav2_behaviors', 'behavior_server'), ('nav2_bt_navigator', 'bt_navigator')]
     nodes = [Node(package=package, executable=name, name=name, parameters=[parameters],
                   output='log') for package, name in servers]
-    # After the bridge's first /clock: a costmap that starts waiting for its transform at time 0
-    # times out when the clock jumps to the simulated stamps, and Nav2 aborts its bringup.
-    nodes.append(TimerAction(period=5.0, actions=[
-        Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
-             name='lifecycle_manager_navigation', parameters=[parameters], output='log')]))
+    # After the bridge's first frame, and so its first /clock: a costmap that starts waiting for its
+    # transform at time 0 times out when the clock jumps to the simulated stamps, and Nav2 aborts
+    # its bringup. The bridge logs its first frame as "t=0s"; a fixed delay was too short once.
+    manager = Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
+                   name='lifecycle_manager_navigation', parameters=[parameters], output='log')
+    started = []
+
+    def on_output(event):
+        if not started and b' t=0s ' in event.text:
+            started.append(True)
+            return TimerAction(period=1.0, actions=[manager])
+        return None
+
+    nodes.append(RegisterEventHandler(OnProcessIO(
+        target_action=bridge, on_stdout=on_output, on_stderr=on_output)))
     return nodes
 
 
@@ -159,7 +169,7 @@ def nodes(context):
         bridge,
         *slam,
         goals,
-        *(navigation_nodes(nav2_parameters) if navigator == 'nav2' else [ExecuteProcess(
+        *(navigation_nodes(nav2_parameters, bridge) if navigator == 'nav2' else [ExecuteProcess(
             cmd=[PYTHON, os.path.join(HERE, 'path_follower.py'), '--ros-args',
                  '-p', 'use_sim_time:=true', '-p', ['speed:=', LaunchConfiguration('speed')]],
             output='log')]),
