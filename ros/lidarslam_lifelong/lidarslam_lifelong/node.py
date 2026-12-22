@@ -145,8 +145,11 @@ class LifelongNode(Node):
             start = {'initial_pose': {'wait_for_initial_pose': True},
                      'first_submap': {'start_near_first_submap': True},
                      'anywhere': {'relocalize_anywhere': True}}[text['start']]
+        # The offline refinement holds every point of the run at once, and its poses are not the
+        # ones the store takes.
+        backend = {'refine': False, **load_backend_parameters(*files)}
         self._session = Session(
-            odometry, load_backend_parameters(*files), self._out, on_pose=self._on_pose,
+            odometry, backend, self._out, on_pose=self._on_pose,
             on_scan=self._on_scan, log=self._on_log, store=store, background_search=True,
             commit='anchored' if commit else 'never', keep_poses=bool(commit),
             spill_clouds=True, detect_changes=changes and self._localizes, **start)

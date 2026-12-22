@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 lidarslam = pytest.importorskip('lidarslam')
@@ -171,3 +172,24 @@ def test_a_session_can_drop_its_pose_history(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match='keep_poses'):
         live.Session(ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'other',
                      store=tmp_path / 'store', keep_poses=False)
+
+
+def test_pose_log_reads_like_the_poses_it_was_given() -> None:
+    first = {'stamp_sec': 1700000000.1, 'odometry': [.1, 2., 3., 0., 0., 0., 1.],
+             'map': [1., 2., 3., 0., 0., 1., 0.], 'new_submap': True, 'submaps': 1,
+             'corrections_applied': 0}
+    second = {**first, 'stamp_sec': 1700000000.2, 'new_submap': False,
+              'store_pose': [4., 5., 6., 0., 1., 0., 0.], 'store_frame': 'session 0000'}
+    log = live.PoseLog()
+    assert not log
+    log.append(first)
+    log.append(second)
+    assert log == [first, second] and log[-1] == second and log[:1] == [first]
+    assert [type(log[0][k]) for k in ('new_submap', 'submaps')] == [bool, int]
+    assert log.table('map').shape == (2, 8)
+    np.testing.assert_array_equal(log.table('store_pose'),
+                                  [[1700000000.2, 4., 5., 6., 0., 1., 0., 0.]])
+    log.replace_last(first)
+    assert log == [first, first]
+    with pytest.raises(IndexError):
+        log[2]

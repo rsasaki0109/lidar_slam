@@ -17,6 +17,8 @@ This is the "live" mode of docs/roadmap/long-term-mapping-2026-11.md (milestone 
 
 from __future__ import annotations
 
+from array import array
+from collections.abc import Sequence
 import gc
 import json
 from pathlib import Path
@@ -39,6 +41,62 @@ from lidarslam.store import SessionRefused, Store
 MAX_HEIGHT_DRIFT_M = 1.5
 
 LivePose = dict[str, Any]
+
+
+class PoseLog(Sequence):
+    """The live poses of a session, read like a list of the dicts ``on_pose`` gets. They are kept
+    as numbers: a dict takes over 1 KB, and a run of hours has a pose for every scan."""
+
+    _FIELDS = (('odometry', 1), ('map', 8), ('store_pose', 15))
+    _WIDTH = 25
+
+    def __init__(self):
+        self._data = array('d')
+        self._store_frame = None
+
+    def _row(self, pose: LivePose) -> array:
+        nothing = [float('nan')] * 7
+        row = array('d', [pose['stamp_sec'], *pose['odometry'], *pose['map'],
+                          *pose.get('store_pose', nothing), pose['new_submap'],
+                          pose['submaps'], pose['corrections_applied']])
+        self._store_frame = pose.get('store_frame', self._store_frame)
+        return row
+
+    def append(self, pose: LivePose) -> None:
+        self._data.extend(self._row(pose))
+
+    def replace_last(self, pose: LivePose) -> None:
+        self._data[-self._WIDTH:] = self._row(pose)
+
+    def __len__(self) -> int:
+        return len(self._data) // self._WIDTH
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [self[i] for i in range(*index.indices(len(self)))]
+        if not -len(self) <= index < len(self):
+            raise IndexError('no such pose')
+        start = (index % len(self)) * self._WIDTH
+        row = self._data[start:start + self._WIDTH].tolist()
+        pose = {'stamp_sec': row[0]}
+        for name, at in self._FIELDS:
+            if row[at] == row[at]:
+                pose[name] = row[at:at + 7]
+        if 'store_pose' in pose:
+            pose['store_frame'] = self._store_frame
+        pose.update(new_submap=bool(row[22]), submaps=int(row[23]),
+                    corrections_applied=int(row[24]))
+        return pose
+
+    def __eq__(self, other) -> bool:
+        return list(self) == list(other)
+
+    def table(self, name: str) -> np.ndarray:
+        """Stamp and pose ``name`` of every pose that has one (N x 8)."""
+        rows = np.array(self._data, dtype=float).reshape(-1, self._WIDTH)
+        at = dict(self._FIELDS)[name]
+        rows = rows[:, [0, *range(at, at + 7)]]
+        return rows[~np.isnan(rows[:, 1])]
 
 
 class Session:
@@ -201,11 +259,11 @@ class Session:
             self._pipeline.keep_session_map(True)
         self._pipeline.begin()
         # keep_poses=False keeps only the first and the latest pose: a long live run (lifelong
-        # mapping, docs/roadmap/edge-lifelong-2026-12.md) then does not grow by ~1 KB per scan.
+        # mapping, docs/roadmap/edge-lifelong-2026-12.md) then does not grow by 200 bytes per scan.
         # A store session or replay()'s report needs every pose.
         self._keep_poses = keep_poses
         self.pose_count = 0
-        self.poses: list[LivePose] = []
+        self.poses = PoseLog()
         self.imu_messages = 0
         self.lidar_messages = 0
         self._finished = False
@@ -290,7 +348,7 @@ class Session:
         if self._keep_poses or len(self.poses) < 2:
             self.poses.append(pose)
         else:
-            self.poses[-1] = pose
+            self.poses.replace_last(pose)
         if self._on_pose is not None:
             self._on_pose(pose)
 
@@ -550,34 +608,32 @@ def write_trajectories(session: Session, summary: dict[str, Any]) -> None:
     store, ``trajectory_store.tum`` (the live poses in the store frame) and, once committed,
     ``trajectory_committed.tum`` (every pose, as the store holds the session)."""
     out = session.out
-    with (out / 'trajectory_live.tum').open('w', encoding='utf-8') as handle:
-        for pose in session.poses:
-            handle.write(' '.join(f'{v:.9f}' for v in (pose['stamp_sec'], *pose['map'])) + '\n')
+    live = session.poses.table('map')
+    _write_tum(out / 'trajectory_live.tum', live)
     if session._startup is not None:
-        store_poses = [pose for pose in session.poses if 'store_pose' in pose]
+        placed = session.poses.table('store_pose')
         path = out / 'trajectory_store.tum'
-        if store_poses:
-            with path.open('w', encoding='utf-8') as handle:
-                for pose in store_poses:
-                    handle.write(' '.join(f'{v:.9f}' for v in
-                                          (pose['stamp_sec'], *pose['store_pose'])) + '\n')
+        if len(placed):
+            _write_tum(path, placed)
         else:
             path.unlink(missing_ok=True)
         committed = out / 'trajectory_committed.tum'
         committed.unlink(missing_ok=True)
-        if summary.get('store_session') and store_poses:
-            from lidarslam.relocalization import pose_matrix
+        if summary.get('store_session') and len(placed):
             from scipy.spatial.transform import Rotation
-            poses = optimized_poses(
-                np.array([p['stamp_sec'] for p in session.poses]),
-                np.array([pose_matrix(p['map']) for p in session.poses]),
-                out / 'trajectory_optimized.tum')
-            placed = session._store.committed_trajectory(summary['store_session'], poses)
-            quat = Rotation.from_matrix(placed[:, :3, :3]).as_quat()
-            with committed.open('w', encoding='utf-8') as handle:
-                for pose, xyz, q in zip(session.poses, placed[:, :3, 3], quat):
-                    values = (pose['stamp_sec'], *xyz, *q)
-                    handle.write(' '.join(f'{v:.9f}' for v in values) + '\n')
+            matrices = np.tile(np.eye(4), (len(live), 1, 1))
+            matrices[:, :3, :3] = Rotation.from_quat(live[:, 4:]).as_matrix()
+            matrices[:, :3, 3] = live[:, 1:4]
+            poses = optimized_poses(live[:, 0], matrices, out / 'trajectory_optimized.tum')
+            moved = session._store.committed_trajectory(summary['store_session'], poses)
+            quat = Rotation.from_matrix(moved[:, :3, :3]).as_quat()
+            _write_tum(committed, np.c_[live[:, 0], moved[:, :3, 3], quat])
+
+
+def _write_tum(path: Path, rows: np.ndarray) -> None:
+    with path.open('w', encoding='utf-8') as handle:
+        for row in rows:
+            handle.write(' '.join(f'{v:.9f}' for v in row) + '\n')
 
 
 def replay(log_path: str | Path, odometry_params: dict[str, Any],

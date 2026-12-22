@@ -729,6 +729,20 @@ std::vector<graphslam::map_store::SessionMap> loadStoreSessions(
   return sessions;
 }
 
+std::vector<std::vector<Eigen::Matrix4d>> storeSubmapPoses(
+  const std::vector<std::string> & session_dirs, const std::vector<Eigen::Matrix4d> & transforms,
+  const std::vector<std::vector<Eigen::Matrix4d>> & optimized_poses)
+{
+  std::vector<std::vector<Eigen::Matrix4d>> poses;
+  for (const auto & session : loadStoreSessions(session_dirs, transforms, optimized_poses)) {
+    poses.emplace_back();
+    for (const auto & submap : session.submaps) {
+      poses.back().push_back(submap.pose.matrix());
+    }
+  }
+  return poses;
+}
+
 graphslam::map_store::StoreFrameEdits storeFrameEdits(
   const std::vector<std::array<int, 3>> & remove, const std::vector<std::array<int, 3>> & keep)
 {
@@ -1023,6 +1037,12 @@ void bind_backend(py::module_ & m)
     "of submaps. For one session it is the bundle the backend wrote. edit_remove / edit_keep: "
     "store-frame 0.15 m voxels removed or kept by reviewed edits (lidarslam.map_edits).");
   m.def(
+    "store_submap_poses", &storeSubmapPoses, py::arg("session_dirs"),
+    py::arg("transforms") = std::vector<Eigen::Matrix4d>{},
+    py::arg("optimized_poses") = std::vector<std::vector<Eigen::Matrix4d>>{},
+    "The submap poses of each stored session (4 x 4) as the export places them, without reading "
+    "the scans.");
+  m.def(
     "store_point_chunks", &storePointChunks, py::arg("session_dirs"), py::arg("visit"),
     py::arg("max_points") = 500000, py::arg("transforms") = std::vector<Eigen::Matrix4d>{},
     py::arg("optimized_poses") = std::vector<std::vector<Eigen::Matrix4d>>{},
@@ -1031,7 +1051,7 @@ void bind_backend(py::module_ & m)
     py::arg("edit_keep") = std::vector<std::array<int, 3>>{},
     "store_points in pieces, for stores too large to hold: visit(chunk) gets dicts of xyz, "
     "session, submap and state, in store_points' order, of whole submaps and about max_points "
-    "points. One session's compressed submaps are in memory at a time.");
+    "points. One submap's scan is read at a time.");
   m.def(
     "store_points", &storePoints, py::arg("session_dirs"),
     py::arg("transforms") = std::vector<Eigen::Matrix4d>{},

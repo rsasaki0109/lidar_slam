@@ -371,6 +371,7 @@ def test_an_initial_pose_given_to_a_running_session_anchors_it(tmp_path: Path) -
 def test_the_height_reference_from_pieces_is_the_one_from_all_points(tmp_path: Path) -> None:
     from lidarslam import _core
     from lidarslam import height_check
+    from lidarslam.relocalization import tracked_poses
     log = tmp_path / 'log'
     _write_log(log)
     path = tmp_path / 'store'
@@ -405,6 +406,32 @@ def test_the_height_reference_from_pieces_is_the_one_from_all_points(tmp_path: P
         np.testing.assert_array_equal(getattr(found, key), getattr(whole, key))
     with pytest.raises(ValueError, match='transform'):
         read([first, second], pieces.append, transforms=[np.eye(4)])
+
+    matcher = _core.StoreRelocalizer([first, second], [np.asarray(a), np.asarray(b)], [{}, {}],
+                                     [tracked_poses(first), tracked_poses(second)])
+    for mine, theirs in zip(height_check.submap_poses([first, second], [a, b]),
+                            matcher.session_poses()):
+        np.testing.assert_array_equal(mine, np.array(theirs))
+
+
+def test_a_session_with_its_clouds_on_disk_is_stored_the_same(tmp_path: Path) -> None:
+    log = tmp_path / 'log'
+    _write_log(log)
+    written = []
+    for name, spill in (('memory', False), ('disk', True)):
+        path = tmp_path / f'store_{name}'
+        session = live.Session(ODOMETRY_PARAMS, {**BACKEND_PARAMS, 'refine': False},
+                               tmp_path / name, store=path, spill_clouds=spill)
+        _feed(session, log)
+        session.finish()
+        store = Store.open(path)
+        written.append((store.session_dir('0000') / 'submaps.bin').read_bytes())
+    assert len(written[0]) > 1000
+    assert written[0] == written[1]
+    # A cut file is refused when it is opened, not when its last scan is read.
+    (store.session_dir('0000') / 'submaps.bin').write_bytes(written[0][:-1])
+    with pytest.raises(RuntimeError, match='ends early'):
+        store.export(tmp_path / 'cut')
 
 
 @pytest.mark.parametrize('commit', ['anchored', 'never'])

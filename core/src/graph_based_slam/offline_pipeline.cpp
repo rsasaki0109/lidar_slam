@@ -4510,7 +4510,13 @@ bool OfflinePipeline::finish()
       submap.stamp_sec = record.stamp_sec;
       submap.odometry_pose = Eigen::Isometry3d(record.meta.pose.matrix());
       submap.pose = graph.optimized_poses[i];
-      submap.cloud = loadStoredCloud(record);
+      submap.points = static_cast<std::size_t>(record.stored_cloud->message.width) *
+        record.stored_cloud->message.height;
+      if (record.spill_offset >= 0) {
+        submap.load = [record]() {return loadStoredCloud(record);};
+      } else {
+        submap.cloud = record.stored_cloud;
+      }
       session.submaps.push_back(std::move(submap));
     }
     session.loop_edge_count = p.bag.edge_set.edges().size();

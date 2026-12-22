@@ -379,3 +379,33 @@ full. The next session has to read all of it.
 
 Next: turn `refine` off in the node and write the stored clouds one at a time; find what grows while
 driving; do not store places again that the map already covers.
+
+## The two-hour run again, with the finish and the driving memory reduced (2026-12-22)
+
+**Rule** (written before the run): the one of the first run, with the same command.
+
+**Changes.**
+- The node sets `refine: false`.
+- A stored session's scans stay on disk until each is used (`map_store::storedCloud`): writing a session,
+  the export, the height correction and the grid read one submap's scan at a time.
+- The height correction compares the new session's ground submap by submap instead of holding it.
+- The grid looks up the path's height once per cell, at its centre, not once per point.
+- `Session.poses` keeps numbers (200 bytes per pose), not dicts (over 1 KB).
+
+On the 745 MB store of the first run, each step alone, starting at 99 MiB:
+
+| step | before | now |
+|---|---|---|
+| export | 1094 MiB, 35 s | 294 MiB, 35 s |
+| height check | 816 MiB, 86 s | 202 MiB, 25 s |
+| occupancy grid | not finished in 280 s | 188 MiB, 8 s |
+
+The exported map and the check's result are identical, and so are the trajectories and the stored submaps of
+a small test log. Of the grid's 72,918 known cells of the three-session store, 61 changed, all between free and
+unknown.
+
+**What grows while driving.** The run's speed commands were replayed through `Session` without ROS, with
+jemalloc's heap profile. From 1500 to 2700 s the live heap grew by 64 MB. About 45 MB of it is the running
+pose-graph optimization: after each accepted loop closure it solves the graph of all submaps from the start,
+and on a loop driven again and again the matrix fills in faster than the distance grows. It is freed after
+each solve, but one is running most of the time. The loop search itself kept up (16 submaps behind at 2640 s).
