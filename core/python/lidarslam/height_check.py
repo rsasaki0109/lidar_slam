@@ -177,13 +177,43 @@ def ground_points(points: np.ndarray) -> np.ndarray:
     return points[:, 2] < low[inverse] + GROUND_BAND_M
 
 
+class GroundCollector:
+    """:func:`ground_points` of points that arrive in pieces, holding little more than the ground:
+    a point above the ground of what has arrived is above the ground of everything."""
+
+    def __init__(self):
+        self._points: list[np.ndarray] = []
+        self._owners: list[np.ndarray] = []
+        self._held = self._limit = 0
+
+    def add(self, points: np.ndarray, owner: np.ndarray | None = None) -> None:
+        if not len(points):
+            return
+        owner = np.zeros(len(points), dtype=np.uint8) if owner is None else owner
+        ground = ground_points(points.astype(float))
+        self._points.append(points[ground])
+        self._owners.append(owner[ground])
+        self._held += len(self._points[-1])
+        if self._held > max(self._limit, 500000):
+            self.ground()
+            self._limit = 2 * self._held
+
+    def ground(self) -> tuple[np.ndarray, np.ndarray]:
+        """The ground points so far, in their order, and their owners."""
+        if not self._points:
+            return np.zeros((0, 3), dtype=np.float32), np.zeros(0, dtype=np.uint8)
+        points, owners = np.concatenate(self._points), np.concatenate(self._owners)
+        ground = ground_points(points.astype(float))
+        self._points, self._owners = [points[ground]], [owners[ground]]
+        self._held = len(self._points[0])
+        return self._points[0], self._owners[0]
+
+
 def ground_differences(stored: np.ndarray, update: np.ndarray, submap: np.ndarray,
                        poses: np.ndarray) -> GroundReference:
     """:class:`GroundReference` of an update session from its points (``update``, store frame,
     from submap ``submap``, placed at ``poses``) against the stored points (``stored``): ground
     against ground."""
-    from scipy.spatial import cKDTree
-
     stored = np.asarray(stored, dtype=float).reshape(-1, 3)
     update = np.asarray(update, dtype=float).reshape(-1, 3)
     empty = GroundReference(np.zeros(0), np.zeros((0, 3)), np.zeros(0))
@@ -191,10 +221,27 @@ def ground_differences(stored: np.ndarray, update: np.ndarray, submap: np.ndarra
         return empty
     ground = ground_points(update)
     points, owner = update[ground], np.asarray(submap)[ground]
-    lo, hi = points[:, :2].min(axis=0) - 1.0, points[:, :2].max(axis=0) + 1.0
-    stored = stored[np.all((stored[:, :2] >= lo) & (stored[:, :2] <= hi), axis=1)]
+    lo, hi = _around(points)
+    stored = stored[_inside(stored, lo, hi)]
     if len(stored):
         stored = stored[ground_points(stored)]
+    return _compare_ground(stored, points, owner, poses)
+
+
+def _around(points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    return points[:, :2].min(axis=0) - 1.0, points[:, :2].max(axis=0) + 1.0
+
+
+def _inside(points: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
+    return np.all((points[:, :2] >= lo) & (points[:, :2] <= hi), axis=1)
+
+
+def _compare_ground(stored: np.ndarray, points: np.ndarray, owner: np.ndarray,
+                    poses: np.ndarray) -> GroundReference:
+    """:func:`ground_differences` of ground points (``stored`` and ``points``)."""
+    from scipy.spatial import cKDTree
+
+    empty = GroundReference(np.zeros(0), np.zeros((0, 3)), np.zeros(0))
     if not len(stored):
         return empty
     tree = cKDTree(stored[:, :2])
@@ -230,22 +277,32 @@ def ground_differences(stored: np.ndarray, update: np.ndarray, submap: np.ndarra
 def ground_reference(aligned, directory: str | Path, transform) -> GroundReference | None:
     """:func:`ground_differences` of the written session in ``directory`` (store transform
     ``transform``) against the kept points of the aligned stored sessions; None when a session
-    has no stored submaps to read."""
+    has no stored submaps to read. The points are read in pieces, and only the ground is held."""
     directories = [str(path) for path, _ in aligned] + [str(directory)]
-    if not hasattr(_core, 'store_points') or not all(
+    if not hasattr(_core, 'store_point_chunks') or not all(
             (Path(path) / 'submaps.bin').is_file() for path in directories):
         return None
     transforms = [np.asarray(t, dtype=float) for _, t in aligned] + [
         np.asarray(transform, dtype=float)]
     optimized = [tracked_poses(path) for path in directories]
-    stored = _core.store_points(directories[:-1], transforms=transforms[:-1],
-                                optimized_poses=optimized[:-1])
-    update = _core.store_points(directories[-1:], transforms=transforms[-1:],
-                                optimized_poses=optimized[-1:])
-    kept = (stored['state'] == 0) | (stored['state'] == 3)
+    update, stored = GroundCollector(), GroundCollector()
+    _core.store_point_chunks(
+        directories[-1:], lambda chunk: update.add(chunk['xyz'], chunk['submap']),
+        transforms=transforms[-1:], optimized_poses=optimized[-1:])
+    points, owner = update.ground()
+    points = points.astype(float)
+    if not len(points):
+        return GroundReference(np.zeros(0), np.zeros((0, 3)), np.zeros(0))
+    lo, hi = _around(points)
+
+    def add(chunk):
+        kept = (chunk['state'] == 0) | (chunk['state'] == 3)
+        stored.add(chunk['xyz'][kept & _inside(chunk['xyz'].astype(float), lo, hi)])
+
+    _core.store_point_chunks(directories[:-1], add, transforms=transforms[:-1],
+                             optimized_poses=optimized[:-1])
     poses = submap_poses(directories[-1:], transforms[-1:])[0]
-    return ground_differences(np.asarray(stored['xyz'])[kept], np.asarray(update['xyz']),
-                              np.asarray(update['submap']), poses)
+    return _compare_ground(stored.ground()[0].astype(float), points, owner, poses)
 
 
 def _differences(index: HeightReference, update: np.ndarray, ground=None,

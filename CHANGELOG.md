@@ -17,6 +17,9 @@
   it publishes the stored map on `/map`, locates the robot from `/initialpose` or a known start area,
   broadcasts `map -> odom` only once located, and adds the run to the store. Tested in simulation
   with Nav2 (`docs/roadmap/edge-lifelong-2026-12.md`).
+- Adding a session to a store needs less memory: the height correction reads the stored points in
+  pieces (`Store.visit_points`) instead of all at once, with identical results (peak 569 -> 260 MiB
+  on a store of 4 million points).
 - `python -m lidarslam.nav_grid STORE --out DIR`: a store as an occupancy grid for Nav2.
 - `lidarslam.live.Session`: `wait_for_initial_pose` with `set_initial_pose()` while running,
   `commit` (`always`, `anchored`, `never`), `spill_clouds`, `on_scan`; `write_trajectories()`.

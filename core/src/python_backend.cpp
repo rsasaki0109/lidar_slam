@@ -771,6 +771,65 @@ std::size_t exportStoreBundle(
   return submaps;
 }
 
+void storePointChunks(
+  const std::vector<std::string> & session_dirs, const py::function & visit,
+  std::size_t max_points, const std::vector<Eigen::Matrix4d> & transforms,
+  const std::vector<std::vector<Eigen::Matrix4d>> & optimized_poses,
+  const graphslam::map_store::RemovedVoxels & removed,
+  const std::vector<std::array<int, 3>> & edit_remove,
+  const std::vector<std::array<int, 3>> & edit_keep)
+{
+  const auto checkSize = [&session_dirs](std::size_t size, const char * what) {
+      if (size != 0U && size != session_dirs.size()) {
+        throw std::invalid_argument(std::string("expected one ") + what + " per session");
+      }
+    };
+  checkSize(transforms.size(), "transform");
+  checkSize(optimized_poses.size(), "pose list");
+  checkSize(removed.size(), "removal mask");
+  const auto edits = storeFrameEdits(edit_remove, edit_keep);
+  std::vector<float> xyz;
+  std::vector<std::uint32_t> submap;
+  std::vector<std::uint8_t> state;
+  const auto flush = [&](std::size_t session) {
+      if (state.empty()) {
+        return;
+      }
+      const auto n = static_cast<py::ssize_t>(state.size());
+      py::array_t<float> xyz_array({n, static_cast<py::ssize_t>(3)});
+      std::copy(xyz.begin(), xyz.end(), xyz_array.mutable_data());
+      py::dict chunk;
+      chunk["xyz"] = xyz_array;
+      chunk["session"] = session;
+      chunk["submap"] = py::array_t<std::uint32_t>(n, submap.data());
+      chunk["state"] = py::array_t<std::uint8_t>(n, state.data());
+      xyz.clear();
+      submap.clear();
+      state.clear();
+      visit(chunk);
+    };
+  for (std::size_t k = 0; k < session_dirs.size(); ++k) {
+    const auto one = [k](const auto & all) {
+        using List = std::decay_t<decltype(all)>;
+        return all.empty() ? List{} : List{all[k]};
+      };
+    const auto sessions = loadStoreSessions({session_dirs[k]}, one(transforms),
+        one(optimized_poses));
+    graphslam::map_store::forEachPoint(
+      sessions, one(removed), edits,
+      [&](std::size_t, std::size_t j, const Eigen::Vector3f & p, const std::array<int, 3> &,
+      graphslam::map_store::PointState s) {
+        if (state.size() >= max_points && submap.back() != j) {
+          flush(k);
+        }
+        xyz.insert(xyz.end(), {p.x(), p.y(), p.z()});
+        submap.push_back(static_cast<std::uint32_t>(j));
+        state.push_back(static_cast<std::uint8_t>(s));
+      });
+    flush(k);
+  }
+}
+
 // Every stored point at its exported pose with what the export does with it (map_store::
 // forEachPoint): xyz (float32, N x 3), the store-frame voxel edits address (int32, N x 3),
 // session and submap indices, state (uint8: map_store::PointState).
@@ -963,6 +1022,16 @@ void bind_backend(py::module_ & m)
     "write_session_map) with the map-saving parameters of params to out_dir; returns the number "
     "of submaps. For one session it is the bundle the backend wrote. edit_remove / edit_keep: "
     "store-frame 0.15 m voxels removed or kept by reviewed edits (lidarslam.map_edits).");
+  m.def(
+    "store_point_chunks", &storePointChunks, py::arg("session_dirs"), py::arg("visit"),
+    py::arg("max_points") = 500000, py::arg("transforms") = std::vector<Eigen::Matrix4d>{},
+    py::arg("optimized_poses") = std::vector<std::vector<Eigen::Matrix4d>>{},
+    py::arg("removed") = graphslam::map_store::RemovedVoxels{},
+    py::arg("edit_remove") = std::vector<std::array<int, 3>>{},
+    py::arg("edit_keep") = std::vector<std::array<int, 3>>{},
+    "store_points in pieces, for stores too large to hold: visit(chunk) gets dicts of xyz, "
+    "session, submap and state, in store_points' order, of whole submaps and about max_points "
+    "points. One session's compressed submaps are in memory at a time.");
   m.def(
     "store_points", &storePoints, py::arg("session_dirs"),
     py::arg("transforms") = std::vector<Eigen::Matrix4d>{},

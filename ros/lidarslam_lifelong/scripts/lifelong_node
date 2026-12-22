@@ -30,8 +30,13 @@
 
 """Run the lifelong mapping node."""
 
+import os
 import sys
 
-from lidarslam_lifelong.node import main
+# Before numpy is loaded: OpenBLAS otherwise keeps a work area per core, which grew to 40 MiB in
+# four minutes and gains nothing on the node's 3 x 3 products.
+os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
+
+from lidarslam_lifelong.node import main  # noqa: E402
 
 sys.exit(main())

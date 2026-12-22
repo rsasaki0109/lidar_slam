@@ -368,6 +368,45 @@ def test_an_initial_pose_given_to_a_running_session_anchors_it(tmp_path: Path) -
     assert 'submap_cloud_spill_path' not in Store.open(path).backend_params('0001')
 
 
+def test_the_height_reference_from_pieces_is_the_one_from_all_points(tmp_path: Path) -> None:
+    from lidarslam import _core
+    from lidarslam import height_check
+    log = tmp_path / 'log'
+    _write_log(log)
+    path = tmp_path / 'store'
+    live.replay(log, ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'base', store=path)
+    live.replay(log, ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'update', store=path,
+                initial_pose=[.05, 0, 0, 0, 0, 0, 1])
+    store = Store.open(path)
+    points = store.points()
+    pieces: list[dict] = []
+    store.visit_points(pieces.append, max_points=1000)
+    assert len(pieces) > 2
+    for key in ('xyz', 'submap', 'state'):
+        np.testing.assert_array_equal(np.concatenate([p[key] for p in pieces]), points[key])
+    np.testing.assert_array_equal(
+        np.concatenate([np.full(len(p['state']), p['session']) for p in pieces]),
+        points['session'])
+
+    (first, a), (second, b) = store._aligned_sessions()
+    first_points = points['xyz'][points['session'] == 0]
+    mine = points['session'] == 1
+    poses = height_check.submap_poses([second], [b])[0]
+    whole = height_check.ground_differences(first_points, points['xyz'][mine],
+                                            points['submap'][mine], poses)
+    read = _core.store_point_chunks
+    try:
+        _core.store_point_chunks = lambda dirs, visit, **kw: read(dirs, visit, 700, **kw)
+        found = height_check.ground_reference([(first, a)], second, b)
+    finally:
+        _core.store_point_chunks = read
+    assert len(whole) > 0
+    for key in ('index', 'local', 'height'):
+        np.testing.assert_array_equal(getattr(found, key), getattr(whole, key))
+    with pytest.raises(ValueError, match='transform'):
+        read([first, second], pieces.append, transforms=[np.eye(4)])
+
+
 @pytest.mark.parametrize('commit', ['anchored', 'never'])
 def test_a_session_kept_out_leaves_the_store_as_it_was(tmp_path: Path, commit: str) -> None:
     log = tmp_path / 'log'

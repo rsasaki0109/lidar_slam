@@ -69,3 +69,14 @@ def test_small_gaps_in_the_floor_are_filled_but_not_wide_ones() -> None:
     assert _at(filled, origin, 2.85, 1.55) == nav_grid.UNKNOWN
     raw, origin = nav_grid.build(rings, [path], gap=0.0)
     assert _at(raw, origin, 1.35, 1.55) == nav_grid.UNKNOWN
+
+
+def test_points_in_pieces_give_the_same_grid() -> None:
+    points, path = _ramp_corridor()
+    points = np.random.default_rng(1).permutation(points)
+    grid, origin = nav_grid.build(points, [path])
+    builder = nav_grid.GridBuilder([path])
+    for piece in np.array_split(points, 7):
+        builder.add(piece)
+    again, corner = builder.grid()
+    assert np.array_equal(again, grid) and corner == origin

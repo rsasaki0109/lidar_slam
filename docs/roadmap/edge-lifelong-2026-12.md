@@ -280,8 +280,8 @@ where even a good pose was refused above.
 - **Memory:** the node grew from about 190 to 259 MiB in 100 s of run 2 and to 277 MiB in 120 s of
   run 3, so its growth over hours is open; with Nav2 the robot's processes took 250-360 MiB (PSS).
   **Adding the session is the peak:** 503 MiB in
-  run 2 and 696 MiB in run 3, sampled every 5 s, because the export rewrites the whole store. That
-  peak grows with the store and is what will break the 1 GiB target first. The grid takes a separate
+  run 2 and 696 MiB in run 3, sampled every 5 s. That peak grows with the store and is what will break the 1 GiB target
+  first (its cause and the fix are in the next section). The grid takes a separate
   process of 330-400 MiB for a few seconds at the start.
 - **A hang at shutdown, not explained:** one early control run finished its session but the process
   never ended after Ctrl-C. It did not recur in 18 attempts. The node then used rclpy's own signal
@@ -290,3 +290,42 @@ where even a good pose was refused above.
 
 **Not done:** a Jetson or a real robot, changes in the environment (`detect_changes`), the anywhere
 search through this node, and a store with many sessions. Next: the memory of adding a session.
+
+## The memory of adding a session (2026-12-22)
+
+**Cause.** Not the export, as first assumed: it already streams the map. The height correction before
+the commit (`lidarslam.height_check`) loaded every stored point, three times, and so did the
+occupancy grid. Peak RSS of each step alone, starting at about 100 MiB:
+
+| step | 3 sessions, before | 3 sessions, now | 15 sessions, now |
+|---|---|---|---|
+| export | 215 MiB | 209 MiB | 361 MiB |
+| height correction (tilt, profile, check) | 569 MiB | 260 MiB | 387 MiB |
+| occupancy grid | 691 MiB | 212 MiB | 356 MiB |
+
+The three sessions hold 4.0 million points; the 15 are these five times over. Points are now read in
+pieces (`_core.store_point_chunks`, `Store.visit_points`), and only the ground, or counts per cell,
+is held. On the real three-session store the corrections, the written submap poses and the grid were
+identical to the old code's.
+
+**Growth while driving.** With a store the process grew 6 MiB/min faster than without one. The cause was
+OpenBLAS (numpy), which keeps a work area per core and touches ever more of it. With one thread
+(`OPENBLAS_NUM_THREADS=1`, set by the node) a run of 240 s ended at 130 instead of 180 MiB, and the
+extra growth was gone. Python programs that use `Session` directly have to set it themselves.
+
+**Run 3 again**, same start, goals and two-session store, alone on the machine:
+
+| | before | now |
+|---|---|---|
+| node, last 20 s of driving | 270-277 MiB | 236-250 MiB |
+| node, peak while adding the session | 696 MiB | 352 MiB |
+| grid process | 397 MiB | 200 MiB |
+| error in the map (rmse / max) | 0.09 / 0.17 m | 0.09 / 0.14 m |
+| goals | 3 of 3 | 3 of 3 |
+
+One more repeat, made while other heavy measurements ran, peaked at 304 MiB but reached only 2 of 3
+goals: Nav2's behaviour tree waited 20 ms (`default_server_timeout`) for its planner and gave up. The
+robot was located throughout. A slower computer may need a longer timeout.
+
+**Still open:** growth over hours next to Nav2 was not measured; the export and the correction still
+grow with the store, by about 10 MiB per session of this size.

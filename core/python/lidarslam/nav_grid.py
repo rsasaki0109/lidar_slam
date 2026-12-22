@@ -29,69 +29,100 @@ def densify(path: np.ndarray, step: float) -> np.ndarray:
     return np.concatenate(parts)
 
 
-def build(points: np.ndarray, paths: list[np.ndarray], resolution: float = 0.1,
-          ground_max_z: float = -0.4, obstacle_min_z: float = -0.3, obstacle_max_z: float = 1.0,
-          min_points: int = 2, max_range: float = 20.0,
-          robot_radius: float = 0.25, gap: float = 0.8) -> tuple[np.ndarray, tuple[float, float]]:
+class GridBuilder:
+    """:func:`build` for points that arrive in pieces: holds counts per cell, not the points."""
+
+    def __init__(self, paths: list[np.ndarray], resolution: float = 0.1,
+                 ground_max_z: float = -0.4, obstacle_min_z: float = -0.3,
+                 obstacle_max_z: float = 1.0, min_points: int = 2, max_range: float = 20.0,
+                 robot_radius: float = 0.25, gap: float = 0.8):
+        from scipy.spatial import cKDTree
+        if resolution <= 0:
+            raise ValueError('resolution must be positive')
+        if not paths or not all(len(path) for path in paths):
+            raise ValueError('a grid needs the path of every session')
+        self.path = np.concatenate([densify(np.asarray(p, dtype=float), resolution)
+                                    for p in paths])
+        self.resolution, self.max_range, self.min_points = resolution, max_range, min_points
+        self.ground_max_z = ground_max_z
+        self.band = (obstacle_min_z, obstacle_max_z)
+        self.robot_radius, self.gap = robot_radius, gap
+        self._tree = cKDTree(self.path[:, :2])
+        # Cells with points: their (y, x) indices, whether ground, points in the obstacle band.
+        self._cells = np.zeros((0, 2), dtype=np.int64)
+        self._ground = np.zeros(0, dtype=np.int64)
+        self._band = np.zeros(0, dtype=np.int64)
+
+    def _cell(self, xy: np.ndarray) -> np.ndarray:
+        return np.floor(xy / self.resolution).astype(np.int64)
+
+    def add(self, points: np.ndarray) -> None:
+        """Adds points (N x 3, store frame)."""
+        points = np.asarray(points, dtype=float).reshape(-1, 3)
+        distance, nearest = self._tree.query(points[:, :2],
+                                             distance_upper_bound=self.max_range)
+        near = np.isfinite(distance)
+        points, height = points[near], points[near, 2] - self.path[nearest[near], 2]
+        ground = height <= self.ground_max_z
+        band = (height > self.band[0]) & (height <= self.band[1])
+        cells = np.concatenate([self._cells, self._cell(points[:, :2])[:, ::-1]])
+        self._cells, at = np.unique(cells, axis=0, return_inverse=True)
+        at, size = at.ravel(), len(self._cells)
+        self._ground, self._band = (
+            np.bincount(at, np.r_[old, new], minlength=size).astype(np.int64)
+            for old, new in ((self._ground, ground), (self._band, band)))
+
+    def grid(self) -> tuple[np.ndarray, tuple[float, float]]:
+        """The grid of the points so far (see :func:`build`)."""
+        from scipy.ndimage import binary_closing
+        path, resolution, radius = self.path[:, :2], self.resolution, self.robot_radius
+        extent = np.concatenate([self._cells[:, ::-1], self._cell(path - radius),
+                                 self._cell(path + radius)])
+        low = extent.min(axis=0)
+        width, rows = extent.max(axis=0) - low + 1
+        grid = np.full((int(rows), int(width)), UNKNOWN, dtype=np.int8)
+        ground, occupied = (tuple((self._cells[mask] - low[::-1]).T) for mask in (
+            self._ground > 0, self._band >= self.min_points))
+        grid[ground] = FREE
+        reach = int(np.ceil(radius / resolution))
+        for dx in range(-reach, reach + 1):
+            for dy in range(-reach, reach + 1):
+                if np.hypot(dx, dy) * resolution <= radius:
+                    x, y = (self._cell(path + np.array([dx, dy]) * resolution) - low).T
+                    grid[y, x] = FREE
+        half = int(self.gap / 2 / resolution)
+        if half > 0:
+            y, x = np.ogrid[-half:half + 1, -half:half + 1]
+            padded = np.pad(grid == FREE, half)
+            grid[binary_closing(padded, x * x + y * y <= half * half)[half:-half,
+                                                                      half:-half]] = FREE
+        grid[occupied] = OCCUPIED
+        return grid, (float(low[0] * resolution), float(low[1] * resolution))
+
+
+def build(points: np.ndarray, paths: list[np.ndarray],
+          **options) -> tuple[np.ndarray, tuple[float, float]]:
     """The grid (rows along y, int8 as nav_msgs/OccupancyGrid) and its lower left corner.
 
-    ``points`` (N x 3) and ``paths`` (each M x 3) are in the store frame. Heights are relative to
-    the nearest path point, so to the base frame the odometry tracks. Points farther than
-    ``max_range`` from every path are left out. ``robot_radius`` is the half width around the
-    paths that is free unless occupied. ``gap`` [m] is the widest unknown gap filled.
+    ``points`` (N x 3) and ``paths`` (each M x 3) are in the store frame. ``options`` are those
+    of :class:`GridBuilder`. Heights are relative to the nearest path point, so to the base frame
+    the odometry tracks. Points farther than ``max_range`` from every path are left out.
+    ``robot_radius`` is the half width around the paths that is free unless occupied. ``gap`` [m]
+    is the widest unknown gap filled.
     """
-    from scipy.ndimage import binary_closing
-    from scipy.spatial import cKDTree
-    if resolution <= 0:
-        raise ValueError('resolution must be positive')
-    if not paths or not all(len(path) for path in paths):
-        raise ValueError('a grid needs the path of every session')
-    path = np.concatenate([densify(np.asarray(p, dtype=float), resolution) for p in paths])
-    points = np.asarray(points, dtype=float).reshape(-1, 3)
-    distance, nearest = cKDTree(path[:, :2]).query(
-        points[:, :2], distance_upper_bound=max_range)
-    near = np.isfinite(distance)
-    points, height = points[near], points[near, 2] - path[nearest[near], 2]
-    everything = np.concatenate([points[:, :2], path[:, :2] - robot_radius,
-                                 path[:, :2] + robot_radius])
-    low = np.floor(everything.min(axis=0) / resolution).astype(np.int64)
-    width, rows = np.floor(everything.max(axis=0) / resolution).astype(np.int64) - low + 1
-
-    def cells(xy):
-        x, y = (np.floor(xy / resolution).astype(np.int64) - low).T
-        return y * width + x
-
-    size = int(width * rows)
-    at = cells(points[:, :2])
-    ground = np.bincount(at[height <= ground_max_z], minlength=size)
-    band = (height > obstacle_min_z) & (height <= obstacle_max_z)
-    occupied = np.bincount(at[band], minlength=size) >= min_points
-    grid = np.full(size, UNKNOWN, dtype=np.int8)
-    grid[ground > 0] = FREE
-    reach = int(np.ceil(robot_radius / resolution))
-    for dx in range(-reach, reach + 1):
-        for dy in range(-reach, reach + 1):
-            if np.hypot(dx, dy) * resolution <= robot_radius:
-                grid[cells(path[:, :2] + np.array([dx, dy]) * resolution)] = FREE
-    grid = grid.reshape(int(rows), int(width))
-    half = int(gap / 2 / resolution)
-    if half > 0:
-        y, x = np.ogrid[-half:half + 1, -half:half + 1]
-        padded = np.pad(grid == FREE, half)
-        grid[binary_closing(padded, x * x + y * y <= half * half)[half:-half, half:-half]] = FREE
-    grid[occupied.reshape(grid.shape)] = OCCUPIED
-    return grid, (float(low[0] * resolution),
-                                                 float(low[1] * resolution))
+    builder = GridBuilder(paths, **options)
+    builder.add(points)
+    return builder.grid()
 
 
 def from_store(store, **options) -> tuple[np.ndarray, tuple[float, float]]:
     """:func:`build` on the committed sessions of a :class:`lidarslam.store.Store`."""
     from lidarslam.height_check import submap_positions
-    stored = store.points()
-    kept = (stored['state'] == 0) | (stored['state'] == 3)
     directories, transforms = zip(*store._aligned_sessions())
-    return build(np.asarray(stored['xyz'])[kept], submap_positions(directories, transforms),
-                 **options)
+    builder = GridBuilder(submap_positions(directories, transforms), **options)
+    store.visit_points(lambda chunk: builder.add(
+        chunk['xyz'][(chunk['state'] == 0) | (chunk['state'] == 3)]))
+    return builder.grid()
 
 
 def write(grid: np.ndarray, origin: tuple[float, float], resolution: float,

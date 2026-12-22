@@ -50,8 +50,8 @@ refused, because the scans do not fix the position along it.
 
 Ctrl-C also finishes the run and adds it. That takes from seconds to minutes with the size of the
 map; the launch file allows 10 minutes before it kills the node. It is also when the node needs the
-most memory: about 700 MiB for a third session in a small simulated world, against 190-280 MiB
-while driving, and more with every session.
+most memory: about 350 MiB for a third session in a small simulated world, against 190-250 MiB
+while driving, and about 10 MiB more with every session.
 
 `/map` is the map as it was when the node started. What has changed since is for Nav2's local costmap.
 The height bands of the grid (`grid.*` in `config/lifelong.yaml`) are relative to `base_frame`:
@@ -65,7 +65,8 @@ python3 -m lidarslam.nav_grid $HOME/maps/site --out /tmp/grid
 
 Use `map` as the global frame of the BT navigator, the behaviour server and the global costmap,
 with a static layer on `/map`. Raise the global costmap's `initial_transform_timeout` (60 s by
-default): Nav2 aborts its bringup when the robot is not located in that time.
+default): Nav2 aborts its bringup when the robot is not located in that time. On a loaded computer
+also raise the BT navigator's `default_server_timeout` (20 ms by default), or goals can be aborted.
 
 Tested in simulation only (`docs/roadmap/edge-lifelong-2026-12.md`, "The lifelong node"), not yet on
 a robot.
