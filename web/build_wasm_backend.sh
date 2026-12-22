@@ -55,6 +55,11 @@ if [[ "${THREADS}" == 1 ]]; then
   THREAD_FLAGS=(-pthread -I"${REPO_ROOT}/web/threads")
   SUFFIX="_mt"
 fi
+# small_gicp packs two indices into a size_t and requires 64 bits of it; wasm32 has 32.
+mkdir -p "${OBJ_DIR}/small_gicp"
+cp -r "${CORE}/third_party/small_gicp/include" "${OBJ_DIR}/small_gicp/"
+patch -s -d "${OBJ_DIR}/small_gicp" -p1 < "${REPO_ROOT}/web/patches/small_gicp_wasm32.patch"
+SMALL_GICP="${OBJ_DIR}/small_gicp"
 for dir in "${G2O}" "${PCL}" "${LZ4}"; do
   [[ -d "${dir}" ]] || { echo "${dir} missing: run web/install_wasm_toolchain.sh" >&2; exit 2; }
 done
@@ -69,8 +74,8 @@ done
 COMMON=(-O3 -fexceptions "${THREAD_FLAGS[@]}" -DNDEBUG -I"${REPO_ROOT}/web/wasm_config" -I"${G2O}" "${PCL_INCLUDES[@]}"
         -I"${INCLUDE_DIR}")
 BACKEND_FLAGS=(-std=c++17 "${COMMON[@]}" -include "${REPO_ROOT}/web/omp_shim/omp.h"
-               -I"${REPO_ROOT}/web/omp_shim" -DG2O_USE_VENDORED_CERES
-               -I"${CORE}/include" -I"${CORE}/third_party/small_gicp/include"
+               -I"${REPO_ROOT}/web/omp_shim" -DG2O_USE_VENDORED_CERES -DGRAPH_BASED_SLAM_HAVE_SMALL_GICP
+               -I"${CORE}/include" -I"${SMALL_GICP}/include"
                -I"${REPO_ROOT}/ros/lidarslam_plugin_interfaces/include" -I"${NDT}/include")
 
 BACKEND_SOURCES=(
