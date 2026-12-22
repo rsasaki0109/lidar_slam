@@ -105,6 +105,25 @@ does not, so a capture made with it has no barometer to replay.
     barometer_reference_topic: ""   # optional base station
 ```
 
+### Height correction
+
+With `barometer_height_correction: true` (off by default, needs `barometer_topic`), a floor change
+the odometry missed is also added to the odometry poses the pose graph is built from
+(`core/include/graph_based_slam/floor_height_correction.hpp`), so the floors are no longer on top
+of each other in `map.pcd`:
+
+- only floor changes are corrected, and only when the odometry's height change is off by
+  `floor_min_vertical_change` (1.5 m) or more. Stairs the odometry followed and heights within a
+  floor stay the odometry's, so the barometer's noise and drift do not enter the map;
+- a new floor is placed by the measured height change, averaged over `floor_plateau_travel_m` of
+  travel on both sides of the ride;
+- a floor visited before is placed on its earlier submaps, so the errors of the rides do not add
+  up: by the median height difference over the whole stay, each submap against the nearest earlier
+  one within `floor_plateau_travel_m`. Without such a pair the measured change is used.
+
+The correction is taken anew in each pose-graph optimization. The live node optimizes when a loop
+closes and when the map is saved, so its map → odom transform shows a ride's height only then.
+
 ## Synthetic check
 
 `core/test/gtest/test_multi_floor_scenario.cpp` builds a two-storey building whose storeys are
@@ -238,13 +257,35 @@ E3 and E4 were replayed from their recorded backend input (`map --backend-input`
   same with and without the prior.
 - **Matching on height changes** (instead of mean heights) did not decide any of the three
   recordings; a synthetic test covers the longer drift it is meant for.
-- `map.pcd` still has the floors on top of each other: the barometer only labels submaps, it
-  does not move them. The floor maps are separate.
+
+In those runs `map.pcd` has the floors on top of each other: the barometer only labels submaps.
+The same runs with `barometer_height_correction: true` keep the same loop edges and separate them.
+Median height difference of the optimized submaps, each against the horizontally nearest one of
+the other visit within 2 m (RMS error against the expected value in brackets):
+
+| Recording | visits | expected [m] | correction off [m] | correction on [m] |
+| --- | --- | ---: | ---: | ---: |
+| E1 | floor 1 → 2 | +3.92 | 0.00 (3.82) | +3.85 (0.28) |
+| E1 | floor 1, last − first | 0 | 0.00 (0.64) | +0.01 (0.64) |
+| E3 | floor 1 → 2 | +3.92 | −0.34 (4.22) | +3.53 (0.39) |
+| E3 | floor 1, last − first | 0 | −0.11 (0.11) | −0.11 (0.11) |
+| E4 | floor 1 → 2 | +3.92 | +0.07 (3.75) | +4.05 (0.37) |
+| E4 | floor 2 → 3 | +3.92 | +0.05 (3.86) | +4.30 (0.38) |
+| E4 | floor 1, last − first | 0 | −0.97 (0.85) | +0.03 (0.86) |
+
+- In the points themselves, the ground of E1's floor maps goes from 0.12 m to 3.97 m apart
+  (median over 1 m cells seen on both floors).
+- What stays is the odometry's drift within a visit, up to about a metre along the corridor. On E1
+  and E4 the last visit to floor 1 fits the first over the corridor but is 1.0 and 1.5 m above it at
+  the elevator door, and no loop joins those two visits.
+- Placing a known floor by its entrance alone was tried first and fitted worse: the last visit to
+  floor 1 was 0.9 m (E1) and 1.5 m (E4) too low over the corridor. The choice was made on these
+  recordings, so they are not an independent check of it.
 
 ## Limits
 
-- The barometer separates floors but does not correct the trajectory height; after an elevator
-  ride the odometry missed, both floors have the same z in `map.pcd`.
+- Without `barometer_height_correction`, both floors have the same z in `map.pcd` after an elevator
+  ride the odometry missed. With it, the odometry's height drift within a floor stays.
 - An elevator ride can be reported as `stairs`: the horizontal travel is taken between two
   submaps, whose spacing (1.5 m) is at the 1.5 m limit for `elevator`.
 - The floor change must show up in the pose height. A ride the odometry does not see (an

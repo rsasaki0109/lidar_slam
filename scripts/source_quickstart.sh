@@ -133,6 +133,7 @@ EXPECTED_SOURCE_PACKAGES=(
 # Present in the repository but outside the beginner build.
 UNBUILT_SOURCE_PACKAGES=(
   lidarslam_active
+  lidarslam_lifelong
   lidarslam_registration_plugin_template
 )
 

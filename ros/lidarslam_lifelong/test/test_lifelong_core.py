@@ -1,0 +1,85 @@
+# Copyright 2026 Sasaki
+# All rights reserved.
+#
+# Software License Agreement (BSD 2-Clause Simplified License)
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions
+# are met:
+#
+#  * Redistributions of source code must retain the above copyright
+#    notice, this list of conditions and the following disclaimer.
+#  * Redistributions in binary form must reproduce the above
+#    copyright notice, this list of conditions and the following
+#    disclaimer in the documentation and/or other materials provided
+#    with the distribution.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+# "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+# LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+# FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+# COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+# INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+# BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+# LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+# CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+# LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+# ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+
+"""The parts of the lifelong node that need neither ROS nor the lidarslam core."""
+
+import threading
+
+from lidarslam_lifelong.transforms import map_to_odom, matrix, pose_list, yaw
+from lidarslam_lifelong.worker import Worker
+import numpy as np
+import pytest
+
+
+def test_pose_lists_survive_the_matrix():
+    rng = np.random.default_rng(3)
+    turns = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1], *rng.normal(size=(50, 4))]
+    for q in turns:
+        q = np.array(q, dtype=float) / np.linalg.norm(q)
+        pose = [1.0, -2.0, 0.5, *q]
+        again = np.array(pose_list(matrix(pose)))
+        assert again[:3] == pytest.approx(pose[:3])
+        assert abs(np.dot(again[3:], q)) == pytest.approx(1.0)
+
+
+def test_map_to_odom_places_the_odometry_in_the_map():
+    half = np.sqrt(0.5)
+    pose = {'odometry': [2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+            'map': [2.1, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]}
+    assert map_to_odom(pose, localized=True) is None  # not anchored: Nav2 has to wait
+    assert map_to_odom(pose, localized=False)[:3, 3] == pytest.approx([0.1, 0.0, 0.0])
+    pose['store_pose'] = [5.0, 7.0, 0.0, 0.0, 0.0, half, half]
+    transform = map_to_odom(pose, localized=True)
+    assert transform[:3, 3] == pytest.approx([5.0, 5.0, 0.0])
+    assert yaw(pose_list(transform)[3:]) == pytest.approx(np.pi / 2)
+
+
+def test_worker_keeps_the_order_and_drops_old_scans():
+    seen, errors, gate = [], [], threading.Event()
+    worker = Worker(errors.append, limit=2)
+    worker.request(gate.wait)
+    for i in range(5):
+        worker.post(seen.append, f'imu{i}')
+        worker.scan(seen.append, i)
+    last = worker.request(lambda: list(seen))
+    gate.set()
+    result = last.result(timeout=5)
+    assert [s for s in result if isinstance(s, int)] == [3, 4]
+    assert [s for s in result if isinstance(s, str)] == [f'imu{i}' for i in range(5)]
+    assert worker.dropped_scans == 3 and not errors
+
+
+def test_worker_reports_errors_and_goes_on():
+    errors = []
+    worker = Worker(errors.append)
+    worker.scan(lambda: 1 / 0)
+    with pytest.raises(KeyError):
+        worker.request(lambda: {}['missing']).result(timeout=5)
+    assert worker.request(lambda: 7).result(timeout=5) == 7
+    assert isinstance(errors[0], ZeroDivisionError)

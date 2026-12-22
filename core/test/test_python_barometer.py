@@ -116,6 +116,29 @@ def test_barometer_tells_identical_storeys_apart(tmp_path: Path) -> None:
         assert (tmp_path / 'baro' / name).read_bytes() == (tmp_path / 'again' / name).read_bytes()
 
 
+def _heights(run: Path) -> list[float]:
+    rows = (run / 'trajectory_optimized.tum').read_text().splitlines()
+    return [float(row.split()[3]) for row in rows]
+
+
+def test_height_correction_separates_the_storeys(tmp_path: Path) -> None:
+    log = tmp_path / 'backend_input'
+    _write_barometer_input(log)
+    _, floors, _, _ = _run(log, tmp_path / 'off', barometer_topic=BARO)
+    climb = floors['transitions'][0]
+    off = _heights(tmp_path / 'off')
+    assert abs(off[climb['kf_after']] - off[climb['kf_before']]) < 0.5
+
+    _, floors, _, text = _run(
+        log, tmp_path / 'on', barometer_topic=BARO, barometer_height_correction=True)
+    assert '1 floor changes the odometry missed' in text
+    on = _heights(tmp_path / 'on')
+    assert on[climb['kf_after']] - on[climb['kf_before']] == pytest.approx(3.0, abs=0.3)
+
+    _, _, _, text = _run(log, tmp_path / 'no_topic', barometer_height_correction=True)
+    assert 'barometer_height_correction needs barometer_topic; disabled' in text
+
+
 def test_reference_station_cancels_the_weather(tmp_path: Path) -> None:
     # 5 Pa/s falling: 6.7 m of false climb over the walk without the reference.
     log = tmp_path / 'backend_input'

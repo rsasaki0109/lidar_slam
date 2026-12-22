@@ -15,8 +15,18 @@
 
 - `registration_method: NDT_SMALL_GICP` for loop closures (live node, offline runner, browser
   backend): NDT finds the place from a poor initial guess, then small_gicp's GICP places it to
-  about a centimetre. With 5 m NDT cells alone, loops were several centimetres off where the
+  about two centimetres in simulation. With 5 m NDT cells alone, loops were several centimetres off where the
   odometry was within one, and closing them made the trajectory worse. The defaults are unchanged.
+- `lidarslam_lifelong`, an opt-in ROS 2 node that maps on top of an earlier run's map next to Nav2:
+  it publishes the stored map on `/map`, locates the robot from `/initialpose` or a known start area,
+  broadcasts `map -> odom` only once located, and adds the run to the store. Tested in simulation
+  with Nav2 (`docs/roadmap/edge-lifelong-2026-12.md`).
+- Adding a session to a store needs less memory: the height correction reads the stored points in
+  pieces (`Store.visit_points`) instead of all at once, with identical results (peak 569 -> 260 MiB
+  on a store of 4 million points).
+- `python -m lidarslam.nav_grid STORE --out DIR`: a store as an occupancy grid for Nav2.
+- `lidarslam.live.Session`: `wait_for_initial_pose` with `set_initial_pose()` while running,
+  `commit` (`always`, `anchored`, `never`), `spill_clouds`, `on_scan`; `write_trajectories()`.
 - `ros/lidarslam/param/lidarslam_long_running.yaml`, loaded after a preset, for long live runs next
   to Nav2: submap clouds on disk (`use_pcd_cache`) and no whole-map rewrite at every loop closure
   (`use_save_map_in_loop: false`). In a 20-minute simulated recording the live node used 98 MiB
@@ -41,6 +51,11 @@
   the translation's doubling by 10 s; the size does not rank the errors on the street
   ([note](docs/research/odometry-covariance-scale-2026-12.md)). `download_urbannav_hk.py` now
   writes SPAN's heading as the yaw of `gt_enu_tum.txt` (was identity).
+- `barometer_height_correction` (off by default; live node, `graph_slam_offline_runner` and
+  `python -m lidarslam`): floor changes the odometry missed, such as elevator rides, are added to
+  the pose graph from the barometric heights (`floor_height_correction.hpp`), so floors are no
+  longer stacked in `map.pcd`. On the StrataSLAM Summit XL recordings, neighbouring floors 3.92 m
+  apart come out 3.5 to 4.3 m apart instead of about 0 (`docs/multi-floor.md`).
 - Barometer floor evidence without the live node: `python -m lidarslam map|backend|live` and
   `graph_slam_offline_runner` read `barometer_topic` and `barometer_reference_topic` from the log,
   with the live node's parameters, for `multi_floor_loop_gate`, relocalization and

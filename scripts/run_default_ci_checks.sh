@@ -102,6 +102,7 @@ BUILD_TARGETS=(
   lidarslam
   rko_lio
   lidarslam_active
+  lidarslam_lifelong
 )
 
 TEST_TARGETS=(
@@ -115,6 +116,7 @@ TEST_TARGETS=(
   lidarslam
   rko_lio
   lidarslam_active
+  lidarslam_lifelong
 )
 
 # Tests excluded from the default permissive-license gate.

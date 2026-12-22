@@ -327,6 +327,13 @@ if(BUILD_TESTING)
     target_include_directories(test_barometric_height PRIVATE include)
   endif()
   ament_add_gtest(
+    test_floor_height_correction
+    ${GBS_CORE_TEST}/test_floor_height_correction.cpp
+  )
+  if(TARGET test_floor_height_correction)
+    target_include_directories(test_floor_height_correction PRIVATE include ${EIGEN3_INCLUDE_DIR})
+  endif()
+  ament_add_gtest(
     test_gnss_anchor_matching
     ${GBS_CORE_TEST}/test_gnss_anchor_matching.cpp
   )

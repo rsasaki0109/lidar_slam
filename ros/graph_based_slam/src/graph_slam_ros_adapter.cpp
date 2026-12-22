@@ -53,6 +53,7 @@
 #include "graph_based_slam/cloud_compression.hpp"
 #include "graph_based_slam/degeneracy_diagnostics_csv.hpp"
 #include "graph_based_slam/dynamic_object_filter.hpp"
+#include "graph_based_slam/floor_height_correction.hpp"
 #include "graph_based_slam/gnss_alignment.hpp"
 #include "graph_based_slam/gnss_anchor_matching.hpp"
 #include "graph_based_slam/gnss_geometry.hpp"
@@ -572,6 +573,20 @@ void GraphBasedSlamComponent::Impl::doPoseAdjustment(
       if (index < submaps_size) {
         submap_nodes[static_cast<std::size_t>(index)].odometry_break_before = true;
       }
+    }
+  }
+  // Floor changes the odometry missed, from the barometer once every submap has a height.
+  if (config_.barometer_height_correction_) {
+    std::vector<double> heights;
+    heights.reserve(submap_nodes.size());
+    for (const auto & submap : map_array_msg.submaps) {
+      double height = 0.0;
+      if (!barometricHeightAt(submap.header.stamp, height)) {break;}
+      heights.push_back(height);
+    }
+    if (heights.size() == submap_nodes.size()) {
+      floor_height_correction::correctNodes(
+        heights, makeLoopSearchConfig(config_).floor_segmentation, submap_nodes);
     }
   }
 

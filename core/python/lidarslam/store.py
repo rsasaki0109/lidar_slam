@@ -299,13 +299,23 @@ class Store:
         """Every stored point at its exported pose (``_core.store_points``): ``xyz``, ``voxel``
         (the store-frame voxel edits address), ``session``, ``submap`` and ``state`` (0 kept,
         1 removed by change evidence, 2 removed by an edit, 3 kept by an edit)."""
+        dirs, extra = self._session_args(self._common_frame_sessions())
+        return _core.store_points(dirs, **extra)
+
+    def visit_points(self, visit: Callable[[dict[str, Any]], None],
+                     max_points: int = 500000) -> None:
+        """:meth:`points` in pieces of about ``max_points`` points, without holding them all:
+        ``visit`` gets dicts of ``xyz``, ``session`` (one index), ``submap`` and ``state``."""
+        dirs, extra = self._session_args(self._common_frame_sessions())
+        _core.store_point_chunks(dirs, visit, max_points, **extra)
+
+    def _common_frame_sessions(self) -> list[dict[str, Any]]:
         sessions = self._index['sessions']
         if not sessions:
             raise ValueError('the store has no session')
         if len(self._aligned_sessions()) != len(sessions):
             raise ValueError('the store contains sessions mapped in their own frames')
-        dirs, extra = self._session_args(sessions)
-        return _core.store_points(dirs, **extra)
+        return sessions
 
     def backend_params(self, session_id: str) -> dict[str, Any]:
         with (self.session_dir(session_id) / 'backend_params.json').open(encoding='utf-8') as f:

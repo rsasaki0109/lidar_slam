@@ -346,6 +346,11 @@ struct GraphSlamConfig
   // A held-back jump that persists this long is an air-pressure step (door, ventilation) and is
   // absorbed, not taken as a height change [s].
   double barometer_step_confirm_s_ {0.5};
+  // Adds the floor changes the odometry missed (elevator rides) to the pose graph from the
+  // barometric heights, so floors are not stacked in the map; needs barometer_topic and a height
+  // for every submap. Heights within a floor stay the odometry's
+  // (graph_based_slam/floor_height_correction.hpp).
+  bool barometer_height_correction_ {false};
 
   // Optional absolute and inertial constraints.
   bool use_gnss_ {false};
