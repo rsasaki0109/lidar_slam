@@ -190,7 +190,8 @@ inline HeightCorrection correctMissedFloorChanges(
 }
 
 // The same correction added to pose-graph nodes (anything with an Eigen isometry `pose`).
-// Returns the corrected floor changes.
+// The newest nodes may lack a height (a barometer that stalls); they take the last one, so the
+// floors below them keep their correction. Returns the corrected floor changes.
 template<typename Node>
 int correctNodes(
   const std::vector<double> & heights, const floor_segmentation::FloorSegmentationConfig & config,
@@ -201,7 +202,11 @@ int correctNodes(
   for (const Node & node : nodes) {
     positions.emplace_back(node.pose.translation());
   }
-  const HeightCorrection correction = correctMissedFloorChanges(positions, heights, config);
+  std::vector<double> held = heights;
+  if (!held.empty() && held.size() < nodes.size()) {
+    held.resize(nodes.size(), held.back());
+  }
+  const HeightCorrection correction = correctMissedFloorChanges(positions, held, config);
   if (correction.corrected_transitions > 0) {
     for (std::size_t i = 0; i < nodes.size(); ++i) {
       nodes[i].pose.translation().z() += correction.offsets[i];

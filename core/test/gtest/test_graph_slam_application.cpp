@@ -248,6 +248,22 @@ TEST(GraphSlamApplication, MultiFloorLoopGateUsesHeightObservations)
   // Submaps 5..9 lie (in the stored poses) on top of 4..0: every candidate is refused.
   EXPECT_GE(rejections, 4);
   EXPECT_EQ(requested_clouds, 0);
+
+  // The barometer stalls before the newest submaps: their floor is unknown, not the pose height's.
+  auto stalled = metas;
+  stalled[8].has_height_observation = false;
+  stalled[9].has_height_observation = false;
+  GraphSlamApplication stalled_application(config);
+  int dropped = 0;
+  for (const auto & event : stalled_application.processSubmaps(stalled, provider)) {
+    for (const auto & line : event.search_output.logs) {
+      if (line.text.find("has no barometric height yet") != std::string::npos) {
+        ++dropped;
+      }
+    }
+  }
+  EXPECT_EQ(dropped, 2);
+  EXPECT_EQ(requested_clouds, 0);
 }
 
 TEST(GraphSlamApplication, MultiFloorLoopGateLimitsRelocalizationTargetsToTheQueryFloor)

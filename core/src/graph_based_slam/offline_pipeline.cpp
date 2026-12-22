@@ -681,7 +681,7 @@ struct RunnerConfig
 };
 
 // barometer_height_correction: adds the floor changes the odometry missed to the nodes' poses
-// once every submap has a barometric height. Returns how many floor changes it corrected.
+// from the barometric heights. Returns how many floor changes it corrected.
 int correctFloorHeights(
   const RunnerConfig & config, const std::vector<SubmapRecord> & records,
   std::vector<graphslam::pose_graph::SubmapNode> & nodes)
@@ -693,7 +693,7 @@ int correctFloorHeights(
   heights.reserve(records.size());
   for (const SubmapRecord & record : records) {
     if (!record.meta.has_height_observation) {
-      return 0;
+      break;
     }
     heights.push_back(record.meta.height_observation_m);
   }
