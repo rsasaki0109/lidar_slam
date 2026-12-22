@@ -1,0 +1,11 @@
+NDT cell size of the browser LiDAR simulator's loop registration (RobotNativeEngine web/lidar_sim). Fixed before the runs.
+
+The simulator registers loops with NDT_SMALL_GICP and 5 m NDT cells. On real MID-360 garages that setting closed loops
+1.0 to 2.8 m off, 2 m cells did not (plan.txt). Question: should the simulator use 2 m cells?
+Runs: the 18 routes used for #671 (each scene, platform, as primitives and as a mesh model) and the hilly campus on its
+three platforms; sensor seeds 1 and 2; cells 5 m (as published) and 2 m; the same WASM modules and everything else.
+Score: SLAM ATE against the simulator's truth, and its ratio to the odometry's.
+2 m is adopted if, over the 42 pairs:
+  1. the geometric mean of SLAM ATE / odometry ATE is at most 2 % above that of 5 m;
+  2. the worst ratio is not above 5 m's worst ratio by more than 5 %;
+  3. no run gets worse than 1.25 times its 5 m ATE by more than 2 cm (a lost rescue of a wrong initial yaw).
