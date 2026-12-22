@@ -38,6 +38,7 @@ PYTHON = '/usr/bin/python3.12'
 RKO_PARAM = os.path.join(ROOT, 'tools', 'rne_active_slam_env',
                          'rko_lio_mid360_walking_translation_prior.yaml')
 GRAPH_PARAM = os.path.join(ROOT, 'ros', 'lidarslam', 'param', 'lidarslam_mid360_rko_graph_walking.yaml')
+LONG_RUNNING_PARAM = os.path.join(ROOT, 'ros', 'lidarslam', 'param', 'lidarslam_long_running.yaml')
 NAV2_PARAM = os.path.join(HERE, 'nav2_params.yaml')
 EXPLORATION_PARAM = os.path.join(ROOT, 'ros', 'lidarslam_active', 'config', 'exploration.yaml')
 
@@ -78,6 +79,9 @@ def nodes(context):
         'loop_min_translation_information_ratio': 0.002,
         'publish_map_to_odom_tf': True,
     }
+    graph_parameters = [GRAPH_PARAM, graph_overrides]
+    if LaunchConfiguration('long_running').perform(context).lower() == 'true':
+        graph_parameters = [GRAPH_PARAM, LONG_RUNNING_PARAM, graph_overrides]
     navigator = LaunchConfiguration('navigator').perform(context)
     if navigator not in ('follower', 'nav2'):
         raise RuntimeError(f"navigator must be 'follower' or 'nav2', not {navigator!r}")
@@ -95,7 +99,7 @@ def nodes(context):
         Node(package='rko_lio', executable='online_node', name='rko_lio', parameters=[rko],
              output='log'),
         Node(package='graph_based_slam', executable='graph_based_slam_node',
-             parameters=[GRAPH_PARAM, graph_overrides],
+             parameters=graph_parameters,
              remappings=[('odom_input', '/rko_lio/odometry'), ('cloud_input', '/rko_lio/frame')],
              output='log'),
         Node(package='lidarslam_active', executable='exploration_node', name='lidarslam_active',
@@ -123,6 +127,8 @@ def generate_launch_description():
         DeclareLaunchArgument('speed', default_value='1.0'),
         DeclareLaunchArgument('navigator', default_value='follower',
                               description="'follower' (pure pursuit) or 'nav2'"),
+        DeclareLaunchArgument('long_running', default_value='false',
+                              description='load lidarslam_long_running.yaml after the preset'),
         DeclareLaunchArgument('out_dir', default_value='/tmp/active_slam_ros2'),
         OpaqueFunction(function=nodes),
     ])
