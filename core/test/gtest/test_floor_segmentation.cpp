@@ -176,6 +176,33 @@ TEST(FloorSegmentation, ReturningDownJoinsTheKnownLevel)
   EXPECT_TRUE(loopAllowed(seg, t.positions(), 0, t.size() - 1));
 }
 
+// A barometer without a base station drifts with the weather: 0.5 m on each floor here, so the
+// ground floor comes back 1.2 m higher on average, twice the level tolerance.
+TEST(FloorSegmentation, ReturningAfterHeightDriftJoinsTheKnownLevel)
+{
+  TrajectoryBuilder t;
+  t.walk(60.0, 0.5, 0.01).ride(3.9).walk(-60.0, 0.5, 0.01).ride(-3.9).walk(60.0, 0.5, 0.01);
+  const auto seg = segmentFloors(t.positions());
+  ASSERT_EQ(seg.levels.size(), 2U);
+  ASSERT_EQ(seg.transitions.size(), 2U);
+  EXPECT_EQ(seg.transitions[1].to_level, 0);
+  EXPECT_EQ(seg.floor_ids.back(), 0);
+}
+
+// With the same drift, a third floor is still a new level and the way back finds each one.
+TEST(FloorSegmentation, HeightDriftDoesNotMergeThreeFloors)
+{
+  TrajectoryBuilder t;
+  t.walk(60.0, 0.5, 0.01).ride(3.0).walk(-60.0, 0.5, 0.01).ride(3.0).walk(60.0, 0.5, 0.01);
+  t.ride(-3.0).walk(-60.0, 0.5, 0.01).ride(-3.0).walk(60.0, 0.5, 0.01);
+  const auto seg = segmentFloors(t.positions());
+  ASSERT_EQ(seg.levels.size(), 3U);
+  ASSERT_EQ(seg.transitions.size(), 4U);
+  EXPECT_EQ(seg.transitions[1].to_level, 2);
+  EXPECT_EQ(seg.transitions[2].to_level, 1);
+  EXPECT_EQ(seg.transitions[3].to_level, 0);
+}
+
 TEST(FloorSegmentation, ExcursionThatComesBackIsCancelled)
 {
   TrajectoryBuilder t;

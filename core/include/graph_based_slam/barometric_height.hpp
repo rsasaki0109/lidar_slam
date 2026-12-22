@@ -39,7 +39,9 @@
 //  * Optional reference pressure (a static base station): the height is taken against it, which
 //    cancels the weather (about 1 hPa, 8 m, over a day).
 //  * Spike rejection: a sample further from the last accepted one than
-//    max_vertical_speed x dt + jump_margin_m is held back.
+//    max_vertical_speed x dt + jump_margin_m is held back. dt is the longer of the last two
+//    sample intervals: a driver that stalls can stamp its old reading late, and the height
+//    change of the stall then shows up one sample later.
 //  * Pressure steps: when such a jump persists for step_confirm_s (a door, ventilation), it is
 //    absorbed into an offset instead of being taken as a height change.
 //  * First-order low-pass whose response settles within 1 % in settle_time_s.
@@ -128,7 +130,11 @@ public:
     const double raw = rawHeight(pressure_pa, reference_pa) - step_offset_m_;
     // The speed gate spans one sample interval (held-back samples included), so a step does not
     // pass as motion just because it was held back for a while.
-    const double gate_dt = static_cast<double>(stamp_ns - last_received_ns_) * 1e-9;
+    // The previous interval counts too: after a stall in an elevator ride the first sample can
+    // still carry the old pressure (StrataSLAM's Summit XL recording E3: 0.9 s, then 1.4 m).
+    const double interval = static_cast<double>(stamp_ns - last_received_ns_) * 1e-9;
+    const double gate_dt = std::max(interval, last_interval_s_);
+    last_interval_s_ = interval;
     last_received_ns_ = stamp_ns;
     const double dt = static_cast<double>(stamp_ns - last_stamp_ns_) * 1e-9;
     const double jump = raw - last_raw_m_;
@@ -222,6 +228,7 @@ private:
   double step_offset_m_{0.0};
   std::int64_t last_stamp_ns_{0};
   std::int64_t last_received_ns_{0};
+  double last_interval_s_{0.0};
   double last_raw_m_{0.0};
   double filtered_m_{0.0};
   bool pending_{false};

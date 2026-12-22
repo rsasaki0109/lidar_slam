@@ -53,7 +53,11 @@
 //    z_ref is cancelled and its keyframes return to the current level.
 //  * A committed plateau joins a known level whose mean height is within
 //    level_tolerance (0.4 x min_vertical_change, or 0.4 x floor_height_prior
-//    when a prior is given); otherwise it opens a new level.
+//    when a prior is given); otherwise it opens a new level. The height compared
+//    first is the current level's plus the height change across the transition
+//    (plateau against the last plateau_travel_m before the climb), so drift during a
+//    stay (a barometer without a base station) does not count; the mean heights
+//    decide only when that matches no level.
 //  * A transition whose slope (height change over horizontal travel between the
 //    last keyframe near the old level and the first plateau keyframe) is below
 //    min_transition_slope is odometry z-drift, not a floor change: it is absorbed
@@ -213,6 +217,8 @@ inline FloorSegmentation segmentFloors(
 
   // Height sums of every level over all its keyframes (FloorLevel::height_m).
   std::vector<detail::RunningMean> level_heights;
+  // Height of every level built from the height changes across the transitions.
+  std::vector<double> linked_heights;
   const auto open_level = [&]() {
       FloorLevel level;
       level.id = static_cast<int>(result.levels.size());
@@ -237,9 +243,11 @@ inline FloorSegmentation segmentFloors(
 
   int current = open_level();
   detail::RunningMean stay;  // keyframes of the current stay on `current`
+  int stay_start = 0;  // first keyframe of the current stay
   int last_near_ref = 0;  // last keyframe within `tolerance` of the stay's height
   label(0, current);
   stay.add(positions[0].z());
+  linked_heights.push_back(0.0);
 
   bool in_transition = false;
   int transition_start = 0;
@@ -324,25 +332,53 @@ inline FloorSegmentation segmentFloors(
         label(k, current);
       }
       stay = plateau;
+      stay_start = plateau_start;
       last_near_ref = i;
       ++result.drift_reanchor_count;
       continue;
     }
 
-    int target = kTransitionFloor;
-    double best = std::numeric_limits<double>::infinity();
-    for (std::size_t l = 0; l < result.levels.size(); ++l) {
-      if (static_cast<int>(l) == current || level_heights[l].count == 0) {
-        continue;
+    // Height just before the climb: the end of the stay, over plateau_travel_m.
+    detail::RunningMean departure;
+    double departure_travel = 0.0;
+    for (int k = last_near_ref; k >= stay_start; --k) {
+      if (k < last_near_ref) {
+        departure_travel += detail::horizontalStep(positions[k], positions[k + 1]);
+        if (departure_travel > config.plateau_travel_m) {
+          break;
+        }
       }
-      const double d = std::abs(level_heights[l].mean() - plateau_height);
-      if (d <= tolerance && d < best) {
-        best = d;
-        target = static_cast<int>(l);
+      if (std::abs(positions[k].z() - ref) <= tolerance) {
+        departure.add(positions[k].z());
       }
+    }
+    const double linked_height = linked_heights[current] + plateau_height -
+      (departure.count > 0 ? departure.mean() : ref);
+
+    const auto nearest_level = [&](const auto & distance) {
+        int nearest = kTransitionFloor;
+        double best = std::numeric_limits<double>::infinity();
+        for (std::size_t l = 0; l < result.levels.size(); ++l) {
+          if (static_cast<int>(l) == current || level_heights[l].count == 0) {
+            continue;
+          }
+          const double d = distance(l);
+          if (d <= tolerance && d < best) {
+            best = d;
+            nearest = static_cast<int>(l);
+          }
+        }
+        return nearest;
+      };
+    int target = nearest_level(
+      [&](std::size_t l) {return std::abs(linked_heights[l] - linked_height);});
+    if (target == kTransitionFloor) {
+      target = nearest_level(
+        [&](std::size_t l) {return std::abs(level_heights[l].mean() - plateau_height);});
     }
     if (target == kTransitionFloor) {
       target = open_level();
+      linked_heights.push_back(linked_height);
     }
     // Keyframes between the old level and the plateau are the transition.
     for (int k = last_near_ref + 1; k < plateau_start; ++k) {
@@ -363,6 +399,7 @@ inline FloorSegmentation segmentFloors(
 
     current = target;
     stay = plateau;
+    stay_start = plateau_start;
     last_near_ref = i;
   }
   result.pending_transition = in_transition;

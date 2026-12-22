@@ -128,6 +128,31 @@ TEST(BarometricHeight, AbsorbsAPersistentPressureStep)
   EXPECT_NEAR(filter.height(), 3.0, 0.05);
 }
 
+// A driver that stalls in a ride and stamps its old reading late: the height change of the stall
+// arrives one normal interval later and is motion, not a pressure step.
+TEST(BarometricHeight, AStallInARideIsNotAPressureStep)
+{
+  BarometricHeightFilter filter;
+  double t = 0.0;
+  for (; t < 5.0; t += 0.12) {
+    ASSERT_TRUE(filter.update(ns(t), pressureAt(0.0)));
+  }
+  double h = 0.0;
+  for (; h > -1.8; h -= 1.6 * 0.12, t += 0.12) {
+    ASSERT_TRUE(filter.update(ns(t), pressureAt(h)));
+  }
+  t += 0.87;
+  ASSERT_TRUE(filter.update(ns(t), pressureAt(h)));  // the old reading
+  t += 0.12;
+  EXPECT_TRUE(filter.update(ns(t), pressureAt(-3.6)));
+  for (const double end = t + 5.0; t < end; ) {
+    t += 0.12;
+    ASSERT_TRUE(filter.update(ns(t), pressureAt(-3.6)));
+  }
+  EXPECT_NEAR(filter.height(), -3.6, 0.04);
+  EXPECT_EQ(filter.absorbedSteps(), 0);
+}
+
 TEST(BarometricHeight, ReferenceStationCancelsTheWeather)
 {
   BarometricHeightFilter with_reference;
