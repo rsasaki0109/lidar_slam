@@ -51,6 +51,8 @@ def stored_map_parameters(out_dir):
         nav2 = yaml.safe_load(stream)
     nav2['bt_navigator']['ros__parameters']['global_frame'] = 'map'
     nav2['behavior_server']['ros__parameters']['global_frame'] = 'map'
+    # 20 ms aborted a goal when the computer was busy.
+    nav2['bt_navigator']['ros__parameters']['default_server_timeout'] = 200
     costmap = nav2['global_costmap']['global_costmap']['ros__parameters']
     costmap['global_frame'] = 'map'
     costmap['initial_transform_timeout'] = 600.0  # map -> odom comes once the robot is localized
@@ -144,6 +146,7 @@ def nodes(context):
             cmd=[PYTHON, os.path.join(HERE, 'stored_map_drive.py'), '--ros-args',
                  '-p', 'use_sim_time:=true', '-p', ['goals:=', LaunchConfiguration('goals')],
                  '-p', ['initial_pose:=', LaunchConfiguration('initial_pose')],
+                 '-p', ['repeat_seconds:=', LaunchConfiguration('repeat_seconds')],
                  '-p', f'out_dir:={out_dir}'], output='screen')
     else:
         goals = Node(
@@ -186,6 +189,8 @@ def generate_launch_description():
         DeclareLaunchArgument('goals', default_value='',
                               description='drive to these map-frame goals ([x,y,x,y,...]) on the '
                                           'stored map instead of exploring; needs nav2'),
+        DeclareLaunchArgument('repeat_seconds', default_value='0.0',
+                              description='with goals: visit them again for this long'),
         DeclareLaunchArgument('robot_start', default_value='[0.0]',
                               description='[x,y,yaw] in the world instead of its own start'),
         DeclareLaunchArgument('map_start', default_value='[0.0]',

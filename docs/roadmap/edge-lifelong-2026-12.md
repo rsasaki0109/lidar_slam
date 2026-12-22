@@ -329,3 +329,15 @@ robot was located throughout. A slower computer may need a longer timeout.
 
 **Still open:** growth over hours next to Nav2 was not measured; the export and the correction still
 grow with the store, by about 10 MiB per session of this size.
+
+## Two hours with Nav2 on a stored map (2026-12-22)
+
+**Rule** (written before the run). `branches2`, the store with run 1, an initial pose 0.4 m and 5 degrees
+off, then Nav2 drives laps of the same five goals for 7200 simulated seconds, at twice real time;
+at the end the session is added to the store. `default_server_timeout` is 200 ms. It passes if
+
+- the node's RSS stays below 1 GiB, adding the session included,
+- the pose in the map is within 0.5 m of the truth at every scan after locating, at its own stamp,
+- every goal is reached, without a collision, and the session is added.
+
+Reported besides: the node's growth over the second hour, and what that means for 8 hours.
