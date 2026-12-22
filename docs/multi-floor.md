@@ -29,7 +29,10 @@ The map frame's z is taken as up.
   flight is not a floor. A climb that comes back down is cancelled.
 - A new plateau joins an already visited floor within 0.4 × `floor_min_vertical_change`
   (0.4 × `floor_height_prior` when a storey height prior is set), so going back down returns to
-  the ground floor and its loop closures are allowed again.
+  the ground floor and its loop closures are allowed again. The heights compared first are
+  the height changes across the transitions (each plateau against the last 10 m before its
+  climb), so slow drift while the robot stays on a floor does not count; the floors' mean
+  heights decide when that matches none.
 - A "climb" flatter than `floor_min_transition_slope` (0.02, height change over horizontal
   travel) is odometry z-drift, not a floor change: the floor is re-anchored instead.
 - Transitions are classified by their geometry: `elevator` (≤ 1.5 m horizontal travel),
@@ -78,9 +81,14 @@ gate, relocalization and `save_floor_maps` alike:
 - `barometer_reference_topic`: a static reference barometer; heights are taken against it,
   which cancels the weather (about 1 hPa, 8 m, over a day);
 - a jump beyond `barometer_max_vertical_speed` × dt + `barometer_jump_margin_m` (5 m/s,
-  0.6 m) is held back as a spike; if it persists `barometer_step_confirm_s` (0.5 s) it is an
+  0.6 m) is held back as a spike (dt is the longer of the last two sample intervals: a driver
+  that stalls can stamp its old reading late); if it persists `barometer_step_confirm_s` (0.5 s) it is an
   air-pressure step (a door, ventilation) and is absorbed instead of moving the height;
 - a first-order low-pass that settles within 1 % in `barometer_settle_time_s` (2 s).
+
+Set `floor_height_prior` (3.0 for ordinary storeys) with a barometer: rides measured by
+pressure alone can miss by most of a metre, more than the 0.6 m level tolerance without a prior
+(see the real recordings below).
 
 The barometer must publish from the first submap on (a submap without a height makes the gate
 fall back to pose heights).
@@ -178,8 +186,67 @@ trajectory is unchanged. The middle storey is not a level: the segmentation foun
 plateau of `floor_plateau_travel_m` (10 m) there, so it counts as part of the
 stairs. The climb back up stays an open transition, because the walk ends right after it.
 
+## Real barometer: StrataSLAM's Summit XL recordings
+
+[Eight recordings](https://doi.org/10.5281/zenodo.24899584) (CC BY 4.0) of a Robotnik Summit XL
+in a building whose floors share their layout, 3.92 m apart (measured on the stairs) and joined
+by an elevator: 32-beam LiDAR, IMU and the barometer of a ZED 2, without a base station. E1 and
+E3 go floor 1 → 2 → 1, E4 goes 1 → 2 → 3 → 1.
+
+```yaml
+# rko_summit.yaml: the IMU is mounted with x and y reversed (its TF does not say so)
+base_frame: base_link
+odom_frame: odom
+extrinsic_imu2base_quat_xyzw_xyz: [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+extrinsic_lidar2base_quat_xyzw_xyz: [0.0, 0.0, 0.0, 1.0, -0.1181, 0.0, 0.4486]
+initialization_phase: true
+deskew: true
+voxel_size: 0.25
+min_range: 0.8
+max_range: 60.0
+double_downsample: true
+```
+
+```bash
+python -m lidarslam map summit_20261203_120119_E3 --odometry-params rko_summit.yaml \
+  --backend-params ros/lidarslam/param/lidarslam.yaml \
+  --lidar-topic /front_laser/points --imu-topic /imu/data --out e3 \
+  -p multi_floor_loop_gate:=true -p save_floor_maps:=true -p floor_height_prior:=3.0 \
+  -p barometer_topic:=/zed2/zed_node/atm_press
+```
+
+There is no reference trajectory. A loop edge counts as wrong when its submaps lie on different
+sides of an elevator ride, with the rides timed on the raw pressure, so the floor labels are not
+independent of the barometer. "Gate off" is the same setup with `multi_floor_loop_gate: false`.
+E3 and E4 were replayed from their recorded backend input (`map --backend-input`, `backend`).
+
+| Recording | submaps | loops, gate off | wrong | loops, gate on + barometer | wrong | floors found |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| E1 | 442 | 13 | 10 | 3 | 0 | 2 of 2 |
+| E3 | 500 | 22 | 15 | 7 | 0 | 2 of 2 |
+| E4 | 578 | 17 | 14 | 4 | 0 | 3 of 3 |
+
+- **Pose heights do not help here.** The odometry does not see the rides: on E3 the gate on pose
+  heights dropped no candidate and kept all 15 wrong loops.
+- **A sensor stall was taken for a pressure step.** In E3's ride down the driver stalled for
+  0.9 s, stamped its old reading late, and the next sample was 1.4 m lower. The filter used to
+  absorb that as a step, so floor 1 came back as a third floor, the gate dropped 199 candidates
+  on the right floor and no loop joined the first and last visit. Now none is dropped and 3
+  loops join the two visits.
+- **The prior is needed on E4.** Its rides read +4.2, +4.2 and −7.6 m, so the return to floor 1
+  misses by 0.8 m. Without `floor_height_prior` it opens a fourth floor. E1 and E3 come out the
+  same with and without the prior.
+- **Matching on height changes** (instead of mean heights) did not decide any of the three
+  recordings; a synthetic test covers the longer drift it is meant for.
+- `map.pcd` still has the floors on top of each other: the barometer only labels submaps, it
+  does not move them. The floor maps are separate.
+
 ## Limits
 
+- The barometer separates floors but does not correct the trajectory height; after an elevator
+  ride the odometry missed, both floors have the same z in `map.pcd`.
+- An elevator ride can be reported as `stairs`: the horizontal travel is taken between two
+  submaps, whose spacing (1.5 m) is at the 1.5 m limit for `elevator`.
 - The floor change must show up in the pose height. A ride the odometry does not see (an
   elevator without IMU or barometer evidence, a LiDAR-degenerate shaft) leaves two floors in one.
 - Long, slow ramps (car parks) whose slope is below `floor_min_transition_slope` are treated as

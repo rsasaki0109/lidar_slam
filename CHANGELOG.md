@@ -684,6 +684,11 @@
 
 ### Fixed
 
+- Barometer floors on real recordings (StrataSLAM's Summit XL E1, E3, E4; `docs/multi-floor.md`):
+  a sensor stall during an elevator ride is no longer absorbed as a pressure step, which had
+  turned a return to floor 1 into a third floor on E3; and floors are matched on the height
+  change across a transition first, so slow pressure drift does not open a new floor. With
+  `floor_height_prior: 3.0` the gate removes all 10, 15 and 14 cross-floor loops of E1, E3 and E4.
 - `tools/colored_map/bim_export.py --indoor` (and `bim_pipeline.py`): on a scanned office
   (CRAS) its walls were RANSAC slices through furniture stood upright by regularization, 0.5 to
   6 m thick, and four of its six slabs were desk tops. The preset now hypothesizes only level
