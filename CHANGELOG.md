@@ -13,6 +13,10 @@
 
 ### Added
 
+- `registration_method: NDT_SMALL_GICP` for loop closures (live node, offline runner, browser
+  backend): NDT finds the place from a poor initial guess, then small_gicp's GICP places it to
+  about two centimetres in simulation. With 5 m NDT cells alone, loops were several centimetres off where the
+  odometry was within one, and closing them made the trajectory worse. The defaults are unchanged.
 - `lidarslam_lifelong`, an opt-in ROS 2 node that maps on top of an earlier run's map next to Nav2:
   it publishes the stored map on `/map`, locates the robot from `/initialpose` or a known start area,
   broadcasts `map -> odom` only once located, and adds the run to the store. Tested in simulation
@@ -718,6 +722,10 @@
 
 ### Fixed
 
+- `multi_floor_loop_gate` with a barometer that stalls or stops: a submap without a height made the
+  gate fall back to pose heights for all submaps, so loops between floors could pass (E3 of the
+  StrataSLAM recordings, 5.8 s stall). Such a submap now closes no loop,
+  and `barometer_height_correction` keeps the last height for it.
 - Barometer floors on real recordings (StrataSLAM's Summit XL E1, E3, E4; `docs/multi-floor.md`):
   a sensor stall during an elevator ride is no longer absorbed as a pressure step, which had
   turned a return to floor 1 into a third floor on E3; and floors are matched on the height

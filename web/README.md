@@ -14,6 +14,7 @@ holds what it is built from:
 | `wasm_config/` | the generated `g2o/config.h` and `pcl/pcl_config.h` for the WebAssembly build (static, no OpenGL, PCL from headers with `PCL_NO_PRECOMPILE`) |
 | `build_wasm_backend.sh` | builds the backend module (`slam_backend.js/.wasm`, or `slam_backend_node.js`) from the repository, g2o, PCL's headers and lz4; `--threads` builds the multi-threaded one (`slam_backend_mt.*`) |
 | `threads/web_parallel.h`, `patches/ndt_omp_threads.patch` | the multi-threaded build's thread pool, and the patch (applied to a copy of NDT-OMP at build time) that runs NDT's per-point loop on it instead of OpenMP, in a fixed number of chunks summed in order |
+| `patches/small_gicp_wasm32.patch` | lets the vendored small_gicp (loop registration) compile where `size_t` has 32 bits; applied to a copy at build time |
 | `slam_pipeline_main.cpp` | native replay through both modules' C APIs; writes `demo_backend_reference.tum` |
 | `make_loop_clip.sh` | downloads the recording (cached) and writes the 4-minute loop clip the docs build serves |
 | `rosbag2_reader_check.js` | reads a rosbag2 (`.zip`, `.db3`, `.mcap` or directory) with the page's reader and doctor in Node.js |

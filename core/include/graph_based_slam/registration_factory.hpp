@@ -34,11 +34,13 @@
 // and the offline deterministic runner, so both verify candidates with
 // byte-identical registration settings (docs/roadmap/v0.6.md, Phase 2).
 
+#include <pcl/common/transforms.h>  // NOLINT(build/include_order)
 #include <pcl/memory.h>  // NOLINT(build/include_order)
 #include <pcl/registration/registration.h>  // NOLINT(build/include_order)
 #include <pclomp/gicp_omp.h>  // NOLINT(build/include_order)
 #include <pclomp/ndt_omp.h>  // NOLINT(build/include_order)
 
+#include <algorithm>
 #include <cstddef>
 #include <list>
 #include <memory>
@@ -141,6 +143,74 @@ private:
 
   std::list<KeptTarget> kept_;
 };
+
+// NDT, then small_gicp's GICP from where NDT ended.
+//
+// Coarse NDT cells pull in a poor initial guess (odometry drift, a wrong descriptor yaw) but place
+// the clouds only to within several centimetres, which is worse than a good odometry over the
+// same loop, and the fitness does not show it. GICP is accurate to about a centimetre but finds
+// only the pose nearest its guess.
+//
+// The alignment converged only if GICP did, and either stayed within its correspondence distance
+// of the NDT pose (at the source's centre) or fits better than it: anything else has left the
+// place NDT found. A loop that GICP cannot settle on is not worth its NDT pose.
+template<typename PointT>
+class NdtThenSmallGicp : public TargetCachingSmallGicp<PointT>
+{
+public:
+  using Base = TargetCachingSmallGicp<PointT>;
+  using Ndt = pclomp::NormalDistributionsTransform<PointT, PointT>;
+  using NdtPtr = pcl::shared_ptr<Ndt>;
+  using Matrix4 = typename Base::PclRegistration::Matrix4;
+  using PointCloudSource = pcl::PointCloud<PointT>;
+
+  explicit NdtThenSmallGicp(const NdtPtr & ndt)
+  : ndt_(ndt) {}
+
+  // GICP settles from a right NDT pose in under 10 iterations; from a wrong one it wanders.
+  static constexpr int kMaximumRefinementIterations = 20;
+
+protected:
+  void computeTransformation(PointCloudSource & output, const Matrix4 & guess) override
+  {
+    if (ndt_->getInputTarget() != this->target_) {
+      ndt_->setInputTarget(this->target_);
+    }
+    ndt_->setInputSource(this->input_);
+    ndt_->align(output, guess);
+    const Matrix4 coarse = ndt_->getFinalTransformation();
+    if (!ndt_->hasConverged() || !coarse.allFinite()) {
+      this->converged_ = false;
+      this->final_transformation_ = coarse;
+      return;
+    }
+
+    Base::computeTransformation(output, coarse);
+    if (this->result_.num_inliers == 0) {
+      // No correspondence at all: small_gicp stops at once and calls it converged.
+      this->converged_ = false;
+      return;
+    }
+    Eigen::Vector4f center = Eigen::Vector4f::Zero();
+    for (const PointT & point : this->input_->points) {
+      center.template head<3>() += point.getVector3fMap();
+    }
+    center /= static_cast<float>(std::max<std::size_t>(this->input_->size(), 1U));
+    center.w() = 1.0F;
+    const Matrix4 fine = this->final_transformation_;
+    const float shift = ((fine - coarse) * center).template head<3>().norm();
+    // Written so that a non-finite GICP result is not accepted.
+    if (this->converged_ && !(shift <= static_cast<float>(this->corr_dist_threshold_))) {
+      const double fine_fitness = this->getFitnessScore();
+      this->final_transformation_ = coarse;
+      this->converged_ = fine_fitness < this->getFitnessScore();
+      this->final_transformation_ = fine;
+    }
+  }
+
+private:
+  NdtPtr ndt_;
+};
 #endif
 
 // Returns nullptr for an unknown method; the caller decides how to fail.
@@ -153,16 +223,19 @@ makeLoopRegistration(
   double gicp_max_correspondence_distance = 30.0, double gicp_transformation_epsilon = 1e-8,
   double ndt_step_size = 0.1)
 {
+  const auto make_ndt = [&]() {
+      auto ndt = pcl::make_shared<
+        pclomp::NormalDistributionsTransform<pcl::PointXYZI, pcl::PointXYZI>>();
+      ndt->setMaximumIterations(100);
+      ndt->setResolution(ndt_resolution);
+      ndt->setTransformationEpsilon(0.01);
+      ndt->setStepSize(ndt_step_size);
+      ndt->setNeighborhoodSearchMethod(pclomp::DIRECT7);
+      if (ndt_num_threads > 0) {ndt->setNumThreads(ndt_num_threads);}
+      return ndt;
+    };
   if (method == "NDT") {
-    auto ndt = pcl::make_shared<
-      pclomp::NormalDistributionsTransform<pcl::PointXYZI, pcl::PointXYZI>>();
-    ndt->setMaximumIterations(100);
-    ndt->setResolution(ndt_resolution);
-    ndt->setTransformationEpsilon(0.01);
-    ndt->setStepSize(ndt_step_size);
-    ndt->setNeighborhoodSearchMethod(pclomp::DIRECT7);
-    if (ndt_num_threads > 0) {ndt->setNumThreads(ndt_num_threads);}
-    return ndt;
+    return make_ndt();
   }
   if (method == "GICP") {
     auto gicp = pcl::make_shared<
@@ -179,11 +252,19 @@ makeLoopRegistration(
   // less than gicp_transformation_epsilon in translation (m) and in rotation (rad); an
   // alignment that has not stopped within 100 iterations is reported as not converged.
   // ndt_num_threads is its thread count as for NDT (one thread: a fixed reduction order).
-  if (method == "SMALL_GICP") {
-    auto gicp = pcl::make_shared<TargetCachingSmallGicp<pcl::PointXYZI>>();
+  // NDT_SMALL_GICP starts it from an NDT alignment with the ndt_* parameters.
+  if (method == "SMALL_GICP" || method == "NDT_SMALL_GICP") {
+    pcl::shared_ptr<TargetCachingSmallGicp<pcl::PointXYZI>> gicp;
+    if (method == "SMALL_GICP") {
+      gicp = pcl::make_shared<TargetCachingSmallGicp<pcl::PointXYZI>>();
+    } else {
+      gicp = pcl::make_shared<NdtThenSmallGicp<pcl::PointXYZI>>(make_ndt());
+    }
     gicp->setRegistrationType("GICP");
     gicp->setMaxCorrespondenceDistance(gicp_max_correspondence_distance);
-    gicp->setMaximumIterations(100);
+    gicp->setMaximumIterations(
+      method == "SMALL_GICP" ? 100 :
+      NdtThenSmallGicp<pcl::PointXYZI>::kMaximumRefinementIterations);
     gicp->setTransformationEpsilon(gicp_transformation_epsilon);
     gicp->setRotationEpsilon(gicp_transformation_epsilon);
     if (ndt_num_threads > 0) {gicp->setNumThreads(ndt_num_threads);}

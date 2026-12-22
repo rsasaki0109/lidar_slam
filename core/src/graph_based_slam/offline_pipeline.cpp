@@ -727,7 +727,7 @@ struct RunnerConfig
 };
 
 // barometer_height_correction: adds the floor changes the odometry missed to the nodes' poses
-// once every submap has a barometric height. Returns how many floor changes it corrected.
+// from the barometric heights. Returns how many floor changes it corrected.
 int correctFloorHeights(
   const RunnerConfig & config, const std::vector<SubmapRecord> & records,
   std::vector<graphslam::pose_graph::SubmapNode> & nodes)
@@ -739,7 +739,7 @@ int correctFloorHeights(
   heights.reserve(records.size());
   for (const SubmapRecord & record : records) {
     if (!record.meta.has_height_observation) {
-      return 0;
+      break;
     }
     heights.push_back(record.meta.height_observation_m);
   }
@@ -1870,19 +1870,20 @@ bool activateNdtRegistration(
   return true;
 }
 
-// registration_method GICP / SMALL_GICP: the PCL registration behind a host
-// session.
+// registration_method GICP / SMALL_GICP / NDT_SMALL_GICP: the PCL registration
+// behind a host session.
 bool activateLegacyGicpRegistration(
   const RunnerConfig & config, const RunnerLog & logger, BackendRegistration & registration)
 {
   // Preserve the historical PCL construction/configuration, then adopt the
   // bridge into the common session boundary.  The host namespace is
   // intentional: this path must never reinterpret a built-in as a
-  // pluginlib class or silently fall back to NDT.  SMALL_GICP takes the
-  // same bridge around small_gicp's PCL registration.
-  const bool small_gicp = config.registration_method == "SMALL_GICP";
-  const std::string class_id = small_gicp ?
-    "lidarslam_builtin/BackendSmallGicp" : "lidarslam_builtin/LegacyBackendGicp";
+  // pluginlib class or silently fall back to NDT.  SMALL_GICP and
+  // NDT_SMALL_GICP take the same bridge around small_gicp's PCL registration.
+  const bool ndt_small_gicp = config.registration_method == "NDT_SMALL_GICP";
+  const bool small_gicp = ndt_small_gicp || config.registration_method == "SMALL_GICP";
+  const std::string class_id = ndt_small_gicp ? "lidarslam_builtin/BackendNdtSmallGicp" :
+    small_gicp ? "lidarslam_builtin/BackendSmallGicp" : "lidarslam_builtin/LegacyBackendGicp";
   registration.legacy_registration = small_gicp ?
     graphslam::backend_core::makeLoopRegistration(
     config.registration_method, config.ndt_resolution, config.ndt_num_threads,
@@ -1891,7 +1892,7 @@ bool activateLegacyGicpRegistration(
     config.gicp_max_correspondence_distance, config.gicp_transformation_epsilon);
   if (!registration.legacy_registration) {
     GRAPHSLAM_LOG_ERROR(
-      logger, "backend %s construction failed (SMALL_GICP needs a build with small_gicp); "
+      logger, "backend %s construction failed (it needs a build with small_gicp); "
       "no fallback is allowed", config.registration_method.c_str());
     return false;
   }
@@ -1988,14 +1989,17 @@ bool setupBackendRegistration(
     if (!activateNdtRegistration(config, logger, registration)) {
       return false;
     }
-  } else if (config.registration_method == "GICP" || config.registration_method == "SMALL_GICP") {
+  } else if (
+    config.registration_method == "GICP" || config.registration_method == "SMALL_GICP" ||
+    config.registration_method == "NDT_SMALL_GICP")
+  {
     if (!activateLegacyGicpRegistration(config, logger, registration)) {
       return false;
     }
   } else {
     GRAPHSLAM_LOG_ERROR(
-      logger, "invalid registration_method='%s'; backend supports only NDT, GICP and "
-      "SMALL_GICP with no fallback", config.registration_method.c_str());
+      logger, "invalid registration_method='%s'; backend supports only NDT, GICP, "
+      "SMALL_GICP and NDT_SMALL_GICP with no fallback", config.registration_method.c_str());
     return false;
   }
 

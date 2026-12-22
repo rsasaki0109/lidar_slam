@@ -1,0 +1,15 @@
+--- a/include/small_gicp/ann/incremental_voxelmap.hpp
++++ b/include/small_gicp/ann/incremental_voxelmap.hpp
+@@ -186,9 +186,9 @@
+   }
+ 
+ public:
+-  static_assert(sizeof(size_t) == 8, "size_t must be 64-bit");
+-  static constexpr int point_id_bits = 32;                  ///< Use the first 32 bits for point id
+-  static constexpr int voxel_id_bits = 64 - point_id_bits;  ///< Use the remaining bits for voxel id
++  // wasm32: 16 bits each. Only VGICP uses this map, and the backend does not run it.
++  static constexpr int point_id_bits = sizeof(size_t) * 4;                   ///< Use the lower half for point id
++  static constexpr int voxel_id_bits = sizeof(size_t) * 8 - point_id_bits;  ///< Use the remaining bits for voxel id
+   const double inv_leaf_size;                               ///< Inverse of the voxel size
+ 
+   size_t lru_horizon;      ///< LRU horizon size. Voxels that have not been accessed for lru_horizon steps are deleted.

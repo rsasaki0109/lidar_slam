@@ -154,6 +154,16 @@ inline std::vector<Eigen::Vector3d> floorSegmentationPositions(
   return positions;
 }
 
+// The independent heights began with submap 0 but submap idx has none: its sensor stalls or has
+// stopped. Its floor is then unknown (an elevator ride may have gone unseen), and the pose heights
+// floorSegmentationPositions falls back to could put it on any floor, so the multi-floor gate lets
+// it close no loop.
+inline bool heightObservationLost(const std::vector<SubmapMeta> & submaps, int idx)
+{
+  return idx > 0 && idx < static_cast<int>(submaps.size()) &&
+         submaps.front().has_height_observation && !submaps[idx].has_height_observation;
+}
+
 struct LoopEdgeProposal
 {
   bool found{false};
@@ -609,6 +619,17 @@ public:
             << yaw * 180.0 / M_PI << " (sc_dist=" << alignment.distance << ")";
         output.logs.push_back(candidate_aggregator::LogLine{false, oss.str()});
       }
+    }
+    if (
+      search_config.multi_floor_loop_gate && !candidates.empty() &&
+      heightObservationLost(submaps, latest_idx))
+    {
+      output.logs.push_back(
+        candidate_aggregator::LogLine{
+          true, "Multi-floor gate: submap " + std::to_string(latest_idx) +
+          " has no barometric height yet; its " + std::to_string(candidates.size()) +
+          " loop candidate(s) are dropped"});
+      candidates.clear();
     }
     if (search_config.multi_floor_loop_gate && !candidates.empty()) {
       const std::vector<Eigen::Vector3d> floor_positions =
@@ -1251,8 +1272,9 @@ public:
       }
       if (
         search_config.multi_floor_loop_gate &&
+        (heightObservationLost(submaps, latest_idx) ||
         !floor_segmentation::loopAllowed(
-          floors, positions, latest_idx, idx, search_config.floor_segmentation))
+          floors, positions, latest_idx, idx, search_config.floor_segmentation)))
       {
         ++other_floor;
         continue;
