@@ -44,16 +44,18 @@ namespace graphslam
 struct GraphSlamConfig
 {
   // Registration and loop search.
-  // Loop-closure registration: "NDT" (pclomp NDT), "GICP" (pclomp GICP) or "SMALL_GICP" (small_gicp
-  // GICP). Case-sensitive; any other value stops the node at startup.
+  // Loop-closure registration: "NDT" (pclomp NDT), "GICP" (pclomp GICP), "SMALL_GICP" (small_gicp
+  // GICP) or "NDT_SMALL_GICP" (NDT, then small_gicp GICP from its result: NDT's tolerance of a poor
+  // initial guess with GICP's accuracy). Case-sensitive; any other value stops the node at startup.
   std::string registration_method {"NDT"};
   // Voxel size (m) of the loop registration's source and target aggregates and of the clouds the
   // place-recognition descriptors are computed from. The saved map uses map_leaf_size.
   double voxel_leaf_size {0.2};
-  // NDT cell size (m) of the loop registration (registration_method NDT).
+  // NDT cell size (m) of the loop registration (registration_method NDT and
+  // NDT_SMALL_GICP).
   double ndt_resolution {5.0};
-  // Threads of the NDT and SMALL_GICP loop registration; 0 or less leaves the library default (all
-  // OpenMP threads for NDT). GICP does not use it.
+  // Threads of the NDT, SMALL_GICP and NDT_SMALL_GICP loop registration; 0 or less leaves the
+  // library default (all OpenMP threads for NDT). GICP does not use it.
   int ndt_num_threads {0};
   // GICP loop registration: largest point-to-point distance taken as a correspondence (m).
   double gicp_max_correspondence_distance {30.0};

@@ -122,7 +122,14 @@ struct BackendParams {
     search.scan_context_yaw_for_distance_candidates = value(j, "scan_context_yaw_for_distance_candidates", false);
     adjacent.num_adjacent_pose_constraints = value(j, "num_adjacent_pose_constraints", 5);
     adjacent.info_weight = value(j, "adjacent_edge_info_weight", 1000.0);
+    // Separate translation and rotation weights of the odometry edges, as the walking preset has.
+    adjacent.split_trans_rot = value(j, "adjacent_edge_info_auto_scale_split_trans_rot", false);
+    adjacent.info_weight_trans = value(j, "adjacent_edge_info_weight_trans", adjacent.info_weight);
+    adjacent.info_weight_rot = value(j, "adjacent_edge_info_weight_rot", adjacent.info_weight);
     loop.info_weight = value(j, "loop_edge_info_weight", 100.0);
+    // Both positive: every loop edge gets this information instead of loop_edge_info_weight / fitness.
+    loop.constant_info_trans = value(j, "loop_edge_info_constant_trans", 0.0);
+    loop.constant_info_rot = value(j, "loop_edge_info_constant_rot", 0.0);
     loop.robust_kernel_type = value<std::string>(j, "loop_edge_robust_kernel_type", "huber");
     loop.robust_kernel_delta = value(j, "loop_edge_robust_kernel_delta", 1.0);
     iterations = value(j, "pose_graph_iterations", iterations);

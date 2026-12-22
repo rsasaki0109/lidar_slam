@@ -466,6 +466,86 @@ TEST(GraphSlamApplication, SmallGicpLoopRegistrationRecoversAShift)
   EXPECT_NO_THROW(static_cast<void>(GraphSlamApplication(config)));
 }
 
+// A room of 12 x 8 x 3 m with two pillars, no two walls alike.
+Cloud::Ptr roomCloud()
+{
+  Cloud::Ptr cloud(new Cloud);
+  const auto wall = [&](
+    const Eigen::Vector3f & origin, const Eigen::Vector3f & u, const Eigen::Vector3f & v) {
+      const int rows = static_cast<int>(u.norm() / 0.15F);
+      const int columns = static_cast<int>(v.norm() / 0.15F);
+      for (int a = 0; a <= rows; ++a) {
+        for (int b = 0; b <= columns; ++b) {
+          const Eigen::Vector3f p = origin + u * (static_cast<float>(a) / rows) +
+            v * (static_cast<float>(b) / columns);
+          pcl::PointXYZI point;
+          point.x = p.x(); point.y = p.y(); point.z = p.z(); point.intensity = 0.0F;
+          cloud->push_back(point);
+        }
+      }
+    };
+  const Eigen::Vector3f up(0.0F, 0.0F, 3.0F);
+  const auto box = [&](float x, float y, float dx, float dy) {
+      wall({x, y, 0.0F}, {dx, 0.0F, 0.0F}, up);
+      wall({x, y + dy, 0.0F}, {dx, 0.0F, 0.0F}, up);
+      wall({x, y, 0.0F}, {0.0F, dy, 0.0F}, up);
+      wall({x + dx, y, 0.0F}, {0.0F, dy, 0.0F}, up);
+    };
+  wall({0.0F, 0.0F, 0.0F}, {12.0F, 0.0F, 0.0F}, {0.0F, 8.0F, 0.0F});
+  box(0.0F, 0.0F, 12.0F, 8.0F);
+  box(3.0F, 2.0F, 1.0F, 1.5F);
+  box(8.0F, 5.0F, 2.0F, 0.8F);
+  return cloud;
+}
+
+float translationError(const Eigen::Matrix4f & estimate, const Eigen::Matrix4f & truth)
+{
+  // At the room's centre, so that the rotation error counts too.
+  const Eigen::Vector4f center(6.0F, 4.0F, 1.5F, 1.0F);
+  return ((estimate - truth) * center).head<3>().norm();
+}
+
+TEST(GraphSlamApplication, NdtSmallGicpIsAccurateFromAPoorGuess)
+{
+  const Cloud::Ptr target = roomCloud();
+  Eigen::Matrix4f truth = Eigen::Matrix4f::Identity();
+  truth.block<3, 3>(0, 0) = Eigen::AngleAxisf(0.1F, Eigen::Vector3f::UnitZ()).toRotationMatrix();
+  truth.block<3, 1>(0, 3) = Eigen::Vector3f(1.2F, -0.9F, 0.1F);
+  Cloud::Ptr source(new Cloud);
+  pcl::transformPointCloud(*target, *source, Eigen::Matrix4f(truth.inverse()));
+
+  const auto align = [&](const std::string & method, const Eigen::Matrix4f & guess) {
+      auto registration = backend_core::makeLoopRegistration(method, 5.0, 1, 0.5, 1e-4, 1.0);
+      registration->setInputTarget(target);
+      registration->setInputSource(source);
+      Cloud aligned;
+      registration->align(aligned, guess);
+      return registration;
+    };
+  const Eigen::Matrix4f identity = Eigen::Matrix4f::Identity();
+  const auto ndt = align("NDT", identity);
+  const auto both = align("NDT_SMALL_GICP", identity);
+  ASSERT_TRUE(both->hasConverged());
+  EXPECT_LT(translationError(both->getFinalTransformation(), truth), 0.01F);
+  // The coarse cells alone leave the loop centimetres off, or this method has no purpose.
+  EXPECT_GT(translationError(ndt->getFinalTransformation(), truth), 0.02F);
+
+  // The refinement's Hessian is the registration's, so the adapter reports a covariance.
+  const auto * gicp =
+    dynamic_cast<const small_gicp::RegistrationPCL<pcl::PointXYZI, pcl::PointXYZI> *>(both.get());
+  ASSERT_NE(gicp, nullptr);
+  EXPECT_GT(gicp->getFinalHessian().trace(), 0.0);
+
+  // With no overlap at all there is nothing to refine: not converged, rather than NDT's pose.
+  Eigen::Matrix4f away = Eigen::Matrix4f::Identity();
+  away(0, 3) = 500.0F;
+  EXPECT_FALSE(align("NDT_SMALL_GICP", away)->hasConverged());
+
+  GraphSlamApplicationConfig config;
+  config.registration_method = "NDT_SMALL_GICP";
+  EXPECT_NO_THROW(static_cast<void>(GraphSlamApplication(config)));
+}
+
 // Registering against targets A, B, A, B, A with one registration (which keeps the state of earlier
 // targets) gives bit for bit what a new registration gives for each pair.
 TEST(GraphSlamApplication, SmallGicpKeptTargetsGiveTheSameResults)
