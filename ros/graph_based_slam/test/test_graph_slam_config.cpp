@@ -128,9 +128,23 @@ TEST_F(GraphSlamConfigTest, LoaderAppliesRosOverridesAndDeclaresCompleteSurface)
   EXPECT_TRUE(node->has_parameter("save_floor_maps"));
   EXPECT_TRUE(node->has_parameter("barometer_topic"));
   EXPECT_TRUE(node->has_parameter("barometer_step_confirm_s"));
+  EXPECT_TRUE(node->has_parameter("barometer_height_correction"));
   EXPECT_FALSE(config.multi_floor_loop_gate_);
   EXPECT_TRUE(config.barometer_topic_.empty());
-  EXPECT_EQ(node->list_parameters({}, 0).names.size() - parameters_before_load, 202U);
+  EXPECT_FALSE(config.barometer_height_correction_);
+  EXPECT_EQ(node->list_parameters({}, 0).names.size() - parameters_before_load, 203U);
+}
+
+TEST_F(GraphSlamConfigTest, HeightCorrectionNeedsABarometer)
+{
+  graphslam::GraphSlamConfig config;
+  config.barometer_height_correction_ = true;
+  graphslam::normalizeGraphSlamConfig(config);
+  EXPECT_FALSE(config.barometer_height_correction_);
+  config.barometer_topic_ = "/pressure";
+  config.barometer_height_correction_ = true;
+  graphslam::normalizeGraphSlamConfig(config);
+  EXPECT_TRUE(config.barometer_height_correction_);
 }
 
 TEST_F(GraphSlamConfigTest, ValidationChecksMapExportFormats)

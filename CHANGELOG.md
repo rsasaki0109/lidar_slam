@@ -47,6 +47,11 @@
   the translation's doubling by 10 s; the size does not rank the errors on the street
   ([note](docs/research/odometry-covariance-scale-2026-12.md)). `download_urbannav_hk.py` now
   writes SPAN's heading as the yaw of `gt_enu_tum.txt` (was identity).
+- `barometer_height_correction` (off by default; live node, `graph_slam_offline_runner` and
+  `python -m lidarslam`): floor changes the odometry missed, such as elevator rides, are added to
+  the pose graph from the barometric heights (`floor_height_correction.hpp`), so floors are no
+  longer stacked in `map.pcd`. On the StrataSLAM Summit XL recordings, neighbouring floors 3.92 m
+  apart come out 3.5 to 4.3 m apart instead of about 0 (`docs/multi-floor.md`).
 - Barometer floor evidence without the live node: `python -m lidarslam map|backend|live` and
   `graph_slam_offline_runner` read `barometer_topic` and `barometer_reference_topic` from the log,
   with the live node's parameters, for `multi_floor_loop_gate`, relocalization and
