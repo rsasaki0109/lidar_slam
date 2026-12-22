@@ -50,7 +50,7 @@ refused, because the scans do not fix the position along it.
 
 Ctrl-C also finishes the run and adds it. That takes from seconds to minutes with the size of the
 map; the launch file allows 10 minutes before it kills the node. Two hours
-of driving (7.2 km in a small simulated world, on a desktop computer) took 9 minutes, so for longer
+of driving (7.2 km in a small simulated world, on a 4-core x86 machine) took 9 minutes, so for longer
 sessions or a slower computer call `~/finish` first and wait for its answer. In that run the node needed
 up to 720 MiB while driving and 760 MiB while finishing. Memory grows with the length of the session,
 by about 275 MiB in the second hour: plan for sessions of up to two hours with 1 GiB.
