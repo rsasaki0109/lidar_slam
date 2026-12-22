@@ -1,11 +1,12 @@
 """Read sensor logs without ROS 2.
 
 Bags are read with `rosbags` (pure Python): rosbag2 directories (MCAP or SQLite3) and ROS 1
-``.bag`` files. Messages of the three types the mapping pipeline uses are converted into the
+``.bag`` files. Messages of the types the mapping pipeline uses are converted into the
 core's plain types, which mirror the ROS 2 messages field for field:
 
 * ``sensor_msgs/msg/PointCloud2`` -> :class:`lidarslam._core.PackedCloud`
 * ``sensor_msgs/msg/Imu`` -> :class:`lidarslam._core.ImuSample`
+* ``sensor_msgs/msg/FluidPressure`` -> :class:`lidarslam._core.FluidPressure`
 * ``sensor_msgs/msg/NavSatFix`` -> :class:`lidarslam._core.NavSatFix`
 * ``nav_msgs/msg/Odometry`` -> :class:`lidarslam._core.Odometry`
 * ``velodyne_msgs/msg/VelodyneScan`` -> :class:`lidarslam._core.PackedCloud`, decoded by the
@@ -27,10 +28,12 @@ from lidarslam.velodyne import VELODYNE_SCAN, register_types as _register_velody
 POINT_CLOUD2 = 'sensor_msgs/msg/PointCloud2'
 IMU = 'sensor_msgs/msg/Imu'
 NAV_SAT_FIX = 'sensor_msgs/msg/NavSatFix'
+FLUID_PRESSURE = 'sensor_msgs/msg/FluidPressure'
 ODOMETRY = 'nav_msgs/msg/Odometry'
 # The Livox driver's own point message (xfer_format 1), read as a PointCloud2.
 LIVOX_TYPES = ('livox_ros_driver2/msg/CustomMsg', 'livox_ros_driver/msg/CustomMsg')
-SUPPORTED_TYPES = (POINT_CLOUD2, IMU, NAV_SAT_FIX, ODOMETRY, VELODYNE_SCAN, *LIVOX_TYPES)
+SUPPORTED_TYPES = (
+    POINT_CLOUD2, IMU, NAV_SAT_FIX, FLUID_PRESSURE, ODOMETRY, VELODYNE_SCAN, *LIVOX_TYPES)
 LIDAR_TYPES = (POINT_CLOUD2, *LIVOX_TYPES)
 
 
@@ -45,7 +48,8 @@ class TopicInfo:
 class Record:
     topic: str
     log_time_ns: int
-    message: Any  # PackedCloud (also for a decoded VelodyneScan), ImuSample, NavSatFix or Odometry
+    # PackedCloud (also for a decoded VelodyneScan), ImuSample, NavSatFix, FluidPressure, Odometry
+    message: Any
 
 
 def _header(src: Any) -> _core.Header:
@@ -159,6 +163,14 @@ def to_nav_sat_fix(msg: Any) -> _core.NavSatFix:
     return fix
 
 
+def to_fluid_pressure(msg: Any) -> _core.FluidPressure:
+    pressure = _core.FluidPressure()
+    pressure.header = _header(msg.header)
+    pressure.fluid_pressure = float(msg.fluid_pressure)
+    pressure.variance = float(msg.variance)
+    return pressure
+
+
 def to_odometry(msg: Any) -> _core.Odometry:
     odom = _core.Odometry()
     odom.header = _header(msg.header)
@@ -178,6 +190,7 @@ _CONVERTERS = {
     POINT_CLOUD2: to_packed_cloud,
     IMU: to_imu_sample,
     NAV_SAT_FIX: to_nav_sat_fix,
+    FLUID_PRESSURE: to_fluid_pressure,
     ODOMETRY: to_odometry,
     **{livox: livox_to_packed_cloud for livox in LIVOX_TYPES},
 }

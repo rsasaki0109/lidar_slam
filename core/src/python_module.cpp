@@ -23,6 +23,7 @@ void bind_frontend(py::module_ & m);  // python_frontend.cpp
 void bind_backend(py::module_ & m);  // python_backend.cpp
 #endif
 using lidarslam_core::ImuSample;
+using lidarslam_core::FluidPressure;
 using lidarslam_core::NavSatFix;
 using lidarslam_core::PackedCloud;
 using lidarslam_core::PointField;
@@ -162,6 +163,12 @@ PYBIND11_MODULE(_core, m)
   .def_readwrite("angular_velocity_covariance", &ImuSample::angular_velocity_covariance)
   .def_readwrite("linear_acceleration", &ImuSample::linear_acceleration)
   .def_readwrite("linear_acceleration_covariance", &ImuSample::linear_acceleration_covariance);
+
+  py::class_<FluidPressure>(m, "FluidPressure")
+  .def(py::init<>())
+  .def_readwrite("header", &FluidPressure::header)
+  .def_readwrite("fluid_pressure", &FluidPressure::fluid_pressure)
+  .def_readwrite("variance", &FluidPressure::variance);
 
   py::class_<NavSatFix>(m, "NavSatFix")
   .def(py::init<>())

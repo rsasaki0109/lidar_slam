@@ -30,6 +30,10 @@
   the translation's doubling by 10 s; the size does not rank the errors on the street
   ([note](docs/research/odometry-covariance-scale-2026-12.md)). `download_urbannav_hk.py` now
   writes SPAN's heading as the yaw of `gt_enu_tum.txt` (was identity).
+- Barometer floor evidence without the live node: `python -m lidarslam map|backend|live` and
+  `graph_slam_offline_runner` read `barometer_topic` and `barometer_reference_topic` from the log,
+  with the live node's parameters, for `multi_floor_loop_gate`, relocalization and
+  `save_floor_maps`. `map --backend-input` records the pressures.
 - `multi_floor_loop_gate` lets submaps on different floors close a loop when their current
   heights are within the level tolerance. On HILTI 2022 exp03, odometry height drift on the
   flat bottom floor was segmented as a ramp, and the label-only gate dropped the run's one true

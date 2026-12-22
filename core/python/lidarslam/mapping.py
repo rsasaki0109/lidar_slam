@@ -5,7 +5,8 @@ in memory, to the graph_based_slam offline backend (:mod:`lidarslam.backend`) as
 ROS 2 offline node publishes on ``/rko_lio/frame`` and ``/rko_lio/odometry``: the same fields,
 frames and stamps, so the backend sees what it would read from a recorded backend input. With
 the backend's ``use_gnss``, the log's NavSatFix messages of ``gnss_topic`` go to the backend as
-they are read, as the ROS 2 offline node republishes them.
+they are read, as the ROS 2 offline node republishes them; so do the FluidPressure messages of its
+``barometer_topic`` and ``barometer_reference_topic``.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from typing import Any, Callable
 import numpy as np
 
 from lidarslam import _core
+from lidarslam.backend import barometer_handlers
 from lidarslam.io import NAV_SAT_FIX, SensorLog
 from lidarslam.odometry import drive
 from lidarslam.params import overridden_names, warn_unread_overrides
@@ -82,6 +84,7 @@ class BackendInputWriter:
         self._frame = self._writer.add_connection(
             '/rko_lio/frame', 'sensor_msgs/msg/PointCloud2', typestore=self._ts)
         self._fix = None  # added with the first fix, so an input without GNSS has no such topic
+        self._pressure: dict[str, Any] = {}  # likewise, by barometer topic
 
     def _header(self, header: _core.Header) -> Any:
         m = self._ts.types
@@ -137,6 +140,16 @@ class BackendInputWriter:
         self._writer.write(
             self._fix, time_ns, self._ts.serialize_cdr(msg, 'sensor_msgs/msg/NavSatFix'))
 
+    def write_pressure(self, topic: str, pressure: _core.FluidPressure, time_ns: int) -> None:
+        """A FluidPressure of a barometer topic, at its log time in the sensor log."""
+        msgtype = 'sensor_msgs/msg/FluidPressure'
+        if topic not in self._pressure:
+            self._pressure[topic] = self._writer.add_connection(topic, msgtype, typestore=self._ts)
+        msg = self._ts.types[msgtype](
+            header=self._header(pressure.header), fluid_pressure=pressure.fluid_pressure,
+            variance=pressure.variance)
+        self._writer.write(self._pressure[topic], time_ns, self._ts.serialize_cdr(msg, msgtype))
+
     def close(self) -> None:
         self._writer.close()
 
@@ -171,6 +184,9 @@ def run(log_path: str | Path, odometry_params: dict[str, Any], backend_params: d
     if not pipeline.configure():
         raise RuntimeError('the backend could not be configured (see its log)')
     warn_unread_overrides(overrides, pipeline.requested_parameters, log)
+    with SensorLog(log_path) as sensor_log:
+        types = {t.name: t.msgtype for t in sensor_log.topics()}
+    barometer = barometer_handlers(pipeline, types)
     pipeline.begin()
 
     base_frame = str(odometry_params.get('base_frame', ''))
@@ -193,17 +209,24 @@ def run(log_path: str | Path, odometry_params: dict[str, Any], backend_params: d
 
     passthrough = {}
     gnss_fixes = {'count': 0}
-    if pipeline.uses_gnss:
-        with SensorLog(log_path) as sensor_log:
-            types = {t.name: t.msgtype for t in sensor_log.topics()}
-        if types.get(pipeline.gnss_topic) == NAV_SAT_FIX:
-            def on_fix(record: Any) -> None:
-                if recorder is not None:
-                    recorder.write_fix(pipeline.gnss_topic, record.message, record.log_time_ns)
-                pipeline.add_gnss_fix(record.message)
-                gnss_fixes['count'] += 1
+    if pipeline.uses_gnss and types.get(pipeline.gnss_topic) == NAV_SAT_FIX:
+        def on_fix(record: Any) -> None:
+            if recorder is not None:
+                recorder.write_fix(pipeline.gnss_topic, record.message, record.log_time_ns)
+            pipeline.add_gnss_fix(record.message)
+            gnss_fixes['count'] += 1
 
-            passthrough[pipeline.gnss_topic] = on_fix
+        passthrough[pipeline.gnss_topic] = on_fix
+
+    pressures = {'count': 0}
+
+    def on_pressure(record: Any) -> None:
+        if recorder is not None:
+            recorder.write_pressure(record.topic, record.message, record.log_time_ns)
+        barometer[record.topic](record.message)
+        pressures['count'] += record.topic == pipeline.barometer_topic
+
+    passthrough.update({topic: on_pressure for topic in barometer})
 
     try:
         state = drive(log_path, odometry_params, on_output, passthrough)
@@ -219,5 +242,6 @@ def run(log_path: str | Path, odometry_params: dict[str, Any], backend_params: d
         'imu_messages': state['imu_messages'],
         'lidar_messages': state['lidar_messages'],
         'gnss_fixes': gnss_fixes['count'],
+        'barometer_messages': pressures['count'],
         'dropped_trailing_frames': state['driver'].pending_lidar_frames,
     }

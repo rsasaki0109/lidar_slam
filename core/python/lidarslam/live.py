@@ -27,6 +27,7 @@ from typing import Any, Callable
 import numpy as np
 
 from lidarslam import _core
+from lidarslam.backend import barometer_handlers
 from lidarslam.io import IMU, NAV_SAT_FIX, POINT_CLOUD2, SensorLog
 from lidarslam.mapping import deskewed_cloud, odometry_message
 from lidarslam.odometry import make_driver
@@ -284,6 +285,10 @@ class Session:
         self.lidar_messages += 1
         self._forward()
 
+    def barometer_handlers(self, types: dict[str, str | None]) -> dict[str, Callable[[Any], None]]:
+        """The backend's barometer topics in a log, and what takes their FluidPressure messages."""
+        return barometer_handlers(self._pipeline, types)
+
     def add_gnss_fix(self, fix: Any) -> None:
         """A NavSatFix of the backend's ``gnss_topic`` (used with ``use_gnss``)."""
         self._pipeline.add_gnss_fix(fix)
@@ -540,6 +545,8 @@ def replay(log_path: str | Path, odometry_params: dict[str, Any],
         gnss = session.uses_gnss and types.get(session.gnss_topic) == NAV_SAT_FIX
         if gnss:
             topics.append(session.gnss_topic)
+        barometer = session.barometer_handlers(types)
+        topics.extend(barometer)
         log_start = None
         clock['wall_start'] = time.monotonic()
         dispatched = clock['wall_start']
@@ -558,6 +565,8 @@ def replay(log_path: str | Path, odometry_params: dict[str, Any],
                 session.add_imu(record.message)
             elif record.topic == session.lidar_topic:
                 session.add_lidar(record.message)
+            elif record.topic in barometer:
+                barometer[record.topic](record.message)
             else:
                 session.add_gnss_fix(record.message)
             if (session._startup is not None and anchor_wall_sec is None and
