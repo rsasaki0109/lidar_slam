@@ -6,6 +6,8 @@
   ros__parameters:
     lidar_topic: /velodyne_points
     imu_topic: /imu/data
+    # Needed by python3 -m lidarslam; the ROS 2 launch file passes its own.
+    base_frame: base_link
     extrinsic_lidar2base_quat_xyzw_xyz: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
     extrinsic_imu2base_quat_xyzw_xyz: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -0.28]
     initialization_phase: true
