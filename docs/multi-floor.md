@@ -312,10 +312,42 @@ Same backend parameters, `barometer_height_correction: true`:
   about 0.9°, and E3 still climbs 0.3 to 0.55 m per 100 m.
 - That remaining climb costs E3 its loops between the first and last visit (corrections of about
   2.5 m against the 0.5 m `loop_max_translation_delta`) and widens its floor gap.
-- Do not loosen that limit to get them back. With drift-scaled limits (`loop_max_translation_delta`
-  and `loop_max_rotation_delta_deg` 15, `loop_max_drift_ratio` 0.005) E3 closed 12 loops, none
-  between floors, and its height range grew to 13.75 m.
+- Loosen that limit only together with `gravity_prior_info` (next section).
 - E1's floor gap now follows the barometer, which reads 3.5 m for that ride.
+
+### Loops between the visits
+
+On the levelled odometry, limits that grow with the distance travelled let the visits close loops:
+
+```yaml
+loop_max_translation_delta: 15.0
+loop_max_rotation_delta_deg: 15.0
+loop_max_drift_ratio: 0.005           # and loop_max_drift_offset_m 0.5
+loop_max_drift_rotation_deg_per_m: 0.02
+loop_max_drift_rotation_offset_deg: 2.0
+gravity_prior_info: 10000.0           # needed: keeps the graph level
+```
+
+| Recording | loop limits | `gravity_prior_info` | loops (first to last visit) | height range per visit [m] | floor 1, last − first, RMS [m] |
+| --- | --- | ---: | ---: | --- | ---: |
+| E1 | default | 0 | 8 (3) | 0.44 / 0.43 / 0.61 | 0.22 |
+| E1 | by travel | 0 | 20 (9) | 1.69 / 2.42 / 2.22 | 0.17 |
+| E1 | by travel | 10000 | 20 (9) | 0.29 / 0.32 / 0.19 | 0.10 |
+| E3 | default | 0 | 2 (0) | 0.72 / 1.75 / 0.52 | 0.15 |
+| E3 | by travel | 0 | 12 (3) | 1.82 / 6.70 / 13.75 | 4.58 |
+| E3 | by travel | 10000 | 12 (4) | 0.40 / 1.21 / 0.65 | 0.25 |
+
+- No loop joins two floors in any of these runs.
+- Without the prior the graph takes up the 1 to 2 m height corrections of the loops by tilting: on E3
+  by 13°, although no loop measures more than 2° of tilt against the levelled odometry.
+- The prior holds every submap to the odometry's roll and pitch, so use it only on an odometry that
+  is level (the settings above); on a tilted one it would hold the tilt.
+- The gain is clear on E1. On E3 the visits are joined, but no flatter than with the default limits
+  by more than a few decimetres, and floor 2 stays 4.9 m above floor 1 (true 3.92 m).
+- The prior was tried at 10⁴ and 10⁶ on E3, and 10⁴ then used on E1 unchanged.
+- `registration_method: NDT_SMALL_GICP` (`gicp_max_correspondence_distance` 0.5,
+  `gicp_transformation_epsilon` 0.0001) gave much the same maps as NDT with the prior (E1 0.24 / 0.32
+  / 0.15 m and 0.06 m RMS, E3 0.31 / 1.50 / 0.42 m and 0.16 m), and tilted E3 as badly without it.
 
 ## Limits
 
