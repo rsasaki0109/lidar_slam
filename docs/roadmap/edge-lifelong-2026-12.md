@@ -123,3 +123,38 @@ is 27 hours), against under two hours before. This is an extrapolation from one 
 x86-64 whose RSS varies by 50 MiB; no Jetson and no longer run was measured. For a robot that never stops,
 what is left grows with the submap count: the descriptors, records and pose graph. Merging nodes
 on revisits is still the way to make that flat.
+
+## The live ROS 2 node (2026-12-22)
+
+The live node does not use the offline pipeline's store, and needed no port of the spill: it
+already had `use_pcd_cache`, which keeps each submap's cloud in a PCD file. The mid360 walking
+preset leaves it off.
+
+**Measurement.** The backend input (RKO-LIO's scans and odometry) of three laps of tunnel_loop,
+1,195 m in 1,211 simulated seconds, was recorded once. `ros2 bag play` then fed it at 10x to
+`graph_based_slam_node` with the walking preset, on x86-64. Every run made 771 submaps and 44
+loop edges, and wrote a byte-identical trajectory, loop edges, pose graph and map.
+
+| configuration | RSS after the bag | peak before `/map_save` |
+|---|---|---|
+| preset | 219 MiB | 285 MiB |
+| `malloc_trim` every 2 s (preloaded, not in the node) | 194 MiB | 273 MiB |
+| `use_pcd_cache` | 127 MiB | 193 MiB |
+| `use_pcd_cache` and `malloc_trim` | 109 MiB | 190 MiB |
+| `use_save_map_in_loop: false` | 183 MiB | 193 MiB |
+| **`use_pcd_cache` and `use_save_map_in_loop: false`** | **98 MiB** | **102 MiB** |
+
+- **Writing the map in the loop costs the most time.** `use_save_map_in_loop` is on by default and
+  rewrites the whole map whenever a loop edge is added or replaced: 163 times in this run. Playing the 121 s and
+  working off the backlog, final save included, took 431 s with it and 139 s without. The cost of
+  each write grows with the map.
+- **The last row is nearly flat.** Between submaps 250 and 750 (two laps over the same tunnel) the
+  RSS stays between 90 and 98 MiB. With only the in-loop save off it climbs from 121 to 185 MiB.
+- `/map_save` itself still takes memory for a moment: a peak of 186 MiB in the last row.
+- The cache takes 113 MB of disk for the 771 submaps.
+
+`ros/lidarslam/param/lidarslam_long_running.yaml` sets the last row. `malloc_trim` was not added to
+the node: with the map writes gone there is little left for it.
+
+Not measured: a Jetson, a run longer than three laps, and the other processes next to this one
+(RKO-LIO, the explorer, Nav2).

@@ -9,6 +9,10 @@ part of any default launch file.
 ros2 launch lidarslam_active exploration.launch.py cloud_topic:=/rko_lio/frame
 ```
 
+For runs of hours next to Nav2, load `ros/lidarslam/param/lidarslam_long_running.yaml` after the
+SLAM preset: `graph_based_slam` then keeps its submap clouds on disk and does not rewrite the
+whole map at every loop closure.
+
 | Topic | Type | |
 | --- | --- | --- |
 | `cloud` (in) | `sensor_msgs/PointCloud2` | scans, e.g. RKO-LIO's deskewed scan |

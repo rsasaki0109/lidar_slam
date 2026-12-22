@@ -120,7 +120,8 @@ struct GraphSlamConfig
   // the information.
   int num_adjacent_pose_cnstraints_ {5};
   // Write the whole map bundle (map, pose graph, trajectory, loop edges) to map_save_dir after
-  // every accepted loop edge, not only on the map_save service.
+  // every accepted loop edge, not only on the map_save service. The cost grows with the map: turn
+  // it off for long runs.
   bool use_save_map_in_loop_ {true};
   // Extra loop-search logging; it changes no result.
   bool debug_flag_ {false};
@@ -300,7 +301,10 @@ struct GraphSlamConfig
   double planar_map_filter_max_small_eigenvalue_ratio_ {0.24};
   double planar_map_filter_min_middle_eigenvalue_ratio_ {0.0};
   double planar_map_filter_min_retained_ratio_ {0.90};
+  // Keep each submap's cloud in a compressed PCD in pcd_cache_dir instead of in RAM; every output
+  // stays the same. For long live runs (ros/lidarslam/param/lidarslam_long_running.yaml).
   bool use_pcd_cache_ {false};
+  // On a disk (a tmpfs takes RAM) and used by one running node at a time.
   std::string pcd_cache_dir_ {"/tmp/graph_slam_pcd_cache"};
   std::string map_save_dir_ {"."};
   std::string save_pose_graph_path_ {"pose_graph.g2o"};
