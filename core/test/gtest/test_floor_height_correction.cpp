@@ -203,4 +203,19 @@ TEST(FloorHeightCorrection, NodesKeepTheirOrientationAndHorizontalPosition)
     0.0, 1e-9);
 }
 
+TEST(FloorHeightCorrection, NodesWithoutAHeightYetKeepTheFloorBelowThem)
+{
+  Walk walk;
+  walk.stay(0.0, 0.0);
+  walk.stay(0.0, 4.0);
+  std::vector<Node> nodes(walk.odometry.size());
+  for (std::size_t i = 0; i < nodes.size(); ++i) {
+    nodes[i].pose.translation() = walk.odometry[i];
+  }
+  walk.heights.resize(walk.heights.size() - 3);
+  EXPECT_EQ(fhc::correctNodes(walk.heights, {}, nodes), 1);
+  EXPECT_NEAR(nodes.back().pose.translation().z(), 4.0, 1e-9);
+  EXPECT_EQ(fhc::correctNodes({}, {}, nodes), 0);
+}
+
 }  // namespace

@@ -575,7 +575,7 @@ void GraphBasedSlamComponent::Impl::doPoseAdjustment(
       }
     }
   }
-  // Floor changes the odometry missed, from the barometer once every submap has a height.
+  // Floor changes the odometry missed, from the barometric heights so far.
   if (config_.barometer_height_correction_) {
     std::vector<double> heights;
     heights.reserve(submap_nodes.size());
@@ -584,10 +584,8 @@ void GraphBasedSlamComponent::Impl::doPoseAdjustment(
       if (!barometricHeightAt(submap.header.stamp, height)) {break;}
       heights.push_back(height);
     }
-    if (heights.size() == submap_nodes.size()) {
-      floor_height_correction::correctNodes(
-        heights, makeLoopSearchConfig(config_).floor_segmentation, submap_nodes);
-    }
+    floor_height_correction::correctNodes(
+      heights, makeLoopSearchConfig(config_).floor_segmentation, submap_nodes);
   }
 
   /* IMU rotation constraints (pre-pass over the IMU buffer) */

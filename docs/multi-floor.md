@@ -90,8 +90,9 @@ Set `floor_height_prior` (3.0 for ordinary storeys) with a barometer: rides meas
 pressure alone can miss by most of a metre, more than the 0.6 m level tolerance without a prior
 (see the real recordings below).
 
-The barometer must publish from the first submap on (a submap without a height makes the gate
-fall back to pose heights).
+The barometer must publish from the first submap on (without a height for the first submap the
+gate falls back to pose heights). If it stalls or stops later, a submap without a height closes no
+loop: its floor is unknown.
 
 The live node subscribes to the topics. `python -m lidarslam map`, `backend` and `live` and
 `graph_slam_offline_runner` read them from the log. The offline run logs how many submaps got a
