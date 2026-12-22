@@ -7,6 +7,7 @@ Starts, with simulated time:
 - RKO-LIO's online node and graph_based_slam, with the harness's parameter files
   (eval_config.yaml: the walking preset plus the translation-only blend, the walking backend,
   the loop degeneracy gate);
+  With ``store:=DIR``, lidarslam_lifelong runs instead of the two and adds the run to that store;
 - lidarslam_active's exploration node (frontier_info, inflation 0.8 m as in the harness);
 - the navigator (``navigator:=``): ``follower`` (default), ``path_follower.py``, pure pursuit on
   the explorer's path; or ``nav2``, Nav2's controller, planner, behaviour and BT navigator servers
@@ -25,7 +26,7 @@ import os
 
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, EmitEvent, ExecuteProcess, OpaqueFunction,
-                            RegisterEventHandler)
+                            RegisterEventHandler, TimerAction)
 from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
 from launch.substitutions import LaunchConfiguration
@@ -38,19 +39,39 @@ PYTHON = '/usr/bin/python3.12'
 RKO_PARAM = os.path.join(ROOT, 'tools', 'rne_active_slam_env',
                          'rko_lio_mid360_walking_translation_prior.yaml')
 GRAPH_PARAM = os.path.join(ROOT, 'ros', 'lidarslam', 'param', 'lidarslam_mid360_rko_graph_walking.yaml')
+LONG_RUNNING_PARAM = os.path.join(ROOT, 'ros', 'lidarslam', 'param', 'lidarslam_long_running.yaml')
+LIFELONG_PARAM = os.path.join(ROOT, 'ros', 'lidarslam_lifelong', 'config', 'lifelong.yaml')
 NAV2_PARAM = os.path.join(HERE, 'nav2_params.yaml')
 EXPLORATION_PARAM = os.path.join(ROOT, 'ros', 'lidarslam_active', 'config', 'exploration.yaml')
 
 
-def navigation_nodes():
-    """Return Nav2's servers for nav2_params.yaml and their lifecycle manager."""
+def stored_map_parameters(out_dir):
+    """Write nav2_params.yaml with the planner on lidarslam_lifelong's /map, in its frame."""
+    with open(NAV2_PARAM, encoding='utf-8') as stream:
+        nav2 = yaml.safe_load(stream)
+    nav2['bt_navigator']['ros__parameters']['global_frame'] = 'map'
+    nav2['behavior_server']['ros__parameters']['global_frame'] = 'map'
+    costmap = nav2['global_costmap']['global_costmap']['ros__parameters']
+    costmap['global_frame'] = 'map'
+    costmap['initial_transform_timeout'] = 600.0  # map -> odom comes once the robot is localized
+    costmap['static_layer']['map_topic'] = '/map'
+    path = os.path.join(out_dir, 'nav2_params.yaml')
+    with open(path, 'w', encoding='utf-8') as stream:
+        yaml.safe_dump(nav2, stream)
+    return path
+
+
+def navigation_nodes(parameters):
+    """Return Nav2's servers for a parameter file and their lifecycle manager."""
     servers = [('nav2_controller', 'controller_server'), ('nav2_planner', 'planner_server'),
                ('nav2_behaviors', 'behavior_server'), ('nav2_bt_navigator', 'bt_navigator')]
-    nodes = [Node(package=package, executable=name, name=name, parameters=[NAV2_PARAM],
+    nodes = [Node(package=package, executable=name, name=name, parameters=[parameters],
                   output='log') for package, name in servers]
-    nodes.append(Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
-                      name='lifecycle_manager_navigation', parameters=[NAV2_PARAM],
-                      output='log'))
+    # After the bridge's first /clock: a costmap that starts waiting for its transform at time 0
+    # times out when the clock jumps to the simulated stamps, and Nav2 aborts its bringup.
+    nodes.append(TimerAction(period=5.0, actions=[
+        Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
+             name='lifecycle_manager_navigation', parameters=[parameters], output='log')]))
     return nodes
 
 
@@ -78,6 +99,9 @@ def nodes(context):
         'loop_min_translation_information_ratio': 0.002,
         'publish_map_to_odom_tf': True,
     }
+    graph_parameters = [GRAPH_PARAM, graph_overrides]
+    if LaunchConfiguration('long_running').perform(context).lower() == 'true':
+        graph_parameters = [GRAPH_PARAM, LONG_RUNNING_PARAM, graph_overrides]
     navigator = LaunchConfiguration('navigator').perform(context)
     if navigator not in ('follower', 'nav2'):
         raise RuntimeError(f"navigator must be 'follower' or 'nav2', not {navigator!r}")
@@ -85,25 +109,54 @@ def nodes(context):
         cmd=[PYTHON, os.path.join(HERE, 'sim_bridge.py'), '--ros-args',
              '-p', ['world:=', LaunchConfiguration('world')],
              '-p', ['seed:=', LaunchConfiguration('seed')],
+             '-p', ['start:=', LaunchConfiguration('robot_start')],
+             '-p', ['map_start:=', LaunchConfiguration('map_start')],
              '-p', ['pilaster_spacing:=', LaunchConfiguration('pilaster_spacing')],
              '-p', ['max_seconds:=', LaunchConfiguration('max_seconds')],
              '-p', ['real_time_factor:=', LaunchConfiguration('real_time_factor')],
              '-p', f'out_dir:={out_dir}', '-p', f'save_dir:={save_dir}'],
         output='screen')
-    return [
-        bridge,
+    slam = [
         Node(package='rko_lio', executable='online_node', name='rko_lio', parameters=[rko],
              output='log'),
         Node(package='graph_based_slam', executable='graph_based_slam_node',
-             parameters=[GRAPH_PARAM, graph_overrides],
+             parameters=graph_parameters,
              remappings=[('odom_input', '/rko_lio/odometry'), ('cloud_input', '/rko_lio/frame')],
-             output='log'),
-        Node(package='lidarslam_active', executable='exploration_node', name='lidarslam_active',
-             parameters=[EXPLORATION_PARAM, {
-                 'use_sim_time': True, 'global_frame': 'odom', 'robot_frame': 'livox_frame',
-                 'inflation_radius': 0.8}],
-             remappings=[('cloud', '/rko_lio/frame')], output='screen'),
-        *(navigation_nodes() if navigator == 'nav2' else [ExecuteProcess(
+             output='log')]
+    store = LaunchConfiguration('store').perform(context)
+    if store:
+        extra = os.path.join(out_dir, 'backend_overrides.yaml')
+        with open(extra, 'w', encoding='utf-8') as stream:
+            yaml.safe_dump({'/**': {'ros__parameters': {
+                'loop_min_translation_information_ratio':
+                    graph_overrides['loop_min_translation_information_ratio']}}}, stream)
+        slam = [Node(
+            package='lidarslam_lifelong', executable='lifelong_node', name='lidarslam_lifelong',
+            output='screen', sigterm_timeout='600', sigkill_timeout='30',
+            parameters=[LIFELONG_PARAM, {
+                'use_sim_time': True, 'store': store, 'out_dir': os.path.join(out_dir, 'session'),
+                'odometry_params_file': RKO_PARAM, 'backend_params_files': [GRAPH_PARAM, extra],
+                'sensor_qos_reliable': True, 'start': LaunchConfiguration('start')}])]
+    nav2_parameters = NAV2_PARAM
+    if LaunchConfiguration('goals').perform(context):
+        nav2_parameters = stored_map_parameters(out_dir)
+        goals = ExecuteProcess(
+            cmd=[PYTHON, os.path.join(HERE, 'stored_map_drive.py'), '--ros-args',
+                 '-p', 'use_sim_time:=true', '-p', ['goals:=', LaunchConfiguration('goals')],
+                 '-p', ['initial_pose:=', LaunchConfiguration('initial_pose')],
+                 '-p', f'out_dir:={out_dir}'], output='screen')
+    else:
+        goals = Node(
+            package='lidarslam_active', executable='exploration_node', name='lidarslam_active',
+            parameters=[EXPLORATION_PARAM, {
+                'use_sim_time': True, 'global_frame': 'odom', 'robot_frame': 'livox_frame',
+                'inflation_radius': 0.8}],
+            remappings=[('cloud', '/rko_lio/frame')], output='screen')
+    return [
+        bridge,
+        *slam,
+        goals,
+        *(navigation_nodes(nav2_parameters) if navigator == 'nav2' else [ExecuteProcess(
             cmd=[PYTHON, os.path.join(HERE, 'path_follower.py'), '--ros-args',
                  '-p', 'use_sim_time:=true', '-p', ['speed:=', LaunchConfiguration('speed')]],
             output='log')]),
@@ -123,6 +176,22 @@ def generate_launch_description():
         DeclareLaunchArgument('speed', default_value='1.0'),
         DeclareLaunchArgument('navigator', default_value='follower',
                               description="'follower' (pure pursuit) or 'nav2'"),
+        DeclareLaunchArgument('long_running', default_value='false',
+                              description='load lidarslam_long_running.yaml after the preset'),
+        DeclareLaunchArgument('store', default_value='',
+                              description='run lidarslam_lifelong on this store instead of '
+                                          'RKO-LIO and graph_based_slam'),
+        DeclareLaunchArgument('start', default_value='initial_pose',
+                              description="lidarslam_lifelong's start mode"),
+        DeclareLaunchArgument('goals', default_value='',
+                              description='drive to these map-frame goals ([x,y,x,y,...]) on the '
+                                          'stored map instead of exploring; needs nav2'),
+        DeclareLaunchArgument('robot_start', default_value='[0.0]',
+                              description='[x,y,yaw] in the world instead of its own start'),
+        DeclareLaunchArgument('map_start', default_value='[0.0]',
+                              description="[x,y,yaw] where the stored map's first run started"),
+        DeclareLaunchArgument('initial_pose', default_value='[0.0,0.0,0.0]',
+                              description='with goals: the pose given on /initialpose'),
         DeclareLaunchArgument('out_dir', default_value='/tmp/active_slam_ros2'),
         OpaqueFunction(function=nodes),
     ])

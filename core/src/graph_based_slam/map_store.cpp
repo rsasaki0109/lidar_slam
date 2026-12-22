@@ -228,7 +228,8 @@ bool readSession(const std::string & directory, SessionMap & session, std::strin
     if (bytes.size() < sizeof(kMagic) || std::memcmp(bytes.data(), kMagic, sizeof(kMagic)) != 0) {
       throw std::runtime_error("not a submaps.bin");
     }
-    Reader r(bytes.substr(sizeof(kMagic)));
+    bytes.erase(0U, sizeof(kMagic));  // in place: a long session is large
+    Reader r(std::move(bytes));
     const auto version = r.get<std::uint32_t>();
     if (version != kVersion) {
       throw std::runtime_error("unsupported version " + std::to_string(version));

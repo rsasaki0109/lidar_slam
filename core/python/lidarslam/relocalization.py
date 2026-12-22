@@ -105,7 +105,11 @@ class StartupRelocalization:
     """Verify an initial pose and optionally track it with fixed-reference loop factors."""
 
     def __init__(self, aligned_sessions, initial_pose, track=False, shared_surfaces=False,
-                 anywhere=False, background=False):
+                 anywhere=False, background=False, waiting=False):
+        # ``waiting``: no pose is known yet; nothing is searched, and the search does not
+        # expire, until set_prior gives one.
+        self.waiting = waiting
+        self._latest = None
         self.prior = pose_matrix(initial_pose) if initial_pose is not None else None
         if anywhere and initial_pose is not None:
             raise ValueError('choose either an initial pose or a search anywhere')
@@ -176,10 +180,34 @@ class StartupRelocalization:
         stamp = header.stamp.sec + header.stamp.nanosec * 1e-9
         if self.first_stamp is None:
             self.first_stamp = stamp
-        elif stamp - self.first_stamp > 10 and not self.anywhere:
+        elif stamp - self.first_stamp > 10 and not self.anywhere and not self.waiting:
             self.expired = True
 
+    def set_prior(self, store_from_odometry):
+        """Give (or replace) the start pose: the session's odometry frame in the store, a rigid
+        4 x 4 transform within 2 m and 20 degrees. From now on only this pose is verified, and
+        it does not expire. The latest keyframe is tried at once, since a robot standing still
+        makes no new one. Returns whether the session is anchored."""
+        if self.transform is not None:
+            raise RuntimeError('the session is already anchored')
+        self.close()
+        self.anywhere = False
+        self.waiting = True
+        self.expired = False
+        self.prior = np.asarray(store_from_odometry, dtype=np.float64).reshape(4, 4)
+        if self._latest is not None:
+            self.observe(*self._latest)
+        return self.transform is not None
+
+    def stored_height(self, x, y):
+        """The height of the stored submap nearest (x, y) in the store."""
+        positions = np.array([np.asarray(pose)[:3, 3] for session in self.matcher.session_poses()
+                              for pose in session])
+        return float(positions[np.argmin(np.hypot(*(positions[:, :2] - (x, y)).T)), 2])
+
     def _match(self, frame, odometry, local_map, points):
+        if self.active and self.waiting and self.prior is None:
+            return
         if self.active:
             prior = self.prior @ frame if self.prior is not None else None
         elif self.track and self.transform is not None:
@@ -203,6 +231,8 @@ class StartupRelocalization:
         return reference, proposal @ np.linalg.inv(frame) @ odometry
 
     def observe(self, stamp, index, frame, odometry, local_map, points, body_points):
+        if self.transform is None:
+            self._latest = (stamp, index, frame, odometry, local_map, points, body_points)
         shared = self._surfaces is not None and self.transform is not None
         if shared:
             prior = self.transform @ local_map
@@ -292,6 +322,7 @@ class StartupRelocalization:
                 self._candidate = candidate
                 return
         if self.transform is None:
+            self._latest = None
             self.transform = observed @ np.linalg.inv(local_map)
             self._initial_odometry = observed @ np.linalg.inv(odometry)
             self.anchor_stamp = stamp

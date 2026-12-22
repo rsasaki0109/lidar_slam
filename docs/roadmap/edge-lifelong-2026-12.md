@@ -156,5 +156,176 @@ loop edges, and wrote a byte-identical trajectory, loop edges, pose graph and ma
 `ros/lidarslam/param/lidarslam_long_running.yaml` sets the last row. `malloc_trim` was not added to
 the node: with the map writes gone there is little left for it.
 
-Not measured: a Jetson, a run longer than three laps, and the other processes next to this one
-(RKO-LIO, the explorer, Nav2).
+Not measured here: a Jetson and a run longer than three laps. The other processes (RKO-LIO, the
+explorer, Nav2) are in the next section.
+
+## The whole stack with Nav2 (2026-12-22)
+
+RKO-LIO, `graph_based_slam`, the explorer and Nav2 (controller, planner, behaviours, BT navigator,
+lifecycle manager) drove the simulated robot until the explorer reported it was done:
+`closed_loop.launch.py navigator:=nav2 real_time_factor:=0.5`, with `long_running:=true` for
+`lidarslam_long_running.yaml`. One run each on a 4-core x86-64 machine. Memory is sampled every
+5 s; the total is the sum of the processes' PSS (shared libraries divided among their users)
+without the simulator and `ros2 launch`.
+
+| world, settings | driven | loops | total PSS, max | backend RSS before `/map_save` | ATE |
+|---|---|---|---|---|---|
+| tunnel_loop s1, long-running | 379 m, 405 s | 0 | 254 MiB | 69 -> 71 MiB | 0.034 m |
+| tunnel_loop s1, preset | 375 m, 404 s | 0 | 277 MiB | 69 -> 99 MiB | 0.042 m |
+| ladder_tunnels s101, long-running | 833 m, 895 s | 14 | 287 MiB | 69 -> 100 MiB | 0.040 m |
+
+Per process in the ladder_tunnels run:
+
+| process | RSS, max | PSS, max | CPU s per simulated s |
+|---|---|---|---|
+| graph_based_slam | 105 MiB | 84 MiB | 0.08 |
+| RKO-LIO | 73 MiB | 52 MiB | 0.13 |
+| Nav2, five processes | 265 MiB | 136 MiB | 0.35 |
+| explorer | 39 MiB | 18 MiB | 0.02 |
+
+Reading:
+
+- The whole robot stack stays under 300 MiB, against the 1 GiB set for the SLAM process alone. Nav2
+  is the largest part and does not grow, so nothing in it needs trimming for memory.
+- The backend jumps from 70 to 99 MiB once, early in the run, then stays at 99-100 MiB
+  from 225 to 830 simulated seconds.
+- RKO-LIO grows slowly, from 65 to 73 MiB over the same time. Its local map is clipped at 100 m, so
+  that part should level off. It also keeps every scan's pose in two vectors
+  (`poses_with_timestamps`, `output_poses_with_timestamps`): by their size about 5 MiB per hour at
+  10 Hz, without a limit. Which of the two the 8 MiB is was not separated.
+- The CPU total is 0.6 s per simulated second here. It says nothing about a Jetson's cores.
+- The ATE differences are single, non-deterministic runs: no conclusion about the settings.
+
+Not measured: a Jetson, real time (these runs are at half speed), hours of driving, and the preset
+in ladder_tunnels, where its map writes at each loop would show.
+
+## Reusing a map with ROS 2 and Nav2: what exists (2026-12-22)
+
+- **The live ROS 2 node** cannot load an earlier map. Its `relocalization_enable` only returns to
+  the same run's map after an odometry failure.
+- **`lidarslam.live.Session`** (Python, no ROS 2) has the rest: a long-term store, finding the
+  session's place in it (`initial_pose`, `start_near_first_submap`, `relocalize_anywhere`), change
+  detection and adding the session. It was evaluated on NCLT (`long-term-mapping-2026-11.md`).
+- **Missing:** a ROS 2 node around it that broadcasts `map -> odom` in the store's frame and
+  publishes the stored map as an occupancy grid for Nav2.
+
+**Trial in the simulator** (exploratory, one run per row, Mid-360 on the wheeled robot). A first
+session along the whole route made the store. The second started elsewhere on the route. Reading,
+set before the runs: an anchor within 0.5 m of the truth is right, one farther off is wrong, no
+anchor is a miss.
+
+| world | second session | start pose given | result |
+|---|---|---|---|
+| branches2 | waypoint 6, forward | none | anchored after 24 s, 20 m; 0.01 m off |
+| branches2 | waypoint 2, reversed | none | miss (75 m) |
+| tunnel_loop | waypoint 2, forward | none | miss (146 m) |
+| tunnel_loop | waypoint 2, reversed | none | miss (145 m) |
+| branches2 | waypoint 2, reversed | 0.4 m, 5 deg off | anchored after 1.3 s; 0.12 m off |
+| tunnel_loop | waypoint 2, forward | 0.4 m, 5 deg off | miss |
+| tunnel_loop | waypoint 2, reversed | 0.4 m, 5 deg off | miss |
+
+- **No wrong anchor** in the seven runs. That is too few to claim it does not happen.
+- **branches2:** at 10 of the 11 searches of the missed run the right place was the best Scan
+  Context candidate, and registration from the true pose succeeded at all 11. The search refuses
+  when two verified candidates disagree, which is the likely reason: the world is plain boxes
+  that repeat. Not confirmed candidate by candidate.
+- **tunnel_loop:** the right place was the best candidate at 2 of 11 searches, and even
+  registration from the true pose was refused at 9 of 11. Scans in a bare corridor do not fix the
+  position along it.
+- **Consequence:** searching anywhere cannot be the only way in. A known start (a dock, or
+  RViz's `/initialpose`) comes first; in a bare tunnel that failed too, so the start has to be
+  where the geometry is distinct. An initial pose also expires 10 s after the first message, which
+  is short for a robot that waits at its dock.
+- **Memory:** opening a store of one session added 24-34 MiB. The whole Python session, frontend
+  and backend included, peaked at 218-272 MiB in the anywhere runs, without the cloud spill.
+- **Stalls:** a scan takes 7 ms at the median, but steps with an inline search took up to 0.45 s. The node needs
+  `background_search`.
+
+**Recommendation:** a ROS 2 node that wraps `Session` in place of the RKO-LIO and
+`graph_based_slam` nodes, rather than a second node beside them: anchoring, change detection and
+the commit all need the session's own submaps and scans, and exist there already. Steps: (1) the
+node with `/initialpose`, the start near the first submap, and `map -> odom`; no `map -> odom` until
+anchored, so Nav2 waits; (2) the occupancy grid from the store; (3) a second simulated session driven
+by Nav2 on the first one's map; (4) then the anywhere search and the commit of the session.
+
+## The lifelong node (2026-12-22)
+
+`ros/lidarslam_lifelong` wraps `Session` as recommended above: `/initialpose` or a start near the
+first submap, `map -> odom` only once located, the stored map on `/map` (`lidarslam.nav_grid`), and
+the session added to the store at the end if it was located.
+
+**Check in the simulator** (written before the runs). `branches2`, Mid-360 robot, Nav2 driving.
+The first run explores from an empty store. A later run starts elsewhere in the world, gets a pose
+0.4 m and 5 degrees off on `/initialpose`, and drives to goals given in the first map's frame, planned
+by Nav2 on `/map`. Reading: located right if the pose in the map is within 0.5 m of the truth at
+every scan after, compared at the pose's own stamp; a run passes if in addition Nav2 reaches every goal without a collision and the
+session is added to the store. Controls: a pose 5 m off must be refused, no `map -> odom` may
+appear, the robot must not move and the store must stay as it was.
+
+**Results** (real time, one run per row, seed 1; `map` errors against the simulator's truth):
+
+| run | store | start | located | drive | error in the map (rmse / max) | outcome |
+|---|---|---|---|---|---|---|
+| 1 | empty | - | - | explored 333 m (at twice real time) | saved map 0.027 m | stored |
+| 2 | 1 session | pose 0.4 m, 5 deg off | at the first pose, standing | 81 m, 3 of 3 goals | 0.10 / 0.23 m, late TF included | pass, stored |
+| 3 | 2 sessions | another place, same offset | at the first pose, standing | 113 m, 3 of 3 goals | 0.09 / 0.17 m | pass, stored |
+| dock | 1 session | 1.1 m from run 1's start, no pose | within 2 s, standing | 14 m, 1 of 1 goal | 0.02 / 0.05 m | pass, stored |
+| control | 1 session | pose 5 m off | refused every time (30 s) | none, no `map -> odom` | - | store unchanged |
+
+No run had a collision. `branches2` has distinct branches; this says nothing about bare tunnels,
+where even a good pose was refused above.
+
+- **Two discarded runs:** the first pair used the wrong origin for run 1's map (seed 1 does not
+  start at the world's default start), so the "right" pose was 28 m from any stored submap. It was refused.
+- **Memory:** the node grew from about 190 to 259 MiB in 100 s of run 2 and to 277 MiB in 120 s of
+  run 3, so its growth over hours is open; with Nav2 the robot's processes took 250-360 MiB (PSS).
+  **Adding the session is the peak:** 503 MiB in
+  run 2 and 696 MiB in run 3, sampled every 5 s. That peak grows with the store and is what will break the 1 GiB target
+  first (its cause and the fix are in the next section). The grid takes a separate
+  process of 330-400 MiB for a few seconds at the start.
+- **A hang at shutdown, not explained:** one early control run finished its session but the process
+  never ended after Ctrl-C. It did not recur in 18 attempts. The node then used rclpy's own signal
+  handling with a multi-threaded executor; it now handles the signal itself and runs one executor
+  thread, and all 15 stress shutdowns and the three later runs ended. The cause was not identified.
+
+**Not done:** a Jetson or a real robot, changes in the environment (`detect_changes`), the anywhere
+search through this node, and a store with many sessions. Next: the memory of adding a session.
+
+## The memory of adding a session (2026-12-22)
+
+**Cause.** Not the export, as first assumed: it already streams the map. The height correction before
+the commit (`lidarslam.height_check`) loaded every stored point, three times, and so did the
+occupancy grid. Peak RSS of each step alone, starting at about 100 MiB:
+
+| step | 3 sessions, before | 3 sessions, now | 15 sessions, now |
+|---|---|---|---|
+| export | 215 MiB | 209 MiB | 361 MiB |
+| height correction (tilt, profile, check) | 569 MiB | 260 MiB | 387 MiB |
+| occupancy grid | 691 MiB | 212 MiB | 356 MiB |
+
+The three sessions hold 4.0 million points; the 15 are these five times over. Points are now read in
+pieces (`_core.store_point_chunks`, `Store.visit_points`), and only the ground, or counts per cell,
+is held. On the real three-session store the corrections, the written submap poses and the grid were
+identical to the old code's.
+
+**Growth while driving.** With a store the process grew 6 MiB/min faster than without one. The cause was
+OpenBLAS (numpy), which keeps a work area per core and touches ever more of it. With one thread
+(`OPENBLAS_NUM_THREADS=1`, set by the node) a run of 240 s ended at 130 instead of 180 MiB, and the
+extra growth was gone. Python programs that use `Session` directly have to set it themselves.
+
+**Run 3 again**, same start, goals and two-session store, alone on the machine:
+
+| | before | now |
+|---|---|---|
+| node, last 20 s of driving | 270-277 MiB | 236-250 MiB |
+| node, peak while adding the session | 696 MiB | 352 MiB |
+| grid process | 397 MiB | 200 MiB |
+| error in the map (rmse / max) | 0.09 / 0.17 m | 0.09 / 0.14 m |
+| goals | 3 of 3 | 3 of 3 |
+
+One more repeat, made while other heavy measurements ran, peaked at 304 MiB but reached only 2 of 3
+goals: Nav2's behaviour tree waited 20 ms (`default_server_timeout`) for its planner and gave up. The
+robot was located throughout. A slower computer may need a longer timeout.
+
+**Still open:** growth over hours next to Nav2 was not measured; the export and the correction still
+grow with the store, by about 10 MiB per session of this size.

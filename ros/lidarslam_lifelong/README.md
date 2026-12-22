@@ -1,0 +1,72 @@
+# lidarslam_lifelong
+
+Opt-in ROS 2 node that maps on top of an earlier run's map, next to a navigation stack such as
+Nav2. It wraps the Python `lidarslam.live.Session` and takes the place of the RKO-LIO and
+`graph_based_slam` nodes: do not run them together.
+
+- **First run** (empty store): ordinary mapping. The result becomes the store's first session.
+- **Later runs:** the node publishes the stored map as an occupancy grid, finds the robot in it,
+  and only then broadcasts `map -> odom`, so Nav2 waits until the pose is known. At the end the run is
+  added to the store. A run that was never located is not added.
+
+It needs the `lidarslam` Python package for the Python that ROS 2 uses (`pip install lidarslam`, or
+`pip install ./core` for this checkout).
+
+```bash
+ros2 launch lidarslam_lifelong lifelong.launch.py \
+  store:=$HOME/maps/site out_dir:=$HOME/runs/monday \
+  odometry_params_file:=/path/to/rko_lio.yaml backend_params_file:=/path/to/preset.yaml
+```
+
+`out_dir` receives this run's own files; use a new one for each run. The RKO-LIO file must hold the
+sensor extrinsics (`extrinsic_lidar2base_quat_xyzw_xyz`, `extrinsic_imu2base_quat_xyzw_xyz`): the
+node does not read them from TF.
+
+## Where the robot starts
+
+`start` says how a later run finds itself in the stored map. Every candidate is verified against
+the stored points before it is used.
+
+| `start` | |
+| --- | --- |
+| `initial_pose` (default) | waits for `/initialpose` (RViz's "2D Pose Estimate"), within 2 m and 20 degrees. A refused pose is tried again at every new submap; send another at any time before the robot is located. |
+| `first_submap` | the robot starts within 5 m of where the first run started, e.g. at a dock. Gives up after 10 s; `/initialpose` still works then. |
+| `anywhere` | searches the whole map while the robot moves. In simulation it found the place in 1 of 4 runs, so do not depend on it. |
+
+Choose a start with distinct geometry. In a bare simulated tunnel even a good initial pose was
+refused, because the scans do not fix the position along it.
+
+## Interfaces
+
+| | Type | |
+| --- | --- | --- |
+| `lidar_topic`, `imu_topic` (in) | `sensor_msgs/PointCloud2`, `sensor_msgs/Imu` | parameters, default `/livox/lidar`, `/livox/imu`; the cloud needs per-point times |
+| `/initialpose` (in) | `geometry_msgs/PoseWithCovarianceStamped` | in `map_frame` |
+| TF (out) | | `odom -> base` with every scan; `map -> odom` once located |
+| `/map` (out) | `nav_msgs/OccupancyGrid` | the stored map (latched); not on a first run |
+| `/rko_lio/odometry`, `/rko_lio/frame` (out) | `nav_msgs/Odometry`, `sensor_msgs/PointCloud2` | odometry and deskewed scan |
+| `~/status` (out) | `std_msgs/String` | latched: `mapping`, `waiting_for_initial_pose`, `verifying_initial_pose`, `searching`, `localized`, `finished` |
+| `~/finish` (service) | `std_srvs/Trigger` | ends the run and adds it to the store |
+
+Ctrl-C also finishes the run and adds it. That takes from seconds to minutes with the size of the
+map; the launch file allows 10 minutes before it kills the node. It is also when the node needs the
+most memory: about 350 MiB for a third session in a small simulated world, against 190-250 MiB
+while driving, and about 10 MiB more with every session.
+
+`/map` is the map as it was when the node started. What has changed since is for Nav2's local costmap.
+The height bands of the grid (`grid.*` in `config/lifelong.yaml`) are relative to `base_frame`:
+adjust them when that frame is not at the sensor. The same grid as files for `map_server`:
+
+```bash
+python3 -m lidarslam.nav_grid $HOME/maps/site --out /tmp/grid
+```
+
+## With Nav2
+
+Use `map` as the global frame of the BT navigator, the behaviour server and the global costmap,
+with a static layer on `/map`. Raise the global costmap's `initial_transform_timeout` (60 s by
+default): Nav2 aborts its bringup when the robot is not located in that time. On a loaded computer
+also raise the BT navigator's `default_server_timeout` (20 ms by default), or goals can be aborted.
+
+Tested in simulation only (`docs/roadmap/edge-lifelong-2026-12.md`, "The lifelong node"), not yet on
+a robot.
