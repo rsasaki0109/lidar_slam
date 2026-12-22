@@ -259,6 +259,8 @@ public:
     return session.submaps.size();
   }
 
+  std::vector<int> keptSubmaps() const {return pipeline_->keptSubmaps();}
+
   // listener(dict): stamp_sec, odometry and map ([x, y, z, qx, qy, qz, qw]), new_submap, submaps,
   // corrections_applied; called during add_odometry / add_cloud (causal_trajectory_output).
   void setLivePoseListener(py::object listener)
@@ -1020,7 +1022,10 @@ void bind_backend(py::module_ & m)
     "before begin(). The outputs are the same either way.")
   .def("write_session_map", &BackendPipeline::writeSessionMap, py::arg("directory"),
     "After finish() with keep_session_map: writes the submaps at their optimized poses "
-    "(submaps.bin, pose_graph.g2o) to directory; returns the number of submaps.");
+    "(submaps.bin, pose_graph.g2o) to directory; returns the number of submaps.")
+  .def("kept_submaps", &BackendPipeline::keptSubmaps,
+    "After finish() with drop_covered_submaps: which submap, in driving order, each submap of the "
+    "session is; empty when none was dropped.");
   m.def(
     "release_free_memory", &lidarslam_core::releaseFreeMemory,
     "Returns the heap's free pages to the system (glibc; elsewhere does nothing).");

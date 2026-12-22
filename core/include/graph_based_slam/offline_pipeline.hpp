@@ -201,6 +201,10 @@ public:
   // (the poses of the map bundle), its loop edge count, GNSS origin and pose graph.
   const map_store::SessionMap & sessionMap() const;
 
+  // After finish(), with drop_covered_submaps: which submap, in driving order, each submap of the
+  // session is. Empty when none was dropped.
+  const std::vector<int> & keptSubmaps() const;
+
 private:
   struct Impl;
   std::unique_ptr<Impl> impl_;

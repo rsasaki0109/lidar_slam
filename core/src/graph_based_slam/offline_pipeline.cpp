@@ -89,6 +89,7 @@
 #include "graph_based_slam/pointcloud2_conversion.hpp"
 #include "graph_based_slam/pointcloud_conversion.hpp"
 #include "graph_based_slam/pose_graph_optimization.hpp"
+#include "graph_based_slam/submap_coverage.hpp"
 #include "graph_based_slam/pose_graph_uncertainty.hpp"
 #include "graph_based_slam/probabilistic_surfel_map.hpp"
 #include "graph_based_slam/registration_factory.hpp"
@@ -187,6 +188,18 @@ public:
     return bytes;
   }
 
+  // Gives the disk space of bytes nobody reads any more back, where the file system can.
+  void release(std::int64_t offset, std::size_t size)
+  {
+#if defined(__linux__) && defined(FALLOC_FL_PUNCH_HOLE)
+    ::fallocate(
+      fd_, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, offset, static_cast<off_t>(size));
+#else
+    (void)offset;
+    (void)size;
+#endif
+  }
+
   std::int64_t bytes() const
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -226,6 +239,15 @@ struct SubmapRecord
   std::shared_ptr<CloudSpillFile> spill;
   std::int64_t spill_offset = -1;
   std::size_t spill_bytes = 0U;
+  // drop_covered_submaps: the submap left the graph and the map (meta.dropped), because kept ones
+  // show what it shows; its scan is gone and its pose is given from the kept submap reference.
+  int reference = -1;
+  Eigen::Isometry3d reference_from_submap {Eigen::Isometry3d::Identity()};
+  // drop_covered_submaps: the pose of the latest optimization that had this submap.
+  bool solved {false};
+  Eigen::Isometry3d solution {Eigen::Isometry3d::Identity()};
+  // Submaps back to the previous one of the graph (more than 1 only once dropped ones are gone).
+  int odometry_steps {1};
 };
 
 // The submap's stored cloud with its compressed bytes, read back when they were spilled.
@@ -299,6 +321,9 @@ CloudPtr submapCloud(const SubmapRecord & record, SubmapCloudStats & stats)
   if (record.cloud) {
     return record.cloud;
   }
+  if (!record.stored_cloud) {
+    return CloudPtr(new pcl::PointCloud<pcl::PointXYZI>);  // dropped (drop_covered_submaps)
+  }
   const auto start = std::chrono::steady_clock::now();
   CloudPtr cloud(new pcl::PointCloud<pcl::PointXYZI>);
   graphslam::pointcloud2_conversion::fromRosMsgPointXYZI(
@@ -334,19 +359,30 @@ double meanClampedCovarianceDiagonal(
 }
 
 void writeTum(
-  const std::string & path, const std::vector<SubmapRecord> & records,
-  const std::vector<Eigen::Isometry3d> & poses)
+  const std::string & path, const std::vector<std::pair<double, Eigen::Isometry3d>> & poses)
 {
   std::ofstream out(path);
   char line[256];
-  for (std::size_t i = 0; i < records.size(); ++i) {
-    const Eigen::Vector3d t = poses[i].translation();
-    const Eigen::Quaterniond q(poses[i].rotation());
+  for (const auto & [stamp_sec, pose] : poses) {
+    const Eigen::Vector3d t = pose.translation();
+    const Eigen::Quaterniond q(pose.rotation());
     std::snprintf(
       line, sizeof(line), "%.9f %.9f %.9f %.9f %.9f %.9f %.9f %.9f",
-      records[i].stamp_sec, t.x(), t.y(), t.z(), q.x(), q.y(), q.z(), q.w());
+      stamp_sec, t.x(), t.y(), t.z(), q.x(), q.y(), q.z(), q.w());
     out << line << "\n";
   }
+}
+
+void writeTum(
+  const std::string & path, const std::vector<SubmapRecord> & records,
+  const std::vector<Eigen::Isometry3d> & poses)
+{
+  std::vector<std::pair<double, Eigen::Isometry3d>> rows;
+  rows.reserve(records.size());
+  for (std::size_t i = 0; i < records.size(); ++i) {
+    rows.emplace_back(records[i].stamp_sec, poses[i]);
+  }
+  writeTum(path, rows);
 }
 
 void loadFixedLoopEdges(
@@ -646,6 +682,16 @@ struct RunnerConfig
   // glibc keeps what the loop search and registration free, so the RSS climbs with run time
   // without it (30-40 MiB per 254 submaps on the tunnel_loop route). Results are unchanged.
   int heap_trim_interval_submaps = 0;
+
+  // A robot that drives the same places again and again (docs/roadmap/edge-lifelong-2026-12.md):
+  // a submap leaves the graph and the map once it is drop_covered_window submaps old when the
+  // kept submaps driven earlier show all it shows (submap_coverage.hpp). Its scan is dropped, its
+  // edges are replaced by one edge of the optimized graph, and its pose in the trajectories
+  // follows the kept submap it was compared with. The loop search then works on the optimized
+  // poses, since the odometry drifts away from the kept laps. Off: nothing changes.
+  bool drop_covered_submaps = false;
+  int drop_covered_window = 30;
+  graphslam::submap_coverage::Config coverage;
 
   // Pose uncertainty (docs/roadmap/active-slam-2026-11.md, P1). Report-only: the optimized
   // poses and every other output are the same with these on or off.
@@ -1629,6 +1675,14 @@ void readPoseGraphConfig(const RunnerParameters & node, RunnerConfig & config)
     "submap_cloud_spill_path", config.submap_cloud_spill_path, std::string());
   node.get_parameter_or(
     "heap_trim_interval_submaps", config.heap_trim_interval_submaps, 0);
+  // See RunnerConfig::drop_covered_submaps and submap_coverage::Config.
+  node.get_parameter_or("drop_covered_submaps", config.drop_covered_submaps, false);
+  node.get_parameter_or("drop_covered_window", config.drop_covered_window, 30);
+  node.get_parameter_or("drop_covered_cell_size", config.coverage.cell_size, 0.3);
+  node.get_parameter_or("drop_covered_max_range", config.coverage.max_range, 15.0);
+  node.get_parameter_or("drop_covered_max_distance", config.coverage.max_distance, 6.0);
+  node.get_parameter_or("drop_covered_min_ratio", config.coverage.min_ratio, 0.97);
+  node.get_parameter_or("drop_covered_min_new_cells", config.coverage.min_new_cells, 8);
   // See RunnerConfig::pose_uncertainty_output and pose_uncertainty_timeline.
   node.get_parameter_or("pose_uncertainty_output", config.pose_uncertainty_output, false);
   node.get_parameter_or("pose_uncertainty_timeline", config.pose_uncertainty_timeline, false);
@@ -1969,9 +2023,22 @@ struct LoopSearchBackend
 
 // What the bag pass leaves for the later stages: the loop edges (found by the
 // loop search, or the fixed ones), the submaps and the retained dense scans.
+// A submap that left the graph (drop_covered_submaps), for the trajectories.
+struct DroppedSubmap
+{
+  double stamp_sec {0.0};
+  Eigen::Isometry3d odometry_pose {Eigen::Isometry3d::Identity()};
+  std::size_t reference {0U};  // index in BagPassResult::records
+  Eigen::Isometry3d reference_from_submap {Eigen::Isometry3d::Identity()};
+};
+
 struct BagPassResult
 {
   graphslam::backend_core::LoopEdgeSet edge_set;
+  // drop_covered_submaps, after the pass: what left, and which of the submaps in driving order
+  // each of records was (empty when nothing left).
+  std::vector<DroppedSubmap> dropped;
+  std::vector<int> kept;
   // use_gnss: the fixes, origin and anchors.
   graphslam::gnss::AnchorStore gnss;
   std::vector<SubmapRecord> records;
@@ -2003,6 +2070,14 @@ struct BagPass
     if (!config.submap_cloud_spill_path.empty()) {
       cloud_spill = std::make_shared<CloudSpillFile>(config.submap_cloud_spill_path);
     }
+    if (config.drop_covered_submaps &&
+      (!config.causal_trajectory_output || config.use_gnss || config.retain_dense_scans ||
+      config.pose_uncertainty_timeline || !config.fixed_loop_edges_path.empty()))
+    {
+      throw std::runtime_error(
+        "drop_covered_submaps needs causal_trajectory_output and cannot be combined with use_gnss, "
+        "retained dense scans, pose_uncertainty_timeline or fixed_loop_edges_path");
+    }
   }
 
   const RunnerConfig & config;
@@ -2026,6 +2101,8 @@ struct BagPass
   // Relocalization: the break (submap index) whose segment is already re-anchored. Only the loop
   // search (one job at a time) touches it.
   int relocalized_segment_start = -1;
+  // drop_covered_submaps: the submaps before this one have been looked at. Touched like the above.
+  int coverage_checked = 1;
   int next_query_idx = 1;
   std::size_t paired_count = 0;
 
@@ -2068,6 +2145,7 @@ struct BagPass
     int next_query_idx = 0;
     bool optimized = false;
     Eigen::Isometry3d correction = Eigen::Isometry3d::Identity();
+    std::vector<SubmapRecord> solved;  // drop_covered_submaps: the submaps after solveAndDrop
     double last_submap_stamp_sec = 0.0;
     std::size_t restored = 0;
     double restore_sec = 0.0;
@@ -2301,6 +2379,9 @@ struct BagPass
     }
     pending_odoms.clear();
     pending_clouds.clear();
+    if (config.drop_covered_submaps) {
+      removeDropped();
+    }
     return true;
   }
 
@@ -2428,7 +2509,8 @@ struct BagPass
         Eigen::Isometry3d correction = Eigen::Isometry3d::Identity();
         if (loop_edges_changed) {
           loop_edges_changed = false;
-          correction = causalCorrection();
+          correction = config.drop_covered_submaps ?
+            solveAndDrop(bag.records, bag.cloud_stats) : causalCorrection();
           optimized = true;
           ++causal_optimizations;
         }
@@ -2517,9 +2599,15 @@ struct BagPass
   // The loop edges found so far as pose-graph constraints.
   std::vector<graphslam::pose_graph::LoopConstraint> loopConstraintsSoFar() const
   {
+    return loopConstraints(bag.edge_set.edges());
+  }
+
+  static std::vector<graphslam::pose_graph::LoopConstraint> loopConstraints(
+    const std::vector<graphslam::backend_core::LoopEdgeSet::Edge> & edges)
+  {
     std::vector<graphslam::pose_graph::LoopConstraint> constraints;
-    constraints.reserve(bag.edge_set.edges().size());
-    for (const auto & edge : bag.edge_set.edges()) {
+    constraints.reserve(edges.size());
+    for (const auto & edge : edges) {
       graphslam::pose_graph::LoopConstraint constraint;
       constraint.from = edge.pair_id.first;
       constraint.to = edge.pair_id.second;
@@ -2822,7 +2910,12 @@ struct BagPass
         runQueries(snapshot, stats, result.next_query_idx, changed, &result.logs);
         if (changed && config.causal_trajectory_output) {
           result.optimized = true;
-          result.correction = causalCorrection(snapshot);
+          if (config.drop_covered_submaps) {
+            result.solved = snapshot;
+            result.correction = solveAndDrop(result.solved, stats);
+          } else {
+            result.correction = causalCorrection(snapshot);
+          }
         }
         result.last_submap_stamp_sec = snapshot.back().stamp_sec;
         result.restored = stats.restored;
@@ -2854,6 +2947,16 @@ struct BagPass
     bag.cloud_stats.restored += result.restored;
     bag.cloud_stats.restore_sec += result.restore_sec;
     next_query_idx = result.next_query_idx;
+    for (std::size_t i = 0; i < result.solved.size(); ++i) {
+      SubmapRecord & record = bag.records[i];
+      const SubmapRecord & solved = result.solved[i];
+      record.solved = solved.solved;
+      record.solution = solved.solution;
+      if (solved.meta.dropped && !record.meta.dropped) {
+        dropSubmap(
+          record, static_cast<std::size_t>(solved.reference), solved.reference_from_submap);
+      }
+    }
     if (result.optimized) {
       const double effective = std::max(stamp_sec, result.last_submap_stamp_sec);
       causal_corrections.push_back({effective, result.correction});
@@ -2924,11 +3027,8 @@ struct BagPass
         next_idx = query_idx + 1;
         continue;
       }
-      std::vector<graphslam::backend_core::SubmapMeta> visible;
-      visible.reserve(query_idx + 1);
-      for (int i = 0; i <= query_idx; ++i) {
-        visible.push_back(records[i].meta);
-      }
+      const std::vector<graphslam::backend_core::SubmapMeta> visible =
+        visibleSubmaps(records, query_idx);
       std::unique_ptr<RegistrationPluginSessionAdapter> registration_session_adapter;
       RegistrationPlugin * registration_for_search = registration.plugin;
       if (registration.session != nullptr) {
@@ -2990,11 +3090,8 @@ struct BagPass
     {
       return;
     }
-    std::vector<graphslam::backend_core::SubmapMeta> visible;
-    visible.reserve(query_idx + 1);
-    for (int i = 0; i <= query_idx; ++i) {
-      visible.push_back(records[i].meta);
-    }
+    const std::vector<graphslam::backend_core::SubmapMeta> visible =
+      visibleSubmaps(records, query_idx);
     std::unique_ptr<RegistrationPluginSessionAdapter> session_adapter;
     RegistrationPlugin * plugin = registration.plugin;
     if (registration.session != nullptr) {
@@ -3020,6 +3117,248 @@ struct BagPass
       edges_changed = true;
       relocalized_segment_start = segment_start;
     }
+  }
+
+  // What a query sees: the submaps up to it, at their odometry poses. With drop_covered_submaps at
+  // their poses in the latest optimized graph, since the laps between them and the query are gone.
+  std::vector<graphslam::backend_core::SubmapMeta> visibleSubmaps(
+    const std::vector<SubmapRecord> & records, int query_idx) const
+  {
+    std::vector<graphslam::backend_core::SubmapMeta> visible;
+    visible.reserve(query_idx + 1);
+    for (int i = 0; i <= query_idx; ++i) {
+      visible.push_back(records[i].meta);
+    }
+    if (config.drop_covered_submaps) {
+      const std::vector<Eigen::Isometry3d> estimates = estimatedPoses(records);
+      for (int i = 0; i <= query_idx; ++i) {
+        visible[i].pose = Eigen::Affine3d(estimates[i].matrix());
+      }
+    }
+    return visible;
+  }
+
+  // The poses of the latest optimization, carried on by the odometry for the submaps after it.
+  static std::vector<Eigen::Isometry3d> estimatedPoses(const std::vector<SubmapRecord> & records)
+  {
+    std::vector<Eigen::Isometry3d> poses;
+    poses.reserve(records.size());
+    for (std::size_t i = 0; i < records.size(); ++i) {
+      const Eigen::Isometry3d odometry(records[i].meta.pose.matrix());
+      if (records[i].solved) {
+        poses.push_back(records[i].solution);
+      } else if (i == 0U) {
+        poses.push_back(odometry);
+      } else {
+        const Eigen::Isometry3d previous(records[i - 1U].meta.pose.matrix());
+        poses.push_back(poses.back() * previous.inverse() * odometry);
+      }
+    }
+    return poses;
+  }
+
+  // The submaps still in the graph, with the odometry steps between them, and the edges with
+  // their indices; kept[k] is the index the k-th had.
+  static std::vector<SubmapRecord> keptSubmaps(
+    const std::vector<SubmapRecord> & records, std::vector<int> & kept,
+    std::vector<graphslam::backend_core::LoopEdgeSet::Edge> & edges)
+  {
+    std::vector<SubmapRecord> out;
+    std::vector<int> index(records.size(), -1);
+    kept.clear();
+    for (std::size_t i = 0; i < records.size(); ++i) {
+      if (records[i].meta.dropped) {
+        continue;
+      }
+      index[i] = static_cast<int>(out.size());
+      out.push_back(records[i]);
+      out.back().odometry_steps = kept.empty() ? 1 : static_cast<int>(i) - kept.back();
+      kept.push_back(static_cast<int>(i));
+    }
+    for (auto & edge : edges) {
+      edge.pair_id = {index[edge.pair_id.first], index[edge.pair_id.second]};
+    }
+    return out;
+  }
+
+  static void dropSubmap(
+    SubmapRecord & record, std::size_t reference, const Eigen::Isometry3d & reference_from_submap)
+  {
+    record.meta.dropped = true;
+    record.meta.content_revision = 1U;  // an empty scan from now on
+    record.reference = static_cast<int>(reference);
+    record.reference_from_submap = reference_from_submap;
+    record.cloud.reset();
+    record.stored_cloud.reset();
+    if (record.spill && record.spill_offset >= 0) {
+      record.spill->release(record.spill_offset, record.spill_bytes);
+    }
+    record.spill.reset();
+    record.spill_offset = -1;
+  }
+
+  // drop_covered_submaps: optimizes the graph of the kept submaps, stores its poses in the
+  // records, takes the submaps older than the window that the kept ones cover out of the graph
+  // (records and edge set) and returns the map -> odom correction.
+  Eigen::Isometry3d solveAndDrop(
+    std::vector<SubmapRecord> & records, SubmapCloudStats & cloud_stats)
+  {
+    std::vector<int> kept;
+    std::vector<graphslam::backend_core::LoopEdgeSet::Edge> edges = bag.edge_set.edges();
+    const std::vector<Eigen::Isometry3d> estimates = estimatedPoses(records);
+    const std::vector<SubmapRecord> submaps = keptSubmaps(records, kept, edges);
+    std::vector<graphslam::pose_graph::SubmapNode> nodes;
+    nodes.reserve(submaps.size());
+    for (std::size_t k = 0; k < submaps.size(); ++k) {
+      graphslam::pose_graph::SubmapNode node;
+      node.pose = Eigen::Isometry3d(submaps[k].meta.pose.matrix());
+      node.odometry_covariance = submaps[k].odometry_covariance;
+      node.odometry_break_before = submaps[k].odometry_break_before;
+      node.odometry_steps = submaps[k].odometry_steps;
+      node.has_estimate = true;
+      node.estimate = estimates[kept[k]];
+      nodes.push_back(node);
+    }
+    correctFloorHeights(config, submaps, nodes);
+    const graphslam::pose_graph::OptimizationResult result =
+      graphslam::pose_graph::optimizePoseGraph(
+      nodes, loopConstraints(edges), {}, {}, config.adjacent_config, config.loop_config,
+      config.imu_config, graphslam::pose_graph::Chi2Collection::NONE, true, 10);
+    for (std::size_t k = 0; k < kept.size(); ++k) {
+      records[kept[k]].solved = true;
+      records[kept[k]].solution = result.poses[k];
+    }
+    dropCovered(records, cloud_stats);
+    return Eigen::Isometry3d(
+      result.poses.back() * Eigen::Isometry3d(records.back().meta.pose.matrix()).inverse());
+  }
+
+  void dropCovered(std::vector<SubmapRecord> & records, SubmapCloudStats & cloud_stats)
+  {
+    using Edge = graphslam::backend_core::LoopEdgeSet::Edge;
+    const int window = std::max(
+      {1, config.drop_covered_window, config.search_config.search_submap_num + 1});
+    const int count = static_cast<int>(records.size());
+    std::vector<Edge> edges = bag.edge_set.edges();
+    bool dropped = false;
+    // The first submap holds the frame; the rest is looked at once, when it leaves the window.
+    for (int i = std::max(1, coverage_checked); i < count - window; ++i) {
+      coverage_checked = i + 1;
+      SubmapRecord & submap = records[i];
+      if (submap.odometry_break_before) {
+        continue;
+      }
+      // A registration near this submap must tie this drive to an earlier one.
+      const bool tied = std::any_of(
+        edges.begin(), edges.end(), [&](const Edge & edge) {
+          return !edge.carried && edge.pair_id.first < i && edge.pair_id.second >= i - window;
+        });
+      if (!tied) {
+        continue;
+      }
+      std::vector<std::pair<double, int>> near;
+      for (int j = 0; j < i; ++j) {
+        const double distance =
+          (records[j].solution.translation() - submap.solution.translation()).norm();
+        if (!records[j].meta.dropped && distance <= config.coverage.max_distance &&
+          submap.meta.travel_distance - records[j].meta.travel_distance >
+          config.search_config.aggregator.distance_loop_closure)
+        {
+          near.emplace_back(distance, j);
+        }
+      }
+      if (near.empty()) {
+        continue;
+      }
+      std::sort(near.begin(), near.end());
+      const std::size_t references = std::max(1, config.coverage.max_references);
+      near.resize(std::min(near.size(), references));
+      graphslam::submap_coverage::CellSet cells(config.coverage.cell_size);
+      graphslam::submap_coverage::CellSet kept_cells(config.coverage.cell_size);
+      for (const auto & point : submapCloud(submap, cloud_stats)->points) {
+        const Eigen::Vector3d local(point.x, point.y, point.z);
+        if (local.norm() <= config.coverage.max_range) {
+          cells.add(submap.solution * local);
+        }
+      }
+      for (const auto & [distance, j] : near) {
+        for (const auto & point : submapCloud(records[j], cloud_stats)->points) {
+          kept_cells.add(records[j].solution * Eigen::Vector3d(point.x, point.y, point.z));
+        }
+      }
+      if (!graphslam::submap_coverage::evaluate(cells, kept_cells, config.coverage).covered) {
+        continue;
+      }
+      const int reference = near.front().second;
+      dropSubmap(
+        submap, static_cast<std::size_t>(reference),
+        records[reference].solution.inverse() * submap.solution);
+      dropped = true;
+    }
+    if (!dropped) {
+      return;
+    }
+    // The submap after a gap keeps its place by an edge of the optimized graph to the submap the
+    // last dropped one was compared with, until the loop search has given it one of its own.
+    double fitness = 0.0;
+    for (const Edge & edge : edges) {
+      fitness = edge.carried ? fitness : edge.fitness_score;
+    }
+    edges.erase(
+      std::remove_if(
+        edges.begin(), edges.end(), [&](const Edge & edge) {
+          return records[edge.pair_id.first].meta.dropped ||
+                 records[edge.pair_id.second].meta.dropped;
+        }),
+      edges.end());
+    std::vector<bool> tied(records.size(), false);
+    for (const Edge & edge : edges) {
+      tied[edge.pair_id.second] = true;
+    }
+    for (int i = 1; i < count; ++i) {
+      if (records[i].meta.dropped || !records[i - 1].meta.dropped || tied[i]) {
+        continue;
+      }
+      Edge edge;
+      edge.pair_id = {records[i - 1].reference, i};
+      edge.relative_pose =
+        records[records[i - 1].reference].solution.inverse() * records[i].solution;
+      edge.fitness_score = fitness;
+      edge.carried = true;
+      edges.push_back(edge);
+    }
+    bag.edge_set.assign(std::move(edges));
+  }
+
+  // After the last search: the result holds only the submaps still in the graph.
+  void removeDropped()
+  {
+    for (const SubmapRecord & record : bag.records) {
+      if (record.meta.dropped) {
+        bag.dropped.push_back(
+          {record.stamp_sec, Eigen::Isometry3d(record.meta.pose.matrix()),
+            static_cast<std::size_t>(record.reference), record.reference_from_submap});
+      }
+    }
+    if (bag.dropped.empty()) {
+      return;
+    }
+    const std::vector<Eigen::Isometry3d> estimates = estimatedPoses(bag.records);
+    std::vector<graphslam::backend_core::LoopEdgeSet::Edge> edges = bag.edge_set.edges();
+    bag.records = keptSubmaps(bag.records, bag.kept, edges);
+    bag.edge_set.assign(std::move(edges));
+    for (std::size_t k = 0; k < bag.records.size(); ++k) {
+      bag.records[k].solved = true;
+      bag.records[k].solution = estimates[bag.kept[k]];
+    }
+    for (DroppedSubmap & dropped : bag.dropped) {
+      const auto at = std::lower_bound(
+        bag.kept.begin(), bag.kept.end(), static_cast<int>(dropped.reference));
+      dropped.reference = static_cast<std::size_t>(at - bag.kept.begin());
+    }
+    GRAPHSLAM_LOG_INFO(
+      logger, "Covered submaps: %zu left the map, %zu kept", bag.dropped.size(),
+      bag.records.size());
   }
 
   // The causal output's map -> odom correction: a pose-graph optimization of
@@ -3374,6 +3713,9 @@ void optimizeFinalPoseGraph(
     submap_node.pose = Eigen::Isometry3d(record.meta.pose.matrix());
     submap_node.odometry_covariance = record.odometry_covariance;
     submap_node.odometry_break_before = record.odometry_break_before;
+    submap_node.odometry_steps = record.odometry_steps;
+    submap_node.has_estimate = record.solved;
+    submap_node.estimate = record.solution;
     if (config.gravity_prior_info > 0.0) {
       submap_node.gravity_prior_info = config.gravity_prior_info;
       submap_node.gravity_up_body = submap_node.pose.linear().transpose() *
@@ -3966,6 +4308,29 @@ void writeDensePoseOutputs(
 
 // --- Deterministic outputs. loop_edges.csv is the Phase 2 hard-gate
 // artifact: same bag + same config must reproduce it byte-identically.
+// The poses of the records, and of the submaps that left the graph (drop_covered_submaps): those
+// keep their place next to the kept submap they were compared with.
+std::vector<std::pair<double, Eigen::Isometry3d>> withDropped(
+  const BagPassResult & bag, const std::vector<Eigen::Isometry3d> & poses, bool optimized)
+{
+  std::vector<std::pair<double, Eigen::Isometry3d>> rows;
+  rows.reserve(bag.records.size() + bag.dropped.size());
+  for (std::size_t i = 0; i < bag.records.size(); ++i) {
+    rows.emplace_back(bag.records[i].stamp_sec, poses[i]);
+  }
+  for (const DroppedSubmap & dropped : bag.dropped) {
+    rows.emplace_back(
+      dropped.stamp_sec, optimized ?
+      Eigen::Isometry3d(poses[dropped.reference] * dropped.reference_from_submap) :
+      dropped.odometry_pose);
+  }
+  if (!bag.dropped.empty()) {
+    std::stable_sort(
+      rows.begin(), rows.end(), [](const auto & a, const auto & b) {return a.first < b.first;});
+  }
+  return rows;
+}
+
 void writePoseGraphOutputs(
   const RunnerConfig & config, const BagPassResult & bag, const FinalPoseGraph & graph)
 {
@@ -4011,10 +4376,12 @@ void writePoseGraphOutputs(
     for (const auto & record : bag.records) {
       raw_poses.push_back(Eigen::Isometry3d(record.meta.pose.matrix()));
     }
-    writeTum(config.output_dir + "/trajectory_raw.tum", bag.records, raw_poses);
+    writeTum(
+      config.output_dir + "/trajectory_raw.tum", withDropped(bag, raw_poses, false));
     if (!graph.optimized_poses.empty()) {
       writeTum(
-        config.output_dir + "/trajectory_optimized.tum", bag.records, graph.optimized_poses);
+        config.output_dir + "/trajectory_optimized.tum",
+        withDropped(bag, graph.optimized_poses, true));
     }
   }
 }
@@ -4410,6 +4777,8 @@ const graphslam::map_store::SessionMap & OfflinePipeline::sessionMap() const
 {
   return impl_->session_map;
 }
+
+const std::vector<int> & OfflinePipeline::keptSubmaps() const {return impl_->bag.kept;}
 
 void OfflinePipeline::begin()
 {

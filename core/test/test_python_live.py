@@ -193,3 +193,44 @@ def test_pose_log_reads_like_the_poses_it_was_given() -> None:
     assert log == [first, first]
     with pytest.raises(IndexError):
         log[2]
+
+
+DROP_PARAMS = {'drop_covered_submaps': True, 'drop_covered_window': 5,
+               'distance_loop_closure': -1.0, 'drop_covered_max_references': 2}
+
+
+@pytest.mark.parametrize('background', [False, True])
+def test_a_place_driven_again_is_kept_once(tmp_path: Path, background: bool) -> None:
+    # Edge memory (docs/roadmap/edge-lifelong-2026-12.md): the log stands still in one room, so
+    # every submap out of the window shows what the first one shows.
+    from lidarslam.store import Store
+    log = tmp_path / 'log'
+    _write_log(log)
+    lines: list[str] = []
+    session = live.Session(ODOMETRY_PARAMS, {**BACKEND_PARAMS, **DROP_PARAMS}, tmp_path / 'live',
+                           log=lambda level, text: lines.append(text), store=tmp_path / 'store',
+                           background_search=background, spill_clouds=True)
+    _feed(session, log)
+    summary = session.finish()
+    kept = Store.open(tmp_path / 'store').sessions[0]['submaps']
+    poses = summary['live_poses']
+    assert any('Covered submaps' in line for line in lines), lines
+    assert kept < poses
+    # Every submap still has its pose; what is stored is numbered by what was kept.
+    for name in ('trajectory_raw.tum', 'trajectory_optimized.tum'):
+        rows = np.loadtxt(tmp_path / 'live' / name)
+        assert len(rows) == poses and (np.diff(rows[:, 0]) > 0).all()
+    assert np.abs(rows[:, 1:4]).max() < 0.1
+    directory = Store.open(tmp_path / 'store').session_dir(summary['store_session'])
+    with np.load(directory / 'keyframe_windows.npz') as windows:
+        assert {int(name) for name in windows.files} <= set(range(kept))
+        assert len(windows.files) > 0
+
+
+def test_covered_submaps_stay_where_every_submap_is_needed(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match='drop_covered'):
+        live.Session(ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'live', store=tmp_path / 'store',
+                     drop_covered=True, detect_changes=True)
+    with pytest.raises(RuntimeError, match='drop_covered_submaps'):
+        live.Session(ODOMETRY_PARAMS, {**BACKEND_PARAMS, 'use_gnss': True}, tmp_path / 'live',
+                     drop_covered=True)

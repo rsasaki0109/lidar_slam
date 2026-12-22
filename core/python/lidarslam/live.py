@@ -134,8 +134,10 @@ class Session:
     pose. ``commit``: ``always`` adds the finished session to the store, ``anchored`` only when
     its place in the store is known (a store with a session in its own frame cannot be
     exported), ``never`` leaves the store as it is. ``spill_clouds`` keeps the submap clouds in
-    a temporary file in ``out_dir`` instead of in memory. ``on_scan`` receives each odometry output
-    with its deskewed scan, after the scan's pose.
+    a temporary file in ``out_dir`` instead of in memory. ``drop_covered`` keeps a place once: a
+    submap that shows nothing the submaps driven earlier in this session do not show leaves the map
+    and the pose graph (backend parameter ``drop_covered_submaps``). ``on_scan`` receives each
+    odometry output with its deskewed scan, after the scan's pose.
     ``relocalize_anywhere`` searches every stored keyframe for as long as the session runs
     and anchors once two keyframes agree on the session's place in the store.
     ``background_search`` runs those searches, and the backend's loop search and graph
@@ -159,6 +161,7 @@ class Session:
                  assess_update: bool = False, rollback_unless_update: bool = False,
                  keep_poses: bool = True, wait_for_initial_pose: bool = False,
                  commit: str = 'always', spill_clouds: bool = False,
+                 drop_covered: bool = False,
                  on_scan: Callable[[dict[str, Any]], None] | None = None):
         if commit not in ('always', 'anchored', 'never'):
             raise ValueError("commit must be 'always', 'anchored' or 'never'")
@@ -174,6 +177,10 @@ class Session:
         localize = any(starts)
         if (track_store or track_shared_surfaces) and not localize:
             raise ValueError('store tracking requires a startup pose or launch-area search')
+        drop_covered = drop_covered or bool(backend_params.get('drop_covered_submaps'))
+        if drop_covered and (track_store or track_shared_surfaces or detect_changes):
+            raise ValueError('drop_covered cannot be combined with track_store, '
+                             'track_shared_surfaces or detect_changes: they need every submap')
         self.out = Path(out_dir)
         self._store = (store if isinstance(store, Store) or store is None
                        else Store.open_or_create(store))
@@ -235,6 +242,8 @@ class Session:
         backend_params.setdefault('bag_path', str(self.out / 'live'))
         backend_params['output_dir'] = str(self.out)
         backend_params['causal_trajectory_output'] = True
+        if drop_covered:
+            backend_params['drop_covered_submaps'] = True
         # The store keeps these parameters for later replays; the worker thread is a property of
         # this live run only.
         self._backend_params = backend_params
@@ -402,7 +411,7 @@ class Session:
     def _write_store_session(self, directory: str) -> int:
         count = self._pipeline.write_session_map(directory)
         if self._windows is not None:
-            self._windows.write(directory)
+            self._windows.write(directory, self._pipeline.kept_submaps())
         if self._startup is not None and self._startup.track:
             self._startup.write(directory, count)
         if self._change_rows is not None:

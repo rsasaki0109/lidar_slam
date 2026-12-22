@@ -60,6 +60,9 @@ public:
     // (loop_edge_information.hpp), when it reports one.
     bool registration_information_valid{false};
     Eigen::Matrix<double, 6, 6> registration_information{Eigen::Matrix<double, 6, 6>::Zero()};
+    // Not a registration: the relative pose of the optimized graph, standing in for the edges of
+    // submaps that left it (drop_covered_submaps). It neither replaces a found edge nor blocks one.
+    bool carried{false};
   };
 
   void configure(int dedup_index_window) {dedup_index_window_ = dedup_index_window;}
@@ -90,7 +93,7 @@ public:
                std::abs(lhs.pair_id.second - rhs.pair_id.second) <= dedup_index_window_;
       };
     for (auto & existing : edges_) {
-      if (!is_nearby_pair(existing, normalized)) {
+      if (existing.carried || !is_nearby_pair(existing, normalized)) {
         continue;
       }
       if (existing.fitness_score > 0.0 &&
@@ -107,6 +110,9 @@ public:
   }
 
   const std::vector<Edge> & edges() const {return edges_;}
+
+  // Replaces the edges as they are: submaps left the graph, or their indices changed.
+  void assign(std::vector<Edge> edges) {edges_ = std::move(edges);}
 
 private:
   int dedup_index_window_{8};

@@ -437,3 +437,35 @@ a working day does not.
 
 All of these get worse with the number of times a place is driven, so the next step is not to keep places
 again that the map already covers.
+
+## Keeping a place once (`drop_covered_submaps`) (2026-12-22)
+
+**Idea.** A submap leaves the pose graph and the map when it is 30 submaps old and the submaps kept from
+earlier in the same session (at least one loop distance of travel before) show all it shows. Its scan is
+dropped. Memory, the graph, the finishing time and the store then grow with what is new.
+
+- *Covered* (`submap_coverage.hpp`): of its 0.3 m cells within 15 m, at least 97 % hold a point of the
+  8 nearest kept submaps within 6 m, in the cell or beside it, and no connected group of 8 or more cells is
+  uncovered. On the store of the two-hour run (110 of the submaps of laps 2 to 8 against lap 1) the lowest share
+  was 98.3 %, the median 99.7 %. The connected group is for objects that were not there before.
+- A registration near the submap must tie its lap to an earlier one, so a drifted lap is never compared.
+- The submap after a gap keeps its place by one edge taken from the optimized graph (a *carried* edge). The
+  odometry across the gap is weakened by the submaps it spans.
+- The loop search takes the optimized poses, not the odometry's: the odometry was up to 76 m off after
+  two hours, and the lap before, which kept the candidates in range so far, is gone.
+- The trajectories still hold every pose: a dropped submap keeps its place next to the kept one.
+- Off by default. Not with GNSS, change detection, store tracking or the uncertainty timeline.
+
+What it gives up: a place is kept as it was first seen in the session. An object that goes away leaves nothing
+new to show, so it stays, as it does without the option. Submaps of *earlier sessions* do not count: every session
+still adds its own first lap.
+
+**Rule** (written before the runs). The two-hour run with the same command and `drop_covered: true`,
+compared with the run above. It passes if
+
+- everything the rule of the first run asks for still holds,
+- the node's mean RSS in the last ten minutes is at most 30 MiB above that at half time (above: 275 MiB),
+- the pose error at its own stamp is at most 0.02 m worse (rmse, above: 0.09 m),
+- of the 0.3 m cells of the map stored above, at least 98 % hold a point of the new map, in the cell or beside it,
+- the next session finds its place in the new store,
+- in a replay of 20 minutes in which a 0.8 m box appears after 12, the box is in the stored map.
