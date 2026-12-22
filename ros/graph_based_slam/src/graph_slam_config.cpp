@@ -245,6 +245,7 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(barometer_max_vertical_speed_, "barometer_max_vertical_speed");
   LOAD(barometer_jump_margin_m_, "barometer_jump_margin_m");
   LOAD(barometer_step_confirm_s_, "barometer_step_confirm_s");
+  LOAD(barometer_height_correction_, "barometer_height_correction");
   LOAD(use_gnss_, "use_gnss");
   LOAD(gnss_topic_, "gnss_topic");
   LOAD(gnss_info_weight_, "gnss_info_weight");
@@ -587,6 +588,10 @@ ConfigNormalization normalizeGraphSlamConfig(GraphSlamConfig & config)
   if (config.barometer_step_confirm_s_ < 0.0) {
     warn("barometer_step_confirm_s", "must be non-negative; reset to 0.5");
     config.barometer_step_confirm_s_ = 0.5;
+  }
+  if (config.barometer_height_correction_ && config.barometer_topic_.empty()) {
+    warn("barometer_height_correction", "needs barometer_topic; disabled");
+    config.barometer_height_correction_ = false;
   }
   if (config.floor_plateau_travel_m_ < 0.0) {
     warn("floor_plateau_travel_m", "must be non-negative; reset to 10.0");

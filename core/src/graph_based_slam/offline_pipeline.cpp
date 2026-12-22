@@ -73,6 +73,7 @@
 #include "graph_based_slam/degeneracy_diagnostics_csv.hpp"
 #include "graph_based_slam/degeneracy_report_summary.hpp"
 #include "graph_based_slam/dense_pose_correction.hpp"
+#include "graph_based_slam/floor_height_correction.hpp"
 #include "graph_based_slam/gnss_anchor_store.hpp"
 #include "graph_based_slam/loop_search_schedule.hpp"
 #include "graph_based_slam/map_refiner.hpp"
@@ -502,6 +503,9 @@ struct RunnerConfig
   std::string barometer_topic;
   std::string barometer_reference_topic;
   graphslam::barometric_height::BarometerConfig barometer;
+  // Adds the floor changes the odometry missed to the pose graph's odometry poses
+  // (floor_height_correction.hpp), as the live node does.
+  bool barometer_height_correction = false;
   graphslam::gnss::AnchorStoreConfig gnss;
   // gravity_prior_info > 0: each submap's up axis is held to its odometry's (the live node's).
   double gravity_prior_info = 0.0;
@@ -675,6 +679,27 @@ struct RunnerConfig
   // loop edges' loop_edge_info_weight / fitness, or the constant loop information).
   double exploration_predicted_loop_fitness = 0.2;
 };
+
+// barometer_height_correction: adds the floor changes the odometry missed to the nodes' poses
+// once every submap has a barometric height. Returns how many floor changes it corrected.
+int correctFloorHeights(
+  const RunnerConfig & config, const std::vector<SubmapRecord> & records,
+  std::vector<graphslam::pose_graph::SubmapNode> & nodes)
+{
+  if (!config.barometer_height_correction) {
+    return 0;
+  }
+  std::vector<double> heights;
+  heights.reserve(records.size());
+  for (const SubmapRecord & record : records) {
+    if (!record.meta.has_height_observation) {
+      return 0;
+    }
+    heights.push_back(record.meta.height_observation_m);
+  }
+  return graphslam::floor_height_correction::correctNodes(
+    heights, config.search_config.floor_segmentation, nodes);
+}
 
 // Reads the bag and output locations and the registration and submap
 // parameters. Returns false, after logging why, when the run cannot start.
@@ -1472,6 +1497,8 @@ void readBarometerConfig(
   node.get_parameter_or("barometer_max_vertical_speed", baro.max_vertical_speed_mps, 5.0);
   node.get_parameter_or("barometer_jump_margin_m", baro.jump_margin_m, 0.6);
   node.get_parameter_or("barometer_step_confirm_s", baro.step_confirm_s, 0.5);
+  node.get_parameter_or(
+    "barometer_height_correction", config.barometer_height_correction, false);
   const auto positiveOr = [&logger](double & value, double fallback, const char * name) {
       if (value <= 0.0) {
         GRAPHSLAM_LOG_WARN(logger, "%s must be positive; reset to its safe default", name);
@@ -1485,6 +1512,10 @@ void readBarometerConfig(
   if (baro.step_confirm_s < 0.0) {
     GRAPHSLAM_LOG_WARN(logger, "barometer_step_confirm_s must be non-negative; reset to 0.5");
     baro.step_confirm_s = 0.5;
+  }
+  if (config.barometer_height_correction && config.barometer_topic.empty()) {
+    GRAPHSLAM_LOG_WARN(logger, "barometer_height_correction needs barometer_topic; disabled");
+    config.barometer_height_correction = false;
   }
   if (!config.barometer_topic.empty()) {
     GRAPHSLAM_LOG_INFO(
@@ -2528,6 +2559,7 @@ struct BagPass
       }
       nodes.push_back(node);
     }
+    correctFloorHeights(config, bag.records, nodes);
     const std::vector<graphslam::pose_graph::LoopConstraint> constraints = loopConstraintsSoFar();
     const graphslam::pose_graph::OptimizationResult result =
       graphslam::pose_graph::optimizePoseGraph(
@@ -3008,12 +3040,15 @@ struct BagPass
       submap_node.odometry_break_before = record.odometry_break_before;
       nodes.push_back(submap_node);
     }
+    // map -> odom is taken against the odometry as it is.
+    const Eigen::Isometry3d newest_odometry = nodes.back().pose;
+    correctFloorHeights(config, records, nodes);
     const std::vector<graphslam::pose_graph::LoopConstraint> constraints = loopConstraintsSoFar();
     const graphslam::pose_graph::OptimizationResult result =
       graphslam::pose_graph::optimizePoseGraph(
       nodes, constraints, {}, {}, config.adjacent_config, config.loop_config, config.imu_config,
       graphslam::pose_graph::Chi2Collection::NONE, true, 10);
-    return Eigen::Isometry3d(result.poses.back() * nodes.back().pose.inverse());
+    return Eigen::Isometry3d(result.poses.back() * newest_odometry.inverse());
   }
 };
 
@@ -3345,6 +3380,12 @@ void optimizeFinalPoseGraph(
         Eigen::Vector3d::UnitZ();
     }
     graph.submap_nodes.push_back(submap_node);
+  }
+  const int corrected_floor_changes = correctFloorHeights(config, bag.records, graph.submap_nodes);
+  if (config.barometer_height_correction) {
+    GRAPHSLAM_LOG_INFO(
+      logger, "Barometer: %d floor changes the odometry missed were added to the pose graph",
+      corrected_floor_changes);
   }
   if (config.use_gnss) {
     anchorToGnss(config, bag, logger, graph);
