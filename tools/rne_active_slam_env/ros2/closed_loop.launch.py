@@ -25,7 +25,7 @@ import os
 
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, EmitEvent, ExecuteProcess, OpaqueFunction,
-                            RegisterEventHandler)
+                            RegisterEventHandler, TimerAction)
 from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
 from launch.substitutions import LaunchConfiguration
@@ -49,9 +49,11 @@ def navigation_nodes():
                ('nav2_behaviors', 'behavior_server'), ('nav2_bt_navigator', 'bt_navigator')]
     nodes = [Node(package=package, executable=name, name=name, parameters=[NAV2_PARAM],
                   output='log') for package, name in servers]
-    nodes.append(Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
-                      name='lifecycle_manager_navigation', parameters=[NAV2_PARAM],
-                      output='log'))
+    # After the bridge's first /clock: a costmap that starts waiting for its transform at time 0
+    # times out when the clock jumps to the simulated stamps, and Nav2 aborts its bringup.
+    nodes.append(TimerAction(period=5.0, actions=[
+        Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
+             name='lifecycle_manager_navigation', parameters=[NAV2_PARAM], output='log')]))
     return nodes
 
 
