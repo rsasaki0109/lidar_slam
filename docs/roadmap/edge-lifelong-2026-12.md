@@ -156,5 +156,45 @@ loop edges, and wrote a byte-identical trajectory, loop edges, pose graph and ma
 `ros/lidarslam/param/lidarslam_long_running.yaml` sets the last row. `malloc_trim` was not added to
 the node: with the map writes gone there is little left for it.
 
-Not measured: a Jetson, a run longer than three laps, and the other processes next to this one
-(RKO-LIO, the explorer, Nav2).
+Not measured here: a Jetson and a run longer than three laps. The other processes (RKO-LIO, the
+explorer, Nav2) are in the next section.
+
+## The whole stack with Nav2 (2026-12-22)
+
+RKO-LIO, `graph_based_slam`, the explorer and Nav2 (controller, planner, behaviours, BT navigator,
+lifecycle manager) drove the simulated robot until the explorer reported it was done:
+`closed_loop.launch.py navigator:=nav2 real_time_factor:=0.5`, with `long_running:=true` for
+`lidarslam_long_running.yaml`. One run each on a 4-core x86-64 machine. Memory is sampled every
+5 s; the total is the sum of the processes' PSS (shared libraries divided among their users)
+without the simulator and `ros2 launch`.
+
+| world, settings | driven | loops | total PSS, max | backend RSS before `/map_save` | ATE |
+|---|---|---|---|---|---|
+| tunnel_loop s1, long-running | 379 m, 405 s | 0 | 254 MiB | 69 -> 71 MiB | 0.034 m |
+| tunnel_loop s1, preset | 375 m, 404 s | 0 | 277 MiB | 69 -> 99 MiB | 0.042 m |
+| ladder_tunnels s101, long-running | 833 m, 895 s | 14 | 287 MiB | 69 -> 100 MiB | 0.040 m |
+
+Per process in the ladder_tunnels run:
+
+| process | RSS, max | PSS, max | CPU s per simulated s |
+|---|---|---|---|
+| graph_based_slam | 105 MiB | 84 MiB | 0.08 |
+| RKO-LIO | 73 MiB | 52 MiB | 0.13 |
+| Nav2, five processes | 265 MiB | 136 MiB | 0.35 |
+| explorer | 39 MiB | 18 MiB | 0.02 |
+
+Reading:
+
+- The whole robot stack stays under 300 MiB, against the 1 GiB set for the SLAM process alone. Nav2
+  is the largest part and does not grow, so nothing in it needs trimming for memory.
+- The backend jumps from 70 to 99 MiB once, early in the run, then stays at 99-100 MiB
+  from 225 to 830 simulated seconds.
+- RKO-LIO grows slowly, from 65 to 73 MiB over the same time. Its local map is clipped at 100 m, so
+  that part should level off. It also keeps every scan's pose in two vectors
+  (`poses_with_timestamps`, `output_poses_with_timestamps`): by their size about 5 MiB per hour at
+  10 Hz, without a limit. Which of the two the 8 MiB is was not separated.
+- The CPU total is 0.6 s per simulated second here. It says nothing about a Jetson's cores.
+- The ATE differences are single, non-deterministic runs: no conclusion about the settings.
+
+Not measured: a Jetson, real time (these runs are at half speed), hours of driving, and the preset
+in ladder_tunnels, where its map writes at each loop would show.
