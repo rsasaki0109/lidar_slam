@@ -259,6 +259,7 @@ if(LIDARSLAM_CORE_BUILD_TESTS AND LIDARSLAM_CORE_BUILD_BACKEND)
     test_gnss_geometry test_gnss_anchor_matching test_gnss_origin_accumulator test_gnss_anchor_store
     test_adjacent_edge_auto_scale test_scan_context test_solid_descriptor
     test_submap_bev_descriptor test_bev_mutual_visibility test_loop_edge_robustifier
+    test_submap_coverage
     test_loop_search_schedule test_serialized_work_drain test_background_work_drain
     test_triangle_descriptor test_triangle_descriptor_database test_submap_creation
     test_gnss_alignment test_candidate_aggregator test_loop_verifier test_map_saver
