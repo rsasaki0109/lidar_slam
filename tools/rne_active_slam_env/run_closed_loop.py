@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -382,6 +383,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--dump', type=Path,
                         help='for a GIF: write each frame (pose, goal, path, a subsample of the '
                         'scan) and the explorer grid every 5 frames to this directory')
+    parser.add_argument('--route-repeat', type=int, default=1,
+                        help='--route: drive the route this many times (a long, revisiting run)')
+    parser.add_argument('--rss-log', action='store_true',
+                        help='write OUT/rss.csv: the process RSS and the submap count every 10 s')
     args = parser.parse_args(argv)
 
     from lidarslam import _core, backend
@@ -397,7 +402,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         world = world_for(args.world, args.seed, args.pilaster_spacing, args.imu_noise_scale,
                           route=args.route)
-    route_path = densify(world['route']) if args.route else []
+    route_path = densify(world['route'] * max(1, args.route_repeat)) if args.route else []
     world_file = out / 'world.json'
     world_file.write_text(json.dumps(world, indent=1) + '\n', encoding='utf-8')
 
@@ -451,7 +456,8 @@ def main(argv: list[str] | None = None) -> int:
     latest: dict[str, Any] = {}
     backend_log = open(out / 'backend.log', 'w', encoding='utf-8')
     session = Session(odometry, graph, out / 'slam', on_pose=lambda p: latest.update(p),
-                      log=lambda level, msg: backend_log.write(f'[{level}] {msg}\n'))
+                      log=lambda level, msg: backend_log.write(f'[{level}] {msg}\n'),
+                      keep_poses=False)  # the harness reads `latest`, not session.poses
     env = Env(world_file)
     start = world['start']
     c0, s0 = math.cos(start[2]), math.sin(start[2])
@@ -460,6 +466,11 @@ def main(argv: list[str] | None = None) -> int:
     frames.write('frame,t,truth_x,truth_y,truth_yaw,est_x,est_y,est_yaw,v,w,status,kind,'
                  'coverage,collided,blind\n')
     decisions = open(out / 'decisions.jsonl', 'w', encoding='utf-8')
+    rss_log = None
+    if args.rss_log:
+        rss_log = open(out / 'rss.csv', 'w', encoding='utf-8')
+        rss_log.write('t,distance_m,rss_mib,submaps,python_traced_mib\n')
+        import tracemalloc
     dump_steps = None
     if args.dump:
         args.dump.mkdir(parents=True, exist_ok=True)
@@ -655,6 +666,27 @@ def main(argv: list[str] | None = None) -> int:
                 blind_policy.active = None
                 blind_policy.log.pop()
                 done_count = 0
+        if rss_log is not None and frame % 100 == 0:
+            with open('/proc/self/status', encoding='utf-8') as status:
+                rss = next(int(line.split()[1]) for line in status if line.startswith('VmRSS'))
+            if os.environ.get('RSS_LOG_MALLOC_TRIM'):  # diagnosis: does freed memory stay?
+                import ctypes
+                before = rss
+                ctypes.CDLL('libc.so.6').malloc_trim(0)
+                with open('/proc/self/status', encoding='utf-8') as status:
+                    rss = next(int(line.split()[1]) for line in status
+                               if line.startswith('VmRSS'))
+                (out / 'malloc_trim.csv').open('a', encoding='utf-8').write(
+                    f'{frame * FRAME_S:.1f},{before / 1024:.1f},{rss / 1024:.1f}\n')
+            traced = (f'{tracemalloc.get_traced_memory()[0] / 2**20:.1f}'
+                      if tracemalloc.is_tracing() else '')  # PYTHONTRACEMALLOC=1
+            rss_log.write(f'{frame * FRAME_S:.1f},{distance:.1f},{rss / 1024:.1f},'
+                          f'{latest.get("submaps", "")},{traced}\n')
+            if tracemalloc.is_tracing() and frame % 1000 == 0 and frame:
+                top = tracemalloc.take_snapshot().statistics('lineno')[:8]
+                (out / f'tracemalloc_{frame:05d}.txt').write_text(
+                    '\n'.join(str(t) for t in top) + '\n', encoding='utf-8')
+            rss_log.flush()
         if done_count >= 3 or diverged:
             break
     try:

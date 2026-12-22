@@ -115,3 +115,59 @@ def test_a_realtime_replay_runs_the_backend_loop_search_on_a_worker(tmp_path: Pa
             else:
                 session.add_lidar(record.message)
     assert session.finish()['live_poses'] > 0
+
+
+def _feed(session: live.Session, log: Path) -> None:
+    with SensorLog(log) as sensor_log:
+        for record in sensor_log.records([session.lidar_topic, session.imu_topic]):
+            if record.topic == session.imu_topic:
+                session.add_imu(record.message)
+            else:
+                session.add_lidar(record.message)
+
+
+def test_spilling_submap_clouds_keeps_every_output(tmp_path: Path) -> None:
+    # Edge memory (docs/roadmap/edge-lifelong-2026-12.md): neither option may change a result.
+    log = tmp_path / 'log'
+    _write_log(log)
+    spill = tmp_path / 'clouds.spill'
+    lines: list[str] = []
+    mapping.run(log, ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'ram')
+    for name, extra in (('inline', {}), ('worker', {'background_loop_search': True})):
+        session = live.Session(
+            ODOMETRY_PARAMS, {**BACKEND_PARAMS, **extra, 'submap_cloud_spill_path': str(spill),
+                              'heap_trim_interval_submaps': 2},
+            tmp_path / name, log=lambda level, text: lines.append(text))
+        assert not spill.exists()  # unlinked as soon as it is open
+        _feed(session, log)
+        session.finish()
+        for output in ('trajectory_raw.tum', 'trajectory_optimized.tum', 'loop_edges.csv',
+                       'map.pcd'):
+            assert ((tmp_path / name / output).read_bytes()
+                    == (tmp_path / 'ram' / output).read_bytes()), (name, output)
+    spilled = [line for line in lines if 'Submap clouds spilled' in line]
+    assert len(spilled) == 2 and not any(line.endswith(': 0.0 MiB') for line in spilled), spilled
+
+
+def test_the_spill_file_never_replaces_an_existing_file(tmp_path: Path) -> None:
+    precious = tmp_path / 'my.bag'
+    precious.write_bytes(b'data')
+    with pytest.raises(RuntimeError, match='submap_cloud_spill_path'):
+        live.Session(ODOMETRY_PARAMS,
+                     {**BACKEND_PARAMS, 'submap_cloud_spill_path': str(precious)},
+                     tmp_path / 'live')
+    assert precious.read_bytes() == b'data'
+
+
+def test_a_session_can_drop_its_pose_history(tmp_path: Path) -> None:
+    log = tmp_path / 'log'
+    _write_log(log)
+    poses: list[dict] = []
+    session = live.Session(ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'live',
+                           on_pose=poses.append, keep_poses=False)
+    _feed(session, log)
+    assert session.poses == [poses[0], poses[-1]]
+    assert session.finish()['live_poses'] == len(poses) > 2
+    with pytest.raises(ValueError, match='keep_poses'):
+        live.Session(ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'other',
+                     store=tmp_path / 'store', keep_poses=False)

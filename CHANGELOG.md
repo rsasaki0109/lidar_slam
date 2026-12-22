@@ -13,6 +13,11 @@
 
 ### Added
 
+- Bounded memory for long runs (`docs/roadmap/edge-lifelong-2026-12.md`), off by default, in the
+  offline runner and the Python `Session` (not yet the live ROS 2 node). `submap_cloud_spill_path`
+  moves old submaps' compressed clouds to a file; `heap_trim_interval_submaps` returns freed heap
+  to the OS; `Session(keep_poses=False)` drops the pose history. In simulation, 40 minutes of laps
+  took 208 MiB instead of 506 MiB, with byte-identical trajectory, loop edges and map.
 - UrbanNav height drift video (`ros/lidarslam/images/urbannav_height_drift.mp4`, 32 s;
   `docs/assets/images/urbannav_height_drift.gif`): the odometry climbing 70 m over the flat
   3.5 km loop, why (beams 0.7° high make the road a shallow cone), and the corrected run
