@@ -55,6 +55,12 @@ sessions or a slower computer call `~/finish` first and wait for its answer. In 
 up to 720 MiB while driving and 760 MiB while finishing. Memory grows with the length of the session,
 by about 275 MiB in the second hour: plan for sessions of up to two hours with 1 GiB.
 
+With `drop_covered: true` (`config/lifelong.yaml`) a place driven again in the same session is kept
+once, unless something new stands there. The same two hours then needed 354 MiB while driving, 12 s to
+finish and 25 MB in the store instead of 720 MB, with the same pose error. It cannot be combined with
+`detect_changes`. What disappears during the session stays in the map, as without the option, and
+places of earlier sessions are stored again once per session.
+
 `/map` is the map as it was when the node started. What has changed since is for Nav2's local costmap.
 The height bands of the grid (`grid.*` in `config/lifelong.yaml`) are relative to `base_frame`:
 adjust them when that frame is not at the sensor. The same grid as files for `map_server`:

@@ -469,3 +469,37 @@ compared with the run above. It passes if
 - of the 0.3 m cells of the map stored above, at least 98 % hold a point of the new map, in the cell or beside it,
 - the next session finds its place in the new store,
 - in a replay of 20 minutes in which a 0.8 m box appears after 12, the box is in the stored map.
+
+**Result: pass.** 7,228 m driven in 7,308 simulated seconds, 49 laps.
+
+| | run above | `drop_covered: true` | |
+|---|---|---|---|
+| node's RSS while driving | 719 MiB at most | 354 MiB at most | pass |
+| mean RSS, half time -> last ten minutes | 358 -> 632 MiB | 295 -> 317 MiB | pass (+21) |
+| adding the session | 539 s, 759 MiB at most | **12 s**, see below | pass |
+| pose error at its own stamp | 0.22 m at most, 0.09 m rmse | 0.22 m at most, 0.10 m rmse | pass |
+| goals, collisions | 250 of 250, none | 250 of 250, none | pass |
+| submaps, size of the session | 4646, 720 MB | 159, 25 MB | |
+| pose in TF behind | up to 1.4 m | up to 0.46 m | |
+| node's CPU time per simulated second | 0.75 s | 0.36 s | |
+
+- *Finishing memory.* The sampler looks every 5 s, so it saw the 12 s of finishing about three times and may have
+  missed the peak. In the 20-minute replays, where the kernel's own peak was read, finishing took up to 404 MiB
+  with about as many submaps.
+- *Map.* 99.8 % of the cells of the stored map (both sessions) hold a point of the new one. For the
+  session alone it is 97.8 %: one lap has 2 M points where 49 have 57 M, and thin or far surfaces fill in with
+  repetition. 100 % of the new map's cells are in the old one.
+- *Next session.* It found its place in the new store and drove its five goals, at most 0.20 m off
+  (rmse 0.12 m). It added 14 MB of its own.
+- *Box.* In the 20-minute replay the box, 1.2 m beside the path from minute 12 on, is in 11 kept submaps, all from
+  the lap that first saw it; 154 of 754 submaps were kept, 16 more than with the box out of the way. (A first replay had it
+  8 m away by a mistake in the script; it was kept there too, in two submaps.)
+- *Unchanged without the option.* A 300 s replay with 7 loop edges, searched in line, gave byte-identical submaps, loop
+  edges, optimized trajectory and map before and after the change.
+
+At 21 MiB per hour, eight hours would need about 450 MiB. That is an extrapolation; what still grows
+was not looked at, beyond the kept poses (7 MiB per hour).
+
+**Open.** One simulated world without people. A crowd is new in every lap, so there more submaps would be kept. Earlier
+sessions do not count as cover, so the store still grows by a lap per session. Jetson and a real
+robot are not measured. The option stays off by default.
