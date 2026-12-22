@@ -1,0 +1,26 @@
+Loop registration NDT_SMALL_GICP on real MID-360 recordings (2026-12-22). Plan and reading fixed before any run.
+
+Question: should the walking backend preset (ros/lidarslam/param/lidarslam_mid360_rko_graph_walking.yaml) register loops
+with NDT_SMALL_GICP (PR #811: NDT, then small_gicp from its result) instead of SMALL_GICP? In the LiDAR simulator
+SMALL_GICP alone closed two loops 2 m off when the place descriptor's yaw was wrong; NDT first avoided that. No real
+recording has been run with it.
+
+Data: the 8 trials of MapsHD's HUMANOID-LIO-DATASET used in chapters 15 to 37 and 50 (Zenodo record 21318128, CC BY 4.0;
+a humanoid with a Livox MID-360, 6-DoF ground truth), converted with mapshd_to_ros2_rosbags.py. All are development
+data: chapter 37 already scored NDT 2 m and SMALL_GICP on them.
+Program: the cp313 x86_64 wheel built by CI for lidar_slam fb511776 (merged as feeec3e5), no ROS 2.
+Frontend: the shipped rko_lio_mid360_walking.yaml. Run once per trial; every variant gets the same frontend output.
+Backend: the shipped walking preset, one thread. Variants:
+  sg05       the preset (SMALL_GICP, 0.5 m, 1e-4);
+  ndt2_sg05  registration_method NDT_SMALL_GICP, everything else the preset's (ndt_resolution 2.0);
+  ndt5_sg05  the same with ndt_resolution 5.0 (the simulator's);
+  ndt2       registration_method NDT (the preset until 2026-11), for reference.
+Scored as in chapter 37: the optimized submap poses densified onto the frontend's trajectory, moved to the LiDAR
+frame, evo_ape -a (front_score.py). The frontend alone is scored the same way.
+Reading, for ndt2_sg05 and ndt5_sg05. A variant is recommended for the preset only if all four hold:
+  1. it does not hurt: no trial's APE more than 5 % above the frontend's;
+  2. no trial's APE more than 2 % above sg05's;
+  3. it helps: the geometric mean of the 8 APEs is at least 1 % below sg05's;
+  4. its backend time, summed over the trials, is at most 1.5 times sg05's.
+If 1 and 2 hold and 3 does not, it is safe on this data but the preset stays as it is.
+Reported besides: loop edges and backend time per trial.
