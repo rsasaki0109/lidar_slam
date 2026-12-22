@@ -198,3 +198,52 @@ Reading:
 
 Not measured: a Jetson, real time (these runs are at half speed), hours of driving, and the preset
 in ladder_tunnels, where its map writes at each loop would show.
+
+## Reusing a map with ROS 2 and Nav2: what exists (2026-12-22)
+
+- **The live ROS 2 node** cannot load an earlier map. Its `relocalization_enable` only returns to
+  the same run's map after an odometry failure.
+- **`lidarslam.live.Session`** (Python, no ROS 2) has the rest: a long-term store, finding the
+  session's place in it (`initial_pose`, `start_near_first_submap`, `relocalize_anywhere`), change
+  detection and adding the session. It was evaluated on NCLT (`long-term-mapping-2026-11.md`).
+- **Missing:** a ROS 2 node around it that broadcasts `map -> odom` in the store's frame and
+  publishes the stored map as an occupancy grid for Nav2.
+
+**Trial in the simulator** (exploratory, one run per row, Mid-360 on the wheeled robot). A first
+session along the whole route made the store. The second started elsewhere on the route. Reading,
+set before the runs: an anchor within 0.5 m of the truth is right, one farther off is wrong, no
+anchor is a miss.
+
+| world | second session | start pose given | result |
+|---|---|---|---|
+| branches2 | waypoint 6, forward | none | anchored after 24 s, 20 m; 0.01 m off |
+| branches2 | waypoint 2, reversed | none | miss (75 m) |
+| tunnel_loop | waypoint 2, forward | none | miss (146 m) |
+| tunnel_loop | waypoint 2, reversed | none | miss (145 m) |
+| branches2 | waypoint 2, reversed | 0.4 m, 5 deg off | anchored after 1.3 s; 0.12 m off |
+| tunnel_loop | waypoint 2, forward | 0.4 m, 5 deg off | miss |
+| tunnel_loop | waypoint 2, reversed | 0.4 m, 5 deg off | miss |
+
+- **No wrong anchor** in the seven runs. That is too few to claim it does not happen.
+- **branches2:** at 10 of the 11 searches of the missed run the right place was the best Scan
+  Context candidate, and registration from the true pose succeeded at all 11. The search refuses
+  when two verified candidates disagree, which is the likely reason: the world is plain boxes
+  that repeat. Not confirmed candidate by candidate.
+- **tunnel_loop:** the right place was the best candidate at 2 of 11 searches, and even
+  registration from the true pose was refused at 9 of 11. Scans in a bare corridor do not fix the
+  position along it.
+- **Consequence:** searching anywhere cannot be the only way in. A known start (a dock, or
+  RViz's `/initialpose`) comes first; in a bare tunnel that failed too, so the start has to be
+  where the geometry is distinct. An initial pose also expires 10 s after the first message, which
+  is short for a robot that waits at its dock.
+- **Memory:** opening a store of one session added 24-34 MiB. The whole Python session, frontend
+  and backend included, peaked at 218-272 MiB in the anywhere runs, without the cloud spill.
+- **Stalls:** a scan takes 7 ms at the median, but steps with an inline search took up to 0.45 s. The node needs
+  `background_search`.
+
+**Recommendation:** a ROS 2 node that wraps `Session` in place of the RKO-LIO and
+`graph_based_slam` nodes, rather than a second node beside them: anchoring, change detection and
+the commit all need the session's own submaps and scans, and exist there already. Steps: (1) the
+node with `/initialpose`, the start near the first submap, and `map -> odom`; no `map -> odom` until
+anchored, so Nav2 waits; (2) the occupancy grid from the store; (3) a second simulated session driven
+by Nav2 on the first one's map; (4) then the anywhere search and the commit of the session.
