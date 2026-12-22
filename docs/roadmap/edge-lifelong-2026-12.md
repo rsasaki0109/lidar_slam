@@ -345,3 +345,37 @@ Reported besides: the node's growth over the second hour, and what that means fo
 The first attempt did not drive: Nav2 started 3 s after the simulator process, before its first
 `/clock`, and aborted its bringup. The launch file now starts it 1 s after the simulator's first
 frame instead of after a fixed delay. That attempt was stopped and the run started again.
+
+**Result: fail**, on memory. 7,154 m driven.
+
+| rule | result | |
+|---|---|---|
+| node below 1 GiB, adding the session included | about 0.75 GiB at the end of the drive, **2.6 GiB** while finishing | **fail** |
+| pose within 0.5 m at its own stamp | 0.24 m at most, 0.11 m rmse, no worse in the second hour | pass |
+| goals, collisions | 245 of 245, none | pass |
+| session added | yes, 10 minutes after the drive ended | pass |
+
+The pose error uses the final `store_from_session`; the height corrections do not enter (it is
+horizontal).
+
+**While driving** the node's mean RSS was 273 MiB at 10 minutes, 424 at one hour and 725 at two: 180 MiB
+per hour in the first hour, 310 in the second. At that last rate it passes 1 GiB after about three hours
+and needs at least 2.5 GiB for eight. The robot's whole stack (PSS) reached 932 MiB. That is ten times the 30 MiB per hour of the six-lap run
+above. Its cause is not known. The keyframe windows are not it: they are already on disk. Kept poses
+(about 1 KB per scan, 36 MiB per hour at 10 Hz) explain a small part.
+
+**While finishing**, RSS rose by 1.1 GiB within 5 s of the start of the final optimization. By the
+code and the sizes, that is the copy of all submap clouds for the offline refinement (`refine`, on by
+default): 56.0 million points of 24 bytes are 1.25 GiB. The refinement writes `trajectory_refined.tum`; the
+stored session takes its poses before it, so the node does not need it. The rest is not split up yet; one
+part is the 508 MB of stored clouds, which are read back into memory together before they are written.
+
+**Late poses.** The pose in TF was up to 2.6 s old at twice real time (99 % within 0.9 s in the worst ten
+minutes), 2.6 m on the ground; the pose itself was right. Which work held it up was not looked at. It
+matters on a slower computer.
+
+**The store** grew from 32 to 745 MB by driving the same 0.15 km loop 49 times: every lap is kept in
+full. The next session has to read all of it.
+
+Next: turn `refine` off in the node and write the stored clouds one at a time; find what grows while
+driving; do not store places again that the map already covers.
