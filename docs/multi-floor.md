@@ -125,6 +125,15 @@ of each other in `map.pcd`:
 The correction is taken anew in each pose-graph optimization. The live node optimizes when a loop
 closes and when the map is saved, so its map → odom transform shows a ride's height only then.
 
+`barometer_climb_correction: true` (off by default, needs `barometer_height_correction`) first takes
+out the height the odometry gains per metre travelled, as a LiDAR mounted a fraction of a degree off
+gives it. Within each stay on a floor, every submap is paired with the nearest earlier one of the
+same stay within 2 m that lies at least 20 m of travel back; the climb per metre is the
+least-squares fit of the height differences over the travel between them. A stay with fewer than 10
+pairs is left alone, and a ramp driven up and down again keeps its height. The barometer only
+tells the stays apart, and pairs whose barometric heights differ by half of
+`floor_min_vertical_change` or more are dropped: its own slope over a stay is as noisy as the climb.
+
 ## Synthetic check
 
 `core/test/gtest/test_multi_floor_scenario.cpp` builds a two-storey building whose storeys are
@@ -335,7 +344,7 @@ gravity_prior_info: 10000.0           # needed: keeps the graph level
 | E1 | by travel | 10000 | 20 (9) | 0.29 / 0.32 / 0.19 | 0.10 |
 | E3 | default | 0 | 2 (0) | 0.72 / 1.75 / 0.52 | 0.15 |
 | E3 | by travel | 0 | 12 (3) | 1.82 / 6.70 / 13.75 | 4.58 |
-| E3 | by travel | 10000 | 12 (4) | 0.40 / 1.21 / 0.65 | 0.25 |
+| E3 | by travel | 10000 | 12 (3) | 0.44 / 1.00 / 0.48 | 0.49 |
 
 - No loop joins two floors in any of these runs.
 - Without the prior the graph takes up the 1 to 2 m height corrections of the loops by tilting: on E3
@@ -343,16 +352,40 @@ gravity_prior_info: 10000.0           # needed: keeps the graph level
 - The prior holds every submap to the odometry's roll and pitch, so use it only on an odometry that
   is level (the settings above); on a tilted one it would hold the tilt.
 - The gain is clear on E1. On E3 the visits are joined, but no flatter than with the default limits
-  by more than a few decimetres, and floor 2 stays 4.9 m above floor 1 (true 3.92 m).
+  by more than a few decimetres, and floor 2 is 5.05 m above floor 1 (true 3.92 m).
 - The prior was tried at 10⁴ and 10⁶ on E3, and 10⁴ then used on E1 unchanged.
 - `registration_method: NDT_SMALL_GICP` (`gicp_max_correspondence_distance` 0.5,
   `gicp_transformation_epsilon` 0.0001) gave much the same maps as NDT with the prior (E1 0.24 / 0.32
   / 0.15 m and 0.06 m RMS, E3 0.31 / 1.50 / 0.42 m and 0.16 m), and tilted E3 as badly without it.
 
+### The remaining climb
+
+`barometer_climb_correction: true` on the same levelled odometry:
+
+| Recording | loop limits and prior | climb correction | height range per visit [m] | floor 1, last − first, RMS [m] | ground of floor 2 − floor 1 [m] |
+| --- | --- | --- | --- | ---: | ---: |
+| E1 | default | off | 0.44 / 0.43 / 0.61 | 0.22 | 3.54 |
+| E1 | default | on | 0.35 / 0.21 / 0.56 | 0.21 | 3.86 |
+| E1 | by travel, 10000 | off | 0.29 / 0.32 / 0.19 | 0.10 | 3.51 |
+| E1 | by travel, 10000 | on | 0.14 / 0.22 / 0.24 | 0.09 | 3.81 |
+| E3 | default | off | 0.72 / 1.75 / 0.52 | 0.15 | 4.77 |
+| E3 | default | on | 0.71 / 0.65 / 0.70 | 0.15 | 3.99 |
+| E3 | by travel, 10000 | off | 0.44 / 1.00 / 0.48 | 0.49 | 5.05 |
+| E3 | by travel, 10000 | on | 0.13 / 0.23 / 0.24 | 0.08 | 4.00 |
+
+- The floors are 3.92 m apart. The loops are the same with the correction on and off.
+- The climb removed is −0.12 to −0.19 m per 100 m on E1 and 0.24 to 0.52 on E3.
+- It does not replace the levelling. On E4 with the tilted odometry of the first table it changes
+  little: height range 7.53 / 4.46 / 4.70 / 7.82 → 7.41 / 4.20 / 4.44 / 6.96 m, floor gaps 3.24 and
+  4.35 → 3.18 and 4.34 m.
+- The method was worked out on E1 and E3. There is no independent check on a levelled recording yet.
+
 ## Limits
 
 - Without `barometer_height_correction`, both floors have the same z in `map.pcd` after an elevator
-  ride the odometry missed. With it, the odometry's height drift within a floor stays.
+  ride the odometry missed. With it, the odometry's height drift within a floor stays;
+  `barometer_climb_correction` takes out only the part that grows with the distance travelled, and
+  only where a stay comes back to the same places.
 - An elevator ride can be reported as `stairs`: the horizontal travel is taken between two
   submaps, whose spacing (1.5 m) is at the 1.5 m limit for `elevator`.
 - The floor change must show up in the pose height. A ride the odometry does not see (an
