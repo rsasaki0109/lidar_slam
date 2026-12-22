@@ -52,12 +52,36 @@ the value at which the loop ends at its starting height, about 0.7°. The ground
 
 - The odometry's height still wanders by ±13 m around the loop. A single offset for all 32
   beams corrects the mean; each beam's own error is not modelled. The graph backend takes out
-  part of it (next section).
-- The value belongs to this sensor and this recording's calibration. Check another LiDAR the
-  same way (drive a closed loop, or compare the ground's slope against its range at stops)
-  before setting it.
+  part of it ([below](#with-the-graph-backend)).
+- The value belongs to this sensor and this recording's calibration. Find
+  another LiDAR's with the script below before setting it.
 - The published UrbanNav numbers (sector check, truck ray cast, covariance scale) are
   measured again with the offset; see `docs/failure-detection.md` and the covariance note.
+
+## Finding the value for another LiDAR
+
+`scripts/calibrate_lidar_elevation.py` does this without a ground truth and without trying many
+values. It runs the odometry at two offsets, takes the climb per metre driven wherever the car
+returns to a place it left at least 100 m earlier, and solves for the offset with no climb:
+
+```bash
+python3 scripts/calibrate_lidar_elevation.py ~/urbannav_dl/bag \
+  --params ros/lidarslam/param/rko_lio_urbannav_hk.yaml --out /tmp/elevation
+```
+
+On this drive (7 min on 4 cores):
+
+| Offset | Climb, median over about 918 revisits | 3D APE RMSE |
+|---|---|---|
+| 0 (probe) | +20.6 m/km | 20.0 m |
+| 0.7 (probe) | +1.8 m/km | 4.27 m |
+| **0.77 (its answer)** | +0.2 m/km | 4.23 m |
+
+The quarters of the revisits give 0.64° to 0.83°, so read the answer as good to about 0.1°. The
+shipped 0.7 is inside that range with the same error, and stays. The tool stops without an answer
+when the drive does not return, or when the offset does not change the climb. It needs a course on
+one level: stacked floors or a bridge crossed over and under look like revisits. It has been tried
+on this recording only.
 
 ## With the graph backend
 

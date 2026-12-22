@@ -1125,6 +1125,7 @@ if(BUILD_TESTING)
     test_hilti_overlap_crossval_script
     test_sparse_checkpoint_errors
     test_covariance_consistency
+    test_calibrate_lidar_elevation
     test_las_export
     test_map_export_gis
   )
