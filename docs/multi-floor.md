@@ -356,7 +356,7 @@ gravity_prior_info: 10000.0           # needed: keeps the graph level
 - The prior was tried at 10⁴ and 10⁶ on E3, and 10⁴ then used on E1 unchanged.
 - `registration_method: NDT_SMALL_GICP` (`gicp_max_correspondence_distance` 0.5,
   `gicp_transformation_epsilon` 0.0001) gave much the same maps as NDT with the prior (E1 0.24 / 0.32
-  / 0.15 m and 0.06 m RMS, E3 0.31 / 1.50 / 0.42 m and 0.16 m), and tilted E3 as badly without it.
+  / 0.15 m and 0.06 m RMS, E3 0.42 / 0.99 / 0.72 m and 0.42 m), and tilted E3 as badly without it.
 
 ### The remaining climb
 
