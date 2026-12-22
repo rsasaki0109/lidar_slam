@@ -91,8 +91,8 @@ pressure alone can miss by most of a metre, more than the 0.6 m level tolerance 
 (see the real recordings below).
 
 The barometer must publish from the first submap on (without a height for the first submap the
-gate falls back to pose heights). If it stalls or stops later, a submap without a height closes no
-loop: its floor is unknown.
+gate falls back to pose heights). If it stalls or stops later, a submap that has no height when it
+is searched closes no loop: its floor is unknown. E3 below has a 5.8 s stall.
 
 The live node subscribes to the topics. `python -m lidarslam map`, `backend` and `live` and
 `graph_slam_offline_runner` read them from the log. The offline run logs how many submaps got a
@@ -282,6 +282,40 @@ the other visit within 2 m (RMS error against the expected value in brackets):
 - Placing a known floor by its entrance alone was tried first and fitted worse: the last visit to
   floor 1 was 0.9 m (E1) and 1.5 m (E4) too low over the corridor. The choice was made on these
   recordings, so they are not an independent check of it.
+
+### The tilt within a floor
+
+The heights above still climb by up to 7.6 m along a 100 m corridor. The barometer has the corridors
+level (0.004 m/m or less against the distance from the elevator, odometry up to 0.068), and the
+odometry's pitch changes sign when the robot turns back, so the odometry's world frame is tilted.
+Loops cannot remove it: every visit is bent alike. Two existing RKO-LIO settings do most of it, added
+to `rko_summit.yaml`:
+
+```yaml
+gravity_window_alignment: true        # re-level the frame on a 20 s accelerometer window
+gravity_alignment_relevel_map: true
+lidar_elevation_offset_deg: 0.7       # beams that read high (see the UrbanNav height-drift note)
+```
+
+Same backend parameters, `barometer_height_correction: true`:
+
+| Recording | odometry | height range per visit [m] | loops (wrong floor) | floor 1, last − first, RMS [m] | ground of floor 2 − floor 1 [m] |
+| --- | --- | --- | ---: | ---: | ---: |
+| E1 | as above | 2.34 / 2.18 / 0.87 | 3 (0) | 0.64 | 3.97 |
+| E1 | levelled | 0.44 / 0.43 / 0.61 | 8 (0) | 0.22 | 3.54 |
+| E3 | as above | 3.87 / 3.34 / 3.73 | 7 (0) | 0.11 | 3.64 |
+| E3 | levelled | 0.72 / 1.75 / 0.52 | 2 (0) | 0.15 | 4.77 |
+
+- The gravity alignment takes out the tilt. What is left climbs with the distance travelled, 0.6 m
+  (E1) and 1.6 m (E3) per 100 m, which the elevation offset lowers. 0.7° was extrapolated from E1
+  (0 and 0.3°) and then used on E3 unchanged. It is not a calibration: E1 would need about 0.6°, E3
+  about 0.9°, and E3 still climbs 0.3 to 0.55 m per 100 m.
+- That remaining climb costs E3 its loops between the first and last visit (corrections of about
+  2.5 m against the 0.5 m `loop_max_translation_delta`) and widens its floor gap.
+- Do not loosen that limit to get them back. With drift-scaled limits (`loop_max_translation_delta`
+  and `loop_max_rotation_delta_deg` 15, `loop_max_drift_ratio` 0.005) E3 closed 12 loops, none
+  between floors, and its height range grew to 13.75 m.
+- E1's floor gap now follows the barometer, which reads 3.5 m for that ride.
 
 ## Limits
 
