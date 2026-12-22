@@ -1,0 +1,43 @@
+campus cart boxes           s1 odo 0.495  5m 0.378 (1)  2m 0.378 (1) * 
+campus cart boxes           s2 odo 0.719  5m 0.512 (1)  2m 0.512 (1)  
+campus cart hills           s1 odo 0.516  5m 0.336 (1)  2m 0.336 (1)  
+campus cart hills           s2 odo 0.542  5m 0.442 (1)  2m 0.442 (1)  
+campus cart model           s1 odo 0.118  5m 0.127 (1)  2m 0.127 (1) * 
+campus cart model           s2 odo 0.050  5m 0.053 (1)  2m 0.054 (1) * 
+campus handheld boxes       s1 odo 0.435  5m 0.294 (1)  2m 0.294 (1)  
+campus handheld boxes       s2 odo 0.276  5m 0.281 (1)  2m 0.281 (1)  
+campus handheld hills       s1 odo 0.290  5m 0.242 (1)  2m 0.242 (1)  
+campus handheld hills       s2 odo 0.130  5m 0.145 (1)  2m 0.145 (1)  
+campus handheld model       s1 odo 0.053  5m 0.043 (1)  2m 0.043 (1) * 
+campus handheld model       s2 odo 0.040  5m 0.045 (1)  2m 0.045 (1) * 
+campus quadruped boxes      s1 odo 0.361  5m 0.306 (1)  2m 0.306 (1)  
+campus quadruped boxes      s2 odo 0.496  5m 0.531 (1)  2m 0.531 (1)  
+campus quadruped hills      s1 odo 0.371  5m 0.328 (1)  2m 0.328 (1)  
+campus quadruped hills      s2 odo 0.148  5m 0.151 (1)  2m 0.151 (1)  
+campus quadruped model      s1 odo 0.065  5m 0.056 (1)  2m 0.055 (1) * 
+campus quadruped model      s2 odo 0.132  5m 0.116 (1)  2m 0.117 (1) * 
+office handheld boxes       s1 odo 0.060  5m 0.061 (2)  2m 0.061 (2)  
+office handheld boxes       s2 odo 0.111  5m 0.110 (2)  2m 0.110 (2)  
+office handheld model       s1 odo 0.045  5m 0.045 (2)  2m 0.045 (2)  
+office handheld model       s2 odo 0.043  5m 0.043 (2)  2m 0.043 (2)  
+office quadruped boxes      s1 odo 0.062  5m 0.062 (1)  2m 0.062 (1)  
+office quadruped boxes      s2 odo 0.024  5m 0.023 (2)  2m 0.023 (2)  
+office quadruped model      s1 odo 0.030  5m 0.030 (2)  2m 0.030 (2)  
+office quadruped model      s2 odo 0.047  5m 0.046 (2)  2m 0.046 (2)  
+office wheeled boxes        s1 odo 0.235  5m 0.232 (2)  2m 0.232 (2)  
+office wheeled boxes        s2 odo 0.343  5m 0.340 (2)  2m 0.340 (2)  
+office wheeled model        s1 odo 0.183  5m 0.184 (2)  2m 0.184 (2)  
+office wheeled model        s2 odo 0.159  5m 0.161 (2)  2m 0.161 (2)  
+warehouse cart boxes        s1 odo 0.041  5m 0.041 (6)  2m 0.042 (5) * 
+warehouse cart boxes        s2 odo 0.059  5m 0.056 (5)  2m 0.056 (5) * 
+warehouse cart model        s1 odo 0.036  5m 0.037 (5)  2m 0.037 (5)  
+warehouse cart model        s2 odo 0.046  5m 0.047 (5)  2m 0.047 (5)  
+warehouse handheld boxes    s1 odo 0.038  5m 0.037 (7)  2m 0.037 (5) * 
+warehouse handheld boxes    s2 odo 0.046  5m 0.045 (7)  2m 0.045 (6) * 
+warehouse handheld model    s1 odo 0.019  5m 0.019 (5)  2m 0.019 (5)  
+warehouse handheld model    s2 odo 0.033  5m 0.033 (5)  2m 0.033 (5)  
+warehouse wheeled boxes     s1 odo 0.032  5m 0.035 (5)  2m 0.036 (5) * 
+warehouse wheeled boxes     s2 odo 0.040  5m 0.039 (4)  2m 0.039 (5) * 
+warehouse wheeled model     s1 odo 0.032  5m 0.033 (6)  2m 0.033 (6)  
+warehouse wheeled model     s2 odo 0.044  5m 0.044 (6)  2m 0.044 (6) * 
+42 gmean 5m 0.9503 2m 0.9517 ratio 1.0015 worst 5m 1.125 2m 1.125 worse than odo 14 15 bad []
