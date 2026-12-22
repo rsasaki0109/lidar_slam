@@ -13,6 +13,13 @@
 
 ### Added
 
+- `lidarslam_lifelong`, an opt-in ROS 2 node that maps on top of an earlier run's map next to Nav2:
+  it publishes the stored map on `/map`, locates the robot from `/initialpose` or a known start area,
+  broadcasts `map -> odom` only once located, and adds the run to the store. Tested in simulation
+  with Nav2 (`docs/roadmap/edge-lifelong-2026-12.md`).
+- `python -m lidarslam.nav_grid STORE --out DIR`: a store as an occupancy grid for Nav2.
+- `lidarslam.live.Session`: `wait_for_initial_pose` with `set_initial_pose()` while running,
+  `commit` (`always`, `anchored`, `never`), `spill_clouds`, `on_scan`; `write_trajectories()`.
 - `ros/lidarslam/param/lidarslam_long_running.yaml`, loaded after a preset, for long live runs next
   to Nav2: submap clouds on disk (`use_pcd_cache`) and no whole-map rewrite at every loop closure
   (`use_save_map_in_loop: false`). In a 20-minute simulated recording the live node used 98 MiB

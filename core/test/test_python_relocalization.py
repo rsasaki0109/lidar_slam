@@ -47,7 +47,7 @@ def searcher() -> tuple[StartupRelocalization, FakeMatcher]:
         _search_interval=relocalization.ANYWHERE_INTERVAL_SEC, matcher=matcher,
         _surfaces=None, first_stamp=0.0, expired=False, transform=None, anchor_stamp=None,
         track=False, _odometry=[], _observations=[], _initial_odometry=None, _executor=None,
-        _pending=None)
+        _pending=None, waiting=False)
     return search, matcher
 
 

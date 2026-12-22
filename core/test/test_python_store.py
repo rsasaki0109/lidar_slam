@@ -22,6 +22,7 @@ if not hasattr(core, 'export_store_bundle'):
 
 from lidarslam import live  # noqa: E402
 from lidarslam.store import Store  # noqa: E402
+from test_python_live import _feed  # noqa: E402
 from test_python_mapping import ODOMETRY_PARAMS  # noqa: E402
 from test_python_odometry import _write_log  # noqa: E402
 
@@ -333,6 +334,55 @@ def test_live_store_launch_area_localizes_without_initial_pose(tmp_path: Path) -
     assert summary['store_tracking_observations'] > 0
     assert summary['mean_processing_seconds_per_scan'] > 0
     assert (out / 'trajectory_store.tum').is_file()
+
+
+def test_an_initial_pose_given_to_a_running_session_anchors_it(tmp_path: Path) -> None:
+    log = tmp_path / 'log'
+    _write_log(log)
+    path = tmp_path / 'store'
+    live.replay(log, ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'base', store=path)
+    scans = []
+    session = live.Session(ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'update', store=path,
+                           wait_for_initial_pose=True, commit='anchored', spill_clouds=True,
+                           on_scan=scans.append)
+    with pytest.raises(RuntimeError, match='no odometry'):
+        session.set_initial_pose(0., 0., 0.)
+    _feed(session, log)
+    assert len(scans) == session.pose_count and len(scans[0]['deskewed_scan']) > 0
+    assert not session.anchored and 'store_pose' not in session.poses[-1]
+    with pytest.raises(ValueError, match='finite'):
+        session.set_initial_pose(float('nan'), 0., 0.)
+    # Nothing arrives after the pose, as from a robot standing still: the latest submap decides.
+    x, y = session.poses[-1]['map'][:2]
+    assert not session.set_initial_pose(x + 50., y, 0.)
+    assert session.set_initial_pose(x + .3, y - .2, .05)
+    assert session.anchored
+    with pytest.raises(RuntimeError, match='already anchored'):
+        session.set_initial_pose(x, y, 0.)
+    summary = session.finish()
+    transform = np.asarray(summary['store_from_session'])
+    np.testing.assert_allclose(transform[:3, 3], 0., atol=.1)
+    assert summary['store_session'] == '0001'
+    assert not (tmp_path / 'update' / 'submap_clouds.spill').exists()
+    # What the store keeps for replays does not name this run's temporary file.
+    assert 'submap_cloud_spill_path' not in Store.open(path).backend_params('0001')
+
+
+@pytest.mark.parametrize('commit', ['anchored', 'never'])
+def test_a_session_kept_out_leaves_the_store_as_it_was(tmp_path: Path, commit: str) -> None:
+    log = tmp_path / 'log'
+    _write_log(log)
+    path = tmp_path / 'store'
+    live.replay(log, ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'base', store=path)
+    session = live.Session(ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'update', store=path,
+                           wait_for_initial_pose=True, commit=commit,
+                           keep_poses=commit != 'never')
+    _feed(session, log)
+    summary = session.finish()
+    assert 'store_refused' in summary and 'store_session' not in summary
+    store = Store.open(path)
+    assert [entry['id'] for entry in store.sessions] == ['0000']
+    store.export()
 
 
 def test_refined_visibility_counts_free_space_before_first_hit(tmp_path: Path) -> None:

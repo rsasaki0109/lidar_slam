@@ -33,7 +33,7 @@ from nav_msgs.msg import OccupancyGrid
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import Imu, PointCloud2, PointField
 from std_msgs.msg import Bool, String
-from std_srvs.srv import Empty
+from std_srvs.srv import Empty, Trigger
 import tf2_ros
 
 HERE = Path(__file__).resolve().parent
@@ -67,10 +67,19 @@ class SimBridge(Node):
         self.out.mkdir(parents=True, exist_ok=True)
 
         world = world_for(self.world_name, self.seed, self.pilaster_spacing, 1.0)
+        # start: where the robot starts [x, y, yaw] in the world instead of the world's start.
+        # map_start: where the run that made the stored map started; the truth is then given in
+        # that map's frame, and only poses in it are compared.
+        start = list(self.declare_parameter('start', [0.0]).value)  # one value: not given
+        reference = list(self.declare_parameter('map_start', [0.0]).value)
+        reference = reference if len(reference) == 3 else None
+        if len(start) == 3:
+            world['start'] = start
         world_file = self.out / 'world.json'
         world_file.write_text(json.dumps(world, indent=1) + '\n', encoding='utf-8')
         self.env = Env(world_file)
-        self.start = world['start']
+        self.start = reference or world['start']
+        self.pose_frames = ('map',) if reference else ('map', 'odom')
         self.coverage = Coverage(world['free_region'])
 
         reliable = QoSProfile(depth=200, reliability=ReliabilityPolicy.RELIABLE)
@@ -88,6 +97,7 @@ class SimBridge(Node):
         self.tf_buffer = tf2_ros.Buffer()
         self.tf_listener = tf2_ros.TransformListener(self.tf_buffer, self)
         self.map_save = self.create_client(Empty, '/map_save')
+        self.lifelong_finish = self.create_client(Trigger, '/lidarslam_lifelong/finish')
 
         self.v = self.w = 0.0
         self.status = 'init'
@@ -209,7 +219,7 @@ class SimBridge(Node):
             self.distance += math.hypot(tx - self.prev_truth[0], ty - self.prev_truth[1])
         self.prev_truth = (tx, ty)
         self.collisions += int(header['collided'])
-        est = self.slam_pose()
+        est = self.slam_pose(self.pose_frames)
         if est is not None:
             self.errors.append(math.hypot(est[0] - truth[0], est[1] - truth[1]))
         odom = self.slam_pose(('odom',)) if self.pose_frame == 'map' else None
@@ -239,13 +249,25 @@ class SimBridge(Node):
         self.v = self.w = 0.0
         self.frames.close()
         saved = False
-        if self.map_save.wait_for_service(timeout_sec=5.0):
+        tum = self.save_dir / 'trajectory_optimized.tum'
+        if self.lifelong_finish.wait_for_service(timeout_sec=1.0):
+            future = self.lifelong_finish.call_async(Trigger.Request())
+            deadline = time.time() + 300.0
+            while not future.done() and time.time() < deadline:
+                rclpy.spin_once(self, timeout_sec=0.5)
+            saved = future.done() and future.result().success
+            self.get_logger().info(
+                f'finish: {future.result().message if future.done() else "no answer"}')
+            # A session added to an earlier map has its trajectory in that map's frame.
+            tum = self.out / 'session' / 'trajectory_committed.tum'
+            if not tum.is_file():
+                tum = tum.with_name('trajectory_optimized.tum')
+        elif self.map_save.wait_for_service(timeout_sec=5.0):
             future = self.map_save.call_async(Empty.Request())
             deadline = time.time() + 120.0
             while not future.done() and time.time() < deadline:
                 rclpy.spin_once(self, timeout_sec=0.5)
             saved = future.done()
-        tum = self.save_dir / 'trajectory_optimized.tum'
         deadline = time.time() + 60.0
         while saved and not tum.is_file() and time.time() < deadline:
             time.sleep(1.0)
@@ -266,6 +288,19 @@ class SimBridge(Node):
                 if self.odom_errors else None),
             'collisions': self.collisions, 'map_saved': saved,
         }
+        # The live poses in the stored map at their own stamps: unlike live_position_error, which
+        # reads the latest TF, this has no error from the pose arriving late.
+        stored = self.out / 'session' / 'trajectory_store.tum'
+        if stored.is_file():
+            poses = np.loadtxt(stored, ndmin=2)
+            stamps, xy = np.asarray(self.truth_stamps), np.asarray(self.truth_xy)
+            poses = poses[(poses[:, 0] >= stamps[0]) & (poses[:, 0] <= stamps[-1])]
+            off = np.hypot(poses[:, 1] - np.interp(poses[:, 0], stamps, xy[:, 0]),
+                           poses[:, 2] - np.interp(poses[:, 0], stamps, xy[:, 1]))
+            metrics['stored_map_live_error_m'] = {
+                'poses': len(off), 'first': round(float(off[0]), 4),
+                'rmse': round(float(np.sqrt(np.mean(off ** 2))), 4),
+                'max': round(float(off.max()), 4)}
         try:
             np.savez_compressed(
                 self.out / 'snapshots.npz',

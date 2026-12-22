@@ -247,3 +247,46 @@ the commit all need the session's own submaps and scans, and exist there already
 node with `/initialpose`, the start near the first submap, and `map -> odom`; no `map -> odom` until
 anchored, so Nav2 waits; (2) the occupancy grid from the store; (3) a second simulated session driven
 by Nav2 on the first one's map; (4) then the anywhere search and the commit of the session.
+
+## The lifelong node (2026-12-22)
+
+`ros/lidarslam_lifelong` wraps `Session` as recommended above: `/initialpose` or a start near the
+first submap, `map -> odom` only once located, the stored map on `/map` (`lidarslam.nav_grid`), and
+the session added to the store at the end if it was located.
+
+**Check in the simulator** (written before the runs). `branches2`, Mid-360 robot, Nav2 driving.
+The first run explores from an empty store. A later run starts elsewhere in the world, gets a pose
+0.4 m and 5 degrees off on `/initialpose`, and drives to goals given in the first map's frame, planned
+by Nav2 on `/map`. Reading: located right if the pose in the map is within 0.5 m of the truth at
+every scan after, compared at the pose's own stamp; a run passes if in addition Nav2 reaches every goal without a collision and the
+session is added to the store. Controls: a pose 5 m off must be refused, no `map -> odom` may
+appear, the robot must not move and the store must stay as it was.
+
+**Results** (real time, one run per row, seed 1; `map` errors against the simulator's truth):
+
+| run | store | start | located | drive | error in the map (rmse / max) | outcome |
+|---|---|---|---|---|---|---|
+| 1 | empty | - | - | explored 333 m (at twice real time) | saved map 0.027 m | stored |
+| 2 | 1 session | pose 0.4 m, 5 deg off | at the first pose, standing | 81 m, 3 of 3 goals | 0.10 / 0.23 m, late TF included | pass, stored |
+| 3 | 2 sessions | another place, same offset | at the first pose, standing | 113 m, 3 of 3 goals | 0.09 / 0.17 m | pass, stored |
+| dock | 1 session | 1.1 m from run 1's start, no pose | within 2 s, standing | 14 m, 1 of 1 goal | 0.02 / 0.05 m | pass, stored |
+| control | 1 session | pose 5 m off | refused every time (30 s) | none, no `map -> odom` | - | store unchanged |
+
+No run had a collision. `branches2` has distinct branches; this says nothing about bare tunnels,
+where even a good pose was refused above.
+
+- **Two discarded runs:** the first pair used the wrong origin for run 1's map (seed 1 does not
+  start at the world's default start), so the "right" pose was 28 m from any stored submap. It was refused.
+- **Memory:** the node grew from about 190 to 259 MiB in 100 s of run 2 and to 277 MiB in 120 s of
+  run 3, so its growth over hours is open; with Nav2 the robot's processes took 250-360 MiB (PSS).
+  **Adding the session is the peak:** 503 MiB in
+  run 2 and 696 MiB in run 3, sampled every 5 s, because the export rewrites the whole store. That
+  peak grows with the store and is what will break the 1 GiB target first. The grid takes a separate
+  process of 330-400 MiB for a few seconds at the start.
+- **A hang at shutdown, not explained:** one early control run finished its session but the process
+  never ended after Ctrl-C. It did not recur in 18 attempts. The node then used rclpy's own signal
+  handling with a multi-threaded executor; it now handles the signal itself and runs one executor
+  thread, and all 15 stress shutdowns and the three later runs ended. The cause was not identified.
+
+**Not done:** a Jetson or a real robot, changes in the environment (`detect_changes`), the anywhere
+search through this node, and a store with many sessions. Next: the memory of adding a session.

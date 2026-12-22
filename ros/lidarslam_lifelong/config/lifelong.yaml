@@ -1,0 +1,24 @@
+# lidarslam_lifelong (README.md). Heights are relative to base_frame along the robot's path:
+# these are for a base frame at the sensor, 0.5 m above the floor. For a base frame on the
+# floor use about ground_max_z 0.1, obstacle_min_z 0.2, obstacle_max_z 1.5.
+lidarslam_lifelong:
+  ros__parameters:
+    lidar_topic: /livox/lidar
+    imu_topic: /livox/imu
+    base_frame: livox_frame
+    odom_frame: odom
+    map_frame: map
+    # Where the robot is in the stored map: initial_pose (wait for /initialpose), first_submap
+    # (it starts within 5 m of where the first run started) or anywhere (search the whole map).
+    start: initial_pose
+    commit: true
+    detect_changes: false
+    sensor_qos_reliable: false
+    grid:
+      resolution: 0.1
+      ground_max_z: -0.4
+      obstacle_min_z: -0.3
+      obstacle_max_z: 1.0
+      max_range: 20.0
+      robot_radius: 0.25
+      gap: 0.8

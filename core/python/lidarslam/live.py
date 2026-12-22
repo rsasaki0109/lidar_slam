@@ -72,6 +72,12 @@ class Session:
     (:func:`lidarslam.height_check.profile`), for drift that grows inside it.
     ``start_near_first_submap`` searches for a verified startup pose within 5 m of the first
     stored submap, when the operator knows that the recording starts in that area.
+    ``wait_for_initial_pose`` searches nothing until :meth:`set_initial_pose` gives the robot's
+    pose. ``commit``: ``always`` adds the finished session to the store, ``anchored`` only when
+    its place in the store is known (a store with a session in its own frame cannot be
+    exported), ``never`` leaves the store as it is. ``spill_clouds`` keeps the submap clouds in
+    a temporary file in ``out_dir`` instead of in memory. ``on_scan`` receives each odometry output
+    with its deskewed scan, after the scan's pose.
     ``relocalize_anywhere`` searches every stored keyframe for as long as the session runs
     and anchors once two keyframes agree on the session's place in the store.
     ``background_search`` runs those searches, and the backend's loop search and graph
@@ -93,15 +99,21 @@ class Session:
                  max_height_drift: float | None = MAX_HEIGHT_DRIFT_M,
                  correct_tilt: bool = True, height_profile: bool = True,
                  assess_update: bool = False, rollback_unless_update: bool = False,
-                 keep_poses: bool = True):
+                 keep_poses: bool = True, wait_for_initial_pose: bool = False,
+                 commit: str = 'always', spill_clouds: bool = False,
+                 on_scan: Callable[[dict[str, Any]], None] | None = None):
+        if commit not in ('always', 'anchored', 'never'):
+            raise ValueError("commit must be 'always', 'anchored' or 'never'")
         filter_new_points = filter_new_points or refine_visibility
         detect_changes = detect_changes or filter_new_points
-        if not keep_poses and store is not None:
+        if not keep_poses and store is not None and commit != 'never':
             raise ValueError('a store session needs every pose: keep_poses must stay True')
-        if sum([initial_pose is not None, start_near_first_submap, relocalize_anywhere]) > 1:
-            raise ValueError('choose one of initial_pose, start_near_first_submap and '
-                             'relocalize_anywhere')
-        localize = initial_pose is not None or start_near_first_submap or relocalize_anywhere
+        starts = [initial_pose is not None, start_near_first_submap, relocalize_anywhere,
+                  wait_for_initial_pose]
+        if sum(starts) > 1:
+            raise ValueError('choose one of initial_pose, start_near_first_submap, '
+                             'relocalize_anywhere and wait_for_initial_pose')
+        localize = any(starts)
         if (track_store or track_shared_surfaces) and not localize:
             raise ValueError('store tracking requires a startup pose or launch-area search')
         self.out = Path(out_dir)
@@ -110,6 +122,8 @@ class Session:
         if detect_changes and (self._store is None or (self._store.sessions and not localize)):
             raise ValueError('detect_changes requires a store and startup localization for updates')
         self._log = log
+        self._commit = commit
+        self._on_scan = on_scan
         self._odometry_params = dict(odometry_params)
         self.out.mkdir(parents=True, exist_ok=True)
         odometry_params = dict(odometry_params)
@@ -137,7 +151,8 @@ class Session:
                                                    track=track_store or track_shared_surfaces,
                                                    shared_surfaces=track_shared_surfaces,
                                                    anywhere=relocalize_anywhere,
-                                                   background=background_search)
+                                                   background=background_search,
+                                                   waiting=wait_for_initial_pose)
             if detect_changes:
                 from lidarslam.map_changes import MapChanges
                 self._changes = MapChanges([path for path, _ in aligned],
@@ -167,6 +182,10 @@ class Session:
         self._backend_params = backend_params
         if background_search:
             backend_params = {**backend_params, 'background_loop_search': True}
+        if spill_clouds:
+            spill = self.out / 'submap_clouds.spill'
+            backend_params = {**backend_params, 'submap_cloud_spill_path': str(spill),
+                              'heap_trim_interval_submaps': 10}
 
         self._base_frame = str(odometry_params.get('base_frame', ''))
         self._odom_frame = str(odometry_params.get('odom_frame') or 'odom')
@@ -230,6 +249,33 @@ class Session:
         """
         return self._pipeline.exploration_grid()
 
+    @property
+    def anchored(self) -> bool:
+        """Whether the session's place in the store is known (always without localization)."""
+        return self._startup is None or self._startup.transform is not None
+
+    def set_initial_pose(self, x: float, y: float, yaw: float, z: float | None = None) -> bool:
+        """Give the robot's present pose in the store, within 2 m and 20 degrees, while the
+        session runs (an operator's estimate, a dock). It replaces the start mode the session was
+        opened with and is verified against the stored map at once and at every new submap until
+        the session anchors; it does not expire. Without ``z`` the height of the nearest stored
+        submap is taken. Returns whether the session is anchored now.
+        """
+        from lidarslam.relocalization import pose_matrix
+        if self._startup is None:
+            raise RuntimeError('the session does not localize in a store')
+        if not np.isfinite([x, y, yaw, 0. if z is None else z]).all():
+            raise ValueError('the initial pose must be finite')
+        if not self.poses:
+            raise RuntimeError('no odometry yet')
+        if z is None:
+            z = self._startup.stored_height(x, y)
+        robot = pose_matrix([x, y, z, 0., 0., np.sin(yaw / 2), np.cos(yaw / 2)])
+        odometry = pose_matrix(self.poses[-1]['odometry'])
+        heading = np.arctan2(odometry[1, 0], odometry[0, 0])
+        level = pose_matrix([*odometry[:3, 3], 0., 0., np.sin(heading / 2), np.cos(heading / 2)])
+        return self._startup.set_prior(robot @ np.linalg.inv(level))
+
     def _pose(self, pose: LivePose) -> None:
         if self._startup is not None:
             if self._startup.transform is not None:
@@ -258,6 +304,8 @@ class Session:
             self._pipeline.add_cloud(deskewed_cloud(output, lidar_frame))
             self._pipeline.add_odometry(odometry_message(output, self._odom_frame,
                                                          self._base_frame))
+            if self._on_scan is not None:
+                self._on_scan(output)
             if self._windows is not None:
                 stamp = output['time_ns'] * 1e-9
                 for window in self._windows.advance(stamp):
@@ -329,6 +377,16 @@ class Session:
             'lidar_messages': self.lidar_messages,
             'dropped_trailing_frames': self._driver.pending_lidar_frames,
         }
+        skipped = None
+        if self._store is not None and self._commit == 'never':
+            skipped = 'commit is off'
+        elif self._store is not None and self._commit == 'anchored' and not self.anchored:
+            skipped = 'the session was never anchored in the store'
+        if skipped is not None:
+            summary['store_refused'] = skipped
+            if self._log is not None:
+                self._log('WARN', f'store: session not added: {skipped}')
+            return summary
         if self._store is not None:
             info = {'live_poses': self.pose_count, 'lidar_messages': self.lidar_messages,
                     'first_stamp_sec': self.poses[0]['stamp_sec'] if self.poses else None,
@@ -486,6 +544,42 @@ def optimized_poses(stamps: np.ndarray, poses: np.ndarray, keyframes: Path) -> n
     return correction[nearest(rows[:, 0], stamps)] @ poses
 
 
+def write_trajectories(session: Session, summary: dict[str, Any]) -> None:
+    """Writes a finished session's trajectories to its output directory (``summary``: what
+    :meth:`Session.finish` returned): ``trajectory_live.tum`` and, for a session localized in a
+    store, ``trajectory_store.tum`` (the live poses in the store frame) and, once committed,
+    ``trajectory_committed.tum`` (every pose, as the store holds the session)."""
+    out = session.out
+    with (out / 'trajectory_live.tum').open('w', encoding='utf-8') as handle:
+        for pose in session.poses:
+            handle.write(' '.join(f'{v:.9f}' for v in (pose['stamp_sec'], *pose['map'])) + '\n')
+    if session._startup is not None:
+        store_poses = [pose for pose in session.poses if 'store_pose' in pose]
+        path = out / 'trajectory_store.tum'
+        if store_poses:
+            with path.open('w', encoding='utf-8') as handle:
+                for pose in store_poses:
+                    handle.write(' '.join(f'{v:.9f}' for v in
+                                          (pose['stamp_sec'], *pose['store_pose'])) + '\n')
+        else:
+            path.unlink(missing_ok=True)
+        committed = out / 'trajectory_committed.tum'
+        committed.unlink(missing_ok=True)
+        if summary.get('store_session') and store_poses:
+            from lidarslam.relocalization import pose_matrix
+            from scipy.spatial.transform import Rotation
+            poses = optimized_poses(
+                np.array([p['stamp_sec'] for p in session.poses]),
+                np.array([pose_matrix(p['map']) for p in session.poses]),
+                out / 'trajectory_optimized.tum')
+            placed = session._store.committed_trajectory(summary['store_session'], poses)
+            quat = Rotation.from_matrix(placed[:, :3, :3]).as_quat()
+            with committed.open('w', encoding='utf-8') as handle:
+                for pose, xyz, q in zip(session.poses, placed[:, :3, 3], quat):
+                    values = (pose['stamp_sec'], *xyz, *q)
+                    handle.write(' '.join(f'{v:.9f}' for v in values) + '\n')
+
+
 def replay(log_path: str | Path, odometry_params: dict[str, Any],
            backend_params: dict[str, Any], out_dir: str | Path, realtime: bool = False,
            speed: float = 1.0, log: Callable[[str, str], None] | None = None,
@@ -583,34 +677,7 @@ def replay(log_path: str | Path, odometry_params: dict[str, Any],
         summary['store_anchor_wall_sec'] = anchor_wall_sec
     finish_sec = time.monotonic() - clock['wall_start'] - wall_sec
 
-    with (out / 'trajectory_live.tum').open('w', encoding='utf-8') as handle:
-        for pose in session.poses:
-            handle.write(' '.join(f'{v:.9f}' for v in (pose['stamp_sec'], *pose['map'])) + '\n')
-    if session._startup is not None:
-        store_poses = [pose for pose in session.poses if 'store_pose' in pose]
-        path = out / 'trajectory_store.tum'
-        if store_poses:
-            with path.open('w', encoding='utf-8') as handle:
-                for pose in store_poses:
-                    handle.write(' '.join(f'{v:.9f}' for v in
-                                          (pose['stamp_sec'], *pose['store_pose'])) + '\n')
-        else:
-            path.unlink(missing_ok=True)
-        committed = out / 'trajectory_committed.tum'
-        committed.unlink(missing_ok=True)
-        if summary.get('store_session') and store_poses:
-            from lidarslam.relocalization import pose_matrix
-            from scipy.spatial.transform import Rotation
-            poses = optimized_poses(
-                np.array([p['stamp_sec'] for p in session.poses]),
-                np.array([pose_matrix(p['map']) for p in session.poses]),
-                out / 'trajectory_optimized.tum')
-            placed = session._store.committed_trajectory(summary['store_session'], poses)
-            quat = Rotation.from_matrix(placed[:, :3, :3]).as_quat()
-            with committed.open('w', encoding='utf-8') as handle:
-                for pose, xyz, q in zip(session.poses, placed[:, :3, 3], quat):
-                    values = (pose['stamp_sec'], *xyz, *q)
-                    handle.write(' '.join(f'{v:.9f}' for v in values) + '\n')
+    write_trajectories(session, summary)
     lags.sort()
 
     def percentile(values: list[float], q: float) -> float:
