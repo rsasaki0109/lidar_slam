@@ -13,6 +13,10 @@
 
 ### Added
 
+- `registration_method: NDT_SMALL_GICP` for loop closures (live node, offline runner, browser
+  backend): NDT finds the place from a poor initial guess, then small_gicp's GICP places it to
+  about a centimetre. With 5 m NDT cells alone, loops were several centimetres off where the
+  odometry was within one, and closing them made the trajectory worse. The defaults are unchanged.
 - `ros/lidarslam/param/lidarslam_long_running.yaml`, loaded after a preset, for long live runs next
   to Nav2: submap clouds on disk (`use_pcd_cache`) and no whole-map rewrite at every loop closure
   (`use_save_map_in_loop: false`). In a 20-minute simulated recording the live node used 98 MiB
