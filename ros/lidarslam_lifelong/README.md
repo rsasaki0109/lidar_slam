@@ -57,7 +57,8 @@ by about 275 MiB in the second hour: plan for sessions of up to two hours with 1
 
 With `drop_covered: true` (`config/lifelong.yaml`) a place driven again in the same session is kept
 once, unless something new stands there. The same two hours then needed 354 MiB while driving, 12 s to
-finish and 25 MB in the store instead of 720 MB, with the same pose error. What disappears during the session stays in the map, as without the option.
+finish and 25 MB in the store instead of 720 MB, with the same pose error. What disappears during the
+session stays in the map, as without the option.
 
 `drop_stored: true` does the same across runs: once a run is finished and its place in the stored map is
 settled, only what the store does not show yet is added. A run that shows nothing new is not added, and
@@ -66,8 +67,9 @@ site every day: `drop_covered` limits the memory of a run, `drop_stored` the siz
 disappeared since an earlier run stays in the map unless `detect_changes` is on as well.
 
 `detect_changes: true` takes out of the map what is gone: when a run finishes, points of earlier runs
-that its scans looked through at least eight times, from places at least 0.5 m apart, leave the map, and come
-back when a later run sees them again. The files of the earlier runs do not change. `~/finish` reports
+that its scans looked through, from places at least 0.5 m apart, leave the map, and come back when a
+later run sees them again. Together with `drop_covered` or `drop_stored` a point also stays when the run
+still shows a surface within 0.15 m of it. The files of the earlier runs do not change. `~/finish` reports
 the numbers (`store_removed_voxels`, `store_restored_voxels`). Something put down and taken away
 within one run is not removed by that run, but by a later one.
 

@@ -29,6 +29,9 @@
   backend): NDT finds the place from a poor initial guess, then small_gicp's GICP places it to
   about two centimetres in simulation. With 5 m NDT cells alone, loops were several centimetres off where the
   odometry was within one, and closing them made the trajectory worse. The defaults are unchanged.
+- `detect_changes` can be combined with `drop_covered` and `drop_stored`: what a run looked through and no
+  longer shows leaves the stored map when it finishes, and comes back when it is seen again
+  (`docs/roadmap/edge-lifelong-2026-12.md`).
 - `drop_stored` (lifelong node, `lidarslam.live.Session`): a finished session adds only the submaps that
   show something the store does not show yet, and nothing when there is none. Six simulated days added
   12 MB instead of 120 MB. Off by default (`docs/roadmap/edge-lifelong-2026-12.md`).

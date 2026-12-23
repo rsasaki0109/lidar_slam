@@ -557,8 +557,8 @@ class Session:
                         summary['store_removed_voxels'] = int(
                             (self._change_rows[:, 8] == 2).sum())
                     if self._drop_stored:
-                        updates = {**(updates or {}),
-                                   **self._drop_stored_submaps(directory, transform, summary, masks)}
+                        dropped = self._drop_stored_submaps(directory, transform, summary, masks)
+                        updates = {**(updates or {}), **dropped}
                     return updates
             summary['store'] = str(self._store.path)
             try:
