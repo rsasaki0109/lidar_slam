@@ -1,0 +1,34 @@
+# graph_based_slam settings for UrbanNav-HK Medium-Urban-1 (TST): a car with a Velodyne HDL-32E
+# driving the same 1.8 km city loop twice. Use with rko_lio_urbannav_hk.yaml:
+#   python3 -m lidarslam map BAG --odometry-params rko_lio_urbannav_hk.yaml \
+#     --backend-params lidarslam_urbannav_hk.yaml --out OUT
+# Measured in docs/research/urbannav-height-drift-2026-12.md (3D APE RMSE 4.3 -> 2.4 m, 2D 2.5 ->
+# 0.6 m against the odometry alone). Every key not listed keeps the graph_based_slam default.
+graph_based_slam:
+  ros__parameters:
+    # The second lap starts about 6 m off, nearly all of it height: correspondences must reach
+    # farther than the walking preset's 0.5 m, which finds no loop here.
+    registration_method: "SMALL_GICP"
+    gicp_max_correspondence_distance: 3.0
+    gicp_transformation_epsilon: 0.0001
+    ndt_num_threads: 2
+    voxel_leaf_size: 0.2
+    threshold_loop_closure_score: 1.0
+    distance_loop_closure: 60.0
+    range_of_searching_loop_closure: 20.0
+    # Every 10th submap (about 15 m): the laps overlap for 1.8 km, so loops are plentiful.
+    loop_search_query_stride: 10
+    # The size of a correction is checked by how far it moves the submap: 0.5 m + 2 % of the
+    # travel between the two.
+    loop_max_drift_ratio: 0.02
+    loop_max_drift_offset_m: 0.5
+    # Edge information as in lidarslam_mid360_rko_graph_walking.yaml, not tuned here: 0.1-10x the
+    # odometry weights or 50x the loop's translation weight leaves the 3D APE within 2.2-2.5 m.
+    adjacent_edge_info_auto_scale_split_trans_rot: true
+    adjacent_edge_info_weight_trans: 10000.0
+    adjacent_edge_info_weight_rot: 1000000.0
+    loop_edge_info_constant_trans: 200.0
+    loop_edge_info_constant_rot: 100000.0
+    # Rewriting the whole map after every loop is slow for a map this long.
+    use_save_map_in_loop: false
+    map_leaf_size: 0.2

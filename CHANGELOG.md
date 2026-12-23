@@ -13,6 +13,10 @@
 
 ### Added
 
+- `ros/lidarslam/param/lidarslam_urbannav_hk.yaml`: `graph_based_slam` settings for UrbanNav-HK TST,
+  for `python3 -m lidarslam map` with `rko_lio_urbannav_hk.yaml` (which now sets the `base_frame`
+  that command needs). Loop closure over the second lap takes the 3D APE RMSE from 4.27 to 2.44 m
+  and the 2D from 2.50 to 0.58 m (`docs/research/urbannav-height-drift-2026-12.md`).
 - `registration_method: NDT_SMALL_GICP` for loop closures (live node, offline runner, browser
   backend): NDT finds the place from a poor initial guess, then small_gicp's GICP places it to
   about two centimetres in simulation. With 5 m NDT cells alone, loops were several centimetres off where the
