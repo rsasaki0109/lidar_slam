@@ -511,7 +511,10 @@ python3 tools/readme_media/height_drift_demo/render_height_drift_demo.py \
 `twist_covariance_scale: 1.0e-4` (right). White is the ground truth, the ellipse the filter's
 95 % region to scale. The stretch was chosen because the difference is large, and the video says
 so; the closing card is the whole 20 min (58 % against 97 % of the ground truth inside,
-28–31 s after the last fix). Details in
+28–31 s after the last fix). All zero is the odometry's default, not a tuned baseline: a fixed
+covariance of the right size does as well on most of these drives. The minute shown is the one
+where the ICP's did better ([comparison](research/odometry-covariance-scale-2026-12.md#against-one-fixed-covariance)).
+Details in
 [the covariance note](research/odometry-covariance-scale-2026-12.md#on-other-drives).
 
 **Render** (`--lang ja` for Japanese captions):

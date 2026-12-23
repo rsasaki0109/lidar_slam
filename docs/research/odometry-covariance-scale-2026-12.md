@@ -228,6 +228,43 @@ The filter is close to consistent at every time since the fix. With the scan's o
 of the previous scan's, the error is 0.37 m at 4–6 s and 0.91 m at 28–31 s. This confirms 1e-4 for
 this car and LiDAR; for other sensors there is only the coarse check in the GEODE tunnel.
 
+### Against one fixed covariance
+
+All zero is what the odometry publishes by default, but it is a weak baseline: whoever tunes a
+filter gives it one fixed covariance. So the same runs were made with `--constant-from`: every
+scan gets the per-axis median of TST's twist covariance, times `s`. Measured on TST as above, the
+fixed one needs the same scale as the ICP's (2.4e-5 at 10 s), so the two start equal there. The
+rule was set before the runs: compare at that scale on the other three drives, by the negative
+log-likelihood (NLL, lower is better), because a larger ellipse always covers more. 28–31 s after
+the last fix:
+
+| Drive | `s` | Error: ICP, fixed | In the 95 % ellipse: ICP, fixed | NLL: ICP, fixed | NLL difference (95 % interval) |
+|---|---|---|---|---|---|
+| TST (tuned here) | 2.4e-5 | 1.00, 1.02 m | 83 %, 82 % | 1.75, 1.77 | −0.03 (−0.10 to 0.07) |
+| Mongkok | 2.4e-5 | 0.61, 0.60 m | 68 %, 69 % | 4.88, 4.83 | +0.06 (−0.09 to 0.22) |
+| Whampoa | 2.4e-5 | 0.73, 0.73 m | 87 %, 82 % | 1.52, 2.94 | −1.42 (−4.22 to −0.00) |
+| GEODE tunnel | 2.4e-5 | 0.41, 0.46 m | 99 %, 88 % | 0.71, 0.70 | +0.01 (−0.53 to 0.89) |
+| Mongkok | 1e-4 | 0.62, 0.61 m | 81 %, 81 % | 4.09, 3.99 | +0.11 (−0.07 to 0.30) |
+| Whampoa | 1e-4 | 0.73, 0.74 m | 97 %, 95 % | 1.27, 1.79 | −0.52 (−1.59 to 0.03) |
+| GEODE tunnel | 1e-4 | 0.49, 0.44 m | 99 %, 99 % | 1.66, 0.69 | +0.97 (0.79 to 1.40) |
+
+The intervals resample whole minutes of the drive (19 in Mongkok and Whampoa; only 3 in the tunnel,
+too few to trust its interval).
+
+**A tuned fixed covariance does as well on almost all of these drives.** The gain over all zero
+comes from having a covariance of about the right size, not from its following the scene:
+
+- Whampoa's difference is one minute, 240–300 s. There the ICP's lateral variance rose to 5–12
+  times the median for about 25 s, and the odometry drifted sideways in one direction. In the other
+  18 minutes the two are equal (mean NLL difference −0.04 at 2.4e-5 and +0.01 at 1e-4, from 2 s
+  after a fix on). It is the behaviour one wants, seen once.
+- In the tunnel, where the shape should matter most, it gave no measurable gain in the filter. Each
+  does best at a different scale, with the same NLL (0.71 at 2.4e-5, 0.69 at 1e-4). This is a
+  short recording with a coarse ground truth.
+
+What the ICP's covariance offers in a filter is a shape without tuning per axis, and a warning
+when a direction is lost; its scale still has to be measured.
+
 ## Side finding: the UrbanNav odometry frame tilts
 
 Compared in 2D, the odometry's travelled distance was 1.2 % shorter than the ground truth's;
@@ -266,6 +303,8 @@ python3 scripts/evaluate_covariance_consistency.py --odometry /tmp/urbannav_cov/
 ROS_DOMAIN_ID=77 python3 scripts/evaluate_ekf_covariance.py --bag ~/urbannav_dl/bag \
   --params ros/lidarslam/param/rko_lio_urbannav_hk.yaml --gt ~/urbannav_dl/gt_enu_tum.txt \
   --scale 0 1e-7 1e-5 2.4e-5 1e-3 --out /tmp/ekf_check
+# one fixed covariance: the same with another drive's bag and ground truth, and
+# --constant-from /tmp/ekf_check/odometry_twist.npz --scale 2.4e-5 1e-4
 # Mongkok: the part with ground truth, 105 GB streamed, 3 GB kept
 python3 scripts/download_urbannav_hk.py ~/urbannav_mk --max-seconds 1200 \
   --bag-url 'https://www.dropbox.com/s/ee4fw96cdewebd0/UrbanNav-HK_Mongkok-20210518_sensors_part.bag?dl=1' \
