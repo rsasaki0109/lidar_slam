@@ -17,6 +17,24 @@ Both are off by default. The segmentation lives in
 function of the submap positions, so the backend recomputes it on every loop search from the
 current optimized poses and offline runs stay byte-for-byte repeatable.
 
+## Ready-made settings
+
+For a building with an elevator and a barometer on the robot, everything recommended on this page is
+in two files in `ros/lidarslam/param/`, written for the StrataSLAM Summit XL recordings:
+
+```bash
+python3 -m lidarslam map BAG \
+  --odometry-params ros/lidarslam/param/rko_lio_summit_xl.yaml \
+  --backend-params ros/lidarslam/param/lidarslam_summit_xl_multi_floor.yaml --out OUT
+```
+
+They are the runs with `loop_max_drift_ratio` 0.01 in [Ramps](#ramps): floors 3.92 m apart come out
+3.8 to 4.2 m apart after an elevator and 4.6 m after ramps. For another robot, change
+
+- in the odometry file: the topics, the extrinsics, the ranges, and `lidar_elevation_offset_deg`
+  (`scripts/calibrate_lidar_elevation.py`);
+- in the backend file: `barometer_topic` and `floor_height_prior`.
+
 ## How floors are found
 
 The map frame's z is taken as up.
@@ -398,20 +416,76 @@ other recordings: E2 and RR for the first time, E4 seen before only with the til
 - With the default limits, E2 gets no flatter: two of its three visits lose 0.14 and 0.22 m.
 - Use the three together: the climb correction, the limits by travel and the prior. Without the climb
   correction, E4's last visit to floor 1 ends 2.6 m off the first and its first gap grows to 6.9 m.
-- **Ramps are not solved.** RR drives from P2 down a ramp to P1 and back up, 3.92 m each way. The
+- **Ramps need more** (see [Ramps](#ramps)). RR drives from P2 down a ramp to P1 and back up, 3.92 m each way. The
   correction does not flatten the ramps, but it leaves most of the error, because the ramps
   themselves are driven without coming back to the same place: down 0.57 → 2.62 m, up 7.75 → 6.70 m,
   and the end is 4.1 m above the start instead of 6.3 m (default limits; the same by travel within
   0.2 m with the correction on). No floor change counts as missed there, so
   `barometer_height_correction` adds nothing, and no loop joins the two visits to P2.
 
+### The elevation offset
+
+`scripts/calibrate_lidar_elevation.py` (probes 0 and 0.7°, its defaults) on the levelled odometry:
+
+| Recording | date | offset without climb [°] | quarters of the revisits [°] |
+| --- | --- | ---: | --- |
+| E1 | 30 Nov | 0.58 | 0.55 to 0.66 |
+| E2 | 1 Dec | 0.82 | 0.79 to 0.88 |
+| E3 | 3 Dec | 0.91 | 0.86 to 0.98 |
+| E4 | 3 Dec | 1.10 | 0.92 to 1.33 |
+
+One robot and one LiDAR, but no single value: E1's range does not meet the others, so something
+besides a fixed mounting angle climbs too. The cause is not known. The mean, 0.85°, was fixed as the
+value to try before any run with it, with RR kept out of it as the check. All with the climb
+correction, the limits by travel and the prior:
+
+| Recording | measure (true value) | 0.7° | 0.85° |
+| --- | --- | ---: | ---: |
+| RR | ramp down (3.92 m) | 2.49 | 3.29 |
+| RR | ramp up (3.92 m) | 6.69 | 5.96 |
+| RR | end above the start (0 m) | 4.15 | 2.67 |
+| E1 | floor 1 → 2 (3.92 m) | 3.81 | 3.77 |
+| E2 | floor 1 → 2 (3.92 m) | 4.18 | 4.20 |
+| E3 | floor 1 → 2 (3.92 m) | 4.00 | 3.93 |
+| E4 | floors 1 → 2, 2 → 3 (3.92 m each) | 4.28, 4.03 | 4.20, 4.05 |
+
+- On RR, where the climb correction cannot reach the ramps, the offset matters, and 2.7 m remain.
+- On the elevator recordings the climb correction makes up for the offset: the gaps move by at most
+  0.08 m, and the height range per visit stays below 0.5 m.
+- On another robot, calibrate on a drive that returns to its places instead of taking 0.7 or 0.85.
+
+### Ramps
+
+RR's 2.7 m were loops refused by a narrow margin. On its way back it passes the same places as on the
+way out, and dozens of candidates agreed on a correction of 2.4 m, but `loop_max_drift_ratio` 0.005
+allows 2.1 to 2.3 m there. The odometry drifts by 0.7 to 1 % of the travel in height on that course.
+With 0.01 and everything else as before (0.85°, climb correction, prior):
+
+| Recording | measure (true value) | 0.005 | 0.01 |
+| --- | --- | ---: | ---: |
+| RR | loops | 11 | 17 |
+| RR | ramp down (3.92 m) | 3.29 | 4.63 |
+| RR | ramp up (3.92 m) | 5.96 | 4.66 |
+| RR | end above the start (0 m) | 2.67 | 0.01 |
+| E1 | floor 1 → 2 (3.92 m) | 3.77 | 3.77 |
+| E2 | floor 1 → 2 (3.92 m) | 4.20 | 4.20 |
+| E3 | floor 1 → 2 (3.92 m) | 3.93 | 3.93 |
+| E4 | floors 1 → 2, 2 → 3 (3.92 m each) | 4.20, 4.05 | 4.20, 4.05 |
+
+- All 17 loops of RR join places less than 4 m apart horizontally and 0.8 m on the barometer.
+- E1 to E4 keep their height ranges per visit, and no loop joins two floors.
+- The value was chosen on RR, so RR is no independent check of it. E1 to E4 only show that it does
+  no harm. The lower floor is still 0.7 m too low: nothing measures the ramp itself again.
+- The barometer alone reads 4.15 m down and 3.72 m up. Blending it into the heights was tried and
+  dropped: it carries the weather into the map (E3's way down 3.0 m instead of 3.95 m).
+
 ## Limits
 
 - Without `barometer_height_correction`, both floors have the same z in `map.pcd` after an elevator
   ride the odometry missed. With it, the odometry's height drift within a floor stays;
   `barometer_climb_correction` takes out only the part that grows with the distance travelled, and
-  only where a stay comes back to the same places. Between floors, on ramps, it does nothing: RR
-  ends 4 m too high.
+  only where a stay comes back to the same places. Between floors, on ramps, it does nothing;
+  there the height rests on the loops.
 - An elevator ride can be reported as `stairs`: the horizontal travel is taken between two
   submaps, whose spacing (1.5 m) is at the 1.5 m limit for `elevator`.
 - The floor change must show up in the pose height. A ride the odometry does not see (an

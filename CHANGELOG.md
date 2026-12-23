@@ -13,6 +13,14 @@
 
 ### Added
 
+- `ros/lidarslam/param/ekf_rko_lio.yaml` and `scripts/evaluate_ekf_covariance.py`: settings for
+  fusing RKO-LIO's twist in `robot_localization`, and the check behind them. On UrbanNav-HK, 30 s
+  after the last simulated position fix the ground truth is in the filter's 95 % ellipse 91 % of
+  the time with the measured covariance, 27 % with the all-zero one
+  (`docs/research/odometry-covariance-scale-2026-12.md`).
+- `ros/lidarslam/param/rko_lio_summit_xl.yaml` and `lidarslam_summit_xl_multi_floor.yaml`: the
+  settings of `docs/multi-floor.md` for a building with an elevator or ramps and a robot with a
+  barometer.
 - RKO-LIO fork: `twist_covariance_scale` (default 0, off) fills the twist covariance of
   `/rko_lio/odometry` in m²/s² and rad²/s², for filters such as an EKF. It needs
   `point_to_plane_diagnostics` and a scale measured with
@@ -89,8 +97,8 @@
   out the height the odometry gains per metre travelled within a stay on a floor, from the places
   the stay comes back to. On two levelled Summit XL recordings the floors come out 3.8 to 4.0 m
   apart instead of 3.5 and 4.8 to 5.1 m (true 3.92 m). On two recordings not used to work it out,
-  with the same settings, the gaps go from 4.0 to 6.9 m to 4.0 to 4.4 m; ramps between floors keep
-  most of their error (`docs/multi-floor.md`).
+  with the same settings, the gaps go from 4.0 to 6.9 m to 4.0 to 4.4 m. It does nothing on ramps
+  between floors (`docs/multi-floor.md`).
 - Barometer floor evidence without the live node: `python -m lidarslam map|backend|live` and
   `graph_slam_offline_runner` read `barometer_topic` and `barometer_reference_topic` from the log,
   with the live node's parameters, for `multi_floor_loop_gate`, relocalization and
@@ -750,6 +758,12 @@
 
 ### Fixed
 
+- `scan_context_yaw_for_distance_candidates` (browser backend): a loop candidate found by distance
+  registered only from its ScanContext heading, which starts with one submap on top of the other.
+  Between submaps metres apart (parallel aisles) NDT could settle 2.6 to 3.9 m off and still pass
+  every gate. Such a candidate now registers from the stored poses first, and from the heading only
+  if that fails a gate. In RobotNativeEngine's simulated parking garage a quadruped's
+  final error goes from 0.376 to 0.003 m (0.312 to 0.002 m with a second seed).
 - `multi_floor_loop_gate` with a barometer that stalls or stops: a submap without a height made the
   gate fall back to pose heights for all submaps, so loops between floors could pass (E3 of the
   StrataSLAM recordings, 5.8 s stall). Such a submap now closes no loop,

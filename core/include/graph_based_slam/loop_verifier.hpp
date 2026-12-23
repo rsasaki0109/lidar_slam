@@ -41,6 +41,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 #include <Eigen/Core>  // NOLINT(build/include_order)
 #include <Eigen/Eigenvalues>  // NOLINT(build/include_order)
@@ -77,6 +78,23 @@ struct LoopCandidate
   // search's.
   bool descriptor_guess {false};
 };
+
+// Before each candidate with a descriptor guess, a copy that registers from the stored poses.
+inline void addStoredPoseStarts(std::vector<LoopCandidate> & candidates)
+{
+  std::vector<LoopCandidate> with_starts;
+  with_starts.reserve(2 * candidates.size());
+  for (const LoopCandidate & candidate : candidates) {
+    if (candidate.descriptor_guess) {
+      LoopCandidate stored_pose = candidate;
+      stored_pose.descriptor_guess = false;
+      stored_pose.yaw_rad = 0.0;
+      with_starts.push_back(stored_pose);
+    }
+    with_starts.push_back(candidate);
+  }
+  candidates.swap(with_starts);
+}
 
 struct LoopCandidateResult
 {

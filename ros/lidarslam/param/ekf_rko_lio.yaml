@@ -1,0 +1,39 @@
+# robot_localization ekf_node fusing RKO-LIO's twist with position fixes (e.g. RTK GNSS in the
+# odometry frame). Checked on UrbanNav-HK with scripts/evaluate_ekf_covariance.py; results and
+# limits: docs/research/odometry-covariance-scale-2026-12.md#checked-in-robot_localization.
+#
+# RKO-LIO needs point_to_plane_diagnostics: true and a measured twist_covariance_scale.
+# Its twist is the mean velocity since the previous scan, and ekf_node applies a velocity from
+# its stamp onwards, so the twist must be stamped with the PREVIOUS scan's time. Fed directly from
+# /rko_lio/odometry, the filter runs one scan (0.1 s) behind in every change of velocity.
+ekf_filter_node:
+  ros__parameters:
+    frequency: 30.0
+    sensor_timeout: 1.0
+    two_d_mode: false
+    publish_tf: false  # RKO-LIO already publishes odom -> base
+    map_frame: map
+    odom_frame: odom
+    base_link_frame: base_link
+    world_frame: odom
+
+    # The twist only: the pose covariance has no metric scale.
+    odom0: /rko_lio/odometry_restamped
+    odom0_config: [false, false, false, false, false, false,
+                   true, true, true, true, true, true,
+                   false, false, false]
+    odom0_queue_size: 50
+
+    pose0: /gnss/pose
+    pose0_config: [true, true, true, false, false, false,
+                   false, false, false, false, false, false,
+                   false, false, false]
+    pose0_queue_size: 50
+
+    # Position and orientation move only by the twist, so their noise is that of the twist
+    # covariance. The package's defaults (0.05 m^2/s, 0.06 rad^2/s) would bury it. The velocities'
+    # is large, so that the filter follows each scan's twist.
+    # Order: x y z, roll pitch yaw, vx vy vz, vroll vpitch vyaw, ax ay az (the diagonal).
+    process_noise_covariance: [1.0e-9, 1.0e-9, 1.0e-9, 1.0e-9, 1.0e-9, 1.0e-9,
+                               1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+                               0.01, 0.01, 0.01]
