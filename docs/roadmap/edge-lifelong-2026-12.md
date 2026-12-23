@@ -692,3 +692,27 @@ Finishing takes 16 to 23 s instead of 11 to 17 s. The kept scans take 27 MB on d
 **Limits.** One simulated world without people. What is flat or lower than about 0.3 m may stay in the map after it is gone (19 % of the box
 points in the third round, none in the fourth). What appears and disappears within one session leaves with a later one. The thresholds
 were chosen on the rounds above. Off by default.
+
+## The three options on a real robot's recordings (rule written 2026-12-23, before the comparison)
+
+Everything above is one simulated world without people. NCLT has the same campus driven by a Segway on many days of 2012 (Velodyne
+HDL-32E, people, parked cars, seasons; ODbL 1.0), and earlier checks used it (long-term-mapping-2026-11.md).
+
+- **Data:** the eight windows of `bench_report/data/long_term_2026-11/nclt/windows.json` in date order: 2012-01-15, 02-18, 05-11,
+  05-26, 06-15, 11-04, 11-16, 11-17 (6 to 10 minutes each, every 6th return), odometry from `rko_lio_nclt.yaml`, nothing tuned.
+- **Arms:** P, plain (clouds spilled to disk as in the node), and L, the same with `drop_covered`, `drop_stored` and
+  `detect_changes`. Each day is located in the arm's own store from day 1 on and committed when it was. Played as fast as it goes, in line.
+- **Seen before this rule:** days 1 and 2. Day 1 dropped nothing in L. On day 2 in P, only 18 of the 143 submaps within 1 m of day 1's
+  path count as covered, so the space criterion is likely to fail. The thresholds stay as they are for this run.
+
+L passes when:
+
+1. every day that P locates is located by L too,
+2. no day's process goes over 1 GiB (peak resident memory, driving and finishing),
+3. after day 8 the store takes at most 0.6 times the space of P,
+4. at most 1 % of the 0.3 m cells that at least four sessions of P show are missing in L's map (no point in the cell or beside it),
+5. of the cells that one session of P alone shows, within 10 m of the paths of at least four sessions and 0.3 m or more above
+   the ground of the nearest submap, L's map holds at most half (what came and went),
+6. the horizontal error to the ground truth after the start was found, with the store frame fitted once on day 1, is at most 0.10 m
+   larger than P's on each day,
+7. each day takes less time than it lasted, and finishing at most 60 s.
