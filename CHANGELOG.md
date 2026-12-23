@@ -77,7 +77,9 @@
 - `barometer_climb_correction` (off by default, needs `barometer_height_correction`): also takes
   out the height the odometry gains per metre travelled within a stay on a floor, from the places
   the stay comes back to. On two levelled Summit XL recordings the floors come out 3.8 to 4.0 m
-  apart instead of 3.5 and 4.8 to 5.1 m (true 3.92 m).
+  apart instead of 3.5 and 4.8 to 5.1 m (true 3.92 m). On two recordings not used to work it out,
+  with the same settings, the gaps go from 4.0 to 6.9 m to 4.0 to 4.4 m; ramps between floors keep
+  most of their error (`docs/multi-floor.md`).
 - Barometer floor evidence without the live node: `python -m lidarslam map|backend|live` and
   `graph_slam_offline_runner` read `barometer_topic` and `barometer_reference_topic` from the log,
   with the live node's parameters, for `multi_floor_loop_gate`, relocalization and
