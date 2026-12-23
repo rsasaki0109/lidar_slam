@@ -145,6 +145,66 @@ public:
     std::sort(out, out + n);
   }
 
+  // The decisions that change the map, for a session that keeps a place once: against the masks of
+  // the reference sessions and the surfaces of the written session in directory at its absolute
+  // submap poses. A voxel leaves the map when rays passed it at least four times, four times as
+  // often as they hit it and from separated places, and the session shows no surface within
+  // same_surface_m (a surface seen again a few centimetres off has not gone). A removed voxel
+  // comes back when the session shows a surface there again.
+  std::vector<EvidenceRow> changedRows(
+    const std::string & directory, const std::vector<Eigen::Matrix4d> & poses,
+    const graphslam::map_store::RemovedVoxels & removed)
+  {
+    constexpr double same_surface_m = 0.15;
+    graphslam::map_store::SessionMap session;
+    std::string error;
+    if (!graphslam::map_store::readSession(directory, session, error)) {
+      throw std::runtime_error(error);
+    }
+    if (poses.size() != session.submaps.size()) {
+      throw std::invalid_argument("expected one pose per submap of the session");
+    }
+    for (std::size_t i = 0; i < poses.size(); ++i) {
+      // Held while its points are read.
+      const auto cloud = graphslam::map_store::submapCloud(session.submaps[i]);
+      for (const auto & stored : *cloud) {
+        const Eigen::Vector3d world = poses[i].topLeftCorner<3, 3>() *
+          stored.getVector3fMap().cast<double>() + poses[i].topRightCorner<3, 1>();
+        const changes::Point point{world.x(), world.y(), world.z()};
+        if (!changes::usable(point)) {
+          continue;
+        }
+        const auto cell = changes::voxel(point);
+        for (int x = -1; x <= 1; ++x) {
+          for (int y = -1; y <= 1; ++y) {
+            for (int z = -1; z <= 1; ++z) {
+              visitCell({cell[0] + x, cell[1] + y, cell[2] + z}, [&](State & state) {
+                if (!state.shown && changes::squaredDistance(point, state.center) <=
+                same_surface_m * same_surface_m)
+                {
+                  state.shown = true;
+                }
+              });
+            }
+          }
+        }
+      }
+    }
+    std::vector<EvidenceRow> rows;
+    for (const auto & state : states_) {
+      const bool gone = state.separated &&
+        state.misses >= 4 * std::max(std::int32_t{1}, state.hits);
+      const bool seen = (state.hits >= 2 && state.hits >= state.misses) || (state.shown && !gone);
+      const bool remove = gone && !state.shown;
+      if ((remove || seen) && remove != isRemoved(removed, state)) {
+        rows.push_back({state.session, state.submap, state.local[0], state.local[1],
+            state.local[2], state.hits, state.misses, state.separated, remove ? 2 : 1});
+      }
+    }
+    std::sort(rows.begin(), rows.end());
+    return rows;
+  }
+
 private:
   friend class RefinedNewPointEvidence;
 
@@ -209,8 +269,19 @@ private:
     changes::Point center;
     changes::Point first_view{};
     std::int32_t hits{0}, misses{0}, last_hit{-1}, last_miss{-1};
-    bool separated{false}, marked{false};
+    bool separated{false}, marked{false}, shown{false};
   };
+
+  static bool isRemoved(
+    const graphslam::map_store::RemovedVoxels & removed, const State & state)
+  {
+    if (static_cast<std::size_t>(state.session) >= removed.size()) {
+      return false;
+    }
+    const auto & submaps = removed[state.session];
+    const auto found = submaps.find(static_cast<std::size_t>(state.submap));
+    return found != submaps.end() && found->second.count(state.local) > 0;
+  }
 
   void addSubmap(
     std::size_t session, std::size_t submap,

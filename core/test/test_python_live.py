@@ -353,7 +353,15 @@ def test_a_session_with_nothing_new_still_takes_things_out_of_the_map(
         assert not self.recent.directory.exists()
 
     monkeypatch.setattr(MapChanges, 'trace_recent', trace_recent)
-    monkeypatch.setattr(MapChanges, 'rows', lambda self: np.array(decisions, dtype=np.int64))
+
+    def changed_rows(self, directory, placed, masks):
+        real_rows(self, directory, placed, masks)
+        rows = [r for r in decisions if r[8] and
+                (r[8] == 2) != (tuple(r[2:5]) in masks[0].get(r[1], ()))]
+        return np.array(rows, dtype=np.int64).reshape(-1, 9)
+
+    real_rows = MapChanges.changed_rows
+    monkeypatch.setattr(MapChanges, 'changed_rows', changed_rows)
 
     def update(name):
         session = live.Session(ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / name, store=path,
@@ -394,6 +402,43 @@ def test_a_session_with_nothing_new_still_takes_things_out_of_the_map(
     assert [points[0, 0] for _, points in scans.take()] == list(range(12, 20))
     scans.close()
     assert not (tmp_path / 'scans').exists()
+
+
+def test_what_a_session_shows_again_decides_what_leaves_the_map(tmp_path: Path) -> None:
+    from lidarslam import _core
+    from lidarslam.height_check import submap_poses
+    log, path = _store_with_a_session(tmp_path)
+    directory = str(path / 'sessions' / '0000')
+    poses = np.asarray(submap_poses([directory], [np.eye(4)])[0]).reshape(-1, 4, 4)
+    evidence = _core.MapChangeEvidence([directory], [list(poses)])
+    assert evidence.changed_rows(directory, list(poses), [{}]) == []
+    # Scans that look through a wall from two places.
+    yz = np.arange(-.95, 1.05, .15) + .025
+    rays = np.array([[7., y, z] for y in yz for z in yz], dtype='f4')
+    for frame in range(6):
+        evidence.observe([.75 * (frame % 2), 0., 0.], rays)
+    # The session shows the wall itself, also 5 cm off: it stays. Shown nowhere near, it goes.
+    near = poses.copy()
+    near[:, 0, 3] += .05
+    assert evidence.changed_rows(directory, list(near), [{}]) == []
+    evidence = _core.MapChangeEvidence([directory], [list(poses)])
+    for frame in range(6):
+        evidence.observe([.75 * (frame % 2), 0., 0.], rays)
+    away = poses.copy()
+    away[:, 2, 3] += 100.
+    gone = evidence.changed_rows(directory, list(away), [{}])
+    assert gone and all(row[8] == 2 and row[6] >= 4 * max(1, row[5]) for row in gone)
+    # Already out of the map: nothing changes. Shown again: back.
+    masks = {}
+    for row in gone:
+        masks.setdefault(row[1], set()).add(tuple(row[2:5]))
+    assert evidence.changed_rows(directory, list(away), [masks]) == []
+    evidence = _core.MapChangeEvidence([directory], [list(poses)])
+    back = evidence.changed_rows(directory, list(near), [masks])
+    assert [row[:5] for row in back] == [row[:5] for row in gone]
+    assert all(row[8] == 1 for row in back)
+    with pytest.raises(ValueError, match='one pose per submap'):
+        evidence.changed_rows(directory, list(poses[:1]), [{}])
 
 
 def _submap_points(directory: str, index: int) -> np.ndarray:

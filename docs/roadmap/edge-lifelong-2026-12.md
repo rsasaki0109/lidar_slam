@@ -605,3 +605,32 @@ same place again. "Box points" lie in its volume, more than 0.1 m above the floo
 - in the grid for Nav2 the box's place is occupied after day 6, free after day 7 and occupied after day 9,
 - a Nav2 run through the node on the store after day 8, with the option, is located, reaches its goals without a
   collision and finishes successfully.
+
+**First result: fail.** Located on every day, pose error at most 0.007 m worse, 0.6 % of the cells lost, and the Nav2 run passed
+(5 of 5 goals, no collision). But:
+
+| rule | result | |
+|---|---|---|
+| box points after day 6: at least 80 % | 92 % | pass |
+| after day 7: at most 5 % of day 6 | 6.4 % | **fail** |
+| after day 9: at least half of day 6 | 34 % | **fail** |
+| grid at the box after day 7: free | 9 cells of 121 occupied | **fail** |
+| space of days 2 to 7: at most 1.5 times | 1.6 times | **fail** |
+| finishing: at most 50 MiB more | about 107 MiB more | **fail** |
+
+Every day some ten thousand voxels that had nothing to do with the box left the map or came back. Days lie a few
+centimetres apart, so rays pass just beside a stored wall or floor that is still there; and a box that came back 10 cm
+off was not recognized as the one that had been removed.
+
+**Change.** With `drop_covered` or `drop_stored`, the decision also asks what the finished session itself shows:
+
+- a voxel leaves the map only if the session shows no surface within 0.15 m of it; with that safeguard, four rays that
+  pass it, four times as many as hit it, are enough instead of eight,
+- a removed voxel comes back when the session shows a surface within 0.15 m and its scans do not look through it.
+
+The backend is released before the scans are traced, and only the changes are built instead of all votes. On the recorded scans of days 2,
+7 and 9 of the first round (used to choose this, so no proof): 1631 instead of 16630 voxels removed on day 2, 1.5 % of the box
+points left on day 7, 86 % back on day 9. `detect_changes` alone decides as before.
+
+**Second round** (rule written before the runs): the same criteria, with other sensor noise on every day in both arms and the box
+in another corridor. The Nav2 run is repeated as well.

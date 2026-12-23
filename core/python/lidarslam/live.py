@@ -537,9 +537,13 @@ class Session:
                                 f"sessions, above {self._max_height_drift} m")
                     masks = None
                     if deferred and self._changes.recent is not None:
+                        # The session is written: what the backend holds is no longer needed.
+                        self._pipeline = None
+                        gc.collect()
+                        _core.release_free_memory()
                         placed = submap_poses([directory], [transform])[0]
                         self._changes.trace_recent(anchored, placed)
-                        masks = self._save_changes(directory, summary)
+                        masks = self._save_changes(directory, placed, summary)
                         if not len(self._change_rows):
                             updates = {**(updates or {}), 'map_change_evidence': False}
                     elif deferred:
@@ -590,16 +594,18 @@ class Session:
             self._store.export_if_aligned(log=self._log)
         return summary
 
-    def _save_changes(self, directory: str, summary: dict[str, Any]) -> list[dict]:
+    def _save_changes(self, directory: str, placed: np.ndarray,
+                      summary: dict[str, Any]) -> list[dict]:
         """Saves the decisions that change the map with the written session; returns the removal
         masks of the stored sessions with them."""
         from lidarslam import stored_cover
-        from lidarslam.map_changes import decide, effective, removal_masks
+        from lidarslam.map_changes import decide, removal_masks
         sessions = stored_cover.aligned_sessions(self._store)
         index = {entry['id']: i for i, entry in enumerate(sessions)}
         references = [index[name] for name in self._changes.references]
         masks = removal_masks(self._store, sessions)
-        self._change_rows = effective(self._changes.rows(), masks, references)
+        self._change_rows = self._changes.changed_rows(
+            directory, placed, [masks[i] for i in references])
         if len(self._change_rows):
             self._changes.write(directory, self._change_rows)
             decide(masks, references, self._change_rows)

@@ -162,6 +162,12 @@ class MapChanges:
         """Return evidence rows in deterministic session, submap and local voxel order."""
         return self.evidence.rows()
 
+    def changed_rows(self, directory, placed, masks):
+        """The rows that change the removal ``masks`` of the references, given the surfaces of the
+        written session in ``directory`` with its submaps at ``placed``."""
+        rows = self.evidence.changed_rows(str(directory), list(placed), masks)
+        return np.asarray(rows, dtype=np.int64).reshape(-1, 9)
+
     def write(self, directory, rows):
         """Save the scan evidence and decisions in the updating session's directory."""
         extra = {}
@@ -183,15 +189,6 @@ def decide(masks, references, rows):
             mask.add(voxel)
         else:
             mask.discard(voxel)
-
-
-def effective(rows, masks, references):
-    """The ``rows`` that change the ``masks``: a removal of a voxel the map holds, or a removed
-    voxel seen again."""
-    rows = rows[rows[:, 8] != 0]
-    masked = np.array([(x, y, z) in masks[references[ref]].get(submap, ())
-                       for ref, submap, x, y, z in rows[:, :5].tolist()], dtype=bool)
-    return rows[masked != (rows[:, 8] == 2)]
 
 
 def removal_masks(store, sessions):
