@@ -13,6 +13,8 @@
 
 ### Added
 
+- `ros/lidarslam/param/rko_lio_summit_xl.yaml` and `lidarslam_summit_xl_multi_floor.yaml`: the
+  settings of `docs/multi-floor.md` for a building with an elevator and a robot with a barometer.
 - RKO-LIO fork: `twist_covariance_scale` (default 0, off) fills the twist covariance of
   `/rko_lio/odometry` in m²/s² and rad²/s², for filters such as an EKF. It needs
   `point_to_plane_diagnostics` and a scale measured with
