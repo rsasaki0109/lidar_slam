@@ -17,6 +17,26 @@ Both are off by default. The segmentation lives in
 function of the submap positions, so the backend recomputes it on every loop search from the
 current optimized poses and offline runs stay byte-for-byte repeatable.
 
+## Ready-made settings
+
+For a building with an elevator and a barometer on the robot, everything recommended on this page is
+in two files in `ros/lidarslam/param/`, written for the StrataSLAM Summit XL recordings:
+
+```bash
+python3 -m lidarslam map BAG \
+  --odometry-params ros/lidarslam/param/rko_lio_summit_xl.yaml \
+  --backend-params ros/lidarslam/param/lidarslam_summit_xl_multi_floor.yaml --out OUT
+```
+
+They are the runs with 0.85° in [the elevation offset](#the-elevation-offset): neighbouring floors
+3.92 m apart come out 3.8 to 4.2 m apart. For another robot, change
+
+- in the odometry file: the topics, the extrinsics, the ranges, and `lidar_elevation_offset_deg`
+  (`scripts/calibrate_lidar_elevation.py`);
+- in the backend file: `barometer_topic` and `floor_height_prior`.
+
+Ramps between floors keep an error of metres.
+
 ## How floors are found
 
 The map frame's z is taken as up.
