@@ -710,7 +710,7 @@ def test_change_evidence_is_traced_where_the_session_is_committed(tmp_path: Path
     # With a correction, every scan is traced where the corrected session places it.
     lowered = np.eye(4)
     lowered[2, 3] = -0.6
-    monkeypatch.setattr(height_check, 'correct', lambda aligned, directory, transform, stored=None: {
+    monkeypatch.setattr(height_check, 'correct', lambda aligned, directory, transform, stored: {
         'corrected': True, 'roll_deg': 0.0, 'pitch_deg': 0.0, 'offset_m': 0.6,
         'store_from_session': (lowered @ np.asarray(transform)).tolist()})
     corrected = update('corrected', height_profile=False)
