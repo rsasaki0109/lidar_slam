@@ -105,7 +105,8 @@ On UrbanNav (all 7,847 scans, the shipped configuration plus the two lines above
 Limits:
 
 - A filter treats the scans' errors as independent. They are not: over 10 s the error is that
-  of a scale of 2.4e-5. Use that value where drift between fixes matters more than smoothness.
+  of a scale of 2.4e-5 on this drive and about 9e-5 on another. Use 1e-4 where drift between
+  fixes matters more than smoothness ([On other drives](#on-other-drives)).
 - A scan that saw no plane reports a variance of 1e6 (the first scan here); a filter then
   ignores it.
 - With `velocity_window_sec` or `gait_speed_prior` the velocity is no longer one scan's motion,
@@ -131,8 +132,8 @@ shifted by 15 s are pooled. Horizontal position 28–31 s after the last fix (14
 | `s` = 1e-3 | 1.01 m | 4.35 m | 0.1 | 100 % |
 
 A consistent filter has a NEES / 2 of 1 and 95 % in the ellipse. The scale hardly changes the
-error, but it decides whether the filter knows its error. Of the two measured values, take the
-10 s one for a filter: at every time since the fix it is the closer to consistent (71–85 % in the
+error, but it decides whether the filter knows its error. Of the two measured values, the
+10 s one suits a filter better: at every time since the fix it is the closer to consistent (71–85 % in the
 ellipse against 61–74 %). It is still somewhat overconfident.
 
 The fixes get times inside a scan and arrive before that scan's twist, as on a robot
@@ -160,9 +161,55 @@ The fixes get times inside a scan and arrive before that scan's twist, as on a r
 
 `smooth_lagged_data` (going back in time for the late twist) made no difference.
 
-Limits: one drive, one LiDAR and simulated fixes; the four runs share the same odometry. The
-starting heading comes from the ground truth. The scale was measured on this same drive, so this
-checks the way from the scale to the filter, not that the scale carries over to other data.
+Limits: simulated fixes, and the four runs share the same odometry. The starting heading comes
+from the ground truth. The scale and the process noise were chosen on this same drive; the next
+section takes them to two others.
+
+### On other drives
+
+The same filter settings on two recordings they were not chosen on:
+
+- **UrbanNav-HK Mongkok** (`UrbanNav-HK-Harsh-Urban-1`, the part with ground truth): the same car
+  and LiDAR on another day, the first 20 min, 1.6 km through dense traffic.
+- **GEODE `tunnel4_gamma`**: handheld, Livox Avia, 224 s in a metro tunnel, with
+  `rko_lio_gamma_degeneracy_diagnostics.yaml`. The ground truth's noise is of the order of the
+  errors here, so this is a coarse check.
+
+28–31 s after the last fix:
+
+| Drive | Twist covariance | Error rms | Filter's σ | In the 95 % ellipse |
+|---|---|---|---|---|
+| TST (above) | all zero | 1.07 m | 0.49 m | 35 % |
+| | `s` = 2.4e-5 | 0.99 m | 0.85 m | 85 % |
+| | `s` = 1e-4 | 0.97 m | 1.48 m | 100 % |
+| Mongkok | all zero | 0.62 m | 0.29 m | 53 % |
+| | `s` = 2.4e-5 | 0.61 m | 0.50 m | 68 % |
+| | `s` = 1e-4 | 0.62 m | 0.86 m | 81 % |
+| GEODE tunnel | all zero | 0.50 m | 0.26 m | 57 % |
+| | `s` = 2.4e-5 | 0.41 m | 0.69 m | 99 % |
+| | `s` = 1e-4 | 0.52 m | 1.30 m | 99 % |
+
+The previous scan's stamp helps on both, by less than on TST: 0.61 m against 0.70 m in Mongkok
+and 0.41 m against 0.50 m in the tunnel (`s` = 2.4e-5).
+
+**The scale does not carry over, even with the same car and LiDAR.** Measured as above, Mongkok
+gives 4.5e-5 at 1 s and 3.3e-4 at 10 s, against 1.1e-5 and 2.4e-5 on TST. Most of that is the
+ground truth: there its positions disagree with its own velocities by 0.26 m rms over 10 s. In
+one window its positions move 1.3 m in 5 s while its velocities (2 cm/s) and the odometry say the
+car stands still, with a good quality flag throughout, so the flag does not help. Comparing all three (odometry, reference positions,
+reference velocities) and taking their errors as independent leaves this for the odometry alone:
+
+| Drive | `s` at 1 s | `s` at 10 s (90 % interval) |
+|---|---|---|
+| TST | 1.3e-5 | 2.2e-5 (1.0–3.6e-5) |
+| Mongkok | 2.2e-5 | 9.3e-5 (6.4e-5–1.3e-4) |
+
+So the drift over 10 s is about twice as large (four times the variance) for the same `H⁻¹`.
+
+**For a filter that must bridge gaps, use `s` = 1e-4** unless you have measured your own drives.
+The position error is about the same as with 2.4e-5, and the filter is overconfident on none of
+the three but Mongkok, where the reference's own errors count against it. The value was picked
+after seeing these three drives; it has not been checked on a fourth.
 
 ## Side finding: the UrbanNav odometry frame tilts
 
@@ -202,6 +249,10 @@ python3 scripts/evaluate_covariance_consistency.py --odometry /tmp/urbannav_cov/
 ROS_DOMAIN_ID=77 python3 scripts/evaluate_ekf_covariance.py --bag ~/urbannav_dl/bag \
   --params ros/lidarslam/param/rko_lio_urbannav_hk.yaml --gt ~/urbannav_dl/gt_enu_tum.txt \
   --scale 0 1e-7 1e-5 2.4e-5 1e-3 --out /tmp/ekf_check
+# Mongkok: the part with ground truth, 105 GB streamed, 3 GB kept
+python3 scripts/download_urbannav_hk.py ~/urbannav_mk --max-seconds 1200 \
+  --bag-url 'https://www.dropbox.com/s/ee4fw96cdewebd0/UrbanNav-HK_Mongkok-20210518_sensors_part.bag?dl=1' \
+  --gt-url 'https://www.dropbox.com/s/zqmxgf59bp7en6c/UrbanNav_mongkok_GT_part_raw.txt?dl=1'
 python3 scripts/evaluate_covariance_consistency.py --odometry /tmp/t4b/odometry.npz \
   --gt Tunneling_tunnel4_gt.txt
 # the tilt table: run_urbannav_odometry.py with --set lidar_elevation_offset_deg=0 and
