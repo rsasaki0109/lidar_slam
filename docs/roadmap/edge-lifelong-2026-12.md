@@ -656,8 +656,7 @@ two differences:
 - in addition, the removals turn at most 1 % of the free cells of the grid into unknown ones after days 7 and 9.
 
 **Third result: still not all.** Space 1.03 times that without the option, 0.2 % of the cells lost, the box complete on
-day 6 and 98 % of its voxels back on day 9, no pose error more than 0.010 m worse except on day 9 (nothing to compare with),
-finishing with the same peak, Nav2 with 5 of 5 goals and no collision. But:
+day 6 and 98 % of its voxels back on day 9, no pose error worse than without on days 2 to 7, finishing with the same peak, Nav2 with 5 of 5 goals and no collision. But:
 
 - 19 % instead of 5 % of the box points were left on day 7, all within the lowest 0.3 m above the floor, below what the
   grid takes for an obstacle: near the floor the session shows a surface within 0.15 m.
