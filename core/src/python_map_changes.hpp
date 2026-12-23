@@ -287,8 +287,7 @@ private:
     for (const auto & point : rays) {
       const Eigen::Vector3d ray(point[0] - origin[0], point[1] - origin[1], point[2] - origin[2]);
       const double length = refined_ ? ray.norm() : 0.;
-      changes::traceFree(origin, point, [&](const auto & cell) {
-        visitCell(cell, [&](State & state) {
+      const auto miss = [&](State & state) {
           if (state.last_hit == frame_ || state.last_miss == frame_) {
             return;
           }
@@ -309,9 +308,20 @@ private:
             state.separated = true;
           }
           state.marked = true;
-        });
+        };
+      changes::traceFree(origin, point, [&](const auto & cell) {
+        if (grid_.used() && !refined_) {
+          // Every ray through a cell says the same: one a frame is enough.
+          const auto bit = grid_.bit(cell);
+          if (bit != CellGrid::kNone && grid_.take(bit)) {
+            visitRange(grid_.range(bit), miss);
+          }
+        } else {
+          visitCell(cell, miss);
+        }
       });
     }
+    grid_.reopen();
   }
   // One stored voxel centroid: 88 bytes. The frame counters fit 32 bits (a frame is one
   // submap of the session being recorded).
@@ -457,9 +467,14 @@ private:
     }
     const auto key = [](const State & state) {return changes::voxel(state.center);};
     std::sort(states_.begin(), states_.end(), [&](const State & a, const State & b) {
-        return key(a) < key(b);
+        const auto first = key(a), second = key(b);
+        const auto blocks = std::make_pair(CellGrid::block(first), CellGrid::block(second));
+        return blocks.first != blocks.second ? blocks.first < blocks.second : first < second;
       });
     cells_.clear();
+    if (grid_.build(states_.size(), [&](std::size_t i) {return key(states_[i]);})) {
+      return;
+    }
     std::size_t count = 0;
     for (std::size_t i = 0; i < states_.size(); ++i) {
       count += i == 0 || key(states_[i]) != key(states_[i - 1]);
@@ -483,16 +498,173 @@ private:
     if (key[0] < low_[0] || key[0] > high_[0] || key[1] < low_[1] || key[1] > high_[1]) {
       return;
     }
+    if (grid_.used()) {
+      const auto bit = grid_.bit(key);
+      if (bit != CellGrid::kNone && grid_.occupied(bit)) {
+        visitRange(grid_.range(bit), visit);
+      }
+      return;
+    }
     const auto found = cells_.find(key);
     if (found != cells_.end()) {
-      for (auto id = found->second.first; id < found->second.second; ++id) {
-        visit(states_[id]);
-      }
+      visitRange(found->second, visit);
     }
   }
 
-  std::unordered_map<changes::Voxel, std::pair<std::uint32_t, std::uint32_t>,
-    changes::VoxelHash> cells_;
+  using Range = std::pair<std::uint32_t, std::uint32_t>;
+
+  template<typename Visit>
+  void visitRange(const Range & range, Visit visit)
+  {
+    for (auto id = range.first; id < range.second; ++id) {
+      visit(states_[id]);
+    }
+  }
+
+  // Finds the states of a cell when they are sorted by block of 8 x 8 x 8 cells, then by cell: one
+  // bit per cell of the blocks with states, and as many states as the occupied cells before it
+  // say. A ray mostly crosses empty blocks and cells, which take a look at one number and one bit.
+  class CellGrid
+  {
+public:
+    static constexpr std::size_t kNone = std::numeric_limits<std::size_t>::max();
+
+    static changes::Voxel block(const changes::Voxel & key)
+    {
+      return {key[0] >> 3, key[1] >> 3, key[2] >> 3};
+    }
+
+    // keyOf(i): the cell of state i. False when the states lie too far apart.
+    template<typename KeyOf>
+    bool build(std::size_t states, KeyOf keyOf)
+    {
+      blocks_.clear();
+      bits_.clear();
+      before_.clear();
+      starts_.clear();
+      if (states == 0) {
+        return false;
+      }
+      low_ = block(keyOf(0));
+      changes::Voxel high = low_;
+      for (std::size_t i = 1; i < states; ++i) {
+        const auto key = block(keyOf(i));
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+          low_[axis] = std::min(low_[axis], key[axis]);
+          high[axis] = std::max(high[axis], key[axis]);
+        }
+      }
+      double volume = 1.0;
+      for (std::size_t axis = 0; axis < 3; ++axis) {
+        size_[axis] = static_cast<std::int64_t>(high[axis]) - low_[axis] + 1;
+        volume *= static_cast<double>(size_[axis]);
+      }
+      // At most 16 bytes per state, a fifth of what the state takes.
+      if (volume > std::max(65536.0, 4.0 * static_cast<double>(states))) {
+        return false;
+      }
+      blocks_.assign(static_cast<std::size_t>(volume), kEmpty);
+      std::uint32_t used = 0;
+      for (std::size_t i = 0; i < states; ++i) {
+        auto & entry = blocks_[blockAt(keyOf(i))];
+        if (entry == kEmpty) {
+          entry = used++;
+        }
+      }
+      bits_.assign(std::size_t{used} * kBlockWords, 0U);
+      std::size_t last = kNone;
+      for (std::size_t i = 0; i < states; ++i) {
+        const std::size_t at = bit(keyOf(i));
+        if (at != last) {
+          bits_[at / 64U] |= std::uint64_t{1} << (at % 64U);
+          starts_.push_back(static_cast<std::uint32_t>(i));
+          last = at;
+        }
+      }
+      starts_.push_back(static_cast<std::uint32_t>(states));
+      starts_.shrink_to_fit();
+      before_.reserve(bits_.size());
+      std::uint32_t count = 0;
+      for (const auto word : bits_) {
+        before_.push_back(count);
+        count += static_cast<std::uint32_t>(__builtin_popcountll(word));
+      }
+      open_ = bits_;
+      return true;
+    }
+
+    bool used() const {return !bits_.empty();}
+
+    // Where the cell's bit is; kNone in a block without states.
+    std::size_t bit(const changes::Voxel & key) const
+    {
+      const std::size_t at = blockAt(key);
+      if (at == kNone || blocks_[at] == kEmpty) {
+        return kNone;
+      }
+      return std::size_t{blocks_[at]} * 512U +
+             static_cast<std::size_t>((key[0] & 7) << 6 | (key[1] & 7) << 3 | (key[2] & 7));
+    }
+
+    bool occupied(std::size_t bit) const {return bits_[bit / 64U] >> (bit % 64U) & 1U;}
+
+    // Whether the cell is occupied and not taken since reopen(); it is then.
+    bool take(std::size_t bit)
+    {
+      const std::uint64_t mask = std::uint64_t{1} << (bit % 64U);
+      auto & word = open_[bit / 64U];
+      if (!(word & mask)) {
+        return false;
+      }
+      word &= ~mask;
+      taken_.push_back(bit / 64U);
+      return true;
+    }
+
+    void reopen()
+    {
+      for (const auto word : taken_) {
+        open_[word] = bits_[word];
+      }
+      taken_.clear();
+    }
+
+    Range range(std::size_t bit) const
+    {
+      const std::uint64_t below = bits_[bit / 64U] & ((std::uint64_t{1} << (bit % 64U)) - 1U);
+      const std::size_t cell = before_[bit / 64U] +
+        static_cast<std::size_t>(__builtin_popcountll(below));
+      return {starts_[cell], starts_[cell + 1U]};
+    }
+
+private:
+    static constexpr std::size_t kBlockWords = 8;
+    static constexpr std::uint32_t kEmpty = std::numeric_limits<std::uint32_t>::max();
+
+    std::size_t blockAt(const changes::Voxel & key) const
+    {
+      std::size_t at = 0;
+      for (std::size_t axis = 0; axis < 3; ++axis) {
+        const std::int64_t offset = static_cast<std::int64_t>(key[axis] >> 3) - low_[axis];
+        if (offset < 0 || offset >= size_[axis]) {
+          return kNone;
+        }
+        at = at * static_cast<std::size_t>(size_[axis]) + static_cast<std::size_t>(offset);
+      }
+      return at;
+    }
+
+    changes::Voxel low_{};
+    std::array<std::int64_t, 3> size_{};
+    std::vector<std::uint32_t> blocks_;
+    std::vector<std::uint64_t> bits_, open_;
+    std::vector<std::uint32_t> before_, starts_;
+    std::vector<std::size_t> taken_;
+  };
+
+  CellGrid grid_;
+  // In place of grid_ when the states lie too far apart for it.
+  std::unordered_map<changes::Voxel, Range, changes::VoxelHash> cells_;
   std::deque<State> states_;
   std::int64_t frame_{0};
   bool refined_{false};

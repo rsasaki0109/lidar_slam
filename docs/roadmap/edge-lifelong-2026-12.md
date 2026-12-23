@@ -768,3 +768,34 @@ voxel instead of Python sets. The same eight days again (`L_tiled.jsonl`), highe
   still fails. About 26 s of day 8 are the change evidence, the rest is mostly the height correction and the export of the map,
   which the plain arm has too.
 - Criteria 3 and 5 (space, things of one day) are unchanged. `detect_changes` without the drop options still holds all evidence in memory.
+
+## Less CPU time as well (rule written 2026-12-23, before the confirmation runs)
+
+Measured on the seen days first. Day 5 (2012-06-15, 520 s) on the store of days 1 to 4 took 156 s of CPU time to drive and 137 s to
+finish. The largest parts of finishing were the search of the tilt (52 s, a Python loop over the submaps for each of 1089 tilts), the
+rays of the change evidence (38 s, a hash table lookup per crossed cell), reading the stored ground three times, and compressing the
+keyframe windows again to renumber them (15 s under the profiler). While driving, compressing each window took 24 ms.
+
+Changed, with the same results (the height correction, the coverage and the committed submaps to the bit; the decisions of the change
+evidence identical on the same scans):
+
+- the heights are compared for all submaps at once, and the stored ground is read once for the three steps that use it,
+- the evidence finds its voxels with one bit per cell in blocks of 8 x 8 x 8 cells; on the scans of day 5 this takes 14 s of CPU time
+  instead of 52, and 4 instead of 35 with `detect_changes` alone, with 22 to 32 MiB less memory,
+- windows are renumbered by copying them compressed.
+
+New option, off by default: `compact_windows` stores the keyframe windows rounded to 1.25 mm as differences between neighbours: 4.0
+instead of 10.9 bytes per point, 4 instead of 24 ms to compress. Located in the store of days 1 to 4 with its windows converted (575 to
+214 MB), day 5 was found at the same time, 1.4 mm and 0.01 degrees from before.
+
+**Confirmation on days this work has not used:** the windows of `fresh_windows.json` in date order: 2012-01-08, 02-04, 02-12, 02-19,
+2013-04-05, converted and run as the eight days before. Both arms use `drop_covered`, `drop_stored` and `detect_changes`: L with the
+code of develop (cd98793), E with this branch and `compact_windows`. One run at a time, in line, on the same PC. E passes when:
+
+1. every day that L locates is located by E too,
+2. the CPU time of finishing, summed over days 2 to 5, is at most 0.6 times L's, and finishing takes at most 60 s on every day,
+3. the CPU time of driving, summed over the days, is not above L's,
+4. no day's highest resident memory is more than 5 % above L's, driving or finishing,
+5. the store takes at most 0.6 times the space of L's,
+6. the horizontal error to the ground truth is at most 0.02 m larger than L's on each day,
+7. at most 1 % of the 0.3 m cells of L's map are missing in E's (no point in the cell or beside it).

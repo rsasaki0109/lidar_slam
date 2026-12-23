@@ -49,6 +49,11 @@
   (`docs/roadmap/edge-lifelong-2026-12.md`).
   Finishing such a run traces the stored map tile by tile from a file: on eight days of NCLT recordings the peak
   memory is 637 MiB, where it had grown to 2.6 GiB, with the same decisions.
+- Adding a session to a store takes less CPU time: the search of the tilt, the change evidence and the renumbering
+  of the keyframe windows give the same results several times faster (`docs/roadmap/edge-lifelong-2026-12.md`).
+- `compact_windows` (lifelong node, `lidarslam.live.Session`) stores the scans later runs are located with in 0.4
+  times the space and a fifth of the CPU time, rounded to about a millimetre. Off by default; earlier versions cannot
+  read such a store.
 - `drop_stored` (lifelong node, `lidarslam.live.Session`): a finished session adds only the submaps that
   show something the store does not show yet, and nothing when there is none. Six simulated days added
   12 MB instead of 120 MB. Off by default (`docs/roadmap/edge-lifelong-2026-12.md`).

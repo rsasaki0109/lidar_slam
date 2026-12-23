@@ -540,6 +540,29 @@ def test_evidence_kept_on_disk_decides_as_evidence_in_memory(tmp_path: Path) -> 
         assert not spill.exists()
 
 
+def test_evidence_does_not_depend_on_how_far_apart_the_sessions_lie(tmp_path: Path) -> None:
+    # Cells are looked up in a grid of bits, or in a hash table when the grid would be too large.
+    from lidarslam import _core
+    from lidarslam.height_check import submap_poses
+    log, path = _store_with_a_session(tmp_path)
+    directory = str(path / 'sessions' / '0000')
+    poses = np.asarray(submap_poses([directory], [np.eye(4)])[0]).reshape(-1, 4, 4)
+    points = np.concatenate([_submap_points(directory, i) @ poses[i][:3, :3].T + poses[i][:3, 3]
+                             for i in range(len(poses))])
+    away = poses.copy()
+    away[:, :3, 3] += 9e4
+    near = _core.MapChangeEvidence([directory], [list(poses)])
+    apart = _core.MapChangeEvidence([directory] * 2, [list(poses), list(away)])
+    rng = np.random.default_rng(0)
+    for i in range(8):
+        rays = points[rng.permutation(len(points))[:300]] * rng.uniform(.8, 1.6, (300, 1))
+        for evidence in (near, apart):
+            evidence.observe(np.array([.75 * (i % 2), .1 * i, 0.]), rays.astype('f4'))
+    rows = np.asarray(near.rows())
+    assert (rows[:, 5] > 0).any() and (rows[:, 6] > 1).any()
+    np.testing.assert_array_equal(np.asarray(apart.rows()), rows)
+
+
 def test_removed_voxels_replay_decisions_in_order() -> None:
     from lidarslam import _core
     masks = _core.RemovedVoxels(3)
