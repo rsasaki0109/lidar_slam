@@ -27,15 +27,17 @@
 # WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
 # OF SUCH DAMAGE.
 
-"""Render the EKF outage video: one drive, with an all-zero twist covariance and a measured one.
+"""Render the EKF outage video: one drive with a zero, a fixed and an ICP twist covariance.
 
 Inputs: an output directory of ``scripts/evaluate_ekf_covariance.py`` run with ``--scale 0 1e-4``
-(the filters' estimates and the odometry), the drive's bag from ``download_urbannav_hk.py`` for
-the street, and its ground truth. Both panels follow the ground-truth car, north up, and show the
-filter's position and its 95 % ellipse to scale. ``--lang ja`` writes Japanese captions.
+(the filters' estimates and the odometry), one run with ``--constant-from`` another drive's
+odometry and ``--scale 1e-4`` (the fixed covariance), the drive's bag from
+``download_urbannav_hk.py`` for the street, and its ground truth. The panels follow the
+ground-truth car, north up, and show the filter's position and its 95 % ellipse to scale.
+``--lang ja`` writes Japanese captions.
 
     python3 tools/readme_media/ekf_demo/render_ekf_outage_demo.py --run /tmp/ekf_whampoa \
-      --bag ~/urbannav_wp/bag --gt ~/urbannav_wp/gt_enu_tum.txt --out /tmp/ekf_outage.mp4
+      --fixed-run /tmp/ekf_whampoa_fixed --bag ~/urbannav_wp/bag --gt ~/urbannav_wp/gt_enu_tum.txt --out /tmp/ekf_outage.mp4
 """
 
 import argparse
@@ -49,35 +51,39 @@ from rosbags.rosbag2 import Reader
 from rosbags.typesys import get_typestore, Stores
 
 W, H, FPS = 1920, 1080, 30
-PANEL_W, TOP, BOTTOM = 950, 164, 166
+PANEL_W, TOP, BOTTOM = 628, 164, 166
 PANEL_H = H - TOP - BOTTOM
 CHI2 = 5.991  # 95 %, 2D
 BG, WHITE, MUTED = (14, 17, 23), (240, 243, 248), (150, 160, 175)
+NAMES = ('zero', 'fixed', 'icp')
 OK, BAD, FIX = (64, 214, 140), (255, 84, 84), (90, 170, 255)
 TEXTS = {
     'en': {
         'font': '/usr/share/fonts/opentype/inter/InterDisplay-Bold.otf',
         'title': 'GPS drops out for 30 s. Does the filter know how lost it is?',
-        'left': 'Twist covariance: all zero', 'right': 'Twist covariance: from the ICP',
+        'head': 'Twist covariance given to the filter',
+        'zero': 'Zero (default)', 'fixed': 'Fixed, tuned elsewhere', 'icp': 'From the ICP',
         'on': 'Position fixes: ON', 'off': 'Position fixes: LOST  {:.0f} s',
         'in': 'inside', 'out': 'OUTSIDE', 'error': 'Error {:.1f} m',
         'legend': 'white: true position    ellipse: where the filter is 95 % sure it is',
         'note': 'Real drive (UrbanNav-HK Whampoa, LiDAR + IMU), simulated position fixes. '
-                'A stretch with a large difference, {:.0f}x speed',
+                'The minute where the ICP helped most, {:.0f}x speed',
         'end': 'True position inside the 95 % ellipse',
         'sub': '28-31 s after the last fix, whole 20 min drive, {} samples. Ideal: 95 %',
-        'foot': 'Same position error on average. Only one filter knows it.  lidar_slam (RKO-LIO)'},
+        'foot': 'What matters is a covariance of the right size: '
+                'a fixed one does almost as well.'},
     'ja': {
         'font': '/usr/share/fonts/opentype/ipafont-gothic/ipagp.ttf',
         'title': '測位が30秒途切れたとき、EKFは自分のズレに気づけるか？',
-        'left': '速度の共分散：ゼロ', 'right': '速度の共分散：ICPから推定',
+        'head': 'EKFに渡す速度の共分散',
+        'zero': 'ゼロ（デフォルト）', 'fixed': '固定値（別の走行で調整）', 'icp': 'ICPから推定',
         'on': '測位：受信中', 'off': '測位：途絶  {:.0f} 秒',
         'in': '範囲内', 'out': '範囲の外！', 'error': 'ズレ {:.1f} m',
         'legend': '白：本当の位置　　楕円：EKFが「95%ここにいる」と考える範囲',
-        'note': 'UrbanNav-HK Whampoa の実走行（LiDAR+IMU）、測位は模擬。差が大きい区間の例、{:.0f}倍速',
+        'note': 'UrbanNav-HK Whampoa の実走行（LiDAR+IMU）、測位は模擬。ICP推定に最も有利だった1分の例、{:.0f}倍速',
         'end': '本当の位置が95%の楕円に入っていた割合',
         'sub': '測位が止まって28〜31秒後、20分の走行全体（{}サンプル）。理想は95%',
-        'foot': 'ズレの大きさは平均で同じ。違いは、それに気づけているか。　lidar_slam (RKO-LIO)'},
+        'foot': '大事なのは、適切な大きさの共分散を入れること。固定値でもほぼ同じ。'},
 }
 
 
@@ -221,6 +227,7 @@ def main():
     """Render the frames and encode them."""
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--run', required=True, type=Path)
+    parser.add_argument('--fixed-run', required=True, type=Path)
     parser.add_argument('--bag', required=True, type=Path)
     parser.add_argument('--gt', required=True, type=Path)
     parser.add_argument('--out', required=True, type=Path)
@@ -242,23 +249,27 @@ def main():
     def truth(s):
         return np.stack([np.interp(s, gt_s, gt[:, k]) for k in (1, 2)], 1)
 
-    runs = [Run(args.run / f'ekf_{v:g}_{args.phase}.npz') for v in (0, args.scale)]
-    shares = [coverage(args.run, v, gt_s, gt[:, 1:3]) for v in (0, args.scale)]
+    sources = ((args.run, 0), (args.fixed_run, args.scale), (args.run, args.scale))
+    runs = [Run(d / f'ekf_{v:g}_{args.phase}.npz') for d, v in sources]
+    shares = [coverage(d, v, gt_s, gt[:, 1:3]) for d, v in sources]
     print('inside, whole drive:', shares)
     last = runs[1].fix[np.argmin(np.abs(runs[1].fix - args.outage))]
     after = runs[1].fix[runs[1].fix > last + 5][0]
     begin, end = last - 3.0, after + 3.0
     cell = 0.1
     image, origin = street(args, odom, truth, begin - 4, end + 1, cell)
-    drive = int((end - begin) / args.speed * FPS)
-    total = drive + int(4.5 * FPS)
+    teaser = int(1.5 * FPS)  # the outage's last seconds first, then from the start
+    drive = teaser + int((end - begin) / args.speed * FPS)
+    total = drive + int(5.5 * FPS)
     encoder = None if args.still else subprocess.Popen(
         ['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s',
          f'{W}x{H}', '-r', str(FPS), '-i', '-', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
          '-crf', '20', '-movflags', '+faststart', str(args.out)], stdin=subprocess.PIPE)
     chosen = [int(x * FPS) for x in args.still] if args.still else range(total)
     for f in chosen:
-        s = min(begin + f / FPS * args.speed, end)
+        s = min(begin + (f - teaser) / FPS * args.speed, end)
+        if f < teaser:
+            s = last + 26.0 + f / FPS * args.speed
         since = s - runs[1].fix[runs[1].fix <= s][-1]
         lost = last + 1.0 < s < after
         ahead = truth(np.array([s - 0.5, s + 0.5]))
@@ -269,37 +280,41 @@ def main():
         for k, run in enumerate(runs):
             view, inside, error = panel(image, origin, cell, args.view, run, truth, s, since,
                                         heading)
-            x = k * (W - PANEL_W)
+            x = k * (W - PANEL_W) // (len(runs) - 1)
             frame[TOP:TOP + PANEL_H, x:x + PANEL_W] = view
             states.append((x, inside, error))
         fade = np.clip((f - drive) / (0.4 * FPS), 0, 1)
         if fade > 0:
             dark = np.full_like(frame, BG)
             frame = cv2.addWeighted(frame, 1 - 0.93 * fade, dark, 0.93 * fade, 0)
+        cut = np.clip(abs(f - teaser) / (0.2 * FPS), 0, 1)
+        if cut < 1:
+            frame = cv2.addWeighted(frame, cut, np.full_like(frame, BG), 1 - cut, 0)
         pil = Image.fromarray(frame)
         draw = ImageDraw.Draw(pil)
         if fade < 0.5:
-            text(draw, (W // 2, 44), words['title'], 50, WHITE, font, 'mm')
+            text(draw, (W // 2, 34), words['title'], 46, WHITE, font, 'mm')
+            text(draw, (W // 2, 88), words['head'], 30, MUTED, font, 'mm')
             status = words['off'].format(s - last) if lost else words['on']
             text(draw, (W // 2, H - 128), status, 46, BAD if lost else FIX, font, 'mm')
             text(draw, (W // 2, H - 74), words['legend'], 31, WHITE, font, 'mm')
             text(draw, (W // 2, H - 28), words['note'].format(args.speed), 25, MUTED, font, 'mm')
-            for (x, inside, error), name in zip(states, ('left', 'right')):
+            for (x, inside, error), name in zip(states, NAMES):
                 color = OK if inside else BAD
-                text(draw, (x + PANEL_W // 2, 128), words[name], 38, WHITE, font, 'mm')
+                text(draw, (x + PANEL_W // 2, 134), words[name], 36, WHITE, font, 'mm')
                 draw.rectangle([x, TOP, x + PANEL_W - 1, TOP + PANEL_H - 1], outline=color,
                                width=5)
                 label = words['in'] if inside else words['out']
-                text(draw, (x + 34, TOP + 30), label, 62, color, font)
-                text(draw, (x + PANEL_W - 34, TOP + 36), words['error'].format(error), 42, WHITE,
+                text(draw, (x + 26, TOP + 26), label, 52, color, font)
+                text(draw, (x + PANEL_W - 26, TOP + 32), words['error'].format(error), 38, WHITE,
                      font, 'ra')
         else:
             a = (fade - 0.5) * 2
             text(draw, (W // 2, 190), words['end'], 58, WHITE, font, 'mm', a)
-            for x, (share, _), color, name in zip((W // 4, 3 * W // 4), shares, (BAD, OK),
-                                                  ('left', 'right')):
-                text(draw, (x, 500), f'{100 * share:.0f} %', 230, color, font, 'mm', a)
-                text(draw, (x, 680), words[name], 40, WHITE, font, 'mm', a)
+            for x, (share, _), color, name in zip((W // 6, W // 2, 5 * W // 6), shares,
+                                                  (BAD, OK, OK), NAMES):
+                text(draw, (x, 500), f'{100 * share:.0f} %', 190, color, font, 'mm', a)
+                text(draw, (x, 670), words[name], 40, WHITE, font, 'mm', a)
             text(draw, (W // 2, 820), words['sub'].format(shares[0][1]), 34, MUTED, font, 'mm', a)
             text(draw, (W // 2, 940), words['foot'], 38, WHITE, font, 'mm', a)
         if args.still:
