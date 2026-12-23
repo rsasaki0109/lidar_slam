@@ -668,3 +668,27 @@ the records of the third round no free cell becomes unknown any more (3 cells in
 
 **Fourth and last round** (rule written before the runs): other noise, another place for the box, the criteria of the third
 round. The 5 % of day 7 will be missed again if the box's lowest part stays; it is reported as it is.
+
+**Fourth result: fail on one point,** the floor that becomes unknown; everything else passes. No further round.
+
+| rule | result | |
+|---|---|---|
+| located, pose error at most 0.05 m worse | 8 of 8 days; the same on days 2 to 7 | pass |
+| box after day 6: at least 80 % of its voxels | 100 % | pass |
+| after day 7: at most 5 % of the points of day 6 | 0 of 1224 | pass |
+| after day 9: at least 50 % of its voxels | 100 % | pass |
+| lost 0.3 m cells after days 7 and 9: at most 1 % | 0.12 %, 0.11 % | pass |
+| space of days 2 to 7: at most 1.5 times | 1.03 times (12.7 against 12.4 MB) | pass |
+| finishing: at most 50 MiB more | same peak (at most 417 against 426 MiB) | pass |
+| grid at the box: occupied, free, occupied | yes; free in all 121 cells after day 7 | pass |
+| free cells made unknown after days 7 and 9: at most 1 % | 1.9 %, 1.9 % | **fail** |
+| Nav2 on the store after day 8 | located, 5 of 5 goals, no collision, 0.12 m rmse | pass |
+
+The unknown floor is 12.5 m² in 18 patches, 8 m² of it around one corner where something taller left the map and took sparse floor
+points with it. The whole driven path is still free and in one piece. A drive that shows the floor there again brings it back.
+
+Finishing takes 16 to 23 s instead of 11 to 17 s. The kept scans take 27 MB on disk while driving (300 s, two laps).
+
+**Limits.** One simulated world without people. What is flat or lower than about 0.3 m may stay in the map after it is gone (19 % of the box
+points in the third round, none in the fourth). What appears and disappears within one session leaves with a later one. The thresholds
+were chosen on the rounds above. Off by default.
