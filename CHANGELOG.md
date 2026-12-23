@@ -45,6 +45,8 @@
 - `detect_changes` can be combined with `drop_covered` and `drop_stored`: what a run looked through and no
   longer shows leaves the stored map when it finishes, and comes back when it is seen again
   (`docs/roadmap/edge-lifelong-2026-12.md`).
+  Finishing such a run traces the stored map tile by tile from a file: on eight days of NCLT recordings the peak
+  memory is 637 MiB, where it had grown to 2.6 GiB, with the same decisions.
 - `drop_stored` (lifelong node, `lidarslam.live.Session`): a finished session adds only the submaps that
   show something the store does not show yet, and nothing when there is none. Six simulated days added
   12 MB instead of 120 MB. Off by default (`docs/roadmap/edge-lifelong-2026-12.md`).

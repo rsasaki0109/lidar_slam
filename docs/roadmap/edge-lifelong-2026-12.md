@@ -749,3 +749,22 @@ the times are too long by an unknown amount. Day 8 again, alone but under a prof
 - Not looked into: why most of what one day alone shows stays although 26 % of L's stored points are marked as removed.
 
 The thresholds came from the simulation and are not retuned on this data here: these eight days are now seen.
+
+**Fixed: the memory of finishing** (criterion 2). With `drop_covered` or `drop_stored`, the stored voxels and the rays of the kept
+scans now wait in a file in the run's output directory (removed afterwards), and one tile of the site with at most a million voxels
+is traced after the other; only what leaves the map is held for the whole site. The removal masks are sorted arrays of 12 bytes per
+voxel instead of Python sets. The same eight days again (`L_tiled.jsonl`), highest resident memory in MiB:
+
+| day | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| P | 246 | 562 | 546 | 588 | 672 | 719 | 788 | 836 |
+| L before | 250 | 453 | 593 | 943 | 1217 | 1579 | 2119 | 2662 |
+| L now | 246 | 458 | 507 | 530 | 555 | 582 | 632 | 637 |
+
+- *Same decisions:* on days 3, 4 and 7, every kept scan was given to both methods in one run: 0.18, 0.35 and 1.34 million rows,
+  all identical. Between two runs of a day about 0.01 to 0.5 % of the decisions differ, also with the code from before, because the poses
+  depend on when the background optimization finishes.
+- *Time:* finishing takes 129 s on day 8 and up to 154 s (run alone; before, beside the other chain, 141 and up to 162 s): criterion 7
+  still fails. About 26 s of day 8 are the change evidence, the rest is mostly the height correction and the export of the map,
+  which the plain arm has too.
+- Criteria 3 and 5 (space, things of one day) are unchanged. `detect_changes` without the drop options still holds all evidence in memory.

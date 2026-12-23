@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import time
 
 import numpy as np
 import pytest
@@ -118,9 +119,13 @@ def test_a_realtime_replay_runs_the_backend_loop_search_on_a_worker(tmp_path: Pa
     assert session.finish()['live_poses'] > 0
 
 
-def _feed(session: live.Session, log: Path) -> None:
+def _feed(session: live.Session, log: Path, realtime: bool = False) -> None:
+    start = None
     with SensorLog(log) as sensor_log:
         for record in sensor_log.records([session.lidar_topic, session.imu_topic]):
+            if realtime:
+                start = start or time.monotonic() - record.log_time_ns * 1e-9
+                time.sleep(max(0., start + record.log_time_ns * 1e-9 - time.monotonic()))
             if record.topic == session.imu_topic:
                 session.add_imu(record.message)
             else:
@@ -209,7 +214,8 @@ def test_a_place_driven_again_is_kept_once(tmp_path: Path, background: bool) -> 
     session = live.Session(ODOMETRY_PARAMS, {**BACKEND_PARAMS, **DROP_PARAMS}, tmp_path / 'live',
                            log=lambda level, text: lines.append(text), store=tmp_path / 'store',
                            background_search=background, spill_clouds=True)
-    _feed(session, log)
+    # A background search covers what it had time for: feed it at the rate of a robot.
+    _feed(session, log, realtime=background)
     summary = session.finish()
     kept = Store.open(tmp_path / 'store').sessions[0]['submaps']
     poses = summary['live_poses']
@@ -447,7 +453,6 @@ def test_what_a_session_shows_again_decides_what_leaves_the_map(tmp_path: Path) 
         evidence.changed_rows(directory, list(poses[:1]), [{}])
 
 
-
 def test_evidence_kept_on_disk_decides_as_evidence_in_memory(tmp_path: Path) -> None:
     from lidarslam import _core
     from lidarslam.height_check import submap_poses
@@ -507,6 +512,7 @@ def test_removed_voxels_replay_decisions_in_order() -> None:
         masks[3]
     with pytest.raises(ValueError, match='9 values'):
         masks.decide([0], np.zeros((1, 4), dtype=np.int64))
+
 
 def _submap_points(directory: str, index: int) -> np.ndarray:
     from lidarslam import _core
