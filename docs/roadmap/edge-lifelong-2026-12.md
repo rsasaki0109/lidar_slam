@@ -799,3 +799,24 @@ code of develop (cd98793), E with this branch and `compact_windows`. One run at 
 5. the store takes at most 0.6 times the space of L's,
 6. the horizontal error to the ground truth is at most 0.02 m larger than L's on each day,
 7. at most 1 % of the 0.3 m cells of L's map are missing in E's (no point in the cell or beside it).
+
+**Result: fail, 6 of 7 criteria pass** (`bench_report/data/edge_lifelong_2026-12/nclt/fresh_{L,E}.jsonl`):
+
+| criterion | result | |
+|---|---|---|
+| 1. located on every day L is | 4 of 4 days after the first, at the same times | pass |
+| 2. finishing | CPU time 0.44 times L's (115 against 262 s); at most 34 s (L 67 s) | pass |
+| 3. driving | CPU time 0.93 times L's (556 against 597 s) | pass |
+| 4. memory at most 5 % above L's | 522 against 476 MiB on day 2 (+10 %); the other days -3 to +1 % | **fail** |
+| 5. at most 0.6 times the space of L's | 0.46 times the sessions, 0.53 times with the exported map (449 against 839 MB) | pass |
+| 6. horizontal error at most 0.02 m above L's | at most 0.01 m above | pass |
+| 7. at most 1 % of L's cells missing | 0.002 % | pass |
+
+On 2012-02-12 both arms are 3.33 m off (rmse; the other days 0.42 to 0.88 m). This change does not touch it, and it was not looked into.
+
+The eight seen days with E's settings (`E.jsonl`): finishing takes 48 s on day 5 (L_tiled 134 s) and 62 s on day 8 (129 s, up to 154 s on
+day 7), so the 60 s are still missed by 2 s there; the sessions take 613 instead of 1324 MB; the highest memory is 638 MiB (637).
+
+**Fixed after this: the memory of the ground comparison** (criterion 4). The highest point of day 2 was the comparison of the ground,
+in both arms: it looked up 64 neighbours of 50000 points at once, 200 MiB beside what the backend still holds. With 5000 at a time the
+three height steps need 90 instead of 246 MiB more on day 2 and 240 instead of 300 on day 5, in the same time and with the same result.

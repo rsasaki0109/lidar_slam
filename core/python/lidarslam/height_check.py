@@ -65,6 +65,7 @@ GROUND_COLUMN_M = 1.0  # ground: the lowest points of columns this wide
 GROUND_BAND_M = 0.3  # ... and those this far above them
 GROUND_RADIUS_M = 0.3  # a ground point compares with stored points this close across
 GROUND_NEIGHBOURS = 64  # stored points searched per ground point
+GROUND_BATCH = 5000  # ground points compared at a time: about 3 kB each
 GROUND_MIN_POINTS = 50  # ground points a submap's height difference needs
 
 
@@ -291,8 +292,8 @@ def _compare_ground(reference, points: np.ndarray, owner: np.ndarray,
     tree, stored = reference
     k = min(GROUND_NEIGHBOURS, len(stored))
     dz = np.full(len(points), np.nan)
-    for start in range(0, len(points), 50000):
-        part = points[start:start + 50000]
+    for start in range(0, len(points), GROUND_BATCH):
+        part = points[start:start + GROUND_BATCH]
         distance, index = tree.query(part[:, :2], k=k, distance_upper_bound=GROUND_RADIUS_M)
         distance, index = distance.reshape(len(part), -1), index.reshape(len(part), -1)
         heights = np.where(np.isfinite(distance), stored[np.minimum(index, len(stored) - 1), 2],
