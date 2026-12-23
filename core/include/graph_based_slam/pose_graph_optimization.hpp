@@ -85,6 +85,12 @@ struct SubmapNode
   // The first submap after an odometry failure (odometry_health_gate.hpp): adjacent edges
   // reaching back across it get AdjacentEdgeConfig::break_info_scale of their information.
   bool odometry_break_before {false};
+  // Submap steps of odometry between the previous node and this one: more than 1 where submaps
+  // in between left the graph. Adjacent edges are weaker by the steps they span.
+  int odometry_steps {1};
+  // Where the optimization starts from, instead of the odometry pose (an earlier solution).
+  bool has_estimate {false};
+  Eigen::Isometry3d estimate {Eigen::Isometry3d::Identity()};
   // > 0: absolute roll/pitch prior (GravityPriorEdge) holding this node's
   // body-frame up direction at gravity_up_body, information per axis of that
   // unit-vector error (~rad^-2); yaw stays free. 0 = no prior.
@@ -328,7 +334,7 @@ inline OptimizationResult optimizePoseGraphOnce(
 
     g2o::VertexSE3 * vertex_se3 = new g2o::VertexSE3();
     vertex_se3->setId(i);
-    vertex_se3->setEstimate(pose);
+    vertex_se3->setEstimate(submaps[i].has_estimate ? submaps[i].estimate : pose);
     if ((i == 0 && fix_first_vertex) || static_cast<std::size_t>(i) < fixed_prefix) {
       vertex_se3->setFixed(true);
     }
@@ -341,7 +347,10 @@ inline OptimizationResult optimizePoseGraphOnce(
         const Eigen::Isometry3d & pre_pose = submaps[pre_idx].pose;
         Eigen::Isometry3d relative_pose = pre_pose.inverse() * pose;
 
-        const int separation = i - pre_idx;
+        int separation = 0;
+        for (int k = pre_idx + 1; k <= i; ++k) {
+          separation += submaps[k].odometry_steps;
+        }
         const double sep_d = static_cast<double>(separation);
         Eigen::Matrix<double, 6, 6> info_mat = Eigen::Matrix<double, 6, 6>::Zero();
         if (adjacent_cfg.split_trans_rot) {

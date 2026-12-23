@@ -73,10 +73,9 @@ def submap_poses(directories, transforms) -> list[np.ndarray]:
     """The store-frame submap poses of each session (N x 4 x 4), as export places them."""
     directories = [str(directory) for directory in directories]
     poses = [tracked_poses(directory) for directory in directories]
-    matcher = _core.StoreRelocalizer(directories, [np.asarray(t, dtype=float) for t in transforms],
-                                     [{}] * len(directories), poses)
-    return [np.array([np.asarray(pose) for pose in session]).reshape(-1, 4, 4)
-            for session in matcher.session_poses()]
+    sessions = _core.store_submap_poses(
+        directories, [np.asarray(t, dtype=float) for t in transforms], poses)
+    return [np.array(session, dtype=float).reshape(-1, 4, 4) for session in sessions]
 
 
 def submap_positions(directories, transforms) -> list[np.ndarray]:
@@ -166,15 +165,41 @@ class GroundReference:
         return z - self.height, self.index
 
 
+def _columns(points: np.ndarray) -> np.ndarray:
+    """One integer per point: its GROUND_COLUMN_M column."""
+    column = np.floor(points[:, :2] / GROUND_COLUMN_M).astype(np.int64)
+    return (column[:, 0] << 32) + column[:, 1]
+
+
 def ground_points(points: np.ndarray) -> np.ndarray:
     """Mask of the ``points`` within GROUND_BAND_M of the lowest in their GROUND_COLUMN_M
     column."""
-    column = np.floor(points[:, :2] / GROUND_COLUMN_M).astype(np.int64)
-    _, inverse = np.unique(column, axis=0, return_inverse=True)
-    inverse = inverse.ravel()
-    low = np.full(inverse.max() + 1, np.inf)
-    np.minimum.at(low, inverse, points[:, 2])
-    return points[:, 2] < low[inverse] + GROUND_BAND_M
+    lowest = LowestPoints()
+    lowest.add(points)
+    return lowest.ground(points)
+
+
+class LowestPoints:
+    """The height of the lowest point in each GROUND_COLUMN_M column, of points that arrive in
+    pieces; none of them is held."""
+
+    def __init__(self):
+        self._columns = np.zeros(0, dtype=np.int64)
+        self._low = np.zeros(0)
+
+    def add(self, points: np.ndarray) -> None:
+        columns, inverse = np.unique(np.r_[self._columns, _columns(points)], return_inverse=True)
+        low = np.full(len(columns), np.inf)
+        np.minimum.at(low, inverse.ravel(), np.r_[self._low, points[:, 2]])
+        self._columns, self._low = columns, low
+
+    def __len__(self) -> int:
+        return len(self._columns)
+
+    def ground(self, points: np.ndarray) -> np.ndarray:
+        """:func:`ground_points` of some of the points added."""
+        at = np.searchsorted(self._columns, _columns(points))
+        return points[:, 2] < self._low[at] + GROUND_BAND_M
 
 
 class GroundCollector:
@@ -183,30 +208,25 @@ class GroundCollector:
 
     def __init__(self):
         self._points: list[np.ndarray] = []
-        self._owners: list[np.ndarray] = []
         self._held = self._limit = 0
 
-    def add(self, points: np.ndarray, owner: np.ndarray | None = None) -> None:
+    def add(self, points: np.ndarray) -> None:
         if not len(points):
             return
-        owner = np.zeros(len(points), dtype=np.uint8) if owner is None else owner
-        ground = ground_points(points.astype(float))
-        self._points.append(points[ground])
-        self._owners.append(owner[ground])
+        self._points.append(points[ground_points(points.astype(float))])
         self._held += len(self._points[-1])
         if self._held > max(self._limit, 500000):
             self.ground()
             self._limit = 2 * self._held
 
-    def ground(self) -> tuple[np.ndarray, np.ndarray]:
-        """The ground points so far, in their order, and their owners."""
+    def ground(self) -> np.ndarray:
+        """The ground points so far, in their order."""
         if not self._points:
-            return np.zeros((0, 3), dtype=np.float32), np.zeros(0, dtype=np.uint8)
-        points, owners = np.concatenate(self._points), np.concatenate(self._owners)
-        ground = ground_points(points.astype(float))
-        self._points, self._owners = [points[ground]], [owners[ground]]
+            return np.zeros((0, 3), dtype=np.float32)
+        points = np.concatenate(self._points)
+        self._points = [points[ground_points(points.astype(float))]]
         self._held = len(self._points[0])
-        return self._points[0], self._owners[0]
+        return self._points[0]
 
 
 def ground_differences(stored: np.ndarray, update: np.ndarray, submap: np.ndarray,
@@ -221,30 +241,36 @@ def ground_differences(stored: np.ndarray, update: np.ndarray, submap: np.ndarra
         return empty
     ground = ground_points(update)
     points, owner = update[ground], np.asarray(submap)[ground]
-    lo, hi = _around(points)
+    lo, hi = _around(update)
     stored = stored[_inside(stored, lo, hi)]
-    if len(stored):
-        stored = stored[ground_points(stored)]
-    return _compare_ground(stored, points, owner, poses)
+    if not len(stored):
+        return empty
+    stored = stored[ground_points(stored)]
+    return _compare_ground(_ground_tree(stored), points, owner, poses)
 
 
 def _around(points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    return points[:, :2].min(axis=0) - 1.0, points[:, :2].max(axis=0) + 1.0
+    """The columns of the points and one more on each side, so that no column is cut."""
+    column = np.floor(points[:, :2] / GROUND_COLUMN_M)
+    return ((column.min(axis=0) - 1.0) * GROUND_COLUMN_M,
+            (column.max(axis=0) + 2.0) * GROUND_COLUMN_M)
 
 
 def _inside(points: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
-    return np.all((points[:, :2] >= lo) & (points[:, :2] <= hi), axis=1)
+    return np.all((points[:, :2] >= lo) & (points[:, :2] < hi), axis=1)
 
 
-def _compare_ground(stored: np.ndarray, points: np.ndarray, owner: np.ndarray,
-                    poses: np.ndarray) -> GroundReference:
-    """:func:`ground_differences` of ground points (``stored`` and ``points``)."""
+def _ground_tree(stored: np.ndarray):
     from scipy.spatial import cKDTree
+    return cKDTree(stored[:, :2]), stored
 
+
+def _compare_ground(reference, points: np.ndarray, owner: np.ndarray,
+                    poses: np.ndarray) -> GroundReference:
+    """:func:`ground_differences` of ground points: ``points`` against ``reference``
+    (:func:`_ground_tree`)."""
     empty = GroundReference(np.zeros(0), np.zeros((0, 3)), np.zeros(0))
-    if not len(stored):
-        return empty
-    tree = cKDTree(stored[:, :2])
+    tree, stored = reference
     k = min(GROUND_NEIGHBOURS, len(stored))
     dz = np.full(len(points), np.nan)
     for start in range(0, len(points), 50000):
@@ -285,24 +311,49 @@ def ground_reference(aligned, directory: str | Path, transform) -> GroundReferen
     transforms = [np.asarray(t, dtype=float) for _, t in aligned] + [
         np.asarray(transform, dtype=float)]
     optimized = [tracked_poses(path) for path in directories]
-    update, stored = GroundCollector(), GroundCollector()
-    _core.store_point_chunks(
-        directories[-1:], lambda chunk: update.add(chunk['xyz'], chunk['submap']),
-        transforms=transforms[-1:], optimized_poses=optimized[-1:])
-    points, owner = update.ground()
-    points = points.astype(float)
-    if not len(points):
-        return GroundReference(np.zeros(0), np.zeros((0, 3)), np.zeros(0))
-    lo, hi = _around(points)
+    empty = GroundReference(np.zeros(0), np.zeros((0, 3)), np.zeros(0))
 
-    def add(chunk):
+    def visit_update(visit):
+        _core.store_point_chunks(directories[-1:], visit, transforms=transforms[-1:],
+                                 optimized_poses=optimized[-1:])
+
+    # The update is read twice, to know the lowest points before choosing the ground: a long
+    # session's ground is too much to hold.
+    lowest, corners = LowestPoints(), []
+
+    def add_update(chunk):
+        points = chunk['xyz'].astype(float)
+        lowest.add(points)
+        corners.append(_around(points))
+
+    visit_update(add_update)
+    if not len(lowest):
+        return empty
+    lo = np.min([corner[0] for corner in corners], axis=0)
+    hi = np.max([corner[1] for corner in corners], axis=0)
+    stored = GroundCollector()
+
+    def add_stored(chunk):
         kept = (chunk['state'] == 0) | (chunk['state'] == 3)
         stored.add(chunk['xyz'][kept & _inside(chunk['xyz'].astype(float), lo, hi)])
 
-    _core.store_point_chunks(directories[:-1], add, transforms=transforms[:-1],
+    _core.store_point_chunks(directories[:-1], add_stored, transforms=transforms[:-1],
                              optimized_poses=optimized[:-1])
+    ground = stored.ground().astype(float)
+    if not len(ground):
+        return empty
+    tree = _ground_tree(ground)
     poses = submap_poses(directories[-1:], transforms[-1:])[0]
-    return _compare_ground(stored.ground()[0].astype(float), points, owner, poses)
+    parts = []
+
+    def compare(chunk):  # a chunk has whole submaps
+        points = chunk['xyz'].astype(float)
+        kept = lowest.ground(points)
+        parts.append(_compare_ground(tree, points[kept], chunk['submap'][kept], poses))
+
+    visit_update(compare)
+    return GroundReference(*(np.concatenate([getattr(part, name) for part in parts])
+                             for name in ('index', 'local', 'height')))
 
 
 def _differences(index: HeightReference, update: np.ndarray, ground=None,

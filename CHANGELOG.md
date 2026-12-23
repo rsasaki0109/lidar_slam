@@ -32,6 +32,13 @@
 - Adding a session to a store needs less memory: the height correction reads the stored points in
   pieces (`Store.visit_points`) instead of all at once, with identical results (peak 569 -> 260 MiB
   on a store of 4 million points).
+- `drop_covered_submaps` (backend), `Session(drop_covered=True)`, `drop_covered` (lifelong node), off by
+  default: a place driven again in a session is kept once, unless something new stands there. Two
+  simulated hours of laps with Nav2 took 354 instead of 719 MiB, finished in 12 s instead of 9 minutes
+  and stored 25 instead of 720 MB (`docs/roadmap/edge-lifelong-2026-12.md`).
+- Long-term store: the scans of a stored session stay on disk until each is used, so adding a long
+  session, the export and the height check need far less memory (export of a 745 MB store:
+  1094 -> 294 MiB), with identical results.
 - `python -m lidarslam.nav_grid STORE --out DIR`: a store as an occupancy grid for Nav2.
 - `lidarslam.live.Session`: `wait_for_initial_pose` with `set_initial_pose()` while running,
   `commit` (`always`, `anchored`, `never`), `spill_clouds`, `on_scan`; `write_trajectories()`.

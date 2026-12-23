@@ -35,7 +35,11 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
+#include <memory>
+#include <mutex>
+#include <ostream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -57,16 +61,18 @@ constexpr std::uint32_t kVersion = 1U;
 class Writer
 {
 public:
+  explicit Writer(std::ostream & out)
+  : out_(out) {}
+
   template<typename T>
   void put(const T & value)
   {
-    const auto * bytes = reinterpret_cast<const char *>(&value);
-    out_.append(bytes, sizeof(T));
+    out_.write(reinterpret_cast<const char *>(&value), sizeof(T));
   }
   void putBytes(const void * data, std::size_t size)
   {
     put(static_cast<std::uint64_t>(size));
-    out_.append(static_cast<const char *>(data), size);
+    out_.write(static_cast<const char *>(data), static_cast<std::streamsize>(size));
   }
   void putPose(const Eigen::Isometry3d & pose)
   {
@@ -76,42 +82,53 @@ public:
       }
     }
   }
-  std::string & bytes() {return out_;}
 
 private:
-  std::string out_;
+  std::ostream & out_;
 };
 
-class Reader
+// A length-prefixed byte string left in the file.
+struct ByteRange
+{
+  std::uint64_t offset {0U};
+  std::size_t size {0U};
+};
+
+// submaps.bin, open for reading. Not thread-safe by itself: the scans of one session are read
+// under the mutex.
+class SessionFile
 {
 public:
-  explicit Reader(std::string bytes)
-  : in_(std::move(bytes)) {}
+  explicit SessionFile(const std::string & path)
+  : in_(path, std::ios::binary | std::ios::ate)
+  {
+    if (in_) {
+      size_ = static_cast<std::uint64_t>(in_.tellg());
+      in_.seekg(0);
+    }
+  }
+  bool open() const {return in_.is_open();}
 
   template<typename T>
   T get()
   {
-    need(sizeof(T));
     T value;
-    std::memcpy(&value, in_.data() + at_, sizeof(T));
-    at_ += sizeof(T);
+    read(&value, sizeof(T));
     return value;
   }
   std::string getString()
   {
-    const auto size = static_cast<std::size_t>(get<std::uint64_t>());
-    need(size);
-    std::string value = in_.substr(at_, size);
-    at_ += size;
+    std::string value(checkedSize(), '\0');
+    read(&value[0], value.size());
     return value;
   }
-  std::vector<std::uint8_t> getBytes()
+  ByteRange skipBytes()
   {
-    const auto size = static_cast<std::size_t>(get<std::uint64_t>());
-    need(size);
-    const auto * begin = reinterpret_cast<const std::uint8_t *>(in_.data() + at_);
+    const std::size_t size = checkedSize();
+    const ByteRange range{at_, size};
     at_ += size;
-    return std::vector<std::uint8_t>(begin, begin + size);
+    in_.seekg(static_cast<std::streamoff>(at_));
+    return range;
   }
   Eigen::Isometry3d getPose()
   {
@@ -123,25 +140,59 @@ public:
     }
     return pose;
   }
-  bool done() const {return at_ == in_.size();}
+  bool done() const {return at_ == size_;}
+
+  std::vector<std::uint8_t> bytes(const ByteRange & range)
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<std::uint8_t> value(range.size);
+    in_.clear();
+    in_.seekg(static_cast<std::streamoff>(range.offset));
+    in_.read(
+      reinterpret_cast<char *>(value.data()), static_cast<std::streamsize>(value.size()));
+    if (!in_) {
+      throw std::runtime_error("cannot read a scan of submaps.bin");
+    }
+    return value;
+  }
 
 private:
-  void need(std::size_t size) const
+  void need(std::uint64_t size) const
   {
-    if (size > in_.size() - at_) {
+    if (size > size_ - at_) {
       throw std::runtime_error("submaps.bin ends early");
     }
   }
-  std::string in_;
-  std::size_t at_ {0U};
+  std::size_t checkedSize()
+  {
+    const auto size = get<std::uint64_t>();
+    need(size);
+    return static_cast<std::size_t>(size);
+  }
+  void read(void * out, std::size_t size)
+  {
+    need(size);
+    in_.read(static_cast<char *>(out), static_cast<std::streamsize>(size));
+    if (!in_) {
+      throw std::runtime_error("submaps.bin cannot be read");
+    }
+    at_ += size;
+  }
+
+  std::ifstream in_;
+  std::mutex mutex_;
+  std::uint64_t size_ {0U};
+  std::uint64_t at_ {0U};
 };
 
-bool writeFile(const std::string & path, const std::string & bytes, std::string & error)
+bool writeFile(
+  const std::string & path, const std::function<void(std::ostream &)> & write, std::string & error)
 {
   const std::string temporary = path + ".tmp";
   {
     std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    write(out);
+    out.flush();
     if (!out) {
       error = "cannot write " + temporary;
       return false;
@@ -166,49 +217,55 @@ bool writeSession(const SessionMap & session, const std::string & directory, std
     error = "cannot create " + directory + ": " + code.message();
     return false;
   }
-  Writer w;
-  w.bytes().append(kMagic, sizeof(kMagic));
-  w.put(kVersion);
-  w.put(static_cast<std::uint8_t>(session.origin.set ? 1 : 0));
-  w.put(session.origin.latitude);
-  w.put(session.origin.longitude);
-  w.put(static_cast<std::uint64_t>(session.loop_edge_count));
-  w.put(static_cast<std::uint64_t>(session.submaps.size()));
-  for (const StoredSubmap & submap : session.submaps) {
-    if (!submap.cloud) {
-      error = "a submap has no cloud";
+  const auto writeSubmaps = [&session](std::ostream & out) {
+      Writer w(out);
+      out.write(kMagic, sizeof(kMagic));
+      w.put(kVersion);
+      w.put(static_cast<std::uint8_t>(session.origin.set ? 1 : 0));
+      w.put(session.origin.latitude);
+      w.put(session.origin.longitude);
+      w.put(static_cast<std::uint64_t>(session.loop_edge_count));
+      w.put(static_cast<std::uint64_t>(session.submaps.size()));
+      for (const StoredSubmap & submap : session.submaps) {
+        const std::shared_ptr<const StoredCloud> cloud = storedCloud(submap);
+        const msg::PointCloud2 & m = cloud->message;
+        w.put(submap.stamp_sec);
+        w.putPose(submap.odometry_pose);
+        w.putPose(submap.pose);
+        w.put(m.header.stamp.sec);
+        w.put(m.header.stamp.nanosec);
+        w.putBytes(m.header.frame_id.data(), m.header.frame_id.size());
+        w.put(m.height);
+        w.put(m.width);
+        w.put(static_cast<std::uint32_t>(m.fields.size()));
+        for (const msg::PointField & field : m.fields) {
+          w.putBytes(field.name.data(), field.name.size());
+          w.put(field.offset);
+          w.put(field.datatype);
+          w.put(field.count);
+        }
+        w.put(static_cast<std::uint8_t>(m.is_bigendian ? 1 : 0));
+        w.put(m.point_step);
+        w.put(m.row_step);
+        w.put(static_cast<std::uint8_t>(m.is_dense ? 1 : 0));
+        w.put(cloud->quantization_step);
+        w.putBytes(cloud->compressed.data(), cloud->compressed.size());
+        w.putBytes(m.data.data(), m.data.size());
+      }
+    };
+  try {
+    if (!writeFile(directory + "/submaps.bin", writeSubmaps, error)) {
       return false;
     }
-    const msg::PointCloud2 & m = submap.cloud->message;
-    w.put(submap.stamp_sec);
-    w.putPose(submap.odometry_pose);
-    w.putPose(submap.pose);
-    w.put(m.header.stamp.sec);
-    w.put(m.header.stamp.nanosec);
-    w.putBytes(m.header.frame_id.data(), m.header.frame_id.size());
-    w.put(m.height);
-    w.put(m.width);
-    w.put(static_cast<std::uint32_t>(m.fields.size()));
-    for (const msg::PointField & field : m.fields) {
-      w.putBytes(field.name.data(), field.name.size());
-      w.put(field.offset);
-      w.put(field.datatype);
-      w.put(field.count);
-    }
-    w.put(static_cast<std::uint8_t>(m.is_bigendian ? 1 : 0));
-    w.put(m.point_step);
-    w.put(m.row_step);
-    w.put(static_cast<std::uint8_t>(m.is_dense ? 1 : 0));
-    w.put(submap.cloud->quantization_step);
-    w.putBytes(submap.cloud->compressed.data(), submap.cloud->compressed.size());
-    w.putBytes(m.data.data(), m.data.size());
-  }
-  if (!writeFile(directory + "/submaps.bin", w.bytes(), error)) {
+  } catch (const std::exception & e) {
+    error = e.what();
+    std::filesystem::remove(directory + "/submaps.bin.tmp", code);
     return false;
   }
   const std::string g2o = directory + "/pose_graph.g2o";
   if (!session.pose_graph_g2o.empty()) {
-    return writeFile(g2o, session.pose_graph_g2o, error);
+    return writeFile(
+      g2o, [&session](std::ostream & out) {out << session.pose_graph_g2o;}, error);
   }
   std::filesystem::remove(g2o, code);
   return true;
@@ -218,18 +275,18 @@ bool readSession(const std::string & directory, SessionMap & session, std::strin
 {
   session = SessionMap();
   const std::string path = directory + "/submaps.bin";
-  std::ifstream in(path, std::ios::binary);
-  if (!in) {
+  const auto file = std::make_shared<SessionFile>(path);
+  if (!file->open()) {
     error = "cannot read " + path;
     return false;
   }
-  std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   try {
-    if (bytes.size() < sizeof(kMagic) || std::memcmp(bytes.data(), kMagic, sizeof(kMagic)) != 0) {
-      throw std::runtime_error("not a submaps.bin");
+    SessionFile & r = *file;
+    for (const char expected : kMagic) {
+      if (r.done() || r.get<char>() != expected) {
+        throw std::runtime_error("not a submaps.bin");
+      }
     }
-    bytes.erase(0U, sizeof(kMagic));  // in place: a long session is large
-    Reader r(std::move(bytes));
     const auto version = r.get<std::uint32_t>();
     if (version != kVersion) {
       throw std::runtime_error("unsupported version " + std::to_string(version));
@@ -242,8 +299,8 @@ bool readSession(const std::string & directory, SessionMap & session, std::strin
     session.submaps.reserve(count);
     for (std::size_t i = 0; i < count; ++i) {
       StoredSubmap submap;
-      auto cloud = std::make_shared<StoredCloud>();
-      msg::PointCloud2 & m = cloud->message;
+      auto header = std::make_shared<StoredCloud>();
+      msg::PointCloud2 & m = header->message;
       submap.stamp_sec = r.get<double>();
       submap.odometry_pose = r.getPose();
       submap.pose = r.getPose();
@@ -263,10 +320,16 @@ bool readSession(const std::string & directory, SessionMap & session, std::strin
       m.point_step = r.get<std::uint32_t>();
       m.row_step = r.get<std::uint32_t>();
       m.is_dense = r.get<std::uint8_t>() != 0U;
-      cloud->quantization_step = r.get<double>();
-      cloud->compressed = r.getBytes();
-      m.data = r.getBytes();
-      submap.cloud = std::move(cloud);
+      header->quantization_step = r.get<double>();
+      const ByteRange compressed = r.skipBytes();
+      const ByteRange data = r.skipBytes();
+      submap.points = static_cast<std::size_t>(m.width) * m.height;
+      submap.load = [file, header, compressed, data]() {
+          auto cloud = std::make_shared<StoredCloud>(*header);
+          cloud->compressed = file->bytes(compressed);
+          cloud->message.data = file->bytes(data);
+          return cloud;
+        };
       session.submaps.push_back(std::move(submap));
     }
     if (!r.done()) {
@@ -284,10 +347,23 @@ bool readSession(const std::string & directory, SessionMap & session, std::strin
   return true;
 }
 
+std::shared_ptr<const StoredCloud> storedCloud(const StoredSubmap & submap)
+{
+  std::shared_ptr<const StoredCloud> cloud = submap.cloud;
+  if (!cloud && submap.load) {
+    cloud = submap.load();
+  }
+  if (!cloud) {
+    throw std::runtime_error("a submap has no cloud");
+  }
+  return cloud;
+}
+
 pcl::PointCloud<pcl::PointXYZI>::Ptr submapCloud(const StoredSubmap & submap)
 {
   pcl::PointCloud<pcl::PointXYZI>::Ptr cloud(new pcl::PointCloud<pcl::PointXYZI>);
-  pointcloud2_conversion::fromRosMsgPointXYZI(cloud_compression::restore(*submap.cloud), *cloud);
+  const std::shared_ptr<const StoredCloud> stored = storedCloud(submap);
+  pointcloud2_conversion::fromRosMsgPointXYZI(cloud_compression::restore(*stored), *cloud);
   return cloud;
 }
 
@@ -326,8 +402,7 @@ void exportBundle(
       masks.push_back(mask);
       submaps.push_back(&submap);
       poses.push_back(submap.pose);
-      map_points += static_cast<std::size_t>(submap.cloud->message.width) *
-        submap.cloud->message.height;
+      map_points += submap.points;
     }
   }
   const map_export::SubmapCloudLoader load = [&submaps, &masks, &poses, &edits](std::size_t i) {

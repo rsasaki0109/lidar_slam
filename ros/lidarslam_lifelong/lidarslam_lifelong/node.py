@@ -95,6 +95,7 @@ class LifelongNode(Node):
         files = list(self.declare_parameter('backend_params_files', ['']).value)
         commit = self.declare_parameter('commit', True).value
         changes = self.declare_parameter('detect_changes', False).value
+        drop_covered = self.declare_parameter('drop_covered', False).value
         reliable = self.declare_parameter('sensor_qos_reliable', False).value
         rate = self.declare_parameter('map_to_odom_tf_rate', 20.0).value
         self._grid_options = {name: self.declare_parameter(f'grid.{name}', default).value
@@ -145,11 +146,15 @@ class LifelongNode(Node):
             start = {'initial_pose': {'wait_for_initial_pose': True},
                      'first_submap': {'start_near_first_submap': True},
                      'anywhere': {'relocalize_anywhere': True}}[text['start']]
+        # The offline refinement holds every point of the run at once, and its poses are not the
+        # ones the store takes.
+        backend = {'refine': False, **load_backend_parameters(*files)}
         self._session = Session(
-            odometry, load_backend_parameters(*files), self._out, on_pose=self._on_pose,
+            odometry, backend, self._out, on_pose=self._on_pose,
             on_scan=self._on_scan, log=self._on_log, store=store, background_search=True,
             commit='anchored' if commit else 'never', keep_poses=bool(commit),
-            spill_clouds=True, detect_changes=changes and self._localizes, **start)
+            spill_clouds=True, detect_changes=changes and self._localizes,
+            drop_covered=drop_covered, **start)
         self._worker = Worker(self._on_error)
         self._set_status('waiting_for_initial_pose' if 'wait_for_initial_pose' in start else
                          'searching' if start else 'mapping')

@@ -35,6 +35,8 @@ class Drive(Node):
         self.initial = list(self.declare_parameter('initial_pose', [0.0, 0.0, 0.0]).value)
         flat = list(self.declare_parameter('goals', [0.0, 0.0]).value)
         self.goals = list(zip(flat[::2], flat[1::2]))
+        # Visit the goals again and again until this many simulated seconds after locating.
+        self.repeat = float(self.declare_parameter('repeat_seconds', 0.0).value)
         self.out = Path(self.declare_parameter('out_dir', '/tmp').value)
         self.status = ''
         latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
@@ -107,10 +109,14 @@ class Drive(Node):
     def run(self) -> None:
         self.localize()
         self.navigate.wait_for_server()
-        for x, y in self.goals:
-            self.visit(x, y)
-        (self.out / 'goals.json').write_text(json.dumps(self.result, indent=1) + '\n',
-                                             encoding='utf-8')
+        end = self.now() + self.repeat
+        while rclpy.ok():
+            for x, y in self.goals:
+                self.visit(x, y)
+            (self.out / 'goals.json').write_text(json.dumps(self.result, indent=1) + '\n',
+                                                 encoding='utf-8')
+            if self.now() >= end:
+                break
         while rclpy.ok():  # until the bridge ends the launch
             self.done.publish(String(data='exploration_done'))
             self.wait(0.5)

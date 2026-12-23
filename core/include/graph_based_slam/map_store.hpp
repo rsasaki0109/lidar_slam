@@ -77,9 +77,16 @@ struct StoredSubmap
   // The submap's odometry pose and its pose after the session's pose-graph optimization.
   Eigen::Isometry3d odometry_pose {Eigen::Isometry3d::Identity()};
   Eigen::Isometry3d pose {Eigen::Isometry3d::Identity()};
-  // The scan, packed and compressed as the backend keeps it (cloud_compression).
+  // The scan, packed and compressed as the backend keeps it (cloud_compression). Null when it is
+  // on disk: storedCloud() then reads it with `load`, every time it is asked for.
   std::shared_ptr<const StoredCloud> cloud;
+  std::function<std::shared_ptr<const StoredCloud>()> load;
+  // The scan's number of points, known without reading it.
+  std::size_t points {0U};
 };
+
+// The submap's scan, from memory or disk. Throws std::runtime_error when it cannot be read.
+std::shared_ptr<const StoredCloud> storedCloud(const StoredSubmap & submap);
 
 struct SessionMap
 {
@@ -93,7 +100,9 @@ struct SessionMap
 // name and renamed, so a reader never sees half a file. Returns false and sets error on failure.
 bool writeSession(const SessionMap & session, const std::string & directory, std::string & error);
 
-// Reads a session written by writeSession. Returns false and sets error on failure.
+// Reads a session written by writeSession. Returns false and sets error on failure. The scans
+// stay on disk until storedCloud() reads one: submaps.bin is kept open, so replacing or removing
+// the file does not change the session.
 bool readSession(const std::string & directory, SessionMap & session, std::string & error);
 
 // The submap's cloud in the submap frame, as the backend restores it for its map.
