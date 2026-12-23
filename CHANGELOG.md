@@ -13,6 +13,11 @@
 
 ### Added
 
+- `ros/lidarslam/param/ekf_rko_lio.yaml` and `scripts/evaluate_ekf_covariance.py`: settings for
+  fusing RKO-LIO's twist in `robot_localization`, and the check behind them. On UrbanNav-HK, 30 s
+  after the last simulated position fix the ground truth is in the filter's 95 % ellipse 91 % of
+  the time with the measured covariance, 27 % with the all-zero one
+  (`docs/research/odometry-covariance-scale-2026-12.md`).
 - `ros/lidarslam/param/rko_lio_summit_xl.yaml` and `lidarslam_summit_xl_multi_floor.yaml`: the
   settings of `docs/multi-floor.md` for a building with an elevator or ramps and a robot with a
   barometer.
