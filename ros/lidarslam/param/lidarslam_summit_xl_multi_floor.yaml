@@ -3,7 +3,8 @@
 #   python3 -m lidarslam map BAG --odometry-params rko_lio_summit_xl.yaml \
 #     --backend-params lidarslam_summit_xl_multi_floor.yaml --out OUT
 # Measured in docs/multi-floor.md: floors 3.92 m apart come out 3.8 to 4.2 m apart, no loop joins
-# two floors. Ramps between floors keep an error of metres.
+# two floors. A drive down a ramp and back up ends at its starting height, with the lower floor
+# 0.7 m too low.
 # For another robot set barometer_topic, and level its odometry first: gravity_prior_info holds
 # the odometry's roll and pitch, so it would also hold a tilt.
 # Every key not listed keeps the graph_based_slam default.
@@ -23,7 +24,8 @@ graph_based_slam:
     # prior the graph tilts, by 13 deg on one recording.
     loop_max_translation_delta: 15.0
     loop_max_rotation_delta_deg: 15.0
-    loop_max_drift_ratio: 0.005
+    # 0.005 rejects the right loops of a drive over ramps, whose height drifts by 0.7 to 1 %.
+    loop_max_drift_ratio: 0.01
     loop_max_drift_offset_m: 0.5
     loop_max_drift_rotation_deg_per_m: 0.02
     loop_max_drift_rotation_offset_deg: 2.0
