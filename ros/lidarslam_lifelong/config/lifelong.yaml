@@ -20,6 +20,9 @@ lidarslam_lifelong:
     # Add only what the store does not show yet: runs over the same site then no longer add a lap
     # each. A run that shows nothing new is not added.
     drop_stored: false
+    # Store the scans a later run is located with rounded to about a millimetre: less than half
+    # their space, and less CPU time to write them. Older versions cannot read such a store.
+    compact_windows: false
     sensor_qos_reliable: false
     grid:
       resolution: 0.1

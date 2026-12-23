@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import time
+import zipfile
 
 import numpy as np
 import pytest
@@ -22,7 +23,7 @@ if not (hasattr(core, 'OdometryDriver') and hasattr(core, 'BackendPipeline')):
 if not hasattr(core.BackendPipeline, 'set_live_pose_listener'):
     pytest.skip('lidarslam built without live poses', allow_module_level=True)
 
-from lidarslam import live, mapping  # noqa: E402
+from lidarslam import live, mapping, relocalization  # noqa: E402
 from lidarslam.io import SensorLog  # noqa: E402
 from test_python_mapping import ODOMETRY_PARAMS  # noqa: E402
 from test_python_odometry import _write_log  # noqa: E402
@@ -230,6 +231,59 @@ def test_a_place_driven_again_is_kept_once(tmp_path: Path, background: bool) -> 
     with np.load(directory / 'keyframe_windows.npz') as windows:
         assert {int(name) for name in windows.files} <= set(range(kept))
         assert len(windows.files) > 0
+
+
+def test_compact_windows_hold_the_same_points(tmp_path: Path) -> None:
+    rng = np.random.default_rng(1)
+    for points in (rng.uniform(-40, 40, (5000, 3)), np.array([[40., -40., 0.], [-40., 40., 0.]]),
+                   np.zeros((1, 3))):
+        packed = relocalization.pack_window(points.astype('f4'))
+        assert packed.dtype == np.uint8
+        unpacked = relocalization.unpack_window(packed)
+        assert unpacked.dtype == np.float32 and unpacked.flags.c_contiguous
+        assert np.abs(unpacked - points).max() <= relocalization.WINDOW_STEP_M / 2 + 1e-5
+    for points in (np.zeros((0, 3), 'f4'), np.full((2, 3), 41., 'f4'),
+                   np.full((2, 3), np.nan, 'f4')):
+        assert relocalization.unpack_window(relocalization.pack_window(points)) is points
+
+    log = tmp_path / 'log'
+    _write_log(log)
+    stored, sizes = [], []
+    for compact in (False, True):
+        path = tmp_path / f'store{compact}'
+        first = live.Session(ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / f'a{compact}',
+                             store=path, compact_windows=compact)
+        _feed(first, log)
+        first.finish()
+        second = live.Session(ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / f'b{compact}',
+                              store=path, compact_windows=compact,
+                              initial_pose=[.05, 0, 0, 0, 0, 0, 1])
+        _feed(second, log)
+        assert second.anchored
+        archive = live.Store.open(path).session_dir('0000') / 'keyframe_windows.npz'
+        sizes.append(archive.stat().st_size)
+        with np.load(archive) as windows:
+            stored.append({name: relocalization.unpack_window(windows[name])
+                           for name in windows.files})
+    assert stored[0].keys() == stored[1].keys() and len(stored[0]) > 0
+    for name, points in stored[0].items():
+        assert np.abs(points - stored[1][name]).max() <= relocalization.WINDOW_STEP_M / 2 + 1e-5
+    assert sizes[1] < 0.6 * sizes[0]
+
+
+def test_renumbered_windows_are_copied_as_they_are(tmp_path: Path) -> None:
+    windows = {str(i): np.full((i + 1, 3), i, 'f4') for i in (0, 2, 3, 5)}
+    np.savez_compressed(tmp_path / 'a.npz', **windows)
+    np.savez(tmp_path / 'b.npz', **windows)
+    for name in ('a', 'b'):
+        with (tmp_path / f'{name}2.npz').open('wb') as target:
+            relocalization.renumber_windows(tmp_path / f'{name}.npz', target, [1, 2, 5])
+        with zipfile.ZipFile(tmp_path / f'{name}2.npz') as archive:
+            assert archive.testzip() is None
+        with np.load(tmp_path / f'{name}2.npz') as copied:
+            assert sorted(copied.files) == ['1', '2']
+            np.testing.assert_array_equal(copied['1'], windows['2'])
+            np.testing.assert_array_equal(copied['2'], windows['5'])
 
 
 def test_covered_submaps_stay_where_every_submap_is_needed(tmp_path: Path) -> None:
@@ -484,6 +538,29 @@ def test_evidence_kept_on_disk_decides_as_evidence_in_memory(tmp_path: Path) -> 
         assert spill.is_file()
         del disk
         assert not spill.exists()
+
+
+def test_evidence_does_not_depend_on_how_far_apart_the_sessions_lie(tmp_path: Path) -> None:
+    # Cells are looked up in a grid of bits, or in a hash table when the grid would be too large.
+    from lidarslam import _core
+    from lidarslam.height_check import submap_poses
+    log, path = _store_with_a_session(tmp_path)
+    directory = str(path / 'sessions' / '0000')
+    poses = np.asarray(submap_poses([directory], [np.eye(4)])[0]).reshape(-1, 4, 4)
+    points = np.concatenate([_submap_points(directory, i) @ poses[i][:3, :3].T + poses[i][:3, 3]
+                             for i in range(len(poses))])
+    away = poses.copy()
+    away[:, :3, 3] += 9e4
+    near = _core.MapChangeEvidence([directory], [list(poses)])
+    apart = _core.MapChangeEvidence([directory] * 2, [list(poses), list(away)])
+    rng = np.random.default_rng(0)
+    for i in range(8):
+        rays = points[rng.permutation(len(points))[:300]] * rng.uniform(.8, 1.6, (300, 1))
+        for evidence in (near, apart):
+            evidence.observe(np.array([.75 * (i % 2), .1 * i, 0.]), rays.astype('f4'))
+    rows = np.asarray(near.rows())
+    assert (rows[:, 5] > 0).any() and (rows[:, 6] > 1).any()
+    np.testing.assert_array_equal(np.asarray(apart.rows()), rows)
 
 
 def test_removed_voxels_replay_decisions_in_order() -> None:

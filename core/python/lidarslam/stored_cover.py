@@ -13,12 +13,11 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from typing import Any
-import zipfile
 
 import numpy as np
 
 from lidarslam import _core
-from lidarslam.relocalization import tracked_poses
+from lidarslam.relocalization import renumber_windows, tracked_poses
 
 DRIVEN_POSES_FILE = 'driven_submap_poses.npy'
 
@@ -64,10 +63,5 @@ def keep(directory: str | Path, kept: list[int], transform) -> None:
     windows = directory / 'keyframe_windows.npz'
     if windows.is_file():
         renumbered = directory / 'keyframe_windows.npz.tmp'
-        with zipfile.ZipFile(windows) as source, zipfile.ZipFile(
-                renumbered, mode='w', compression=zipfile.ZIP_DEFLATED) as target:
-            names = set(source.namelist())
-            for new, old in enumerate(kept):
-                if f'{old}.npy' in names:
-                    target.writestr(f'{new}.npy', source.read(f'{old}.npy'))
+        renumber_windows(windows, renumbered, kept)
         os.replace(renumbered, windows)

@@ -768,3 +768,67 @@ voxel instead of Python sets. The same eight days again (`L_tiled.jsonl`), highe
   still fails. About 26 s of day 8 are the change evidence, the rest is mostly the height correction and the export of the map,
   which the plain arm has too.
 - Criteria 3 and 5 (space, things of one day) are unchanged. `detect_changes` without the drop options still holds all evidence in memory.
+
+## Less CPU time as well (rule written 2026-12-23, before the confirmation runs)
+
+Measured on the seen days first. Day 5 (2012-06-15, 520 s) on the store of days 1 to 4 took 156 s of CPU time to drive and 137 s to
+finish. The largest parts of finishing were the search of the tilt (52 s, a Python loop over the submaps for each of 1089 tilts), the
+rays of the change evidence (38 s, a hash table lookup per crossed cell), reading the stored ground three times, and compressing the
+keyframe windows again to renumber them (15 s under the profiler). While driving, compressing each window took 24 ms.
+
+Changed, with the same results (the height correction, the coverage and the committed submaps to the bit; the decisions of the change
+evidence identical on the same scans):
+
+- the heights are compared for all submaps at once, and the stored ground is read once for the three steps that use it,
+- the evidence finds its voxels with one bit per cell in blocks of 8 x 8 x 8 cells; on the scans of day 5 this takes 14 s of CPU time
+  instead of 52, and 4 instead of 35 with `detect_changes` alone, with 22 to 32 MiB less memory,
+- windows are renumbered by copying them compressed.
+
+New option, off by default: `compact_windows` stores the keyframe windows rounded to 1.25 mm as differences between neighbours: 4.0
+instead of 10.9 bytes per point, 4 instead of 24 ms to compress. Located in the store of days 1 to 4 with its windows converted (575 to
+214 MB), day 5 was found at the same time, 1.4 mm and 0.01 degrees from before.
+
+**Confirmation on days this work has not used:** the windows of `fresh_windows.json` in date order: 2012-01-08, 02-04, 02-12, 02-19,
+2013-04-05, converted and run as the eight days before. Both arms use `drop_covered`, `drop_stored` and `detect_changes`: L with the
+code of develop (cd98793), E with this branch and `compact_windows`. One run at a time, in line, on the same PC. E passes when:
+
+1. every day that L locates is located by E too,
+2. the CPU time of finishing, summed over days 2 to 5, is at most 0.6 times L's, and finishing takes at most 60 s on every day,
+3. the CPU time of driving, summed over the days, is not above L's,
+4. no day's highest resident memory is more than 5 % above L's, driving or finishing,
+5. the store takes at most 0.6 times the space of L's,
+6. the horizontal error to the ground truth is at most 0.02 m larger than L's on each day,
+7. at most 1 % of the 0.3 m cells of L's map are missing in E's (no point in the cell or beside it).
+
+**Result: fail, 6 of 7 criteria pass** (`bench_report/data/edge_lifelong_2026-12/nclt/fresh_{L,E}.jsonl`):
+
+| criterion | result | |
+|---|---|---|
+| 1. located on every day L is | 4 of 4 days after the first, at the same times | pass |
+| 2. finishing | CPU time 0.44 times L's (115 against 262 s); at most 34 s (L 67 s) | pass |
+| 3. driving | CPU time 0.93 times L's (556 against 597 s) | pass |
+| 4. memory at most 5 % above L's | 522 against 476 MiB on day 2 (+10 %); the other days -3 to +1 % | **fail** |
+| 5. at most 0.6 times the space of L's | 0.46 times the sessions, 0.53 times with the exported map (449 against 839 MB) | pass |
+| 6. horizontal error at most 0.02 m above L's | at most 0.01 m above | pass |
+| 7. at most 1 % of L's cells missing | 0.002 % | pass |
+
+On 2012-02-12 both arms are 3.33 m off (rmse; the other days 0.42 to 0.88 m). This change does not touch it, and it was not looked into.
+
+The eight seen days with E's settings (`E.jsonl`): finishing takes 48 s on day 5 (L_tiled 134 s) and 62 s on day 8 (129 s, up to 154 s on
+day 7), so the 60 s are still missed by 2 s there; the sessions take 613 instead of 1324 MB; the highest memory is 638 MiB (637).
+
+**Fixed after this: the memory of the ground comparison** (criterion 4). The highest point of day 2 was the comparison of the ground,
+in both arms: it looked up 64 neighbours of 50000 points at once, 200 MiB beside what the backend still holds. With 5000 at a time the
+three height steps need 90 instead of 246 MiB more on day 2 and 240 instead of 300 on day 5, in the same time and with the same result.
+
+The same five days again with this fix (`fresh_E_fixed.jsonl`; they are seen now, so this shows the fix and does not turn the result
+into a pass). Highest resident memory of finishing in MiB, with the CPU time of finishing in seconds:
+
+| day | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| L | 311, 2 s | 476, 65 s | 483, 65 s | 500, 67 s | 636, 66 s |
+| E | 303, 2 s | 522, 25 s | 471, 26 s | 504, 30 s | 623, 34 s |
+| E fixed | 314, 2 s | 383, 18 s | 417, 23 s | 507, 27 s | 629, 34 s |
+
+The other numbers are those of E. Days 4 and 5 do not go down, so another step has the peak there; it was not looked into. CPU times
+differ by 10 to 25 % between runs of the same code (driving day 2: 173 and 130 s). Nothing was measured on a Jetson.

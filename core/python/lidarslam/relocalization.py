@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import tempfile
 import zipfile
+import zlib
 
 import numpy as np
 from scipy.spatial.transform import Rotation, Slerp
@@ -24,15 +25,71 @@ def pose_matrix(pose):
     return transform
 
 
-class KeyframeWindows:
-    """Collect the deskewed scans around each committed backend keyframe."""
+WINDOW_STEP_M = 0.00125  # of a compact window: 16 bits reach 40.9 m, the windows end at 40 m
 
-    def __init__(self, lidar_extrinsic, out_dir):
+
+def pack_window(points):
+    """The points (N x 3, float32) as a compressed byte array: rounded to WINDOW_STEP_M, each as
+    its difference from the one before (neighbours, in the order the thinning gives). The points
+    as they are when one is out of reach."""
+    steps = np.round(np.asarray(points) / WINDOW_STEP_M)
+    if not len(steps) or not np.abs(steps).max() < 2 ** 15:
+        return points
+    # Differences wrap around in 16 bits, and so does the sum that undoes them.
+    steps = np.diff(steps.astype('<i2'), axis=0, prepend=np.zeros((1, 3), '<i2'))
+    data = np.ascontiguousarray(steps.T).view(np.uint8).reshape(3, -1, 2).transpose(0, 2, 1)
+    packer = zlib.compressobj(1, zlib.DEFLATED, zlib.MAX_WBITS, 9, zlib.Z_RLE)
+    return np.frombuffer(packer.compress(data.tobytes()) + packer.flush(), dtype=np.uint8)
+
+
+def unpack_window(stored):
+    """The points of a stored window, compact (:func:`pack_window`) or not."""
+    if stored.dtype != np.uint8:
+        return stored
+    data = np.frombuffer(zlib.decompress(stored.tobytes()), dtype=np.uint8).reshape(3, 2, -1)
+    steps = np.ascontiguousarray(data.transpose(0, 2, 1)).view('<i2')[..., 0].T
+    return np.ascontiguousarray(np.cumsum(steps, axis=0, dtype='<i2') * WINDOW_STEP_M, dtype='f4')
+
+
+def renumber_windows(source, target, kept):
+    """Writes the windows of the archive ``source`` that ``kept`` names to the file ``target``,
+    numbered by their place in it. They are copied as they are, not compressed again."""
+    with zipfile.ZipFile(source) as archive, zipfile.ZipFile(target, mode='w') as renumbered:
+        members = {member.filename: member for member in archive.infolist()}
+        for new, old in enumerate(kept):
+            member = members.get(f'{old}.npy')
+            if member is None:
+                continue
+            archive.fp.seek(member.header_offset)
+            header = archive.fp.read(zipfile.sizeFileHeader)
+            # The name and the extra field stand between the header and the data.
+            archive.fp.seek(int.from_bytes(header[26:28], 'little') +
+                            int.from_bytes(header[28:30], 'little'), 1)
+            data = archive.fp.read(member.compress_size)
+            copy = zipfile.ZipInfo(f'{new}.npy', member.date_time)
+            for name in ('compress_type', 'CRC', 'compress_size', 'file_size', 'external_attr'):
+                setattr(copy, name, getattr(member, name))
+            renumbered.fp.seek(renumbered.start_dir)
+            copy.header_offset = renumbered.fp.tell()
+            renumbered.fp.write(copy.FileHeader(zip64=False) + data)
+            renumbered.start_dir = renumbered.fp.tell()
+            renumbered.filelist.append(copy)
+            renumbered.NameToInfo[copy.filename] = copy
+            renumbered._didModify = True
+
+
+class KeyframeWindows:
+    """Collect the deskewed scans around each committed backend keyframe. ``compact``: keep them
+    rounded to about a millimetre (:func:`pack_window`), in less space and time."""
+
+    def __init__(self, lidar_extrinsic, out_dir, compact=False):
+        self.compact = compact
         self.extrinsic = pose_matrix(lidar_extrinsic)
         self.samples = deque()
         self.pending = deque()
         self._spool = tempfile.TemporaryFile(dir=out_dir)
-        self._archive = zipfile.ZipFile(self._spool, mode='w', compression=zipfile.ZIP_DEFLATED)
+        self._archive = zipfile.ZipFile(self._spool, mode='w', compression=(
+            zipfile.ZIP_STORED if compact else zipfile.ZIP_DEFLATED))
 
     def add_scan(self, output):
         points = np.asarray(output['deskewed_scan']).reshape(-1, 3)
@@ -62,7 +119,8 @@ class KeyframeWindows:
             local = points @ base_from_frame[:3, :3].T + base_from_frame[:3, 3]
             thinned = _core.StoreRelocalizer.thin(np.ascontiguousarray(local, dtype='f4'))
             with self._archive.open(f'{index}.npy', 'w') as handle:
-                np.lib.format.write_array(handle, thinned, allow_pickle=False)
+                np.lib.format.write_array(
+                    handle, pack_window(thinned) if self.compact else thinned, allow_pickle=False)
             yield index, frame, odometry, local_map, points, thinned
         keep_after = (self.pending[0][1] if self.pending else stamp) - 1
         while self.samples and self.samples[0][0] < keep_after:
@@ -77,13 +135,8 @@ class KeyframeWindows:
             with (Path(directory) / 'keyframe_windows.npz').open('wb') as handle:
                 if not kept:
                     shutil.copyfileobj(self._spool, handle)
-                    return
-                with zipfile.ZipFile(self._spool) as source, zipfile.ZipFile(
-                        handle, mode='w', compression=zipfile.ZIP_DEFLATED) as target:
-                    names = set(source.namelist())
-                    for submap, keyframe in enumerate(kept):
-                        if f'{keyframe}.npy' in names:
-                            target.writestr(f'{submap}.npy', source.read(f'{keyframe}.npy'))
+                else:
+                    renumber_windows(self._spool, handle, kept)
         finally:
             self._spool.close()
 
@@ -143,7 +196,8 @@ class StartupRelocalization:
             for path in archives:
                 if path.is_file():
                     with np.load(path, allow_pickle=False) as data:
-                        windows.append({int(index): data[index] for index in data.files})
+                        windows.append({int(index): unpack_window(data[index])
+                                        for index in data.files})
                 else:
                     windows.append({})
             self.matcher = _core.StoreRelocalizer(directories, transforms, windows, poses)
@@ -156,7 +210,7 @@ class StartupRelocalization:
                          for data in opened]
 
             def loader(session, submap):
-                return opened[session][str(submap)]
+                return unpack_window(opened[session][str(submap)])
 
             self.matcher = _core.StoreRelocalizer(directories, transforms, [{}] * len(opened),
                                                   poses, on_demand, loader)
