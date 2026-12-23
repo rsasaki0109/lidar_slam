@@ -749,6 +749,12 @@
 
 ### Fixed
 
+- `scan_context_yaw_for_distance_candidates` (browser backend): a loop candidate found by distance
+  registered only from its ScanContext heading, which starts with one submap on top of the other.
+  Between submaps metres apart (parallel aisles) NDT could settle 2.6 to 3.9 m off and still pass
+  every gate. Such a candidate now registers from the stored poses first, and from the heading only
+  if that fails a gate. In RobotNativeEngine's simulated parking garage a quadruped's
+  final error goes from 0.376 to 0.003 m (0.312 to 0.002 m with a second seed).
 - `multi_floor_loop_gate` with a barometer that stalls or stops: a submap without a height made the
   gate fall back to pose heights for all submaps, so loops between floors could pass (E3 of the
   StrataSLAM recordings, 5.8 s stall). Such a submap now closes no loop,

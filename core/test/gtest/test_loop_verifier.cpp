@@ -225,6 +225,33 @@ TEST(LoopVerifierGuess, OnlyDistanceWithout3dBbsAlignsWithoutAGuess)
   EXPECT_TRUE(loop_verifier::shouldUseInitialGuess(Source::TRIANGLE_DESCRIPTOR, false));
 }
 
+TEST(LoopVerifierGuess, DescriptorGuessCandidatesAlsoStartFromTheStoredPoses)
+{
+  std::vector<LoopCandidate> candidates(3);
+  candidates[0].index = 4;
+  candidates[0].source = Source::SCAN_CONTEXT;
+  candidates[0].yaw_rad = 0.5;
+  candidates[1].index = 5;
+  candidates[1].descriptor_guess = true;
+  candidates[1].yaw_rad = -1.5;
+  candidates[2].index = 6;
+
+  loop_verifier::addStoredPoseStarts(candidates);
+
+  // Only the distance candidate with a descriptor guess gets a second start, before its own.
+  ASSERT_EQ(candidates.size(), 4U);
+  EXPECT_EQ(candidates[0].index, 4);
+  EXPECT_EQ(candidates[0].yaw_rad, 0.5);
+  EXPECT_EQ(candidates[1].index, 5);
+  EXPECT_EQ(candidates[1].source, Source::DISTANCE);
+  EXPECT_FALSE(candidates[1].descriptor_guess);
+  EXPECT_EQ(candidates[1].yaw_rad, 0.0);
+  EXPECT_EQ(candidates[2].index, 5);
+  EXPECT_TRUE(candidates[2].descriptor_guess);
+  EXPECT_EQ(candidates[2].yaw_rad, -1.5);
+  EXPECT_EQ(candidates[3].index, 6);
+}
+
 TEST(LoopVerifierGates, FitnessExactlyAtThresholdIsRejected)
 {
   const auto config = makeGateConfig();
