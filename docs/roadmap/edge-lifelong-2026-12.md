@@ -569,3 +569,126 @@ error by some centimetres, and the limit of 0.02 m per day did not allow for tha
 
 **Open.** One simulated world without people; Jetson and a real robot are not measured. Objects that vanish stay in the map.
 The first session on a store is always kept in full. The option stays off by default.
+
+## Taking out what is gone (`detect_changes` with the two options) (2026-12-23)
+
+**Idea.** `detect_changes` exists since November: points of earlier sessions that a session's scans look through (at least
+8 times and 8 times as often as they are hit, from places 0.5 m apart) leave the map. It was refused together with
+`drop_covered` and `drop_stored`, so a robot that keeps its store small also kept every box that was carried away. What
+stood in the way:
+
+- *The scans.* They wait for the height corrections at the end, one per submap, in memory. With either option they
+  wait on disk instead, and of each 2 m square and heading only the latest four are kept: the disk they need grows with
+  the site, not with the time driven, and the latest state counts.
+- *Submaps that were left out.* A scan taken there moves with the nearest submap that stayed.
+- *The record.* It listed every stored voxel a scan had touched. Now only the decisions that change the map are stored.
+- *A session with nothing new* that sees something gone is added with one submap, to carry the record.
+- What the session itself takes out no longer covers its submaps.
+
+Without either option nothing changes. `filter_new_points` stays refused with both.
+
+Development check, one more drive without the box on the store after day 5 above: of 1968 points in the box's volume, 109
+stay (all on the floor), the record takes 35 kB, and 0.5 % of the other points leave too, half of them within 2 cm of a
+point that stays. Finishing took 25 s instead of 14 s: tracing takes about 0.15 s per scan.
+
+**Rule** (written before the runs). The six days above again, same noise and speed commands, with `drop_covered`, `drop_stored` and
+`detect_changes`, against the same days without `detect_changes`; then day 8 without the box and day 9 with it in the
+same place again. "Box points" lie in its volume, more than 0.1 m above the floor. It passes if
+
+- every day is located, and its pose error (rmse) is at most 0.05 m worse (0.02 m proved to be less than what the choice
+  of the start submap does),
+- after day 6 the map holds at least 80 % of the box points it holds without the option, after day 7 at most 5 % of those
+  of day 6, and after day 9 the box is back, with at least half of those of day 6,
+- at most 1 % of the 0.3 m cells of the map without the option (box excluded, days 2 to 7) have no point left in the cell or
+  beside it after day 7, and at most 1 % after day 9,
+- the sessions of days 2 to 7 take at most 1.5 times the space, and finishing needs at most 50 MiB more,
+- in the grid for Nav2 the box's place is occupied after day 6, free after day 7 and occupied after day 9,
+- a Nav2 run through the node on the store after day 8, with the option, is located, reaches its goals without a
+  collision and finishes successfully.
+
+**First result: fail.** Located on every day, pose error at most 0.007 m worse, 0.6 % of the cells lost, and the Nav2 run passed
+(5 of 5 goals, no collision). But:
+
+| rule | result | |
+|---|---|---|
+| box points after day 6: at least 80 % | 92 % | pass |
+| after day 7: at most 5 % of day 6 | 6.4 % | **fail** |
+| after day 9: at least half of day 6 | 34 % | **fail** |
+| grid at the box after day 7: free | 9 cells of 121 occupied | **fail** |
+| space of days 2 to 7: at most 1.5 times | 1.6 times | **fail** |
+| finishing: at most 50 MiB more | about 107 MiB more | **fail** |
+
+Every day some ten thousand voxels that had nothing to do with the box left the map or came back. Days lie a few
+centimetres apart, so rays pass just beside a stored wall or floor that is still there; and a box that came back 10 cm
+off was not recognized as the one that had been removed.
+
+**Change.** With `drop_covered` or `drop_stored`, the decision also asks what the finished session itself shows:
+
+- a voxel leaves the map only if the session shows no surface within 0.15 m of it; with that safeguard, four rays that
+  pass it, four times as many as hit it, are enough instead of eight,
+- a removed voxel comes back when the session shows a surface within 0.15 m and its scans do not look through it.
+
+The backend is released before the scans are traced, and only the changes are built instead of all votes. On the recorded scans of days 2,
+7 and 9 of the first round (used to choose this, so no proof): 1631 instead of 16630 voxels removed on day 2, 1.5 % of the box
+points left on day 7, 86 % back on day 9. `detect_changes` alone decides as before.
+
+**Second round** (rule written before the runs): the same criteria, with other sensor noise on every day in both arms and the box
+in another corridor. The Nav2 run is repeated as well.
+
+**Second result: closer, still a fail.** Located on every day, at most 0.010 m worse, finishing with the same peak, the grid right on
+all three days, Nav2 with 5 of 5 goals and no collision; 1.7 % of the box points left on day 7, 88 % back on day 9. But 76 % instead
+of 80 % of the box points on day 6 (none had been removed: fewer submaps carried the box), 1.3 % instead of 1 % of the cells
+lost, and 1.504 instead of 1.5 times the space.
+
+The lost cells are floor: 577 points in 365 cells, one per cell in the median, none higher than the floor. Rays pass just
+above a sparsely seen floor. The criteria had missed what this does to Nav2's grid: 98 m² of it turned from free to unknown by the removals of
+six days. The holes also let later sessions add the place again, which costs the space.
+
+**Change.** A connected group of voxels that is less than 0.3 m high does not leave the map. In the records of the second round
+this drops 1616 of the 1627 removals of day 2 and none of the 470 at the box on day 7. The price: something flat, such as a
+pallet or a cable duct below 0.3 m, stays in the map after it is gone.
+
+**Third round** (rule written before the runs): again other noise in both arms and another place for the box; the criteria as before, with
+two differences:
+
+- the box on days 6 and 9 is compared by the 0.15 m voxels of the box in the map without the option that hold a point of the other map
+  in the voxel or beside it (at least 80 % and 50 %), because the number of points depends on how many submaps carry it,
+- in addition, the removals turn at most 1 % of the free cells of the grid into unknown ones after days 7 and 9.
+
+**Third result: still not all.** Space 1.03 times that without the option, 0.2 % of the cells lost, the box complete on
+day 6 and 98 % of its voxels back on day 9, no pose error worse than without on days 2 to 7, finishing with the same peak, Nav2 with 5 of 5 goals and no collision. But:
+
+- 19 % instead of 5 % of the box points were left on day 7, all within the lowest 0.3 m above the floor, below what the
+  grid takes for an obstacle: near the floor the session shows a surface within 0.15 m.
+- 2.2 % instead of 1 % of the free cells of the grid became unknown, 17 of 121 at the box: floor connected to something higher.
+
+**Change.** Of a group, only columns at least 0.3 m high leave the map, and what lies 0.3 m above the group's lowest voxel. On
+the records of the third round no free cell becomes unknown any more (3 cells in total), all 121 cells at the box are free on day 7, and no
+0.3 m cell is lost. The lowest part of a box still stays.
+
+**Fourth and last round** (rule written before the runs): other noise, another place for the box, the criteria of the third
+round. The 5 % of day 7 will be missed again if the box's lowest part stays; it is reported as it is.
+
+**Fourth result: fail on one point,** the floor that becomes unknown; everything else passes. No further round.
+
+| rule | result | |
+|---|---|---|
+| located, pose error at most 0.05 m worse | 8 of 8 days; the same on days 2 to 7 | pass |
+| box after day 6: at least 80 % of its voxels | 100 % | pass |
+| after day 7: at most 5 % of the points of day 6 | 0 of 1224 | pass |
+| after day 9: at least 50 % of its voxels | 100 % | pass |
+| lost 0.3 m cells after days 7 and 9: at most 1 % | 0.12 %, 0.11 % | pass |
+| space of days 2 to 7: at most 1.5 times | 1.03 times (12.7 against 12.4 MB) | pass |
+| finishing: at most 50 MiB more | same peak (at most 417 against 426 MiB) | pass |
+| grid at the box: occupied, free, occupied | yes; free in all 121 cells after day 7 | pass |
+| free cells made unknown after days 7 and 9: at most 1 % | 1.9 %, 1.9 % | **fail** |
+| Nav2 on the store after day 8 | located, 5 of 5 goals, no collision, 0.12 m rmse | pass |
+
+The unknown floor is 12.5 m² in 18 patches, 8 m² of it around one corner where something taller left the map and took sparse floor
+points with it. The whole driven path is still free and in one piece. A drive that shows the floor there again brings it back.
+
+Finishing takes 16 to 23 s instead of 11 to 17 s. The kept scans take 27 MB on disk while driving (300 s, two laps).
+
+**Limits.** One simulated world without people. What is flat or lower than about 0.3 m may stay in the map after it is gone (19 % of the box
+points in the third round, none in the fourth). What appears and disappears within one session leaves with a later one. The thresholds
+were chosen on the rounds above. Off by default.

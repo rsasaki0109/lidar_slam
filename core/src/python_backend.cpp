@@ -959,6 +959,10 @@ void bind_backend(py::module_ & m)
   .def("observe", &Evidence::observe)
   .def("snapshot", &Evidence::snapshot)
   .def(
+    "changed_rows", &Evidence::changedRows, py::arg("directory"), py::arg("poses"),
+    py::arg("removed"), py::call_guard<py::gil_scoped_release>(),
+    "The decisions that change the removal masks, given the surfaces of the written session.")
+  .def(
     "rows", [](const Evidence & evidence) {
       static_assert(sizeof(Evidence::EvidenceRow) == 9 * sizeof(std::int64_t),
       "evidence rows must be packed");

@@ -116,7 +116,10 @@ class Session:
     sessions when a shared registration target can be built.
     ``detect_changes`` accumulates removal evidence from anchored keyframe scans; with
     ``correct_tilt`` or ``height_profile`` they are traced before the commit, where the
-    corrected session places them.
+    corrected session places them. Together with ``drop_covered`` or ``drop_stored`` only the latest
+    scans of each place are traced, from files in ``out_dir``, and only the decisions that change
+    the map are stored; a session without a new submap is then still added, with one submap, when
+    something has to leave the map.
     ``filter_new_points`` also masks new voxels without repeated scan support in exports.
     ``refine_visibility`` also counts free space before the first hit for new submaps.
     ``max_height_drift`` (metres; None or 0 turns it off) keeps an anchored session out of the
@@ -182,14 +185,14 @@ class Session:
         if (track_store or track_shared_surfaces) and not localize:
             raise ValueError('store tracking requires a startup pose or launch-area search')
         drop_covered = drop_covered or bool(backend_params.get('drop_covered_submaps'))
-        if drop_covered and (track_store or track_shared_surfaces or detect_changes):
+        if drop_covered and (track_store or track_shared_surfaces or filter_new_points):
             raise ValueError('drop_covered cannot be combined with track_store, '
-                             'track_shared_surfaces or detect_changes: they need every submap')
-        if drop_stored and (track_store or track_shared_surfaces or detect_changes or
+                             'track_shared_surfaces or filter_new_points: they need every submap')
+        if drop_stored and (track_store or track_shared_surfaces or filter_new_points or
                             assess_update or rollback_unless_update):
             raise ValueError('drop_stored cannot be combined with track_store, '
-                             'track_shared_surfaces, detect_changes or assess_update: they need '
-                             'every submap')
+                             'track_shared_surfaces, filter_new_points or assess_update: they '
+                             'need every submap')
         if drop_stored and store is None:
             raise ValueError('drop_stored requires a store')
         self._drop_stored = drop_stored
@@ -235,7 +238,9 @@ class Session:
                 self._changes = MapChanges([path for path, _ in aligned],
                                            self._startup.matcher.session_poses(),
                                            self._windows.extrinsic, filter_new_points,
-                                           refine_visibility)
+                                           refine_visibility,
+                                           self.out / 'change_scans'
+                                           if drop_covered or drop_stored else None)
         self._track_shared_surfaces = track_shared_surfaces
         self._max_height_drift = max_height_drift
         # After the commit: whether the session should update the map
@@ -249,7 +254,8 @@ class Session:
         self._height_profile = height_profile and not (track_store or track_shared_surfaces)
         if self._changes is not None:
             # The change evidence is traced where the session is committed, after the corrections.
-            self._changes.defer = self._correct_tilt or self._height_profile
+            self._changes.defer = (self._correct_tilt or self._height_profile or
+                                   self._changes.recent is not None)
         backend_params.setdefault('offline_map_bundle', True)
         backend_params.setdefault('bag_path', str(self.out / 'live'))
         backend_params['output_dir'] = str(self.out)
@@ -462,6 +468,8 @@ class Session:
         elif self._store is not None and self._commit == 'anchored' and not self.anchored:
             skipped = 'the session was never anchored in the store'
         if skipped is not None:
+            if self._changes is not None:
+                self._changes.close()
             summary['store_refused'] = skipped
             if self._log is not None:
                 self._log('WARN', f'store: session not added: {skipped}')
@@ -492,7 +500,7 @@ class Session:
                                 (self._change_rows[:, 8] == 2).sum())
             before_commit = None
             if ((self._correct_tilt or self._height_profile or self._max_height_drift or
-                 self._drop_stored) and
+                 self._drop_stored or (self._changes is not None and self._changes.defer)) and
                     info.get('store_from_session') is not None):
                 aligned = self._store._aligned_sessions()
 
@@ -527,7 +535,18 @@ class Session:
                                 f"{result['p95_abs_dz_m']} m height difference (95th percentile "
                                 f"over {result['compared_submaps']} submaps) to the stored "
                                 f"sessions, above {self._max_height_drift} m")
-                    if deferred:
+                    masks = None
+                    if deferred and self._changes.recent is not None:
+                        # The session is written: what the backend holds is no longer needed.
+                        self._pipeline = None
+                        gc.collect()
+                        _core.release_free_memory()
+                        placed = submap_poses([directory], [transform])[0]
+                        self._changes.trace_recent(anchored, placed)
+                        masks = self._save_changes(directory, placed, summary)
+                        if not len(self._change_rows):
+                            updates = {**(updates or {}), 'map_change_evidence': False}
+                    elif deferred:
                         corrections = None
                         if updates:
                             placed = submap_poses([directory], [transform])[0]
@@ -538,8 +557,8 @@ class Session:
                         summary['store_removed_voxels'] = int(
                             (self._change_rows[:, 8] == 2).sum())
                     if self._drop_stored:
-                        updates = {**(updates or {}),
-                                   **self._drop_stored_submaps(directory, transform, summary)}
+                        dropped = self._drop_stored_submaps(directory, transform, summary, masks)
+                        updates = {**(updates or {}), **dropped}
                     return updates
             summary['store'] = str(self._store.path)
             try:
@@ -548,11 +567,14 @@ class Session:
                                                 export=False, log=self._log,
                                                 before_commit=before_commit)
             except NothingNew as covered:
+                summary.pop('store_removed_voxels', None)
                 summary['store_nothing_new'] = str(covered)
                 if self._log is not None:
                     self._log('INFO', f'store: session not added: {covered}')
                 return summary
             except SessionRefused as refused:
+                if self._changes is not None:
+                    self._changes.close()
                 summary['store_refused'] = str(refused)
                 if self._log is not None:
                     self._log('WARN', f'store: session not added: {refused}')
@@ -572,13 +594,35 @@ class Session:
             self._store.export_if_aligned(log=self._log)
         return summary
 
-    def _drop_stored_submaps(self, directory: str, transform,
-                             summary: dict[str, Any]) -> dict[str, Any]:
-        """Takes the submaps the stored sessions cover out of the written session."""
+    def _save_changes(self, directory: str, placed: np.ndarray,
+                      summary: dict[str, Any]) -> list[dict]:
+        """Saves the decisions that change the map with the written session; returns the removal
+        masks of the stored sessions with them."""
         from lidarslam import stored_cover
-        rows = stored_cover.coverage(self._store, directory, transform, self._backend_params)
+        from lidarslam.map_changes import decide, removal_masks
+        sessions = stored_cover.aligned_sessions(self._store)
+        index = {entry['id']: i for i, entry in enumerate(sessions)}
+        references = [index[name] for name in self._changes.references]
+        masks = removal_masks(self._store, sessions)
+        self._change_rows = self._changes.changed_rows(
+            directory, placed, [masks[i] for i in references])
+        if len(self._change_rows):
+            self._changes.write(directory, self._change_rows)
+            decide(masks, references, self._change_rows)
+        summary['store_removed_voxels'] = int((self._change_rows[:, 8] == 2).sum())
+        summary['store_restored_voxels'] = int((self._change_rows[:, 8] == 1).sum())
+        return masks
+
+    def _drop_stored_submaps(self, directory: str, transform, summary: dict[str, Any],
+                             masks: list[dict] | None = None) -> dict[str, Any]:
+        """Takes the submaps the stored sessions cover out of the written session. A session that
+        only takes things out of the map keeps the submap that shows most."""
+        from lidarslam import stored_cover
+        rows = stored_cover.coverage(self._store, directory, transform, self._backend_params, masks)
         kept = np.flatnonzero(rows[:, 3] == 0).tolist()
         summary['store_cover'] = {'driven_submaps': len(rows), 'new_submaps': len(kept)}
+        if not kept and len(rows) and self._change_rows is not None and len(self._change_rows):
+            kept = [int(np.argmax(rows[:, 1]))]
         if not kept:
             raise NothingNew(f'the store already shows all of its {len(rows)} submaps')
         if len(kept) < len(rows):

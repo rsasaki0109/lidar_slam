@@ -145,6 +145,73 @@ public:
     std::sort(out, out + n);
   }
 
+  // The decisions that change the map, for a session that keeps a place once: against the masks of
+  // the reference sessions and the surfaces of the written session in directory at its absolute
+  // submap poses. A voxel leaves the map when rays passed it at least four times, four times as
+  // often as they hit it and from separated places, and the session shows no surface within
+  // same_surface_m (a surface seen again a few centimetres off has not gone). What lies flat at the
+  // bottom stays (standing()): rays pass just above a sparsely seen floor. A removed voxel
+  // comes back when the session shows a surface there again.
+  std::vector<EvidenceRow> changedRows(
+    const std::string & directory, const std::vector<Eigen::Matrix4d> & poses,
+    const graphslam::map_store::RemovedVoxels & removed)
+  {
+    constexpr double same_surface_m = 0.15;
+    graphslam::map_store::SessionMap session;
+    std::string error;
+    if (!graphslam::map_store::readSession(directory, session, error)) {
+      throw std::runtime_error(error);
+    }
+    if (poses.size() != session.submaps.size()) {
+      throw std::invalid_argument("expected one pose per submap of the session");
+    }
+    for (std::size_t i = 0; i < poses.size(); ++i) {
+      // Held while its points are read.
+      const auto cloud = graphslam::map_store::submapCloud(session.submaps[i]);
+      for (const auto & stored : *cloud) {
+        const Eigen::Vector3d world = poses[i].topLeftCorner<3, 3>() *
+          stored.getVector3fMap().cast<double>() + poses[i].topRightCorner<3, 1>();
+        const changes::Point point{world.x(), world.y(), world.z()};
+        if (!changes::usable(point)) {
+          continue;
+        }
+        const auto cell = changes::voxel(point);
+        for (int x = -1; x <= 1; ++x) {
+          for (int y = -1; y <= 1; ++y) {
+            for (int z = -1; z <= 1; ++z) {
+              visitCell({cell[0] + x, cell[1] + y, cell[2] + z}, [&](State & state) {
+                if (!state.shown && changes::squaredDistance(point, state.center) <=
+                same_surface_m * same_surface_m)
+                {
+                  state.shown = true;
+                }
+              });
+            }
+          }
+        }
+      }
+    }
+    std::vector<EvidenceRow> rows;
+    std::vector<const State *> leaving;
+    for (const auto & state : states_) {
+      const bool gone = state.separated &&
+        state.misses >= 4 * std::max(std::int32_t{1}, state.hits);
+      const bool seen = (state.hits >= 2 && state.hits >= state.misses) || (state.shown && !gone);
+      if (gone && !state.shown) {
+        leaving.push_back(&state);
+      } else if (seen && isRemoved(removed, state)) {
+        rows.push_back(changedRow(state, 1));
+      }
+    }
+    for (const State * state : standing(leaving)) {
+      if (!isRemoved(removed, *state)) {
+        rows.push_back(changedRow(*state, 2));
+      }
+    }
+    std::sort(rows.begin(), rows.end());
+    return rows;
+  }
+
 private:
   friend class RefinedNewPointEvidence;
 
@@ -209,8 +276,87 @@ private:
     changes::Point center;
     changes::Point first_view{};
     std::int32_t hits{0}, misses{0}, last_hit{-1}, last_miss{-1};
-    bool separated{false}, marked{false};
+    bool separated{false}, marked{false}, shown{false};
   };
+
+  static EvidenceRow changedRow(const State & state, std::int64_t decision)
+  {
+    return {state.session, state.submap, state.local[0], state.local[1], state.local[2],
+      state.hits, state.misses, state.separated, decision};
+  }
+
+  // Of each connected group (0.3 m cells touching each other), the voxels in columns of cells that
+  // are at least 0.3 m high, and those at least 0.3 m above the group's lowest: not the floor
+  // around something that stood on it.
+  static std::vector<const State *> standing(const std::vector<const State *> & voxels)
+  {
+    constexpr double cell_m = 0.3;
+    constexpr double min_height_m = 0.3;
+    std::unordered_map<changes::Voxel, std::vector<const State *>, changes::VoxelHash> cells;
+    for (const State * voxel : voxels) {
+      changes::Voxel cell;
+      for (std::size_t axis = 0; axis < 3; ++axis) {
+        cell[axis] = static_cast<int>(std::floor(voxel->center[axis] / cell_m));
+      }
+      cells[cell].push_back(voxel);
+    }
+    std::vector<const State *> result;
+    while (!cells.empty()) {
+      std::vector<const State *> group;
+      std::vector<changes::Voxel> open{cells.begin()->first};
+      group.swap(cells.begin()->second);
+      cells.erase(cells.begin());
+      while (!open.empty()) {
+        const auto cell = open.back();
+        open.pop_back();
+        for (int x = -1; x <= 1; ++x) {
+          for (int y = -1; y <= 1; ++y) {
+            for (int z = -1; z <= 1; ++z) {
+              const auto found = cells.find({cell[0] + x, cell[1] + y, cell[2] + z});
+              if (found != cells.end()) {
+                group.insert(group.end(), found->second.begin(), found->second.end());
+                open.push_back(found->first);
+                cells.erase(found);
+              }
+            }
+          }
+        }
+      }
+      double lowest = std::numeric_limits<double>::infinity();
+      std::map<std::pair<int, int>, std::pair<double, double>> columns;
+      const auto column = [&](const State * voxel) {
+          return std::make_pair(static_cast<int>(std::floor(voxel->center[0] / cell_m)),
+                   static_cast<int>(std::floor(voxel->center[1] / cell_m)));
+        };
+      for (const State * voxel : group) {
+        const double z = voxel->center[2];
+        lowest = std::min(lowest, z);
+        const auto range = columns.emplace(column(voxel), std::make_pair(z, z)).first;
+        range->second.first = std::min(range->second.first, z);
+        range->second.second = std::max(range->second.second, z);
+      }
+      for (const State * voxel : group) {
+        const auto & range = columns.at(column(voxel));
+        if (range.second - range.first >= min_height_m ||
+          voxel->center[2] >= lowest + min_height_m)
+        {
+          result.push_back(voxel);
+        }
+      }
+    }
+    return result;
+  }
+
+  static bool isRemoved(
+    const graphslam::map_store::RemovedVoxels & removed, const State & state)
+  {
+    if (static_cast<std::size_t>(state.session) >= removed.size()) {
+      return false;
+    }
+    const auto & submaps = removed[state.session];
+    const auto found = submaps.find(static_cast<std::size_t>(state.submap));
+    return found != submaps.end() && found->second.count(state.local) > 0;
+  }
 
   void addSubmap(
     std::size_t session, std::size_t submap,
