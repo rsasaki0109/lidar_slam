@@ -812,6 +812,105 @@ double maxErrorToTheTruth(const std::vector<Eigen::Isometry3d> & poses)
   return worst;
 }
 
+// 100 m out and 100 m back in 1 m steps, as odometry that turns by 0.02 deg per step sees it,
+// and loops that measure the true relative poses. Stiff odometry weights, as for accurate odometry.
+std::vector<SubmapNode> makeOutAndBack(double yaw_per_step_deg)
+{
+  std::vector<SubmapNode> submaps(201);
+  Eigen::Isometry3d step = Eigen::Isometry3d::Identity();
+  step.linear() = Eigen::AngleAxisd(
+    yaw_per_step_deg * std::acos(-1.0) / 180.0, Eigen::Vector3d::UnitZ()).toRotationMatrix();
+  for (std::size_t i = 1; i < submaps.size(); ++i) {
+    step.translation() = Eigen::Vector3d(i <= 100 ? 1.0 : -1.0, 0.0, 0.0);
+    submaps[i].pose = submaps[i - 1].pose * step;
+  }
+  return submaps;
+}
+
+std::vector<LoopConstraint> makeOutAndBackLoops()
+{
+  std::vector<LoopConstraint> loops;
+  for (const int from : {0, 10, 20}) {
+    LoopConstraint loop;
+    loop.from = from;
+    loop.to = 200 - from;
+    loops.push_back(loop);
+  }
+  return loops;
+}
+
+AdjacentEdgeConfig stiffOdometry()
+{
+  AdjacentEdgeConfig adjacent;
+  adjacent.split_trans_rot = true;
+  adjacent.info_weight_trans = 1e4;
+  adjacent.info_weight_rot = 1e6;
+  return adjacent;
+}
+
+LoopEdgeConfig constantLoopInformation()
+{
+  LoopEdgeConfig loop;
+  loop.constant_info_trans = 200.0;
+  loop.constant_info_rot = 1e5;
+  return loop;
+}
+
+TEST(PoseGraphOptimization, SofteningOdometryClosesTheLoopsOfDriftedOdometry)
+{
+  const auto submaps = makeOutAndBack(0.02);
+  const auto loops = makeOutAndBackLoops();
+  const auto stiff = optimizePoseGraph(
+    submaps, loops, {}, {}, stiffOdometry(), constantLoopInformation(), ImuEdgeConfig{},
+    Chi2Collection::NONE, true, 100);
+  const auto softened = optimizePoseGraphSofteningOdometry(
+    submaps, loops, {}, {}, stiffOdometry(), constantLoopInformation(), ImuEdgeConfig{}, true, 100);
+  EXPECT_DOUBLE_EQ(stiff.odometry_info_scale, 1.0);
+  EXPECT_LT(softened.odometry_info_scale, 1.0);
+  EXPECT_GT(loopResidual(stiff.poses, loops[0]).translation, 0.5);
+  EXPECT_LT(loopResidual(softened.poses, loops[0]).translation, 0.1);
+}
+
+TEST(PoseGraphOptimization, SofteningOdometryLeavesAGraphThatFitsAlone)
+{
+  const auto submaps = makeOutAndBack(0.0002);
+  auto loops = makeOutAndBackLoops();
+  LoopConstraint wrong;
+  wrong.from = 40;
+  wrong.to = 160;
+  wrong.relative_pose.translation() = Eigen::Vector3d(0.0, 4.0, 0.0);
+  loops.push_back(wrong);  // One wrong loop among right ones is what the kernel is for.
+  const auto given = optimizePoseGraph(
+    submaps, loops, {}, {}, stiffOdometry(), constantLoopInformation(), ImuEdgeConfig{},
+    Chi2Collection::NONE, true, 100);
+  const auto softened = optimizePoseGraphSofteningOdometry(
+    submaps, loops, {}, {}, stiffOdometry(), constantLoopInformation(), ImuEdgeConfig{}, true, 100);
+  EXPECT_DOUBLE_EQ(softened.odometry_info_scale, 1.0);
+  for (std::size_t i = 0; i < submaps.size(); ++i) {
+    EXPECT_TRUE(softened.poses[i].isApprox(given.poses[i], 0.0)) << i;
+  }
+}
+
+TEST(PoseGraphOptimization, SofteningOdometryGivesUpOnLoopsThatContradictEachOther)
+{
+  const auto submaps = makeOutAndBack(0.0002);
+  std::vector<LoopConstraint> loops(3);
+  for (int k = 0; k < 3; ++k) {
+    loops[static_cast<std::size_t>(k)].from = 0;
+    loops[static_cast<std::size_t>(k)].to = 200;
+    loops[static_cast<std::size_t>(k)].relative_pose.translation() =
+      Eigen::Vector3d(0.0, 5.0 * k, 0.0);
+  }
+  loops[0].relative_pose.translation().y() = -5.0;
+  const auto given = optimizePoseGraph(
+    submaps, loops, {}, {}, stiffOdometry(), constantLoopInformation(), ImuEdgeConfig{},
+    Chi2Collection::NONE, true, 100);
+  const auto softened = optimizePoseGraphSofteningOdometry(
+    submaps, loops, {}, {}, stiffOdometry(), constantLoopInformation(), ImuEdgeConfig{}, true, 100);
+  EXPECT_DOUBLE_EQ(softened.odometry_info_scale, 1.0);
+  EXPECT_TRUE(softened.poses.back().isApprox(given.poses.back(), 0.0));
+}
+
 TEST(PoseGraphOptimization, PruningDropsTheLoopTheOthersDisagreeWith)
 {
   const auto submaps = makeDriftedChain();

@@ -239,6 +239,8 @@ struct OptimizationResult
   std::vector<int> pruned_loops;
   // The same loops as (from, to) submap pairs.
   std::vector<std::pair<int, int>> pruned_loop_pairs;
+  // optimizePoseGraphSofteningOdometry: what the adjacent edges' information was multiplied by.
+  double odometry_info_scale {1.0};
 };
 
 // How far a loop measurement is from the relative pose of two optimized
@@ -721,6 +723,73 @@ inline OptimizationResult optimizePoseGraph(
     current.pruned_loop_pairs.emplace_back(loop.from, loop.to);
   }
   return current;
+}
+
+// Whether the robust kernel holds back more than half of the loops at these poses: their chi2
+// (information of loopEdgeInformation) is above robust_kernel_delta squared.
+inline bool mostLoopsHeldBack(
+  const std::vector<Eigen::Isometry3d> & poses,
+  const std::vector<LoopConstraint> & loops, const LoopEdgeConfig & loop_cfg)
+{
+  const int count = static_cast<int>(poses.size());
+  std::size_t checked = 0;
+  std::size_t held_back = 0;
+  for (const LoopConstraint & loop : loops) {
+    if (loop.from < 0 || loop.to < 0 || loop.from >= count || loop.to >= count) {continue;}
+    const Eigen::Isometry3d delta = loop.relative_pose.inverse() *
+      (poses[static_cast<std::size_t>(loop.from)].inverse() *
+      poses[static_cast<std::size_t>(loop.to)]);
+    const Eigen::Matrix<double, 6, 1> error = g2o::internal::toVectorMQT(delta);
+    const double chi2 = error.dot(loopEdgeInformation(loop_cfg, loop) * error);
+    ++checked;
+    if (!(chi2 <= loop_cfg.robust_kernel_delta * loop_cfg.robust_kernel_delta)) {++held_back;}
+  }
+  return 2 * held_back > checked;
+}
+
+// optimizePoseGraph for odometry whose accuracy is not known beforehand. Fixed weights that suit
+// accurate odometry are far too stiff once it has drifted: a loop that is metres away from it then
+// looks like an outlier, and the robust kernel takes most of its pull. So, while more than half
+// of the loops are held back that way, the odometry's information is divided by ten, up to
+// max_steps times. One wrong loop among right ones changes nothing, and a graph whose loops
+// already fit is optimized once, with the given weights. If the loops never fit (they contradict
+// each other), the poses are those of the given weights.
+inline OptimizationResult optimizePoseGraphSofteningOdometry(
+  const std::vector<SubmapNode> & submaps,
+  const std::vector<LoopConstraint> & loop_constraints,
+  const std::vector<ImuRotationConstraint> & imu_constraints,
+  const std::vector<GnssConstraint> & gnss_constraints,
+  const AdjacentEdgeConfig & adjacent_cfg,
+  const LoopEdgeConfig & loop_cfg,
+  const ImuEdgeConfig & imu_cfg,
+  bool fix_first_vertex = true,
+  int iterations = 10,
+  int max_steps = 6)
+{
+  const auto run = [&](double scale) {
+      AdjacentEdgeConfig scaled = adjacent_cfg;
+      scaled.info_weight *= scale;
+      scaled.info_weight_trans *= scale;
+      scaled.info_weight_rot *= scale;
+      OptimizationResult result = optimizePoseGraph(
+        submaps, loop_constraints, imu_constraints, gnss_constraints, scaled, loop_cfg, imu_cfg,
+        Chi2Collection::NONE, fix_first_vertex, iterations);
+      result.odometry_info_scale = scale;
+      return result;
+    };
+  OptimizationResult given = run(1.0);
+  if (!mostLoopsHeldBack(given.poses, loop_constraints, loop_cfg)) {
+    return given;
+  }
+  double scale = 1.0;
+  for (int step = 0; step < max_steps; ++step) {
+    scale *= 0.1;
+    OptimizationResult softer = run(scale);
+    if (!mostLoopsHeldBack(softer.poses, loop_constraints, loop_cfg)) {
+      return softer;
+    }
+  }
+  return given;
 }
 
 }  // namespace pose_graph
