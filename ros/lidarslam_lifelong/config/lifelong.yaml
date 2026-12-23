@@ -16,6 +16,9 @@ lidarslam_lifelong:
     # Keep a place driven again and again once: memory, the finishing time and the store then grow
     # with what is new, not with the time driven. Not together with detect_changes.
     drop_covered: false
+    # Add only what the store does not show yet: runs over the same site then no longer add a lap
+    # each. A run that shows nothing new is not added. Not together with detect_changes.
+    drop_stored: false
     sensor_qos_reliable: false
     grid:
       resolution: 0.1

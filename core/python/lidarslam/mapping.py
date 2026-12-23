@@ -62,6 +62,7 @@ def odometry_message(output: dict[str, Any], odom_frame: str, base_frame: str) -
     odom.pose_covariance = list(output['pose_covariance'])
     odom.linear_velocity = list(output['velocity'])
     odom.angular_velocity = list(output['angular_velocity'])
+    odom.twist_covariance = list(output['twist_covariance'])
     return odom
 
 

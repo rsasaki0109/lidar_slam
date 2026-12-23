@@ -30,6 +30,7 @@
 #include "graph_based_slam/map_store.hpp"
 #include "graph_based_slam/map_change_evidence.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -498,6 +499,104 @@ void forEachPoint(
       }
     }
   }
+}
+
+std::vector<submap_coverage::Coverage> storeCoverage(
+  const std::vector<SessionMap> & sessions, const RemovedVoxels & removed,
+  const StoreFrameEdits & edits, const SessionMap & session,
+  const submap_coverage::Config & config)
+{
+  if (!removed.empty() && removed.size() != sessions.size()) {
+    throw std::invalid_argument("expected one removal mask per session");
+  }
+  using Key = std::pair<std::size_t, std::size_t>;
+  // A drive goes from submap to submap, so the stored ones it is compared with mostly stay the
+  // same: keep the cells of the latest, and count from when each was last used.
+  constexpr std::size_t kCached = 64U;
+  std::map<Key, std::pair<std::size_t, submap_coverage::CellSet>> cache;
+  std::size_t used = 0U;
+  const auto stored = [&](const Key & key) -> const submap_coverage::CellSet & {
+      auto found = cache.find(key);
+      if (found == cache.end()) {
+        if (cache.size() >= kCached) {
+          cache.erase(
+            std::min_element(
+              cache.begin(), cache.end(), [](const auto & a, const auto & b) {
+                return a.second.first < b.second.first;
+              }));
+        }
+        const StoredSubmap & submap = sessions[key.first].submaps[key.second];
+        const std::set<std::array<int, 3>> * mask = nullptr;
+        if (!removed.empty()) {
+          const auto at = removed[key.first].find(key.second);
+          mask = at != removed[key.first].end() && !at->second.empty() ? &at->second : nullptr;
+        }
+        submap_coverage::CellSet cells(config.cell_size);
+        const auto cloud = submapCloud(submap);
+        for (const auto & point : cloud->points) {
+          const PointState state = pointState(point, mask, submap.pose, edits);
+          if (state == PointState::kept || state == PointState::kept_by_edit) {
+            cells.add(submap.pose * Eigen::Vector3d(point.x, point.y, point.z));
+          }
+        }
+        found = cache.emplace(key, std::make_pair(0U, std::move(cells))).first;
+      }
+      found->second.first = ++used;
+      return found->second.second;
+    };
+  std::vector<submap_coverage::Coverage> out;
+  out.reserve(session.submaps.size());
+  for (const StoredSubmap & submap : session.submaps) {
+    std::vector<std::pair<double, Key>> near;
+    for (std::size_t i = 0; i < sessions.size(); ++i) {
+      for (std::size_t j = 0; j < sessions[i].submaps.size(); ++j) {
+        const double distance =
+          (sessions[i].submaps[j].pose.translation() - submap.pose.translation()).norm();
+        if (distance <= config.max_distance) {
+          near.emplace_back(distance, Key(i, j));
+        }
+      }
+    }
+    std::sort(near.begin(), near.end());
+    near.resize(
+      std::min(near.size(), static_cast<std::size_t>(std::max(1, config.max_references))));
+    submap_coverage::CellSet cells(config.cell_size);
+    submap_coverage::CellSet kept(config.cell_size);
+    for (const auto & reference : near) {
+      kept.add(stored(reference.second));
+    }
+    const auto cloud = submapCloud(submap);
+    for (const auto & point : cloud->points) {
+      const Eigen::Vector3d local(point.x, point.y, point.z);
+      if (local.norm() <= config.max_range &&
+        pointState(point, nullptr, submap.pose, edits) != PointState::removed_by_edit)
+      {
+        cells.add(submap.pose * local);
+      }
+    }
+    out.push_back(submap_coverage::evaluate(cells, kept, config));
+  }
+  return out;
+}
+
+bool keepSubmaps(
+  const std::string & directory, const std::vector<std::size_t> & kept, std::string & error)
+{
+  SessionMap session;
+  if (!readSession(directory, session, error)) {
+    return false;
+  }
+  std::vector<StoredSubmap> submaps;
+  submaps.reserve(kept.size());
+  for (std::size_t k = 0; k < kept.size(); ++k) {
+    if (kept[k] >= session.submaps.size() || (k > 0U && kept[k] <= kept[k - 1U])) {
+      error = "the submaps to keep must be ascending indices of the session";
+      return false;
+    }
+    submaps.push_back(session.submaps[kept[k]]);
+  }
+  session.submaps = std::move(submaps);
+  return writeSession(session, directory, error);
 }
 
 }  // namespace map_store

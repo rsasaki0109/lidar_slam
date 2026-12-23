@@ -99,6 +99,38 @@ def test_static_room(tmp_path: Path) -> None:
     assert np.abs(poses[:, 1:4]).max() < 0.05  # a static sensor stays put
 
 
+def test_twist_covariance_scale(tmp_path: Path) -> None:
+    from lidarslam.mapping import odometry_message
+    from lidarslam.odometry import drive
+
+    log = tmp_path / 'log'
+    _write_log(log)
+    identity = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
+    base = {'imu_topic': '/imu', 'lidar_topic': '/points', 'base_frame': 'base_link',
+            'extrinsic_imu2base_quat_xyzw_xyz': identity,
+            'extrinsic_lidar2base_quat_xyzw_xyz': identity,
+            'voxel_size': 0.25, 'lidar_timestamps.force_relative': True}
+
+    def outputs(**extra):
+        kept = []
+        drive(log, {**base, **extra}, lambda output, _state: kept.append(output))
+        return kept
+
+    off = outputs(point_to_plane_diagnostics=True)
+    on = outputs(point_to_plane_diagnostics=True, twist_covariance_scale=1e-5)
+    assert all(not np.any(o['twist_covariance']) for o in off)
+    assert [o['pose'] for o in on] == [o['pose'] for o in off]
+    assert [o['pose_covariance'] for o in on] == [o['pose_covariance'] for o in off]
+    # Base = sensor and it never turns, so the twist covariance is 1e-5 / dt^2 times the pose's.
+    last = on[-1]
+    np.testing.assert_allclose(last['twist_covariance'],
+                               np.array(last['pose_covariance']) * 1e-5 / 0.1 ** 2,
+                               rtol=0.05, atol=1e-4)
+    assert odometry_message(last, 'odom', 'base_link').twist_covariance == last['twist_covariance']
+    with pytest.raises(ValueError, match='point_to_plane_diagnostics'):
+        core.OdometryDriver({**base, 'twist_covariance_scale': 1e-5}, 10)
+
+
 def test_bad_parameter_type_is_reported(tmp_path: Path) -> None:
     with pytest.raises(TypeError, match='voxel_size'):
         core.OdometryDriver({'imu_topic': '/imu', 'lidar_topic': '/points', 'base_frame': 'b',

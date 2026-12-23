@@ -13,6 +13,13 @@
 
 ### Added
 
+- `ros/lidarslam/param/rko_lio_summit_xl.yaml` and `lidarslam_summit_xl_multi_floor.yaml`: the
+  settings of `docs/multi-floor.md` for a building with an elevator and a robot with a barometer.
+- RKO-LIO fork: `twist_covariance_scale` (default 0, off) fills the twist covariance of
+  `/rko_lio/odometry` in m²/s² and rad²/s², for filters such as an EKF. It needs
+  `point_to_plane_diagnostics` and a scale measured with
+  `scripts/evaluate_covariance_consistency.py` (1e-5 on UrbanNav-HK). Poses and the pose
+  covariance do not change (`docs/research/odometry-covariance-scale-2026-12.md`).
 - `scripts/calibrate_lidar_elevation.py`: finds RKO-LIO's `lidar_elevation_offset_deg` without a
   ground truth, from a drive that returns to places it has been. On UrbanNav-HK it gives 0.77°
   (0.64–0.83° over quarters of the revisits; the shipped value is 0.7°).
@@ -24,6 +31,9 @@
   backend): NDT finds the place from a poor initial guess, then small_gicp's GICP places it to
   about two centimetres in simulation. With 5 m NDT cells alone, loops were several centimetres off where the
   odometry was within one, and closing them made the trajectory worse. The defaults are unchanged.
+- `drop_stored` (lifelong node, `lidarslam.live.Session`): a finished session adds only the submaps that
+  show something the store does not show yet, and nothing when there is none. Six simulated days added
+  12 MB instead of 120 MB. Off by default (`docs/roadmap/edge-lifelong-2026-12.md`).
 - The browser backend (`web/slam_backend_web.cpp`) takes `multi_floor_loop_gate` and the `floor_*`
   parameters. In RobotNativeEngine's simulated three-storey parking garage (a cart, 493 m, no
   detailed model) the gate drops the two loops between storeys, which passed every other check

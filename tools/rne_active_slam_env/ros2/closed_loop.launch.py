@@ -147,6 +147,7 @@ def nodes(context):
             output='screen', sigterm_timeout='600', sigkill_timeout='30',
             parameters=[LIFELONG_PARAM, {
                 'drop_covered': LaunchConfiguration('drop_covered').perform(context) == 'true',
+                'drop_stored': LaunchConfiguration('drop_stored').perform(context) == 'true',
                 'use_sim_time': True, 'store': store, 'out_dir': os.path.join(out_dir, 'session'),
                 'odometry_params_file': RKO_PARAM, 'backend_params_files': [GRAPH_PARAM, extra],
                 'sensor_qos_reliable': True, 'start': LaunchConfiguration('start')}])]
@@ -199,6 +200,8 @@ def generate_launch_description():
                               description="lidarslam_lifelong's start mode"),
         DeclareLaunchArgument('drop_covered', default_value='false',
                               description='lidarslam_lifelong keeps a place driven again once'),
+        DeclareLaunchArgument('drop_stored', default_value='false',
+                              description='lidarslam_lifelong adds only what the store lacks'),
         DeclareLaunchArgument('goals', default_value='',
                               description='drive to these map-frame goals ([x,y,x,y,...]) on the '
                                           'stored map instead of exploring; needs nav2'),
