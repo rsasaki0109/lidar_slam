@@ -654,3 +654,18 @@ two differences:
 - the box on days 6 and 9 is compared by the 0.15 m voxels of the box in the map without the option that hold a point of the other map
   in the voxel or beside it (at least 80 % and 50 %), because the number of points depends on how many submaps carry it,
 - in addition, the removals turn at most 1 % of the free cells of the grid into unknown ones after days 7 and 9.
+
+**Third result: still not all.** Space 1.03 times that without the option, 0.2 % of the cells lost, the box complete on
+day 6 and 98 % of its voxels back on day 9, no pose error more than 0.010 m worse except on day 9 (nothing to compare with),
+finishing with the same peak, Nav2 with 5 of 5 goals and no collision. But:
+
+- 19 % instead of 5 % of the box points were left on day 7, all within the lowest 0.3 m above the floor, below what the
+  grid takes for an obstacle: near the floor the session shows a surface within 0.15 m.
+- 2.2 % instead of 1 % of the free cells of the grid became unknown, 17 of 121 at the box: floor connected to something higher.
+
+**Change.** Of a group, only columns at least 0.3 m high leave the map, and what lies 0.3 m above the group's lowest voxel. On
+the records of the third round no free cell becomes unknown any more (3 cells in total), all 121 cells at the box are free on day 7, and no
+0.3 m cell is lost. The lowest part of a box still stays.
+
+**Fourth and last round** (rule written before the runs): other noise, another place for the box, the criteria of the third
+round. The 5 % of day 7 will be missed again if the box's lowest part stays; it is reported as it is.

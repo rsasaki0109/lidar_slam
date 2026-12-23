@@ -149,8 +149,8 @@ public:
   // the reference sessions and the surfaces of the written session in directory at its absolute
   // submap poses. A voxel leaves the map when rays passed it at least four times, four times as
   // often as they hit it and from separated places, and the session shows no surface within
-  // same_surface_m (a surface seen again a few centimetres off has not gone). Flat groups of such
-  // voxels stay (standing()): rays pass just above a sparsely seen floor. A removed voxel
+  // same_surface_m (a surface seen again a few centimetres off has not gone). What lies flat at the
+  // bottom stays (standing()): rays pass just above a sparsely seen floor. A removed voxel
   // comes back when the session shows a surface there again.
   std::vector<EvidenceRow> changedRows(
     const std::string & directory, const std::vector<Eigen::Matrix4d> & poses,
@@ -285,7 +285,9 @@ private:
       state.hits, state.misses, state.separated, decision};
   }
 
-  // The voxels whose connected group (0.3 m cells touching each other) is at least 0.3 m high.
+  // Of each connected group (0.3 m cells touching each other), the voxels in columns of cells that
+  // are at least 0.3 m high, and those at least 0.3 m above the group's lowest: not the floor
+  // around something that stood on it.
   static std::vector<const State *> standing(const std::vector<const State *> & voxels)
   {
     constexpr double cell_m = 0.3;
@@ -320,10 +322,26 @@ private:
           }
         }
       }
-      const auto range = std::minmax_element(group.begin(), group.end(),
-          [](const State * a, const State * b) {return a->center[2] < b->center[2];});
-      if ((*range.second)->center[2] - (*range.first)->center[2] >= min_height_m) {
-        result.insert(result.end(), group.begin(), group.end());
+      double lowest = std::numeric_limits<double>::infinity();
+      std::map<std::pair<int, int>, std::pair<double, double>> columns;
+      const auto column = [&](const State * voxel) {
+          return std::make_pair(static_cast<int>(std::floor(voxel->center[0] / cell_m)),
+                   static_cast<int>(std::floor(voxel->center[1] / cell_m)));
+        };
+      for (const State * voxel : group) {
+        const double z = voxel->center[2];
+        lowest = std::min(lowest, z);
+        const auto range = columns.emplace(column(voxel), std::make_pair(z, z)).first;
+        range->second.first = std::min(range->second.first, z);
+        range->second.second = std::max(range->second.second, z);
+      }
+      for (const State * voxel : group) {
+        const auto & range = columns.at(column(voxel));
+        if (range.second - range.first >= min_height_m ||
+          voxel->center[2] >= lowest + min_height_m)
+        {
+          result.push_back(voxel);
+        }
       }
     }
     return result;

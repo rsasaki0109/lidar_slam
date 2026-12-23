@@ -69,7 +69,8 @@ disappeared since an earlier run stays in the map unless `detect_changes` is on 
 `detect_changes: true` takes out of the map what is gone: when a run finishes, points of earlier runs
 that its scans looked through, from places at least 0.5 m apart, leave the map, and come back when a
 later run sees them again. Together with `drop_covered` or `drop_stored` a point also stays when the run
-still shows a surface within 0.15 m of it. The files of the earlier runs do not change. `~/finish` reports
+still shows a surface within 0.15 m of it, and so does what lies flat: a pallet, or the lowest
+20 to 30 cm of what stood on the floor, can stay in the map. The files of the earlier runs do not change. `~/finish` reports
 the numbers (`store_removed_voxels`, `store_restored_voxels`). Something put down and taken away
 within one run is not removed by that run, but by a later one.
 
