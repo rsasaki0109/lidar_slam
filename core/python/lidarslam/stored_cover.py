@@ -23,16 +23,25 @@ from lidarslam.relocalization import tracked_poses
 DRIVEN_POSES_FILE = 'driven_submap_poses.npy'
 
 
+def aligned_sessions(store) -> list[dict[str, Any]]:
+    """The entries of the sessions in the store frame."""
+    aligned = {path for path, _ in store._aligned_sessions()}
+    return [entry for entry in store.sessions if str(store.session_dir(entry['id'])) in aligned]
+
+
 def coverage(store, directory: str | Path, transform,
-             params: dict[str, Any] | None = None) -> np.ndarray:
+             params: dict[str, Any] | None = None,
+             removed: list[dict] | None = None) -> np.ndarray:
     """One row per submap of the written session in ``directory`` (store transform
     ``transform``): cells, cells the store does not cover, the largest group of those, and
-    whether the submap shows nothing new."""
-    aligned = {path for path, _ in store._aligned_sessions()}
-    sessions = [entry for entry in store.sessions if str(store.session_dir(entry['id'])) in aligned]
+    whether the submap shows nothing new. ``removed``: the removal masks of the sessions in the
+    store frame, when they are not those of the store (the session's own evidence counts too)."""
+    sessions = aligned_sessions(store)
     if not sessions:
         return np.zeros((0, 4), dtype=np.int64)
     dirs, extra = store._session_args(sessions)
+    if removed is not None:
+        extra['removed'] = removed
     return _core.store_coverage(dirs, str(directory), np.asarray(transform, dtype=float),
                                 tracked_poses(directory), params=params or {}, **extra)
 

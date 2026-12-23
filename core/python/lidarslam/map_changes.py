@@ -2,6 +2,7 @@
 
 from collections import deque
 from pathlib import Path
+import shutil
 
 import numpy as np
 
@@ -10,13 +11,53 @@ from lidarslam.relocalization import pose_matrix
 
 EVIDENCE_FILE = 'map_change_evidence.npz'
 PENDING_LIMIT = 600
+# Of a session that keeps a place once, the scans taken in the same square of this size, facing the
+# same way (four headings), are traced only for the latest passes.
+SCAN_CELL_M = 2.0
+SCANS_PER_CELL = 4
+
+
+class RecentScans:
+    """The latest scans of every place, on disk: what a long session holds for tracing grows with
+    the site and not with the time driven."""
+
+    def __init__(self, directory):
+        self.directory = Path(directory)
+        shutil.rmtree(self.directory, ignore_errors=True)
+        self.directory.mkdir(parents=True)
+        self._cells = {}
+        self._count = 0
+
+    def add(self, world_from_base, endpoints):
+        position = np.floor(world_from_base[:3, 3] / SCAN_CELL_M).astype(int)
+        yaw = np.arctan2(world_from_base[1, 0], world_from_base[0, 0])
+        cell = self._cells.setdefault((*position.tolist(), int(np.round(yaw / (np.pi / 2))) % 4),
+                                      deque())
+        path = self.directory / f'{self._count}.npy'
+        np.save(path, np.asarray(endpoints, dtype='f4'), allow_pickle=False)
+        cell.append((self._count, world_from_base, path))
+        self._count += 1
+        if len(cell) > SCANS_PER_CELL:
+            cell.popleft()[2].unlink()
+
+    def take(self):
+        """The kept scans in the order they were taken, each read when its turn comes."""
+        kept = sorted((scan for cell in self._cells.values() for scan in cell),
+                      key=lambda scan: scan[0])
+        self._cells = {}
+        for _, world_from_base, path in kept:
+            yield world_from_base, np.load(path, allow_pickle=False).astype(float)
+
+    def close(self):
+        self._cells = {}
+        shutil.rmtree(self.directory, ignore_errors=True)
 
 
 class MapChanges:
     """Accumulate old-map visibility after the session has a verified store pose."""
 
     def __init__(self, directories, poses, extrinsic, filter_new_points=False,
-                 refine_visibility=False):
+                 refine_visibility=False, recent_dir=None):
         self.references = [Path(directory).name for directory in directories]
         # The stored sessions are loaded once the session is anchored (the first scan traced),
         # after the relocalizer has let go of its own copy of the store.
@@ -40,6 +81,12 @@ class MapChanges:
         # session's placement in the store is final (after the height corrections of `live`).
         self.defer = False
         self.deferred = []
+        # ``recent_dir``: for a session that keeps a place once (``drop_covered``, ``drop_stored``).
+        # The deferred scans are kept there, only the latest of each place, and only the
+        # decisions that change the map are saved.
+        self.recent = RecentScans(recent_dir) if recent_dir is not None else None
+        if self.recent is not None and self.new_evidence is not None:
+            raise ValueError('new points cannot be filtered in a session that drops submaps')
 
     def observe(self, pose, scan, startup):
         """Queue early scans and trace them once the session joins the store."""
@@ -61,7 +108,9 @@ class MapChanges:
             startup.release_unless_tracking()
         for local_from_base, submap, sample, owner, endpoints in self.pending:
             world_from_base = startup.transform @ local_from_base
-            if self.defer:
+            if self.recent is not None:
+                self.recent.add(world_from_base, endpoints)
+            elif self.defer:
                 self.deferred.append((world_from_base, submap, sample, owner, endpoints))
             else:
                 self._trace(world_from_base, submap, sample, endpoints)
@@ -76,6 +125,20 @@ class MapChanges:
             if corrections is not None:
                 world_from_base = corrections[min(owner, len(corrections) - 1)] @ world_from_base
             self._trace(world_from_base, submap, sample, endpoints)
+
+    def trace_recent(self, anchored, placed):
+        """Traces the kept scans, each moved as the stored submap nearest to it was moved from
+        where the anchor placed it (``anchored``, N x 4 x 4) to where it is committed."""
+        corrections = placed @ np.linalg.inv(anchored)
+        for world_from_base, endpoints in self.recent.take():
+            distance = np.linalg.norm(anchored[:, :3, 3] - world_from_base[:3, 3], axis=1)
+            self._trace(corrections[np.argmin(distance)] @ world_from_base, 0, False, endpoints)
+        self.recent.close()
+
+    def close(self):
+        """Removes the scans kept on disk."""
+        if self.recent is not None:
+            self.recent.close()
 
     def _trace(self, world_from_base, submap, sample, endpoints):
         if submap is not None and self.new_evidence is not None:
@@ -111,6 +174,26 @@ class MapChanges:
                             rows=rows, **extra)
 
 
+def decide(masks, references, rows):
+    """Applies the decisions of ``rows`` to the masks of the sessions ``references`` (indices)."""
+    for ref, submap, x, y, z, _, _, _, decision in rows[rows[:, 8] != 0].tolist():
+        mask = masks[references[ref]].setdefault(submap, set())
+        voxel = (x, y, z)
+        if decision == 2:
+            mask.add(voxel)
+        else:
+            mask.discard(voxel)
+
+
+def effective(rows, masks, references):
+    """The ``rows`` that change the ``masks``: a removal of a voxel the map holds, or a removed
+    voxel seen again."""
+    rows = rows[rows[:, 8] != 0]
+    masked = np.array([(x, y, z) in masks[references[ref]].get(submap, ())
+                       for ref, submap, x, y, z in rows[:, :5].tolist()], dtype=bool)
+    return rows[masked != (rows[:, 8] == 2)]
+
+
 def removal_masks(store, sessions):
     """Replay committed decisions in session order into per-submap removal masks."""
     index = {entry['id']: i for i, entry in enumerate(sessions)}
@@ -135,13 +218,9 @@ def removal_masks(store, sessions):
                 raise ValueError(f'{path}: invalid new-point suppression mask')
             for submap, x, y, z in new_rows.tolist():
                 masks[i].setdefault(submap, set()).add((x, y, z))
-        for ref, submap, x, y, z, _, _, _, decision in rows[rows[:, 8] != 0]:
-            if not 0 <= submap < sessions[references[ref]]['submaps']:
-                raise ValueError(f'{path}: evidence refers to a missing submap')
-            mask = masks[references[ref]].setdefault(int(submap), set())
-            voxel = (int(x), int(y), int(z))
-            if decision == 2:
-                mask.add(voxel)
-            else:
-                mask.discard(voxel)
+        decided = rows[rows[:, 8] != 0]
+        counts = np.array([sessions[ref]['submaps'] for ref in references], dtype=np.int64)
+        if np.any((decided[:, 1] < 0) | (decided[:, 1] >= counts[decided[:, 0]])):
+            raise ValueError(f'{path}: evidence refers to a missing submap')
+        decide(masks, references, rows)
     return masks

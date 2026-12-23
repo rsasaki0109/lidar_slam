@@ -67,6 +67,7 @@ from tf2_ros import TransformBroadcaster
 STARTS = ('initial_pose', 'first_submap', 'anywhere')
 TRIM_INTERVAL_S = 30.0
 FINISH_KEYS = ('store_session', 'store_nothing_new', 'store_refused', 'store_cover',
+               'store_removed_voxels', 'store_restored_voxels',
                'store_from_session', 'output_dir')
 
 

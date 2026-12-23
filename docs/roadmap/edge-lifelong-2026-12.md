@@ -569,3 +569,39 @@ error by some centimetres, and the limit of 0.02 m per day did not allow for tha
 
 **Open.** One simulated world without people; Jetson and a real robot are not measured. Objects that vanish stay in the map.
 The first session on a store is always kept in full. The option stays off by default.
+
+## Taking out what is gone (`detect_changes` with the two options) (2026-12-23)
+
+**Idea.** `detect_changes` exists since November: points of earlier sessions that a session's scans look through (at least
+8 times and 8 times as often as they are hit, from places 0.5 m apart) leave the map. It was refused together with
+`drop_covered` and `drop_stored`, so a robot that keeps its store small also kept every box that was carried away. What
+stood in the way:
+
+- *The scans.* They wait for the height corrections at the end, one per submap, in memory. With either option they
+  wait on disk instead, and of each 2 m square and heading only the latest four are kept: the disk they need grows with
+  the site, not with the time driven, and the latest state counts.
+- *Submaps that were left out.* A scan taken there moves with the nearest submap that stayed.
+- *The record.* It listed every stored voxel a scan had touched. Now only the decisions that change the map are stored.
+- *A session with nothing new* that sees something gone is added with one submap, to carry the record.
+- What the session itself takes out no longer covers its submaps.
+
+Without either option nothing changes. `filter_new_points` stays refused with both.
+
+Development check, one more drive without the box on the store after day 5 above: of 1968 points in the box's volume, 109
+stay (all on the floor), the record takes 35 kB, and 0.5 % of the other points leave too, half of them within 2 cm of a
+point that stays. Finishing took 25 s instead of 14 s: tracing takes about 0.15 s per scan.
+
+**Rule** (written before the runs). The six days above again, same noise and speed commands, with `drop_covered`, `drop_stored` and
+`detect_changes`, against the same days without `detect_changes`; then day 8 without the box and day 9 with it in the
+same place again. "Box points" lie in its volume, more than 0.1 m above the floor. It passes if
+
+- every day is located, and its pose error (rmse) is at most 0.05 m worse (0.02 m proved to be less than what the choice
+  of the start submap does),
+- after day 6 the map holds at least 80 % of the box points it holds without the option, after day 7 at most 5 % of those
+  of day 6, and after day 9 the box is back, with at least half of those of day 6,
+- at most 1 % of the 0.3 m cells of the map without the option (box excluded, days 2 to 7) have no point left in the cell or
+  beside it after day 7, and at most 1 % after day 9,
+- the sessions of days 2 to 7 take at most 1.5 times the space, and finishing needs at most 50 MiB more,
+- in the grid for Nav2 the box's place is occupied after day 6, free after day 7 and occupied after day 9,
+- a Nav2 run through the node on the store after day 8, with the option, is located, reaches its goals without a
+  collision and finishes successfully.
