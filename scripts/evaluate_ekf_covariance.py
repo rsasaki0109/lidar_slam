@@ -43,6 +43,8 @@ delivers everything in the order of the stamps.
 Per time since the last fix it reports the horizontal error, the filter's own standard
 deviation, the normalized squared error (NEES / 2, 1 when consistent) and how often the ground
 truth lies in the filter's 95 % ellipse.
+The negative log-likelihood (NLL, lower is better) also counts against an ellipse that is larger
+than the error calls for. ``--constant-from`` compares with one fixed covariance for every scan.
 Each run's estimates are saved as ``ekf_SCALE_PHASE.npz``.
 
     source /opt/ros/jazzy/setup.bash    # with ros-jazzy-robot-localization
@@ -88,6 +90,12 @@ def stamps(time_ns, mode):
     return time_ns[:-1] if mode == 'start' else time_ns[1:]
 
 
+def constant_covariance(twist_covariance):
+    """Diagonal covariance with each axis's median variance, for a filter with one fixed value."""
+    variances = np.diagonal(np.asarray(twist_covariance).reshape(-1, 6, 6), axis1=1, axis2=2)
+    return np.diag(np.median(variances, axis=0))
+
+
 def fix_due(previous_s, now_s, period, on, phase):
     """Whether a 1 Hz fix falls in this scan and outside an outage."""
     return int(now_s) != int(previous_s) and (
@@ -115,7 +123,9 @@ def summarize(rows):
         out.append({'since_fix_s': [low, high], 'samples': len(r),
                     'error_rms_m': float(np.sqrt(np.mean(np.sum(r[:, 1:3] ** 2, 1)))),
                     'sigma_m': float(np.sqrt(np.mean(r[:, 3] + r[:, 5]))),
-                    'nees': float(d2.mean() / 2), 'in_95_percent': float(np.mean(d2 < 5.991))})
+                    'nees': float(d2.mean() / 2), 'in_95_percent': float(np.mean(d2 < 5.991)),
+                    'nll': float(np.mean(d2 + np.log(np.linalg.det(cov))) / 2
+                                 + np.log(2 * np.pi))})
     return out
 
 
@@ -266,13 +276,13 @@ def replay(odom, gt_s, gt_p, config, scale, phase, args, out):
 def markdown(results):
     """Render the results as a table."""
     lines = ['| Scale | Since the last fix | Samples | Error rms | Filter sigma | NEES / 2 | '
-             'In the 95 % ellipse |', '|---|---|---|---|---|---|---|']
+             'In the 95 % ellipse | NLL |', '|---|---|---|---|---|---|---|---|']
     for scale, rows in results.items():
         for r in rows:
             low, high = r['since_fix_s']
             lines.append(f'| {scale} | {low:g}-{high:g} s | {r["samples"]} | '
                          f'{r["error_rms_m"]:.2f} m | {r["sigma_m"]:.2f} m | {r["nees"]:.1f} | '
-                         f'{100 * r["in_95_percent"]:.0f} % |')
+                         f'{100 * r["in_95_percent"]:.0f} % | {r["nll"]:.2f} |')
     return '\n'.join(lines) + '\n'
 
 
@@ -287,6 +297,9 @@ def main(argv=None):
                         default=ROOT / 'ros/lidarslam/param/ekf_rko_lio.yaml')
     parser.add_argument('--scale', type=float, nargs='+', default=[1e-5, 2.4e-5],
                         help='twist_covariance_scale values; 0 sends an all-zero covariance')
+    parser.add_argument('--constant-from', type=Path, metavar='NPZ',
+                        help='send every scan the per-axis median covariance of this '
+                             'odometry_twist.npz (times the scale) instead of its own')
     parser.add_argument('--stamp', choices=('start', 'end'), default='start',
                         help="stamp each twist with its interval's start, or its end as published")
     parser.add_argument('--order', choices=('stamp', 'live'), default='live',
@@ -306,6 +319,10 @@ def main(argv=None):
     with np.load(cache) as data:
         odom = {name: data[name] for name in data.files}
     odom['twist_covariance'] = odom['twist_covariance'].reshape(-1, 6, 6)
+    if args.constant_from:
+        with np.load(args.constant_from) as data:
+            fixed = constant_covariance(data['twist_covariance'])
+        odom['twist_covariance'] = np.broadcast_to(fixed, odom['twist_covariance'].shape)
     gt = np.loadtxt(args.gt, comments='#')
     gt_s = (np.round(gt[:, 0] * 1e9).astype(np.int64) - odom['time_ns'][0]) * 1e-9
     config = yaml.safe_load(args.ekf_params.read_text())['ekf_filter_node']['ros__parameters']

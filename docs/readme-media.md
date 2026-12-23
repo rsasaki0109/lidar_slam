@@ -503,23 +503,31 @@ python3 tools/readme_media/height_drift_demo/render_height_drift_demo.py \
 ## An EKF through a position outage (`ros/lidarslam/images/ekf_position_outage.mp4`)
 
 **Data:** real LiDAR and IMU, simulated position fixes. UrbanNav-HK Whampoa
-(`UrbanNav-HK-Deep-Urban-1`), one 30 s outage from 224 s into the drive, at 3x speed. The MP4 is
-17 s at 1280x720.
+(`UrbanNav-HK-Deep-Urban-1`), one 30 s outage from 224 s into the drive, at 3x speed; its last
+seconds are shown first. The MP4 is 19 s at 1280x720.
 
 **Shown** by `tools/readme_media/ekf_demo/render_ekf_outage_demo.py`: the same drive through
-`robot_localization` with an all-zero twist covariance (left) and with RKO-LIO's at
-`twist_covariance_scale: 1.0e-4` (right). White is the ground truth, the ellipse the filter's
-95 % region to scale. The stretch was chosen because the difference is large, and the video says
-so; the closing card is the whole 20 min (58 % against 97 % of the ground truth inside,
-28–31 s after the last fix). Details in
-[the covariance note](research/odometry-covariance-scale-2026-12.md#on-other-drives).
+`robot_localization` with three twist covariances: all zero (the odometry's default), one fixed
+value taken from another drive (TST), and RKO-LIO's own from the ICP, the last two at
+`twist_covariance_scale: 1.0e-4`. White is the ground truth, the ellipse the filter's 95 % region
+to scale. The outage is from the minute in which the ICP's did best against the fixed one, and
+the video says so; the closing card is the whole 20 min: 58 %, 95 % and 97 % of the ground truth
+inside, 28–31 s after the last fix. A fixed covariance of the right size does almost as well
+([comparison](research/odometry-covariance-scale-2026-12.md#against-one-fixed-covariance)).
 
 **Render** (`--lang ja` for Japanese captions):
 
 ```bash
-ROS_DOMAIN_ID=77 python3 scripts/evaluate_ekf_covariance.py --bag ~/urbannav_wp/bag \
-  --params ros/lidarslam/param/rko_lio_urbannav_hk.yaml --gt ~/urbannav_wp/gt_enu_tum.txt \
-  --scale 0 1e-4 --out /tmp/ekf_whampoa
+P="--params ros/lidarslam/param/rko_lio_urbannav_hk.yaml"
+export ROS_DOMAIN_ID=77
+python3 scripts/evaluate_ekf_covariance.py --bag ~/urbannav_dl/bag $P \
+  --gt ~/urbannav_dl/gt_enu_tum.txt --scale 1e-4 --out /tmp/ekf_tst
+python3 scripts/evaluate_ekf_covariance.py --bag ~/urbannav_wp/bag $P \
+  --gt ~/urbannav_wp/gt_enu_tum.txt --scale 0 1e-4 --out /tmp/ekf_whampoa
+python3 scripts/evaluate_ekf_covariance.py --bag ~/urbannav_wp/bag $P \
+  --gt ~/urbannav_wp/gt_enu_tum.txt --scale 1e-4 --out /tmp/ekf_whampoa_fixed \
+  --constant-from /tmp/ekf_tst/odometry_twist.npz
 python3 tools/readme_media/ekf_demo/render_ekf_outage_demo.py --run /tmp/ekf_whampoa \
-  --bag ~/urbannav_wp/bag --gt ~/urbannav_wp/gt_enu_tum.txt --out /tmp/ekf_outage.mp4
+  --fixed-run /tmp/ekf_whampoa_fixed --bag ~/urbannav_wp/bag --gt ~/urbannav_wp/gt_enu_tum.txt \
+  --out /tmp/ekf_outage.mp4
 ```
