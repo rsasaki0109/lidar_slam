@@ -323,6 +323,16 @@ def test_each_place_keeps_the_windows_of_the_latest_sessions(tmp_path: Path) -> 
     for name, points in windows[0][0].items():
         np.testing.assert_array_equal(windows[1][0][name], points)
     assert all(entry['submaps'] >= full for entry in store.sessions)
+    # Where a run lost its windows it is not searched: its own clouds do not stand in for them.
+    thinned = store.session_dir(store.sessions[0]['id'])
+    rng = np.random.default_rng(2)
+    for shared in (False, True):
+        for directory in (thinned, store.session_dir(store.sessions[3]['id'])):
+            search = relocalization.StartupRelocalization(
+                [(str(directory), np.eye(4))], [0, 0, 0, 0, 0, 0, 1],
+                shared_surfaces=shared)
+            ranked = search.matcher.rank_anywhere(rng.uniform(-9, 9, (2000, 3)).astype('f4'), 999)
+            assert len(ranked) == (0 if directory == thinned else full)
     # A place only the first run saw keeps its windows.
     aligned = [(store.session_dir(entry['id']), np.eye(4)) for entry in store.sessions[2:]]
     poses = height_check.submap_poses(*zip(*aligned))[1]
