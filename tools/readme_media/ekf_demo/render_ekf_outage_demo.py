@@ -37,8 +37,8 @@ ground-truth car, north up, and show the filter's position and its 95 % ellipse 
 ``--lang ja`` writes Japanese captions.
 
     python3 tools/readme_media/ekf_demo/render_ekf_outage_demo.py --run /tmp/ekf_whampoa \
-      --fixed-run /tmp/ekf_whampoa_fixed --bag ~/urbannav_wp/bag --gt ~/urbannav_wp/gt_enu_tum.txt \
-      --out /tmp/ekf_outage.mp4
+      --fixed-run /tmp/ekf_whampoa_fixed --bag ~/urbannav_wp/bag \
+      --gt ~/urbannav_wp/gt_enu_tum.txt --out /tmp/ekf_outage.mp4
 """
 
 import argparse
