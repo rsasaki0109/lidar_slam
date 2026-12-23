@@ -149,7 +149,8 @@ public:
   // the reference sessions and the surfaces of the written session in directory at its absolute
   // submap poses. A voxel leaves the map when rays passed it at least four times, four times as
   // often as they hit it and from separated places, and the session shows no surface within
-  // same_surface_m (a surface seen again a few centimetres off has not gone). A removed voxel
+  // same_surface_m (a surface seen again a few centimetres off has not gone). Flat groups of such
+  // voxels stay (standing()): rays pass just above a sparsely seen floor. A removed voxel
   // comes back when the session shows a surface there again.
   std::vector<EvidenceRow> changedRows(
     const std::string & directory, const std::vector<Eigen::Matrix4d> & poses,
@@ -191,14 +192,20 @@ public:
       }
     }
     std::vector<EvidenceRow> rows;
+    std::vector<const State *> leaving;
     for (const auto & state : states_) {
       const bool gone = state.separated &&
         state.misses >= 4 * std::max(std::int32_t{1}, state.hits);
       const bool seen = (state.hits >= 2 && state.hits >= state.misses) || (state.shown && !gone);
-      const bool remove = gone && !state.shown;
-      if ((remove || seen) && remove != isRemoved(removed, state)) {
-        rows.push_back({state.session, state.submap, state.local[0], state.local[1],
-            state.local[2], state.hits, state.misses, state.separated, remove ? 2 : 1});
+      if (gone && !state.shown) {
+        leaving.push_back(&state);
+      } else if (seen && isRemoved(removed, state)) {
+        rows.push_back(changedRow(state, 1));
+      }
+    }
+    for (const State * state : standing(leaving)) {
+      if (!isRemoved(removed, *state)) {
+        rows.push_back(changedRow(*state, 2));
       }
     }
     std::sort(rows.begin(), rows.end());
@@ -271,6 +278,56 @@ private:
     std::int32_t hits{0}, misses{0}, last_hit{-1}, last_miss{-1};
     bool separated{false}, marked{false}, shown{false};
   };
+
+  static EvidenceRow changedRow(const State & state, std::int64_t decision)
+  {
+    return {state.session, state.submap, state.local[0], state.local[1], state.local[2],
+      state.hits, state.misses, state.separated, decision};
+  }
+
+  // The voxels whose connected group (0.3 m cells touching each other) is at least 0.3 m high.
+  static std::vector<const State *> standing(const std::vector<const State *> & voxels)
+  {
+    constexpr double cell_m = 0.3;
+    constexpr double min_height_m = 0.3;
+    std::unordered_map<changes::Voxel, std::vector<const State *>, changes::VoxelHash> cells;
+    for (const State * voxel : voxels) {
+      changes::Voxel cell;
+      for (std::size_t axis = 0; axis < 3; ++axis) {
+        cell[axis] = static_cast<int>(std::floor(voxel->center[axis] / cell_m));
+      }
+      cells[cell].push_back(voxel);
+    }
+    std::vector<const State *> result;
+    while (!cells.empty()) {
+      std::vector<const State *> group;
+      std::vector<changes::Voxel> open{cells.begin()->first};
+      group.swap(cells.begin()->second);
+      cells.erase(cells.begin());
+      while (!open.empty()) {
+        const auto cell = open.back();
+        open.pop_back();
+        for (int x = -1; x <= 1; ++x) {
+          for (int y = -1; y <= 1; ++y) {
+            for (int z = -1; z <= 1; ++z) {
+              const auto found = cells.find({cell[0] + x, cell[1] + y, cell[2] + z});
+              if (found != cells.end()) {
+                group.insert(group.end(), found->second.begin(), found->second.end());
+                open.push_back(found->first);
+                cells.erase(found);
+              }
+            }
+          }
+        }
+      }
+      const auto range = std::minmax_element(group.begin(), group.end(),
+          [](const State * a, const State * b) {return a->center[2] < b->center[2];});
+      if ((*range.second)->center[2] - (*range.first)->center[2] >= min_height_m) {
+        result.insert(result.end(), group.begin(), group.end());
+      }
+    }
+    return result;
+  }
 
   static bool isRemoved(
     const graphslam::map_store::RemovedVoxels & removed, const State & state)

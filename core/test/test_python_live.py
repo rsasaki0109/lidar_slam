@@ -428,6 +428,12 @@ def test_what_a_session_shows_again_decides_what_leaves_the_map(tmp_path: Path) 
     away[:, 2, 3] += 100.
     gone = evidence.changed_rows(directory, list(away), [{}])
     assert gone and all(row[8] == 2 and row[6] >= 4 * max(1, row[5]) for row in gone)
+    # What the rays pass in a flat strip only, as above a floor, stays.
+    flat = _core.MapChangeEvidence([directory], [list(poses)])
+    for frame in range(6):
+        flat.observe([.75 * (frame % 2), 0., 0.], rays[np.abs(rays[:, 2]) < .1])
+    assert (flat.rows()[:, 6] >= 4).any()
+    assert flat.changed_rows(directory, list(away), [{}]) == []
     # Already out of the map: nothing changes. Shown again: back.
     masks = {}
     for row in gone:

@@ -634,3 +634,23 @@ points left on day 7, 86 % back on day 9. `detect_changes` alone decides as befo
 
 **Second round** (rule written before the runs): the same criteria, with other sensor noise on every day in both arms and the box
 in another corridor. The Nav2 run is repeated as well.
+
+**Second result: closer, still a fail.** Located on every day, at most 0.010 m worse, finishing with the same peak, the grid right on
+all three days, Nav2 with 5 of 5 goals and no collision; 1.7 % of the box points left on day 7, 88 % back on day 9. But 76 % instead
+of 80 % of the box points on day 6 (none had been removed: fewer submaps carried the box), 1.3 % instead of 1 % of the cells
+lost, and 1.504 instead of 1.5 times the space.
+
+The lost cells are floor: 577 points in 365 cells, one per cell in the median, none higher than the floor. Rays pass just
+above a sparsely seen floor. The criteria had missed what this does to Nav2's grid: 98 m² of it turned from free to unknown by the removals of
+six days. The holes also let later sessions add the place again, which costs the space.
+
+**Change.** A connected group of voxels that is less than 0.3 m high does not leave the map. In the records of the second round
+this drops 1616 of the 1627 removals of day 2 and none of the 470 at the box on day 7. The price: something flat, such as a
+pallet or a cable duct below 0.3 m, stays in the map after it is gone.
+
+**Third round** (rule written before the runs): again other noise in both arms and another place for the box; the criteria as before, with
+two differences:
+
+- the box on days 6 and 9 is compared by the 0.15 m voxels of the box in the map without the option that hold a point of the other map
+  in the voxel or beside it (at least 80 % and 50 %), because the number of points depends on how many submaps carry it,
+- in addition, the removals turn at most 1 % of the free cells of the grid into unknown ones after days 7 and 9.
