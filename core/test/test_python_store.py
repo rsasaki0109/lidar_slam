@@ -404,6 +404,21 @@ def test_the_height_reference_from_pieces_is_the_one_from_all_points(tmp_path: P
     assert len(whole) > 0
     for key in ('index', 'local', 'height'):
         np.testing.assert_array_equal(getattr(found, key), getattr(whole, key))
+    # The stored ground read once serves the session a little moved too, and is read again beyond.
+    stored, reads = height_check.StoredGround([(first, a)]), []
+    for shift, expected in ((0., 1), (1., 1), (50., 2)):
+        moved = np.array(b)
+        moved[0, 3] += shift
+        try:
+            _core.store_point_chunks = lambda dirs, visit, **kw: (
+                reads.append(dirs) if dirs == [first] else None, read(dirs, visit, **kw))
+            shared = height_check.ground_reference([(first, a)], second, moved, stored)
+        finally:
+            _core.store_point_chunks = read
+        assert len(reads) == expected
+        alone = height_check.ground_reference([(first, a)], second, moved)
+        for key in ('index', 'local', 'height'):
+            np.testing.assert_array_equal(getattr(shared, key), getattr(alone, key))
     with pytest.raises(ValueError, match='transform'):
         read([first, second], pieces.append, transforms=[np.eye(4)])
 
@@ -510,6 +525,28 @@ def test_height_differences_keep_stacked_levels_apart() -> None:
     # A session drifting between the levels is still off by its distance to the nearest one.
     between = np.array([[x, .1, 1.5] for x in range(10)])
     assert np.allclose(height_differences(reference, between), 1.5)
+
+
+def test_height_differences_are_those_of_a_plain_loop() -> None:
+    from lidarslam.height_check import HeightReference, LEVEL_GAP_M
+    rng = np.random.default_rng(3)
+    for count, spread in ((400, 12.), (60, 30.), (1, 1.), (0, 1.)):
+        # Three levels, one too close to the next to be its own.
+        reference = np.c_[rng.uniform(-spread, spread, (count, 2)),
+                          rng.choice([0., 1.5, 6.], count) + rng.normal(0, .1, count)]
+        update = np.c_[rng.uniform(-spread - 3, spread + 3, (200, 2)), rng.uniform(-2, 8, 200)]
+        expected = []
+        for i, position in enumerate(update):
+            near = np.sum((reference[:, :2] - position[:2]) ** 2, axis=1) <= 1.5 ** 2
+            heights = np.sort(reference[near, 2])
+            levels = np.split(heights, np.flatnonzero(np.diff(heights) > LEVEL_GAP_M) + 1)
+            medians = np.array([np.median(level) for level in levels if len(level) >= 3])
+            if len(medians):
+                nearest = medians[np.argmin(np.abs(medians - position[2]))]
+                expected.append((position[2] - nearest, i))
+        differences, index = HeightReference(reference).differences(update, with_index=True)
+        assert list(zip(differences.tolist(), index.tolist())) == expected
+        assert (len(expected) > 20) == (count == 400)
 
 
 def test_fit_tilt_recovers_a_tilted_session() -> None:
@@ -668,7 +705,7 @@ def test_change_evidence_is_traced_where_the_session_is_committed(tmp_path: Path
     # With a correction, every scan is traced where the corrected session places it.
     lowered = np.eye(4)
     lowered[2, 3] = -0.6
-    monkeypatch.setattr(height_check, 'correct', lambda aligned, directory, transform: {
+    monkeypatch.setattr(height_check, 'correct', lambda aligned, directory, transform, stored=None: {
         'corrected': True, 'roll_deg': 0.0, 'pitch_deg': 0.0, 'offset_m': 0.6,
         'store_from_session': (lowered @ np.asarray(transform)).tolist()})
     corrected = update('corrected', height_profile=False)

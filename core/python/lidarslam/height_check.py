@@ -41,7 +41,6 @@ the NCLT lifelong chain that fitted 2012-03-31 to the wrong tilt and let it in 6
 
 from __future__ import annotations
 
-from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
@@ -91,10 +90,36 @@ class HeightReference:
         self.reference = np.asarray(reference, dtype=float).reshape(-1, 3)
         self.radius = radius
         self.min_neighbours = min_neighbours
-        self.cells = defaultdict(list)
-        for index, (x, y) in enumerate(np.floor(self.reference[:, :2] / radius).astype(np.int64)):
-            self.cells[(x, y)].append(index)
-        self.cells = {key: np.asarray(value) for key, value in self.cells.items()}
+        cells = np.floor(self.reference[:, :2] / radius).astype(np.int64)
+        self._low = cells.min(axis=0) - 1 if len(cells) else np.zeros(2, dtype=np.int64)
+        self._size = cells.max(axis=0) - self._low + 2 if len(cells) else np.ones(2, dtype=int)
+        keys = self._keys(cells)
+        self._order = np.argsort(keys, kind='stable')  # the references, cell by cell
+        self._cells, self._starts, self._counts = np.unique(
+            keys[self._order], return_index=True, return_counts=True)
+
+    def _keys(self, cells: np.ndarray) -> np.ndarray:
+        """One integer per cell of the grid; -1 outside it."""
+        at = cells - self._low
+        inside = np.all((at >= 0) & (at < self._size), axis=-1)
+        return np.where(inside, at[..., 0] * self._size[1] + at[..., 1], -1)
+
+    def _pairs(self, update: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """The pairs (update index, reference index) within ``radius`` across."""
+        if not len(self._cells) or not len(update):
+            return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
+        around = np.array([(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)])
+        keys = self._keys(np.floor(update[:, None, :2] / self.radius).astype(np.int64) + around)
+        at = np.minimum(np.searchsorted(self._cells, keys), len(self._cells) - 1)
+        owner, neighbour = np.nonzero(self._cells[at] == keys)
+        at = at[owner, neighbour]
+        counts = self._counts[at]
+        first = np.repeat(self._starts[at] - np.r_[0, np.cumsum(counts)[:-1]], counts)
+        near = self._order[first + np.arange(len(first))]
+        owner = np.repeat(owner, counts)
+        offsets = self.reference[near, :2] - update[owner, :2]
+        close = np.sum(offsets ** 2, axis=1) <= self.radius * self.radius
+        return owner[close], near[close]
 
     def differences(self, update: np.ndarray, with_index: bool = False):
         """For each update position with at least ``min_neighbours`` reference positions within
@@ -102,31 +127,24 @@ class HeightReference:
         of those positions). Reference heights there that are more than LEVEL_GAP_M apart are
         separate levels; the median is that of the level (of at least ``min_neighbours``) nearest
         the position."""
-        radius, reference = self.radius, self.reference
-        differences, indices = [], []
-        for i, position in enumerate(np.asarray(update, dtype=float).reshape(-1, 3)):
-            x, y = np.floor(position[:2] / radius).astype(np.int64)
-            parts = [self.cells[key] for key in ((x + dx, y + dy) for dx in (-1, 0, 1)
-                                                  for dy in (-1, 0, 1)) if key in self.cells]
-            if not parts:
-                continue
-            near = np.concatenate(parts)
-            offsets = reference[near, :2] - position[:2]
-            near = near[np.sum(offsets ** 2, axis=1) <= radius * radius]
-            if len(near) < self.min_neighbours:
-                continue
-            # Where the stored paths pass under and over a place (a bridge, a gallery, a floor
-            # above), their heights form levels; compare with the level nearest the position.
-            heights = np.sort(reference[near, 2])
-            levels = [level for level in np.split(heights, np.where(np.diff(heights) > LEVEL_GAP_M)[0] + 1)
-                      if len(level) >= self.min_neighbours]
-            if not levels:
-                continue
-            medians = np.array([float(np.median(level)) for level in levels])
-            differences.append(position[2] - medians[np.argmin(np.abs(medians - position[2]))])
-            indices.append(i)
-        differences = np.asarray(differences, dtype=float)
-        return (differences, np.asarray(indices, dtype=np.int64)) if with_index else differences
+        update = np.asarray(update, dtype=float).reshape(-1, 3)
+        owner, near = self._pairs(update)
+        heights = self.reference[near, 2]
+        order = np.lexsort((heights, owner))
+        owner, heights = owner[order], heights[order]
+        # Where the stored paths pass under and over a place (a bridge, a gallery, a floor
+        # above), their heights form levels; compare with the level nearest the position.
+        starts = np.flatnonzero(np.r_[True, (np.diff(owner) != 0) |
+                                      (np.diff(heights) > LEVEL_GAP_M)][:len(owner)])
+        sizes = np.diff(np.r_[starts, len(owner)])
+        starts, sizes = starts[sizes >= self.min_neighbours], sizes[sizes >= self.min_neighbours]
+        medians = (heights[starts + (sizes - 1) // 2] + heights[starts + sizes // 2]) / 2.0
+        owner = owner[starts]
+        order = np.lexsort((np.abs(medians - update[owner, 2]), owner))
+        nearest = order[np.r_[True, np.diff(owner[order]) != 0][:len(order)]]
+        indices = owner[nearest].astype(np.int64)
+        differences = update[indices, 2] - medians[nearest]
+        return (differences, indices) if with_index else differences
 
 
 def height_differences(reference: np.ndarray, update: np.ndarray, radius: float = RADIUS_M,
@@ -300,22 +318,55 @@ def _compare_ground(reference, points: np.ndarray, owner: np.ndarray,
     return GroundReference(np.array(index), np.array(local), np.array(height))
 
 
-def ground_reference(aligned, directory: str | Path, transform) -> GroundReference | None:
+class StoredGround:
+    """The stored ground around a session (a k-d tree across and its points), read once for all
+    the steps that place the session (:func:`correct`, :func:`profile`, :func:`check`): they move
+    it by far less than MARGIN_M across. A box beyond what was read is read again."""
+
+    MARGIN_M = 10.0
+
+    def __init__(self, aligned):
+        self._directories = [str(path) for path, _ in aligned]
+        self._transforms = [np.asarray(t, dtype=float) for _, t in aligned]
+        self._box = self._tree = None
+
+    def around(self, lo: np.ndarray, hi: np.ndarray):
+        """The :func:`_ground_tree` of the ground in the box, and up to a margin around it; None
+        without any."""
+        if self._box is None or np.any(lo < self._box[0]) or np.any(hi > self._box[1]):
+            self._tree = None
+            self._box = lo, hi = lo - self.MARGIN_M, hi + self.MARGIN_M
+            stored = GroundCollector()
+
+            def add_stored(chunk):
+                kept = (chunk['state'] == 0) | (chunk['state'] == 3)
+                stored.add(chunk['xyz'][kept & _inside(chunk['xyz'].astype(float), lo, hi)])
+
+            _core.store_point_chunks(
+                self._directories, add_stored, transforms=self._transforms,
+                optimized_poses=[tracked_poses(path) for path in self._directories])
+            ground = stored.ground().astype(float)
+            self._tree = _ground_tree(ground) if len(ground) else None
+        return self._tree
+
+
+def ground_reference(aligned, directory: str | Path, transform,
+                     stored: StoredGround | None = None) -> GroundReference | None:
     """:func:`ground_differences` of the written session in ``directory`` (store transform
     ``transform``) against the kept points of the aligned stored sessions; None when a session
-    has no stored submaps to read. The points are read in pieces, and only the ground is held."""
+    has no stored submaps to read. The points are read in pieces, and only the ground is held.
+    ``stored``: the :class:`StoredGround` of ``aligned``, to read it once for several calls."""
     directories = [str(path) for path, _ in aligned] + [str(directory)]
     if not hasattr(_core, 'store_point_chunks') or not all(
             (Path(path) / 'submaps.bin').is_file() for path in directories):
         return None
-    transforms = [np.asarray(t, dtype=float) for _, t in aligned] + [
-        np.asarray(transform, dtype=float)]
-    optimized = [tracked_poses(path) for path in directories]
+    transform = np.asarray(transform, dtype=float)
+    optimized = tracked_poses(directory)
     empty = GroundReference(np.zeros(0), np.zeros((0, 3)), np.zeros(0))
 
     def visit_update(visit):
-        _core.store_point_chunks(directories[-1:], visit, transforms=transforms[-1:],
-                                 optimized_poses=optimized[-1:])
+        _core.store_point_chunks([str(directory)], visit, transforms=[transform],
+                                 optimized_poses=[optimized])
 
     # The update is read twice, to know the lowest points before choosing the ground: a long
     # session's ground is too much to hold.
@@ -331,19 +382,10 @@ def ground_reference(aligned, directory: str | Path, transform) -> GroundReferen
         return empty
     lo = np.min([corner[0] for corner in corners], axis=0)
     hi = np.max([corner[1] for corner in corners], axis=0)
-    stored = GroundCollector()
-
-    def add_stored(chunk):
-        kept = (chunk['state'] == 0) | (chunk['state'] == 3)
-        stored.add(chunk['xyz'][kept & _inside(chunk['xyz'].astype(float), lo, hi)])
-
-    _core.store_point_chunks(directories[:-1], add_stored, transforms=transforms[:-1],
-                             optimized_poses=optimized[:-1])
-    ground = stored.ground().astype(float)
-    if not len(ground):
+    tree = (stored or StoredGround(aligned)).around(lo, hi)
+    if tree is None:
         return empty
-    tree = _ground_tree(ground)
-    poses = submap_poses(directories[-1:], transforms[-1:])[0]
+    poses = submap_poses([str(directory)], [transform])[0]
     parts = []
 
     def compare(chunk):  # a chunk has whole submaps
@@ -444,13 +486,14 @@ def fit_correction(reference: np.ndarray, update: np.ndarray,
             'correction': correction}
 
 
-def correct(aligned, directory: str | Path, transform) -> dict[str, Any]:
+def correct(aligned, directory: str | Path, transform,
+            stored: StoredGround | None = None) -> dict[str, Any]:
     """Fits :func:`fit_correction` for the written session in ``directory`` (store transform
     ``transform``) against the aligned stored sessions. ``store_from_session`` is the corrected
     transform (``transform`` when too few submaps overlap: ``corrected`` is then False)."""
     directories = [path for path, _ in aligned] + [str(directory)]
     poses = submap_poses(directories, [t for _, t in aligned] + [transform])
-    reference = ground_reference(aligned, directory, transform)
+    reference = ground_reference(aligned, directory, transform, stored)
     fit = fit_correction(np.concatenate([p[:, :3, 3] for p in poses[:-1]]), poses[-1][:, :3, 3],
                          None if reference is None else (reference, poses[-1]))
     transform = np.asarray(transform, dtype=float)
@@ -501,7 +544,8 @@ def fit_profile(reference: np.ndarray, update: np.ndarray,
             'offsets': offsets}
 
 
-def profile(aligned, directory: str | Path, transform) -> dict[str, Any]:
+def profile(aligned, directory: str | Path, transform,
+            stored: StoredGround | None = None) -> dict[str, Any]:
     """Fits :func:`fit_profile` for the written session in ``directory`` (store transform
     ``transform``) against the aligned stored sessions and writes the lowered submap poses to
     ``store_submap_poses.npy`` there. ``corrected`` is False (nothing written) when fewer than
@@ -509,7 +553,7 @@ def profile(aligned, directory: str | Path, transform) -> dict[str, Any]:
     directories = [path for path, _ in aligned] + [str(directory)]
     poses = submap_poses(directories, [t for _, t in aligned] + [transform])
     reference = np.concatenate([p[:, :3, 3] for p in poses[:-1]])
-    ground = ground_reference(aligned, directory, transform)
+    ground = ground_reference(aligned, directory, transform, stored)
     ground = None if ground is None else (ground, poses[-1])
     compared, _ = _differences(HeightReference(reference), poses[-1][:, :3, 3], ground)
     if len(compared) < SHORT_OVERLAP:
@@ -523,14 +567,15 @@ def profile(aligned, directory: str | Path, transform) -> dict[str, Any]:
     return {'corrected': True, **fit}
 
 
-def check(aligned, directory: str | Path, transform, limit: float) -> dict[str, Any]:
+def check(aligned, directory: str | Path, transform, limit: float,
+          stored: StoredGround | None = None) -> dict[str, Any]:
     """Compares the written session in ``directory`` (store transform ``transform``) with the
     aligned stored sessions. ``refused`` when at least MIN_COMPARED submaps overlap and the 95th
     percentile of their |height difference| exceeds ``limit`` metres."""
     directories = [path for path, _ in aligned] + [str(directory)]
     transforms = [t for _, t in aligned] + [transform]
     poses = submap_poses(directories, transforms)
-    ground = ground_reference(aligned, directory, transform)
+    ground = ground_reference(aligned, directory, transform, stored)
     reference = HeightReference(np.concatenate([p[:, :3, 3] for p in poses[:-1]]))
     differences, _ = _differences(reference, poses[-1][:, :3, 3],
                                   None if ground is None else (ground, poses[-1]))

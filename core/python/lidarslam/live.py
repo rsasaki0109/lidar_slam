@@ -505,13 +505,15 @@ class Session:
                 aligned = self._store._aligned_sessions()
 
                 def before_commit(directory: str) -> dict[str, Any] | None:
-                    from lidarslam.height_check import check, correct, profile, submap_poses
+                    from lidarslam.height_check import (
+                        check, correct, profile, StoredGround, submap_poses)
+                    ground = StoredGround(aligned)
                     updates = None
                     deferred = self._changes is not None and self._changes.defer
                     if deferred:
                         anchored = submap_poses([directory], [info['store_from_session']])[0]
                     if self._correct_tilt:
-                        result = correct(aligned, directory, info['store_from_session'])
+                        result = correct(aligned, directory, info['store_from_session'], ground)
                         summary['store_tilt_correction'] = {
                             k: v for k, v in result.items() if k != 'store_from_session'}
                         if result['corrected']:
@@ -523,18 +525,20 @@ class Session:
                             summary['store_from_session'] = result['store_from_session']
                     transform = (updates or info)['store_from_session']
                     if self._height_profile:
-                        result = profile(aligned, directory, transform)
+                        result = profile(aligned, directory, transform, ground)
                         summary['store_height_profile'] = result
                         if result['corrected']:
                             updates = {**(updates or {}), 'store_height_profile': result}
                     if self._max_height_drift:
-                        result = check(aligned, directory, transform, self._max_height_drift)
+                        result = check(aligned, directory, transform, self._max_height_drift,
+                                       ground)
                         summary['store_height_check'] = result
                         if result['refused']:
                             raise SessionRefused(
                                 f"{result['p95_abs_dz_m']} m height difference (95th percentile "
                                 f"over {result['compared_submaps']} submaps) to the stored "
                                 f"sessions, above {self._max_height_drift} m")
+                    ground = None
                     masks = None
                     if deferred and self._changes.recent is not None:
                         # The session is written: what the backend holds is no longer needed.
