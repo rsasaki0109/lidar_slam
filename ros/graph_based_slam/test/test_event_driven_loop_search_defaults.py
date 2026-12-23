@@ -116,3 +116,19 @@ def test_mid360_development_profile_pins_candidate_two_stride():
     document = yaml.safe_load(MID360_PARAM_FILE.read_text(encoding='utf-8'))
     parameters = document['graph_based_slam']['ros__parameters']
     assert parameters['loop_search_query_stride'] == 5
+
+
+def test_multi_floor_profile_keeps_its_settings_together():
+    """The travel-scaled limits bend the map without the gravity prior and climb correction."""
+    path = REPO_ROOT / 'ros' / 'lidarslam' / 'param' / 'lidarslam_summit_xl_multi_floor.yaml'
+    document = yaml.safe_load(path.read_text(encoding='utf-8'))
+    params = document['graph_based_slam']['ros__parameters']
+    assert params['loop_max_drift_ratio'] > 0.0
+    assert params['gravity_prior_info'] > 0.0
+    assert params['barometer_topic']
+    for name in ('multi_floor_loop_gate', 'barometer_height_correction',
+                 'barometer_climb_correction'):
+        assert params[name] is True, name
+    reference = (REPO_ROOT / 'docs' / 'graph-slam-parameters.md').read_text(encoding='utf-8')
+    unknown = [name for name in params if f'| `{name}` |' not in reference]
+    assert not unknown, unknown
