@@ -832,3 +832,38 @@ into a pass). Highest resident memory of finishing in MiB, with the CPU time of 
 
 The other numbers are those of E. Days 4 and 5 do not go down, so another step has the peak there; it was not looked into. CPU times
 differ by 10 to 25 % between runs of the same code (driving day 2: 173 and 130 s). Nothing was measured on a Jetson.
+
+## Which stored scans to keep (rule written 2026-12-23, before the confirmation runs)
+
+With `compact_windows` the keyframe windows are still about 60 % of the store (376 of 613 MB on the eight seen days), and searching the
+whole store for the start takes 4 to 7 s of CPU time per try. Tried on the seen days: every 14th keyframe of days 3 to 8 within 2 m
+of the stored path (136) is searched in the store of the days before it, with the windows cut in different ways. Found means within 4 m of where the
+session was committed (day 7 itself is up to 5 m off the ground truth); nothing was found at another place in any arm.
+
+| windows of the earlier days | found | windows before day 8 |
+|---|---|---|
+| all | 118 | 376 MB |
+| at each place of the latest 3 / 2 / 1 sessions that have one within 1.5 m | 118 / 116 / 91 | 300 / 235 / 153 MB |
+| at each place of the first 3 / 2 sessions | 116 / 114 | 312 / 241 MB |
+| thinned to 0.3 / 0.4 / 0.5 m instead of 0.2 m | 113 / 111 / 91 | 245 / 193 / 145 MB |
+| rounded to 5 / 10 cm instead of 1.25 mm | 118 / 117 | 196 / 162 MB |
+| rounded to 5 cm, latest 2 | 115 | 122 MB |
+
+Rounding coordinates costs nothing here and thinning the points does. Plain rounding would move a floor or wall as a whole by up to half
+a step, so each point is shifted by its own known part of a step before rounding and back after; a floor then keeps its height within
+1 mm, in the same space. `compact_windows` now rounds to 5 cm this way (it was not released yet; windows of the first version can still
+be read). New option, off by default: `window_sessions` keeps at each place only the windows of the latest so many sessions, once a
+session is committed. The submaps, and so the map, are not touched. Meant for use: 3.
+
+**Confirmation:** 13 days in date order, the eight seen days and the five of `fresh_windows.json` (2012-01-08, 02-04, 02-12, 02-19,
+2013-04-05), which the choice above has not used; the measurements of CPU time before have. All options as for E. A: the code of develop
+(ce5d756) with `compact_windows`. B: this branch with `compact_windows` and `window_sessions: 3`. One run at a time, in line. B passes when:
+
+1. of every 7th keyframe of the four fresh days after the first, searched in A's store of the days before with all its windows and
+   with those B keeps (latest 3, 5 cm), B finds at most 3 percentage points fewer,
+2. it finds none more than 4 m off that A does not,
+3. every day A locates while driving is located by B too, on no fresh day more than 10 s later,
+4. the horizontal error to the ground truth is at most 0.02 m larger than A's on each day,
+5. the stored sessions take at most 0.5 times the space of A's after the 13 days,
+6. the CPU time of driving and finishing, summed over the days, is at most 1.05 times A's,
+7. no day's highest resident memory is more than 5 % above A's.

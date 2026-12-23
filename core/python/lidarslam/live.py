@@ -145,8 +145,10 @@ class Session:
     its submaps that show nothing the stored sessions do not show are left out, and a session that
     shows nothing new is not added at all (``store_nothing_new`` in the summary;
     :mod:`lidarslam.stored_cover`). The trajectories keep every pose.
-    ``compact_windows`` stores the scans that later sessions are located against rounded to about
-    a millimetre: about 0.4 times the space, and less time to write them.
+    ``compact_windows`` stores the scans that later sessions are located against rounded to a few
+    centimetres: about 0.2 times the space, and less time to write them. ``window_sessions``: once
+    the session is committed, each place keeps those scans of only this many sessions, the latest
+    (0: of all); the map keeps every submap.
     ``relocalize_anywhere`` searches every stored keyframe for as long as the session runs
     and anchors once two keyframes agree on the session's place in the store.
     ``background_search`` runs those searches, and the backend's loop search and graph
@@ -171,7 +173,7 @@ class Session:
                  keep_poses: bool = True, wait_for_initial_pose: bool = False,
                  commit: str = 'always', spill_clouds: bool = False,
                  drop_covered: bool = False, drop_stored: bool = False,
-                 compact_windows: bool = False,
+                 compact_windows: bool = False, window_sessions: int = 0,
                  on_scan: Callable[[dict[str, Any]], None] | None = None):
         if commit not in ('always', 'anchored', 'never'):
             raise ValueError("commit must be 'always', 'anchored' or 'never'")
@@ -199,6 +201,9 @@ class Session:
         if drop_stored and store is None:
             raise ValueError('drop_stored requires a store')
         self._drop_stored = drop_stored
+        if window_sessions < 0:
+            raise ValueError('window_sessions must not be negative')
+        self._window_sessions = window_sessions
         self.out = Path(out_dir)
         self._store = (store if isinstance(store, Store) or store is None
                        else Store.open_or_create(store))
@@ -598,6 +603,10 @@ class Session:
             _core.release_free_memory()
             if self._assess_update and self._assess(entry['id'], summary):
                 return summary
+            if self._window_sessions and info.get('store_from_session') is not None:
+                from lidarslam.relocalization import thin_windows
+                summary['store_dropped_windows'] = thin_windows(
+                    self._store._aligned_sessions(), self._window_sessions)
             self._store.export_if_aligned(log=self._log)
         return summary
 

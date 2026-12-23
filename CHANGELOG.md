@@ -51,9 +51,10 @@
   memory is 637 MiB, where it had grown to 2.6 GiB, with the same decisions.
 - Adding a session to a store takes less CPU time: the search of the tilt, the change evidence and the renumbering
   of the keyframe windows give the same results several times faster (`docs/roadmap/edge-lifelong-2026-12.md`).
-- `compact_windows` (lifelong node, `lidarslam.live.Session`) stores the scans later runs are located with in 0.4
-  times the space and a fifth of the CPU time, rounded to about a millimetre. Off by default; earlier versions cannot
-  read such a store.
+- `compact_windows` (lifelong node, `lidarslam.live.Session`) stores the scans later runs are located with rounded to
+  5 cm, in a fifth of the space and of the CPU time to write them. Off by default; earlier versions cannot read such a store.
+- `window_sessions` (same places) keeps those scans at each place of only the latest so many runs. The map keeps
+  everything. Off by default (`docs/roadmap/edge-lifelong-2026-12.md`).
 - `drop_stored` (lifelong node, `lidarslam.live.Session`): a finished session adds only the submaps that
   show something the store does not show yet, and nothing when there is none. Six simulated days added
   12 MB instead of 120 MB. Off by default (`docs/roadmap/edge-lifelong-2026-12.md`).
