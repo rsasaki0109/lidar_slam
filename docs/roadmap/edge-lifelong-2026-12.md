@@ -509,7 +509,9 @@ robot are not measured. The option stays off by default.
 The check read each submap's points after the memory that held them had been freed: a cloud restored from its
 compressed or spilled form was destroyed before the loop over its points began. The option could therefore have
 crashed or judged on wrong points; off, the code is not reached. Fixed by holding the cloud. The runs of the
-section above were made with the faulty code; the comparison with the fix is below.
+section above were made with the faulty code. A 15-minute replay with loop searches in line, before and after the fix,
+gave byte-identical submaps, loop edges and trajectory (137 of the submaps kept), so the freed memory was still
+intact there. The two-hour run itself was not repeated.
 
 ## Keeping a place once across sessions (`drop_stored`) (2026-12-23)
 
@@ -542,3 +544,28 @@ through the session as the node runs it, once with `drop_covered` alone and once
   with it, in the cell or beside it,
 - a run with Nav2 through the node on the resulting store is located, reaches its goals without a collision
   and finishes successfully.
+
+**Result: fail on one point,** the pose error of day 6; everything else passes.
+
+| rule | `drop_covered` alone | with `drop_stored` | |
+|---|---|---|---|
+| located | 6 of 6 days | 6 of 6 days | pass |
+| pose error (rmse), days 2 to 7 | 0.102, 0.114, 0.107, 0.111, **0.108**, 0.142 m | 0.102, 0.114, 0.108, 0.111, **0.151**, 0.117 m | **fail** (day 6: +0.043) |
+| added on days 3, 4, 6 and 7 | 79.8 MB | 4.9 MB (6 %) | pass |
+| box in the map after day 5 | yes | yes, in 14 submaps | pass |
+| cells of the map without the option | | 99.3 % | pass |
+| Nav2 run on the resulting store | | located, no collision, 5 of 5 goals, 0.12 m rmse, 1 of 93 submaps added | pass |
+
+The sessions of the store grew from 32 MB to 152 MB without and to 44 MB with the option. Finishing took 14 s instead of
+18 to 21 s from day 3 on, with the same peak (at most 418 MiB).
+
+*Day 6.* It repeats: of eight starts with other noise on the store after day 5, two were about 0.045 m worse with the
+option (0.159 and 0.165 against 0.111 and 0.122 m), the other six within 0.003 m. A start is
+registered against single stored submaps, and those two used one that the option had made the nearest. That submap is the
+best placed one there (0.02 m off), and the two starts were the more accurate ones (within 0.016 m, the others 0.03 m). All
+runs then share a heading error of about 0.19 degrees; with the others the offset at the start happens to cancel
+part of it. So nothing says that the option makes locating worse, but which submap a start uses changes the
+error by some centimetres, and the limit of 0.02 m per day did not allow for that.
+
+**Open.** One simulated world without people; Jetson and a real robot are not measured. Objects that vanish stay in the map.
+The first session on a store is always kept in full. The option stays off by default.

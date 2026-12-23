@@ -21,6 +21,9 @@
   backend): NDT finds the place from a poor initial guess, then small_gicp's GICP places it to
   about two centimetres in simulation. With 5 m NDT cells alone, loops were several centimetres off where the
   odometry was within one, and closing them made the trajectory worse. The defaults are unchanged.
+- `drop_stored` (lifelong node, `lidarslam.live.Session`): a finished session adds only the submaps that
+  show something the store does not show yet, and nothing when there is none. Six simulated days added
+  12 MB instead of 120 MB. Off by default (`docs/roadmap/edge-lifelong-2026-12.md`).
 - `lidarslam_lifelong`, an opt-in ROS 2 node that maps on top of an earlier run's map next to Nav2:
   it publishes the stored map on `/map`, locates the robot from `/initialpose` or a known start area,
   broadcasts `map -> odom` only once located, and adds the run to the store. Tested in simulation
