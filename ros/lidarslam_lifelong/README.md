@@ -66,6 +66,10 @@ settled, only what the store does not show yet is added. A run that shows nothin
 site every day: `drop_covered` limits the memory of a run, `drop_stored` the size of the store. What has
 disappeared since an earlier run stays in the map unless `detect_changes` is on as well.
 
+On outdoor recordings of a real robot (NCLT, eight days of one campus) `drop_stored` saved only 13 % of the space, and with all three
+options finishing a run needed more memory every day, 2.6 GiB on the eighth (0.8 GiB without them). For a small computer outdoors,
+leave `detect_changes` off for now (`docs/roadmap/edge-lifelong-2026-12.md`).
+
 `detect_changes: true` takes out of the map what is gone: when a run finishes, points of earlier runs
 that its scans looked through, from places at least 0.5 m apart, leave the map, and come back when a
 later run sees them again. Together with `drop_covered` or `drop_stored` a point also stays when the run

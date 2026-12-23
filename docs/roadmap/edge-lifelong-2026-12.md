@@ -716,3 +716,36 @@ L passes when:
 6. the horizontal error to the ground truth after the start was found, with the store frame fitted once on day 1, is at most 0.10 m
    larger than P's on each day,
 7. each day takes less time than it lasted, and finishing at most 60 s.
+
+**Result: fail, 3 of 7 criteria pass** (`bench_report/data/edge_lifelong_2026-12/nclt/{P,L}.jsonl`). The options do no harm to the map
+or the poses, but on these recordings they do not keep the store small, and finishing takes too much memory.
+
+| criterion | result | |
+|---|---|---|
+| 1. located on every day P is | 7 of 7 days after the first, both | pass |
+| 2. at most 1 GiB | L: 943 MiB on day 4, 1217 on day 5, 2662 on day 8; P: 836 on day 8 | **fail** |
+| 3. at most 0.6 times the space of P | 0.87 times (1486 against 1706 MB, exported map included) | **fail** |
+| 4. at most 1 % of the cells of four or more sessions missing | 0.81 % | pass |
+| 5. at most half of the cells of one session alone | 92 % still there | **fail** |
+| 6. horizontal error at most 0.10 m above P's | at most 0.01 m above P's (rmse 0.45 to 1.38 m, P 0.50 to 1.38 m) | pass |
+| 7. finishing at most 60 s | L 70 to 162 s from day 2 on, P 74 to 83 s from day 5 on | **fail** |
+
+Criterion 6 was first scored with the poses in each session's own frame (errors of 137 to 250 m in both arms); the table has the
+poses in the store frame (`trajectory_store.tum`). The two chains ran at the same time, beside the conversion of the later days, so
+the times are too long by an unknown amount. Day 8 again, alone but under a profiler: 139 s for L and 99 s for P. Driving itself was
+4 to 5 times faster than the recording.
+
+**Where it comes from** (day 8 again, step by step):
+
+- *Memory:* tracing loads the evidence of every stored voxel (309 to 1554 MiB). The removal masks, Python sets of tuples, are built
+  three times (+550 MiB beside the evidence, and to 1330 MiB from 328 on their own when the map is exported). Both grow with the
+  store and the number of removed voxels.
+- *Space:* the keyframe windows for finding the start again are 1076 of L's 1486 MB, the submaps 161 MB, the exported map 155 MB,
+  the evidence 24 MB.
+- *Covered submaps:* on days 4, 5 and 8, 95 to 100 % of the submaps lie within 1.5 m of earlier paths, but L keeps 73 %, 68 % and
+  100 % of them. On day 2, submaps within 1 m of day 1's path have 5.8 % uncovered cells and a largest group of 12 (medians;
+  limits 3 % and 8).
+- *Time:* of day 8's finishing, exporting the map took 18 to 25 s in both arms and the steps of the options about 55 s in L.
+- Not looked into: why most of what one day alone shows stays although 26 % of L's stored points are marked as removed.
+
+The thresholds came from the simulation and are not retuned on this data here: these eight days are now seen.
