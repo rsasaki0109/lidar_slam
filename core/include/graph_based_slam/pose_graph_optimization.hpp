@@ -752,8 +752,11 @@ inline bool mostLoopsHeldBack(
 // looks like an outlier, and the robust kernel takes most of its pull. So, while more than half
 // of the loops are held back that way, the odometry's information is divided by ten, up to
 // max_steps times. One wrong loop among right ones changes nothing, and a graph whose loops
-// already fit is optimized once, with the given weights. If the loops never fit (they contradict
-// each other), the poses are those of the given weights.
+// already fit is optimized once, with the given weights. If the loops still do not fit (they
+// contradict each other, or ask for more drift than the odometry can have), the poses are those
+// of the given weights. That is what max_steps is for: a lone wrong loop has no other to
+// contradict it. In simulation true loops needed one step at a drift of 2 deg/100 m and two at
+// 8 deg/100 m; a lone loop 10.7 m off on a real recording needed three.
 inline OptimizationResult optimizePoseGraphSofteningOdometry(
   const std::vector<SubmapNode> & submaps,
   const std::vector<LoopConstraint> & loop_constraints,
@@ -764,7 +767,7 @@ inline OptimizationResult optimizePoseGraphSofteningOdometry(
   const ImuEdgeConfig & imu_cfg,
   bool fix_first_vertex = true,
   int iterations = 10,
-  int max_steps = 6)
+  int max_steps = 2)
 {
   const auto run = [&](double scale) {
       AdjacentEdgeConfig scaled = adjacent_cfg;

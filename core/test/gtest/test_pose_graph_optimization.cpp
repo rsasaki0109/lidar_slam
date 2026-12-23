@@ -812,7 +812,7 @@ double maxErrorToTheTruth(const std::vector<Eigen::Isometry3d> & poses)
   return worst;
 }
 
-// 100 m out and 100 m back in 1 m steps, as odometry that turns by 0.02 deg per step sees it,
+// 100 m out and 100 m back in 1 m steps, as odometry that turns by yaw_per_step_deg per step sees it,
 // and loops that measure the true relative poses. Stiff odometry weights, as for accurate odometry.
 std::vector<SubmapNode> makeOutAndBack(double yaw_per_step_deg)
 {
@@ -858,7 +858,7 @@ LoopEdgeConfig constantLoopInformation()
 
 TEST(PoseGraphOptimization, SofteningOdometryClosesTheLoopsOfDriftedOdometry)
 {
-  const auto submaps = makeOutAndBack(0.02);
+  const auto submaps = makeOutAndBack(0.05);
   const auto loops = makeOutAndBackLoops();
   const auto stiff = optimizePoseGraph(
     submaps, loops, {}, {}, stiffOdometry(), constantLoopInformation(), ImuEdgeConfig{},
@@ -889,6 +889,18 @@ TEST(PoseGraphOptimization, SofteningOdometryLeavesAGraphThatFitsAlone)
   for (std::size_t i = 0; i < submaps.size(); ++i) {
     EXPECT_TRUE(softened.poses[i].isApprox(given.poses[i], 0.0)) << i;
   }
+}
+
+TEST(PoseGraphOptimization, SofteningOdometryDoesNotFollowALoneLoopTooFarOff)
+{
+  const auto submaps = makeOutAndBack(0.0002);
+  LoopConstraint wrong;
+  wrong.from = 0;
+  wrong.to = 200;
+  wrong.relative_pose.translation() = Eigen::Vector3d(0.0, 60.0, 0.0);
+  const auto softened = optimizePoseGraphSofteningOdometry(
+    submaps, {wrong}, {}, {}, stiffOdometry(), constantLoopInformation(), ImuEdgeConfig{}, true, 100);
+  EXPECT_DOUBLE_EQ(softened.odometry_info_scale, 1.0);
 }
 
 TEST(PoseGraphOptimization, SofteningOdometryGivesUpOnLoopsThatContradictEachOther)
