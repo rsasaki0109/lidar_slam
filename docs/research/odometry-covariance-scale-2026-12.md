@@ -120,7 +120,7 @@ Limits:
 position fixes (the ground truth with 0.1 m of white noise per axis, 1 Hz) that stop for 30 s in
 every minute. During an outage the filter runs on the twist alone. Four runs with the outages
 shifted by 15 s are pooled. Horizontal position 28–31 s after the last fix (141 samples, about
-11 outages per run):
+12 outages per run):
 
 | Twist covariance | Error rms | Filter's σ | NEES / 2 | Ground truth in the 95 % ellipse |
 |---|---|---|---|---|
