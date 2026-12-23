@@ -13,6 +13,11 @@
 
 ### Added
 
+- `ros/lidarslam/param/ekf_rko_lio.yaml` and `scripts/evaluate_ekf_covariance.py`: settings for
+  fusing RKO-LIO's twist in `robot_localization`, and the check behind them. On UrbanNav-HK, 30 s
+  after the last simulated position fix the ground truth is in the filter's 95 % ellipse 91 % of
+  the time with the measured covariance, 27 % with the all-zero one
+  (`docs/research/odometry-covariance-scale-2026-12.md`).
 - RKO-LIO fork: `twist_covariance_scale` (default 0, off) fills the twist covariance of
   `/rko_lio/odometry` in m²/s² and rad²/s², for filters such as an EKF. It needs
   `point_to_plane_diagnostics` and a scale measured with

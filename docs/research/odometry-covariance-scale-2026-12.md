@@ -112,7 +112,45 @@ Limits:
   and the covariance does not describe it.
 - `online_imu_rate_node`'s extra IMU-rate odometry is a prediction, not a registered scan;
   use the scan-rate topic.
-- The filter itself was not run here.
+
+### Checked in robot_localization
+
+`scripts/evaluate_ekf_covariance.py` replays UrbanNav's odometry through `robot_localization`'s
+`ekf_node` (3.8.4, Jazzy) with `ros/lidarslam/param/ekf_rko_lio.yaml`: the twist, plus simulated
+position fixes (the ground truth with 0.1 m of white noise per axis, 1 Hz) that stop for 30 s in
+every minute. During an outage the filter runs on the twist alone. Four runs with the outages
+shifted by 15 s are pooled. Horizontal position 28–31 s after the last fix (141 samples, about
+11 outages per run):
+
+| Twist covariance | Error rms | Filter's σ | NEES / 2 | Ground truth in the 95 % ellipse |
+|---|---|---|---|---|
+| all zero (as before) | 1.59 m | 0.36 m | 20.3 | 27 % |
+| `s` = 1e-7 | 1.15 m | 0.36 m | 9.5 | 42 % |
+| `s` = 1e-5 (the 1–2 s scale) | 1.03 m | 0.62 m | 2.1 | 79 % |
+| `s` = 2.4e-5 (the 10 s scale) | 1.09 m | 0.82 m | 1.4 | 91 % |
+| `s` = 1e-3 | 1.29 m | 4.35 m | 0.1 | 100 % |
+
+A consistent filter has a NEES / 2 of 1 and 95 % in the ellipse. The measured scale makes the
+filter both the most accurate and close to honest about its error. Of the two values, take the
+10 s one for a filter: at every time since the fix it is the closer to consistent (86–91 %
+against 74–84 %).
+
+Two settings matter as much as the scale:
+
+- **Process noise.** `robot_localization`'s default (0.05 m²/s on the position, 0.06 rad²/s on
+  the yaw) is far above the twist's own noise. With it this filter diverged, by hundreds of
+  metres. The parameter file sets the position's and orientation's to 1e-9 and the velocities'
+  to 1.
+- **The stamp.** RKO-LIO's twist is the mean velocity since the previous scan, stamped with the
+  scan's time; `ekf_node` applies a velocity from its stamp onwards, so the filter runs one scan
+  late whenever the speed or heading changes. Stamped as published, the error 4–6 s after a fix
+  is 0.49 m instead of 0.24 m, and at 28–31 s only 65 % (`s` = 2.4e-5) are in the ellipse. The
+  results above stamp each twist with the previous scan's time. The repository has no node that
+  does this for a live filter; the parameter file expects such a topic.
+
+Limits: one drive, one LiDAR and simulated fixes; the four runs share the same odometry. The
+starting heading comes from the ground truth. The scale was measured on this same drive, so this
+checks the way from the scale to the filter, not that the scale carries over to other data.
 
 ## Side finding: the UrbanNav odometry frame tilts
 
@@ -147,6 +185,10 @@ python3 tools/readme_media/degeneracy_demo/render_degeneracy_real_demo.py \
   --rko-param point_to_plane_diagnostics=true --source covariance --summary-only
 python3 scripts/evaluate_covariance_consistency.py --odometry /tmp/urbannav_cov/odometry.npz \
   --gt ~/urbannav_dl/gt_enu_tum.txt
+# the filter check; --stamp end and --process-noise default for the two settings
+ROS_DOMAIN_ID=77 python3 scripts/evaluate_ekf_covariance.py --bag ~/urbannav_dl/bag \
+  --params ros/lidarslam/param/rko_lio_urbannav_hk.yaml --gt ~/urbannav_dl/gt_enu_tum.txt \
+  --scale 0 1e-7 1e-5 2.4e-5 1e-3 --out /tmp/ekf_check
 python3 scripts/evaluate_covariance_consistency.py --odometry /tmp/t4b/odometry.npz \
   --gt Tunneling_tunnel4_gt.txt
 # the tilt table: run_urbannav_odometry.py with --set lidar_elevation_offset_deg=0 and
