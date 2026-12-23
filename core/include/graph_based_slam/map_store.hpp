@@ -63,6 +63,7 @@
 #include "graph_based_slam/cloud_compression_core.hpp"
 #include "graph_based_slam/cloud_message.hpp"
 #include "graph_based_slam/map_export.hpp"
+#include "graph_based_slam/submap_coverage.hpp"
 
 namespace graphslam
 {
@@ -161,6 +162,20 @@ void forEachPoint(
   const std::function<void(
     std::size_t, std::size_t, const Eigen::Vector3f &, const std::array<int, 3> &,
     PointState)> & visit);
+
+// How much of each submap of `session` the submaps of the earlier `sessions` show, all at their
+// store-frame poses (submap_coverage; the nearest submaps of any session count). Points that the
+// change evidence or an edit removed from the map do not cover anything, and points of `session`
+// that an edit removes need no cover. Scans are read as they are needed.
+std::vector<submap_coverage::Coverage> storeCoverage(
+  const std::vector<SessionMap> & sessions, const RemovedVoxels & removed,
+  const StoreFrameEdits & edits, const SessionMap & session,
+  const submap_coverage::Config & config);
+
+// Rewrites the submaps.bin of a written session with only the submaps at the given indices
+// (ascending). Returns false and sets error on failure; the file is then as it was.
+bool keepSubmaps(
+  const std::string & directory, const std::vector<std::size_t> & kept, std::string & error);
 
 }  // namespace map_store
 }  // namespace graphslam

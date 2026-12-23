@@ -503,3 +503,69 @@ was not looked at, beyond the kept poses (7 MiB per hour).
 **Open.** One simulated world without people. A crowd is new in every lap, so there more submaps would be kept. Earlier
 sessions do not count as cover, so the store still grows by a lap per session. Jetson and a real
 robot are not measured. The option stays off by default.
+
+## Correction to `drop_covered_submaps` (2026-12-23)
+
+The check read each submap's points after the memory that held them had been freed: a cloud restored from its
+compressed or spilled form was destroyed before the loop over its points began. The option could therefore have
+crashed or judged on wrong points; off, the code is not reached. Fixed by holding the cloud. The runs of the
+section above were made with the faulty code. A 15-minute replay with loop searches in line, before and after the fix,
+gave byte-identical submaps, loop edges and trajectory (137 of the submaps kept), so the freed memory was still
+intact there. The two-hour run itself was not repeated.
+
+## Keeping a place once across sessions (`drop_stored`) (2026-12-23)
+
+**Idea.** `drop_covered_submaps` compares a drive only with itself, so every session still adds its own first
+lap (14 MB a day in the simulated world). With `Session(drop_stored=True)` (node: `drop_stored`), a finished session
+that was located, corrected and passed the height check is compared with the sessions committed before it. Only its
+submaps that show something new are added; a session without any is not added, and the finish still
+succeeds.
+
+- The same comparison and the same limits as within a session, against the points the map holds: a point that change
+  evidence or an edit removed covers nothing.
+- After the corrections, because only then is the session's place in the store final. A session that lies badly on
+  the stored map is not covered by it, so it is kept.
+- Later sessions never cover earlier ones and only the latest can be rolled back, so nothing loses its cover.
+- The trajectories keep every pose. Memory while driving does not change: the session is mapped as before.
+- Off by default. Not with change detection, store tracking or `assess_update`: they need every submap.
+
+Development check on the store of the two-hour run (faulty code above, one session of 159 submaps after the first of
+204): 31 submaps show something new; the check took 0.5 s.
+
+**Rule** (written before the runs). Six more "days" of 300 s (about two laps each) on the store with the first
+session, replaying the speed commands of three recorded Nav2 drives in turn with other sensor noise every day,
+through the session as the node runs it, once with `drop_covered` alone and once with `drop_stored` as well. On days
+5 and 6 (of 2 to 7) a 0.8 m box stands 1.2 m beside the path. It passes if, with `drop_stored`,
+
+- every day is located, and its pose error is at most 0.02 m worse (rmse) than without,
+- days 3, 4, 6 and 7 together add at most 15 % of what they add without,
+- the box is in the stored map after day 5,
+- at the end, of the 0.3 m cells of the map stored without the option, at least 98 % hold a point of the map stored
+  with it, in the cell or beside it,
+- a run with Nav2 through the node on the resulting store is located, reaches its goals without a collision
+  and finishes successfully.
+
+**Result: fail on one point,** the pose error of day 6; everything else passes.
+
+| rule | `drop_covered` alone | with `drop_stored` | |
+|---|---|---|---|
+| located | 6 of 6 days | 6 of 6 days | pass |
+| pose error (rmse), days 2 to 7 | 0.102, 0.114, 0.107, 0.111, **0.108**, 0.142 m | 0.102, 0.114, 0.108, 0.111, **0.151**, 0.117 m | **fail** (day 6: +0.043) |
+| added on days 3, 4, 6 and 7 | 79.8 MB | 4.9 MB (6 %) | pass |
+| box in the map after day 5 | yes | yes, in 14 submaps | pass |
+| cells of the map without the option | | 99.3 % | pass |
+| Nav2 run on the resulting store | | located, no collision, 5 of 5 goals, 0.12 m rmse, 1 of 93 submaps added | pass |
+
+The sessions of the store grew from 32 MB to 152 MB without and to 44 MB with the option. Finishing took 14 s instead of
+18 to 21 s from day 3 on, with the same peak (at most 418 MiB).
+
+*Day 6.* It repeats: of eight starts with other noise on the store after day 5, two were about 0.045 m worse with the
+option (0.159 and 0.165 against 0.111 and 0.122 m), the other six within 0.003 m. A start is
+registered against single stored submaps, and those two used one that the option had made the nearest. That submap is the
+best placed one there (0.02 m off), and the two starts were the more accurate ones (within 0.016 m, the others 0.03 m). All
+runs then share a heading error of about 0.19 degrees; with the others the offset at the start happens to cancel
+part of it. So nothing says that the option makes locating worse, but which submap a start uses changes the
+error by some centimetres, and the limit of 0.02 m per day did not allow for that.
+
+**Open.** One simulated world without people; Jetson and a real robot are not measured. Objects that vanish stay in the map.
+The first session on a store is always kept in full. The option stays off by default.

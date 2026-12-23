@@ -34,7 +34,7 @@ from lidarslam.io import IMU, NAV_SAT_FIX, POINT_CLOUD2, SensorLog
 from lidarslam.mapping import deskewed_cloud, odometry_message
 from lidarslam.odometry import make_driver
 from lidarslam.params import overridden_names, warn_unread_overrides
-from lidarslam.store import SessionRefused, Store
+from lidarslam.store import NothingNew, SessionRefused, Store
 
 # An update whose submaps stand more than this far above or below the stored sessions' (95th
 # percentile where the paths overlap) is not added to the store (lidarslam.height_check).
@@ -138,6 +138,10 @@ class Session:
     submap that shows nothing the submaps driven earlier in this session do not show leaves the map
     and the pose graph (backend parameter ``drop_covered_submaps``). ``on_scan`` receives each
     odometry output with its deskewed scan, after the scan's pose.
+    ``drop_stored`` adds only what is new to the store: once the session is corrected and checked,
+    its submaps that show nothing the stored sessions do not show are left out, and a session that
+    shows nothing new is not added at all (``store_nothing_new`` in the summary;
+    :mod:`lidarslam.stored_cover`). The trajectories keep every pose.
     ``relocalize_anywhere`` searches every stored keyframe for as long as the session runs
     and anchors once two keyframes agree on the session's place in the store.
     ``background_search`` runs those searches, and the backend's loop search and graph
@@ -161,7 +165,7 @@ class Session:
                  assess_update: bool = False, rollback_unless_update: bool = False,
                  keep_poses: bool = True, wait_for_initial_pose: bool = False,
                  commit: str = 'always', spill_clouds: bool = False,
-                 drop_covered: bool = False,
+                 drop_covered: bool = False, drop_stored: bool = False,
                  on_scan: Callable[[dict[str, Any]], None] | None = None):
         if commit not in ('always', 'anchored', 'never'):
             raise ValueError("commit must be 'always', 'anchored' or 'never'")
@@ -181,6 +185,14 @@ class Session:
         if drop_covered and (track_store or track_shared_surfaces or detect_changes):
             raise ValueError('drop_covered cannot be combined with track_store, '
                              'track_shared_surfaces or detect_changes: they need every submap')
+        if drop_stored and (track_store or track_shared_surfaces or detect_changes or
+                            assess_update or rollback_unless_update):
+            raise ValueError('drop_stored cannot be combined with track_store, '
+                             'track_shared_surfaces, detect_changes or assess_update: they need '
+                             'every submap')
+        if drop_stored and store is None:
+            raise ValueError('drop_stored requires a store')
+        self._drop_stored = drop_stored
         self.out = Path(out_dir)
         self._store = (store if isinstance(store, Store) or store is None
                        else Store.open_or_create(store))
@@ -479,7 +491,8 @@ class Session:
                             summary['store_removed_voxels'] = int(
                                 (self._change_rows[:, 8] == 2).sum())
             before_commit = None
-            if ((self._correct_tilt or self._height_profile or self._max_height_drift) and
+            if ((self._correct_tilt or self._height_profile or self._max_height_drift or
+                 self._drop_stored) and
                     info.get('store_from_session') is not None):
                 aligned = self._store._aligned_sessions()
 
@@ -524,6 +537,9 @@ class Session:
                         self._changes.write(directory, self._change_rows)
                         summary['store_removed_voxels'] = int(
                             (self._change_rows[:, 8] == 2).sum())
+                    if self._drop_stored:
+                        updates = {**(updates or {}),
+                                   **self._drop_stored_submaps(directory, transform, summary)}
                     return updates
             summary['store'] = str(self._store.path)
             try:
@@ -531,6 +547,11 @@ class Session:
                                                 self._odometry_params, self._backend_params, info,
                                                 export=False, log=self._log,
                                                 before_commit=before_commit)
+            except NothingNew as covered:
+                summary['store_nothing_new'] = str(covered)
+                if self._log is not None:
+                    self._log('INFO', f'store: session not added: {covered}')
+                return summary
             except SessionRefused as refused:
                 summary['store_refused'] = str(refused)
                 if self._log is not None:
@@ -550,6 +571,19 @@ class Session:
                 return summary
             self._store.export_if_aligned(log=self._log)
         return summary
+
+    def _drop_stored_submaps(self, directory: str, transform,
+                             summary: dict[str, Any]) -> dict[str, Any]:
+        """Takes the submaps the stored sessions cover out of the written session."""
+        from lidarslam import stored_cover
+        rows = stored_cover.coverage(self._store, directory, transform, self._backend_params)
+        kept = np.flatnonzero(rows[:, 3] == 0).tolist()
+        summary['store_cover'] = {'driven_submaps': len(rows), 'new_submaps': len(kept)}
+        if not kept:
+            raise NothingNew(f'the store already shows all of its {len(rows)} submaps')
+        if len(kept) < len(rows):
+            stored_cover.keep(directory, kept, transform)
+        return {'submaps': len(kept), 'driven_submaps': len(rows)}
 
     def _assess(self, session_id: str, summary: dict[str, Any]) -> bool:
         """Assesses the committed session (``store_update`` in the summary, the report in

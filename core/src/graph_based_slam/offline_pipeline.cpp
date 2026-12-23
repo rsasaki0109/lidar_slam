@@ -3288,14 +3288,17 @@ struct BagPass
       near.resize(std::min(near.size(), references));
       graphslam::submap_coverage::CellSet cells(config.coverage.cell_size);
       graphslam::submap_coverage::CellSet kept_cells(config.coverage.cell_size);
-      for (const auto & point : submapCloud(submap, cloud_stats)->points) {
+      // Held here: a cloud restored from its stored form belongs to nobody else.
+      const CloudPtr cloud = submapCloud(submap, cloud_stats);
+      for (const auto & point : cloud->points) {
         const Eigen::Vector3d local(point.x, point.y, point.z);
         if (local.norm() <= config.coverage.max_range) {
           cells.add(submap.solution * local);
         }
       }
       for (const auto & [distance, j] : near) {
-        for (const auto & point : submapCloud(records[j], cloud_stats)->points) {
+        const CloudPtr kept_cloud = submapCloud(records[j], cloud_stats);
+        for (const auto & point : kept_cloud->points) {
           kept_cells.add(records[j].solution * Eigen::Vector3d(point.x, point.y, point.z));
         }
       }

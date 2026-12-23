@@ -787,6 +787,56 @@ std::size_t exportStoreBundle(
   return submaps;
 }
 
+// Per submap of a written session (at its store pose): cells, uncovered cells, the largest group
+// of those, and whether the stored sessions cover it (map_store::storeCoverage).
+py::array_t<std::int64_t> storeCoverage(
+  const std::vector<std::string> & session_dirs, const std::string & directory,
+  const Eigen::Matrix4d & transform, const std::vector<Eigen::Matrix4d> & poses,
+  const std::vector<Eigen::Matrix4d> & transforms,
+  const std::vector<std::vector<Eigen::Matrix4d>> & optimized_poses,
+  const graphslam::map_store::RemovedVoxels & removed,
+  const std::vector<std::array<int, 3>> & edit_remove,
+  const std::vector<std::array<int, 3>> & edit_keep, const py::dict & params)
+{
+  graphslam::submap_coverage::Config config;
+  const graphslam::offline::Parameters parameters = toParameters(params);
+  parameters.get_parameter_or("drop_covered_cell_size", config.cell_size, config.cell_size);
+  parameters.get_parameter_or("drop_covered_max_range", config.max_range, config.max_range);
+  parameters.get_parameter_or(
+    "drop_covered_max_distance", config.max_distance, config.max_distance);
+  parameters.get_parameter_or("drop_covered_min_ratio", config.min_ratio, config.min_ratio);
+  parameters.get_parameter_or(
+    "drop_covered_min_new_cells", config.min_new_cells, config.min_new_cells);
+  const auto edits = storeFrameEdits(edit_remove, edit_keep);
+  std::vector<graphslam::submap_coverage::Coverage> coverage;
+  {
+    py::gil_scoped_release release;
+    const auto sessions = loadStoreSessions(session_dirs, transforms, optimized_poses);
+    const auto session = loadStoreSessions({directory}, {transform}, {poses});
+    coverage = graphslam::map_store::storeCoverage(
+      sessions, removed, edits, session.front(), config);
+  }
+  py::array_t<std::int64_t> out({static_cast<py::ssize_t>(coverage.size()),
+      static_cast<py::ssize_t>(4)});
+  auto rows = out.mutable_unchecked<2>();
+  for (std::size_t i = 0; i < coverage.size(); ++i) {
+    const auto row = static_cast<py::ssize_t>(i);
+    rows(row, 0) = static_cast<std::int64_t>(coverage[i].cells);
+    rows(row, 1) = static_cast<std::int64_t>(coverage[i].uncovered);
+    rows(row, 2) = static_cast<std::int64_t>(coverage[i].largest_uncovered);
+    rows(row, 3) = coverage[i].covered ? 1 : 0;
+  }
+  return out;
+}
+
+void keepStoredSubmaps(const std::string & directory, const std::vector<std::size_t> & kept)
+{
+  std::string error;
+  if (!graphslam::map_store::keepSubmaps(directory, kept, error)) {
+    throw std::runtime_error(error);
+  }
+}
+
 void storePointChunks(
   const std::vector<std::string> & session_dirs, const py::function & visit,
   std::size_t max_points, const std::vector<Eigen::Matrix4d> & transforms,
@@ -1047,6 +1097,21 @@ void bind_backend(py::module_ & m)
     py::arg("optimized_poses") = std::vector<std::vector<Eigen::Matrix4d>>{},
     "The submap poses of each stored session (4 x 4) as the export places them, without reading "
     "the scans.");
+  m.def(
+    "store_coverage", &storeCoverage, py::arg("session_dirs"), py::arg("directory"),
+    py::arg("transform"), py::arg("poses") = std::vector<Eigen::Matrix4d>{},
+    py::arg("transforms") = std::vector<Eigen::Matrix4d>{},
+    py::arg("optimized_poses") = std::vector<std::vector<Eigen::Matrix4d>>{},
+    py::arg("removed") = graphslam::map_store::RemovedVoxels{},
+    py::arg("edit_remove") = std::vector<std::array<int, 3>>{},
+    py::arg("edit_keep") = std::vector<std::array<int, 3>>{}, py::arg("params") = py::dict(),
+    "For each submap of the written session in directory, placed by transform (or at poses), an "
+    "int64 row: its cells, how many of them the points kept in the stored sessions do not cover, "
+    "the largest connected group of those, and 1 when the submap shows nothing new. params: the "
+    "backend's drop_covered_* parameters.");
+  m.def(
+    "keep_stored_submaps", &keepStoredSubmaps, py::arg("directory"), py::arg("kept"),
+    "Rewrites submaps.bin of a written session with only the submaps at the ascending indices.");
   m.def(
     "store_point_chunks", &storePointChunks, py::arg("session_dirs"), py::arg("visit"),
     py::arg("max_points") = 500000, py::arg("transforms") = std::vector<Eigen::Matrix4d>{},

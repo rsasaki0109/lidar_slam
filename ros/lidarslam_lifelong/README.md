@@ -58,8 +58,14 @@ by about 275 MiB in the second hour: plan for sessions of up to two hours with 1
 With `drop_covered: true` (`config/lifelong.yaml`) a place driven again in the same session is kept
 once, unless something new stands there. The same two hours then needed 354 MiB while driving, 12 s to
 finish and 25 MB in the store instead of 720 MB, with the same pose error. It cannot be combined with
-`detect_changes`. What disappears during the session stays in the map, as without the option, and
-places of earlier sessions are stored again once per session.
+`detect_changes`. What disappears during the session stays in the map, as without the option.
+
+`drop_stored: true` does the same across runs: once a run is finished and its place in the stored map is
+settled, only what the store does not show yet is added. A run that shows nothing new is not added, and
+`~/finish` still succeeds (`store_nothing_new` in its answer). Use both for a robot that works on the same
+site every day: `drop_covered` limits the memory of a run, `drop_stored` the size of the store. What has
+disappeared since an earlier run stays in the map; to take such things out, use `detect_changes` or
+edits instead.
 
 `/map` is the map as it was when the node started. What has changed since is for Nav2's local costmap.
 The height bands of the grid (`grid.*` in `config/lifelong.yaml`) are relative to `base_frame`:

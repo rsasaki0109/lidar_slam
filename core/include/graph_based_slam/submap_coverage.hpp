@@ -102,6 +102,8 @@ public:
         static_cast<std::int64_t>(std::floor(point.y() * scale_)),
         static_cast<std::int64_t>(std::floor(point.z() * scale_))));
   }
+  // The other set must have the same cell size.
+  void add(const CellSet & other) {cells_.insert(other.cells_.begin(), other.cells_.end());}
   const std::unordered_set<std::int64_t> & cells() const {return cells_;}
 
 private:
