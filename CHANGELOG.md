@@ -13,6 +13,9 @@
 
 ### Added
 
+- `scripts/calibrate_lidar_elevation.py`: finds RKO-LIO's `lidar_elevation_offset_deg` without a
+  ground truth, from a drive that returns to places it has been. On UrbanNav-HK it gives 0.77°
+  (0.64–0.83° over quarters of the revisits; the shipped value is 0.7°).
 - `ros/lidarslam/param/lidarslam_urbannav_hk.yaml`: `graph_based_slam` settings for UrbanNav-HK TST,
   for `python3 -m lidarslam map` with `rko_lio_urbannav_hk.yaml` (which now sets the `base_frame`
   that command needs). Loop closure over the second lap takes the 3D APE RMSE from 4.27 to 2.44 m
@@ -24,6 +27,10 @@
 - `drop_stored` (lifelong node, `lidarslam.live.Session`): a finished session adds only the submaps that
   show something the store does not show yet, and nothing when there is none. Six simulated days added
   12 MB instead of 120 MB. Off by default (`docs/roadmap/edge-lifelong-2026-12.md`).
+- The browser backend (`web/slam_backend_web.cpp`) takes `multi_floor_loop_gate` and the `floor_*`
+  parameters. In RobotNativeEngine's simulated three-storey parking garage (a cart, 493 m, no
+  detailed model) the gate drops the two loops between storeys, which passed every other check
+  0.2 m off in height: ATE 0.156 -> 0.127 m, against 0.125 m for the odometry.
 - `lidarslam_lifelong`, an opt-in ROS 2 node that maps on top of an earlier run's map next to Nav2:
   it publishes the stored map on `/map`, locates the robot from `/initialpose` or a known start area,
   broadcasts `map -> odom` only once located, and adds the run to the store. Tested in simulation
@@ -73,7 +80,9 @@
 - `barometer_climb_correction` (off by default, needs `barometer_height_correction`): also takes
   out the height the odometry gains per metre travelled within a stay on a floor, from the places
   the stay comes back to. On two levelled Summit XL recordings the floors come out 3.8 to 4.0 m
-  apart instead of 3.5 and 4.8 to 5.1 m (true 3.92 m).
+  apart instead of 3.5 and 4.8 to 5.1 m (true 3.92 m). On two recordings not used to work it out,
+  with the same settings, the gaps go from 4.0 to 6.9 m to 4.0 to 4.4 m; ramps between floors keep
+  most of their error (`docs/multi-floor.md`).
 - Barometer floor evidence without the live node: `python -m lidarslam map|backend|live` and
   `graph_slam_offline_runner` read `barometer_topic` and `barometer_reference_topic` from the log,
   with the live node's parameters, for `multi_floor_loop_gate`, relocalization and

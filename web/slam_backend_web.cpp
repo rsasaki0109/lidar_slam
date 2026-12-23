@@ -118,6 +118,14 @@ struct BackendParams {
     gates.max_drift_rotation_lever = value(j, "loop_max_drift_rotation_lever", 0.0);
     gates.max_drift_rotation_deg_per_m = value(j, "loop_max_drift_rotation_deg_per_m", 0.0);
     gates.max_drift_rotation_offset_deg = value(j, "loop_max_drift_rotation_offset_deg", 5.0);
+    // Buildings with look-alike storeys: no loop between two floors of the trajectory
+    // (docs/multi-floor.md).
+    search.multi_floor_loop_gate = value(j, "multi_floor_loop_gate", false);
+    auto& floors = search.floor_segmentation;
+    floors.min_vertical_change = value(j, "floor_min_vertical_change", 1.5);
+    floors.floor_height_prior = value(j, "floor_height_prior", 0.0);
+    floors.plateau_travel_m = value(j, "floor_plateau_travel_m", 10.0);
+    floors.min_transition_slope = value(j, "floor_min_transition_slope", 0.02);
     search.prefer_scan_context_candidates = value(j, "prefer_scan_context_candidates", false);
     search.scan_context_yaw_for_distance_candidates = value(j, "scan_context_yaw_for_distance_candidates", false);
     adjacent.num_adjacent_pose_constraints = value(j, "num_adjacent_pose_constraints", 5);

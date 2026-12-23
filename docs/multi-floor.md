@@ -57,7 +57,8 @@ graph_based_slam:
 ```
 
 The same parameters are read by `graph_slam_offline_runner` (`save_floor_maps` with
-`offline_map_bundle`). Each refused candidate is logged as
+`offline_map_bundle`), and the gate's (all but `save_floor_maps`) by the browser backend
+(`web/slam_backend_web.cpp`). Each refused candidate is logged as
 `Multi-floor gate rejects loop candidate …`.
 
 With `save_floor_maps`, a map save writes
@@ -378,14 +379,39 @@ gravity_prior_info: 10000.0           # needed: keeps the graph level
 - It does not replace the levelling. On E4 with the tilted odometry of the first table it changes
   little: height range 7.53 / 4.46 / 4.70 / 7.82 → 7.41 / 4.20 / 4.44 / 6.96 m, floor gaps 3.24 and
   4.35 → 3.18 and 4.34 m.
-- The method was worked out on E1 and E3. There is no independent check on a levelled recording yet.
+
+The method and all settings were worked out on E1 and E3. They were then run unchanged on three
+other recordings: E2 and RR for the first time, E4 seen before only with the tilted odometry.
+
+| Recording | loop limits and prior | climb correction | height range per visit [m] | floor 1, last − first, RMS [m] | ground of the next floor up [m] |
+| --- | --- | --- | --- | ---: | ---: |
+| E2 | default | off | 0.60 / 1.90 / 2.58 | 0.95 | 4.88 |
+| E2 | default | on | 0.74 / 1.79 / 2.80 | 0.92 | 4.28 |
+| E2 | by travel, 10000 | off | 0.29 / 0.50 / 0.22 | 0.09 | 4.51 |
+| E2 | by travel, 10000 | on | 0.14 / 0.28 / 0.16 | 0.12 | 4.18 |
+| E4 | default | off | 1.70 / 0.92 / 0.76 / 1.43 | 0.61 | 5.57, 4.71 |
+| E4 | default | on | 0.52 / 0.28 / 0.31 / 0.41 | 0.11 | 4.35, 3.95 |
+| E4 | by travel, 10000 | off | 0.74 / 0.25 / 0.20 / 0.41 | 2.57 | 6.92, 4.04 |
+| E4 | by travel, 10000 | on | 0.61 / 0.27 / 0.20 / 0.40 | 0.28 | 4.28, 4.03 |
+
+- The floor gaps come closer to 3.92 m on both, and no loop joins two floors.
+- With the default limits, E2 gets no flatter: two of its three visits lose 0.14 and 0.22 m.
+- Use the three together: the climb correction, the limits by travel and the prior. Without the climb
+  correction, E4's last visit to floor 1 ends 2.6 m off the first and its first gap grows to 6.9 m.
+- **Ramps are not solved.** RR drives from P2 down a ramp to P1 and back up, 3.92 m each way. The
+  correction does not flatten the ramps, but it leaves most of the error, because the ramps
+  themselves are driven without coming back to the same place: down 0.57 → 2.62 m, up 7.75 → 6.70 m,
+  and the end is 4.1 m above the start instead of 6.3 m (default limits; the same by travel within
+  0.2 m with the correction on). No floor change counts as missed there, so
+  `barometer_height_correction` adds nothing, and no loop joins the two visits to P2.
 
 ## Limits
 
 - Without `barometer_height_correction`, both floors have the same z in `map.pcd` after an elevator
   ride the odometry missed. With it, the odometry's height drift within a floor stays;
   `barometer_climb_correction` takes out only the part that grows with the distance travelled, and
-  only where a stay comes back to the same places.
+  only where a stay comes back to the same places. Between floors, on ramps, it does nothing: RR
+  ends 4 m too high.
 - An elevator ride can be reported as `stairs`: the horizontal travel is taken between two
   submaps, whose spacing (1.5 m) is at the 1.5 m limit for `elevator`.
 - The floor change must show up in the pose height. A ride the odometry does not see (an
