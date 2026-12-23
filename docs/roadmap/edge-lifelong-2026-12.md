@@ -503,3 +503,42 @@ was not looked at, beyond the kept poses (7 MiB per hour).
 **Open.** One simulated world without people. A crowd is new in every lap, so there more submaps would be kept. Earlier
 sessions do not count as cover, so the store still grows by a lap per session. Jetson and a real
 robot are not measured. The option stays off by default.
+
+## Correction to `drop_covered_submaps` (2026-12-23)
+
+The check read each submap's points after the memory that held them had been freed: a cloud restored from its
+compressed or spilled form was destroyed before the loop over its points began. The option could therefore have
+crashed or judged on wrong points; off, the code is not reached. Fixed by holding the cloud. The runs of the
+section above were made with the faulty code; the comparison with the fix is below.
+
+## Keeping a place once across sessions (`drop_stored`) (2026-12-23)
+
+**Idea.** `drop_covered_submaps` compares a drive only with itself, so every session still adds its own first
+lap (14 MB a day in the simulated world). With `Session(drop_stored=True)` (node: `drop_stored`), a finished session
+that was located, corrected and passed the height check is compared with the sessions committed before it. Only its
+submaps that show something new are added; a session without any is not added, and the finish still
+succeeds.
+
+- The same comparison and the same limits as within a session, against the points the map holds: a point that change
+  evidence or an edit removed covers nothing.
+- After the corrections, because only then is the session's place in the store final. A session that lies badly on
+  the stored map is not covered by it, so it is kept.
+- Later sessions never cover earlier ones and only the latest can be rolled back, so nothing loses its cover.
+- The trajectories keep every pose. Memory while driving does not change: the session is mapped as before.
+- Off by default. Not with change detection, store tracking or `assess_update`: they need every submap.
+
+Development check on the store of the two-hour run (faulty code above, one session of 159 submaps after the first of
+204): 31 submaps show something new; the check took 0.5 s.
+
+**Rule** (written before the runs). Six more "days" of 300 s (about two laps each) on the store with the first
+session, replaying the speed commands of three recorded Nav2 drives in turn with other sensor noise every day,
+through the session as the node runs it, once with `drop_covered` alone and once with `drop_stored` as well. On days
+5 and 6 (of 2 to 7) a 0.8 m box stands 1.2 m beside the path. It passes if, with `drop_stored`,
+
+- every day is located, and its pose error is at most 0.02 m worse (rmse) than without,
+- days 3, 4, 6 and 7 together add at most 15 % of what they add without,
+- the box is in the stored map after day 5,
+- at the end, of the 0.3 m cells of the map stored without the option, at least 98 % hold a point of the map stored
+  with it, in the cell or beside it,
+- a run with Nav2 through the node on the resulting store is located, reaches its goals without a collision
+  and finishes successfully.

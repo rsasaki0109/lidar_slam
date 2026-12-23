@@ -20,6 +20,8 @@ Sessions anchored to the primary map record ``store_from_session``. Other sessio
 own frame. :meth:`Store.export` requires a common frame by default.
 When present, ``store_submap_poses.npy`` holds the session's absolute tracked submap poses in
 ``submaps.bin`` order, which take precedence over the rigid transform for export.
+A session added with ``drop_stored`` holds only the submaps that showed something new (its
+``driven_submaps`` says how many there were); its pose_graph.g2o is still that of the whole drive.
 
 Reviewed edits (:mod:`lidarslam.map_edits`, by a person or an agent) are ``edits/<id>.json``,
 listed in ``store.json`` under ``edits`` in the order they apply. The export applies them after
@@ -54,6 +56,10 @@ except ImportError:  # no flock (Windows): one writer at a time is up to the cal
 
 class SessionRefused(Exception):
     """A written session that a check kept out of the map (it stays uncommitted)."""
+
+
+class NothingNew(Exception):
+    """A written session that shows nothing the stored sessions do not (its files are removed)."""
 
 
 FORMAT = 'lidarslam-map-store'
@@ -404,13 +410,17 @@ class Store:
         tracked = tracked_poses(directory)
         if not len(tracked):
             return placed
+        from lidarslam.stored_cover import DRIVEN_POSES_FILE
+        driven = Path(directory) / DRIVEN_POSES_FILE
 
         def submaps(tracked_list):
             relocalizer = _core.StoreRelocalizer([directory], [transform], [{}], [tracked_list])
             return np.array([np.asarray(p) for p in relocalizer.session_poses()[0]]
                             ).reshape(-1, 4, 4)
 
-        anchored, committed = submaps([]), submaps(tracked)
+        # A session stored without the submaps the store already showed was corrected as a whole.
+        anchored, committed = (np.load(driven, allow_pickle=False) if driven.is_file()
+                               else (submaps([]), submaps(tracked)))
         from scipy.spatial import cKDTree
         _, nearest = cKDTree(anchored[:, :3, 3]).query(placed[:, :3, 3])
         correction = committed @ np.linalg.inv(anchored)
@@ -426,7 +436,8 @@ class Store:
         when ``export`` is true and the sessions share a frame, exports the bundle. Returns its entry.
         ``before_commit(directory)`` runs on the written session; it may return entries that
         replace those of ``info`` (a corrected ``store_from_session``), or raise
-        :class:`SessionRefused`: the session is then left uncommitted, as after a crash."""
+        :class:`SessionRefused`: the session is then left uncommitted, as after a crash. After
+        :class:`NothingNew` the written files are removed."""
         session_id, directory = self.new_session()
         submaps = write(str(directory))
         _write_json(directory / 'odometry_params.json', _jsonable(odometry_params))
@@ -434,7 +445,11 @@ class Store:
         entry_info = {'submaps': submaps, **(info or {})}
         _write_json(directory / 'session.json', {'id': session_id, **entry_info})
         if before_commit is not None:
-            updates = before_commit(str(directory))
+            try:
+                updates = before_commit(str(directory))
+            except NothingNew:
+                shutil.rmtree(directory)
+                raise
             if updates:
                 entry_info.update(updates)
                 _write_json(directory / 'session.json', {'id': session_id, **entry_info})

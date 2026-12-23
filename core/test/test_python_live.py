@@ -195,8 +195,7 @@ def test_pose_log_reads_like_the_poses_it_was_given() -> None:
         log[2]
 
 
-DROP_PARAMS = {'drop_covered_submaps': True, 'drop_covered_window': 5,
-               'distance_loop_closure': -1.0, 'drop_covered_max_references': 2}
+DROP_PARAMS = {'drop_covered_submaps': True, 'drop_covered_window': 5, 'distance_loop_closure': -1.0}
 
 
 @pytest.mark.parametrize('background', [False, True])
@@ -234,3 +233,116 @@ def test_covered_submaps_stay_where_every_submap_is_needed(tmp_path: Path) -> No
     with pytest.raises(RuntimeError, match='drop_covered_submaps'):
         live.Session(ODOMETRY_PARAMS, {**BACKEND_PARAMS, 'use_gnss': True}, tmp_path / 'live',
                      drop_covered=True)
+
+
+def _store_with_a_session(tmp_path: Path) -> tuple[Path, Path]:
+    log = tmp_path / 'log'
+    _write_log(log)
+    live.replay(log, ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'base', store=tmp_path / 'store')
+    return log, tmp_path / 'store'
+
+
+def _second_session(log: Path, store: Path, out: Path) -> dict:
+    session = live.Session(ODOMETRY_PARAMS, BACKEND_PARAMS, out, store=store,
+                           initial_pose=[0.05, 0, 0, 0, 0, 0, 1], drop_stored=True)
+    _feed(session, log)
+    summary = session.finish()
+    live.write_trajectories(session, summary)
+    return summary
+
+
+def test_a_session_that_shows_nothing_new_is_not_added(tmp_path: Path) -> None:
+    from lidarslam.store import Store
+    log, path = _store_with_a_session(tmp_path)
+    before = (path / 'store.json').read_bytes()
+    summary = _second_session(log, path, tmp_path / 'update')
+    assert 'store_session' not in summary and 'store_refused' not in summary
+    assert summary['store_nothing_new']
+    assert summary['store_cover']['new_submaps'] == 0
+    assert summary['store_cover']['driven_submaps'] > 0
+    assert (path / 'store.json').read_bytes() == before
+    assert [p.name for p in (path / 'sessions').iterdir()] == ['0000']
+    assert len(Store.open(path).sessions) == 1
+
+
+def test_only_the_new_submaps_of_a_session_are_added(tmp_path: Path, monkeypatch) -> None:
+    from lidarslam import height_check, stored_cover
+    from lidarslam.relocalization import tracked_poses
+    from lidarslam.store import Store
+    log, path = _store_with_a_session(tmp_path)
+
+    # Submaps 1 and 3 show something new, and the session is lowered by a height profile.
+    monkeypatch.setattr(height_check, 'fit_profile', lambda reference, update, ground=None: {
+        'knots': 1, 'compared_submaps': len(update), 'max_abs_offset_m': .2,
+        'p95_abs_dz_before_m': .2, 'p95_abs_dz_after_m': 0.,
+        'offsets': np.full(len(update), .2)})
+    monkeypatch.setattr(height_check, 'MIN_COMPARED', 10 ** 6)
+    monkeypatch.setattr(height_check, 'SHORT_OVERLAP', 0)
+    written = {}
+    real = stored_cover.coverage
+
+    def coverage(store, directory, transform, params=None):
+        rows = real(store, directory, transform, params)
+        assert (rows[:, 0] > 0).all()
+        rows[:, 3] = 1
+        rows[[1, 3], 3] = 0
+        with np.load(Path(directory) / 'keyframe_windows.npz') as windows:
+            written['windows'] = {name: windows[name] for name in windows.files}
+        written['poses'] = tracked_poses(directory)
+        return rows
+
+    monkeypatch.setattr(stored_cover, 'coverage', coverage)
+    summary = _second_session(log, path, tmp_path / 'update')
+    store = Store.open(path)
+    entry = store.sessions[1]
+    assert entry['submaps'] == 2 and entry['driven_submaps'] == len(written['poses'])
+    directory = store.session_dir('0001')
+    np.testing.assert_array_equal(tracked_poses(directory), written['poses'][[1, 3]])
+    with np.load(directory / 'keyframe_windows.npz') as windows:
+        for new, old in ((0, 1), (1, 3)):
+            assert (str(new) in windows.files) == (str(old) in written['windows'])
+            if str(new) in windows.files:
+                np.testing.assert_array_equal(windows[str(new)], written['windows'][str(old)])
+    points = store.points()
+    assert set(points['submap'][points['session'] == 1]) == {0, 1}
+    assert (path / 'export').is_dir()
+    # Every pose of the drive is still placed as the whole session was, 0.2 m lower.
+    rows = np.loadtxt(tmp_path / 'update' / 'trajectory_committed.tum')
+    assert len(rows) == summary['live_poses']
+    rigid = np.asarray(entry['store_from_session'])[2, 3]
+    assert np.abs(rows[:, 3] - (rigid - .2)).max() < .1
+
+
+def test_points_an_edit_removed_cover_nothing(tmp_path: Path) -> None:
+    from lidarslam import _core
+    from lidarslam.store import Store
+    _, path = _store_with_a_session(tmp_path)
+    directory = str(Store.open(path).session_dir('0000'))
+    covered = _core.store_coverage([directory], directory, np.eye(4))
+    assert covered[:, 3].all() and not covered[:, 1].any()
+    voxels = np.unique(Store.open(path).points()['voxel'], axis=0).tolist()
+    # Everything edited away: nothing is left to cover, nor to be covered.
+    gone = _core.store_coverage([directory], directory, np.eye(4), edit_remove=voxels)
+    assert not gone[:, 0].any() and not gone[:, 3].any()
+    # Removed by change evidence in the stored session only: the new session shows it again.
+    masks = [{i: {tuple(v) for v in np.unique(
+        np.floor(_submap_points(directory, i) / 0.15).astype(int), axis=0).tolist()}
+        for i in range(len(covered))}]
+    shown = _core.store_coverage([directory], directory, np.eye(4), removed=masks)
+    assert (shown[:, 1] == shown[:, 0]).all() and not shown[:, 3].any()
+
+
+def _submap_points(directory: str, index: int) -> np.ndarray:
+    from lidarslam import _core
+    pose = np.asarray(_core.store_submap_poses([directory])[0][index])
+    points = _core.store_points([directory])
+    xyz = points['xyz'][points['submap'] == index].astype(float)
+    return (xyz - pose[:3, 3]) @ pose[:3, :3]
+
+
+def test_drop_stored_needs_a_store_and_every_submap_elsewhere(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match='requires a store'):
+        live.Session(ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'live', drop_stored=True)
+    with pytest.raises(ValueError, match='drop_stored cannot'):
+        live.Session(ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'live', store=tmp_path / 'store',
+                     drop_stored=True, assess_update=True)

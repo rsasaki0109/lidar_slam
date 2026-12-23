@@ -66,7 +66,8 @@ from tf2_ros import TransformBroadcaster
 
 STARTS = ('initial_pose', 'first_submap', 'anywhere')
 TRIM_INTERVAL_S = 30.0
-FINISH_KEYS = ('store_session', 'store_refused', 'store_from_session', 'output_dir')
+FINISH_KEYS = ('store_session', 'store_nothing_new', 'store_refused', 'store_cover',
+               'store_from_session', 'output_dir')
 
 
 def transform_message(stamp, parent, child, pose):
@@ -96,6 +97,7 @@ class LifelongNode(Node):
         commit = self.declare_parameter('commit', True).value
         changes = self.declare_parameter('detect_changes', False).value
         drop_covered = self.declare_parameter('drop_covered', False).value
+        drop_stored = self.declare_parameter('drop_stored', False).value
         reliable = self.declare_parameter('sensor_qos_reliable', False).value
         rate = self.declare_parameter('map_to_odom_tf_rate', 20.0).value
         self._grid_options = {name: self.declare_parameter(f'grid.{name}', default).value
@@ -154,7 +156,7 @@ class LifelongNode(Node):
             on_scan=self._on_scan, log=self._on_log, store=store, background_search=True,
             commit='anchored' if commit else 'never', keep_poses=bool(commit),
             spill_clouds=True, detect_changes=changes and self._localizes,
-            drop_covered=drop_covered, **start)
+            drop_covered=drop_covered, drop_stored=drop_stored, **start)
         self._worker = Worker(self._on_error)
         self._set_status('waiting_for_initial_pose' if 'wait_for_initial_pose' in start else
                          'searching' if start else 'mapping')
@@ -331,7 +333,7 @@ class LifelongNode(Node):
         except Exception as error:  # noqa: B902 (the caller gets the reason)
             response.success, response.message = False, str(error)
             return response
-        response.success = 'store_session' in summary
+        response.success = 'store_session' in summary or 'store_nothing_new' in summary
         response.message = json.dumps({key: summary[key] for key in FINISH_KEYS
                                        if key in summary}, default=str)
         return response
