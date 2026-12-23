@@ -28,14 +28,12 @@ python3 -m lidarslam map BAG \
   --backend-params ros/lidarslam/param/lidarslam_summit_xl_multi_floor.yaml --out OUT
 ```
 
-They are the runs with 0.85° in [the elevation offset](#the-elevation-offset): neighbouring floors
-3.92 m apart come out 3.8 to 4.2 m apart. For another robot, change
+They are the runs with `loop_max_drift_ratio` 0.01 in [Ramps](#ramps): floors 3.92 m apart come out
+3.8 to 4.2 m apart after an elevator and 4.6 m after ramps. For another robot, change
 
 - in the odometry file: the topics, the extrinsics, the ranges, and `lidar_elevation_offset_deg`
   (`scripts/calibrate_lidar_elevation.py`);
 - in the backend file: `barometer_topic` and `floor_height_prior`.
-
-Ramps between floors keep an error of metres.
 
 ## How floors are found
 
@@ -418,7 +416,7 @@ other recordings: E2 and RR for the first time, E4 seen before only with the til
 - With the default limits, E2 gets no flatter: two of its three visits lose 0.14 and 0.22 m.
 - Use the three together: the climb correction, the limits by travel and the prior. Without the climb
   correction, E4's last visit to floor 1 ends 2.6 m off the first and its first gap grows to 6.9 m.
-- **Ramps are not solved.** RR drives from P2 down a ramp to P1 and back up, 3.92 m each way. The
+- **Ramps need more** (see [Ramps](#ramps)). RR drives from P2 down a ramp to P1 and back up, 3.92 m each way. The
   correction does not flatten the ramps, but it leaves most of the error, because the ramps
   themselves are driven without coming back to the same place: down 0.57 → 2.62 m, up 7.75 → 6.70 m,
   and the end is 4.1 m above the start instead of 6.3 m (default limits; the same by travel within
@@ -456,13 +454,38 @@ correction, the limits by travel and the prior:
   0.08 m, and the height range per visit stays below 0.5 m.
 - On another robot, calibrate on a drive that returns to its places instead of taking 0.7 or 0.85.
 
+### Ramps
+
+RR's 2.7 m were loops refused by a narrow margin. On its way back it passes the same places as on the
+way out, and dozens of candidates agreed on a correction of 2.4 m, but `loop_max_drift_ratio` 0.005
+allows 2.1 to 2.3 m there. The odometry drifts by 0.7 to 1 % of the travel in height on that course.
+With 0.01 and everything else as before (0.85°, climb correction, prior):
+
+| Recording | measure (true value) | 0.005 | 0.01 |
+| --- | --- | ---: | ---: |
+| RR | loops | 11 | 17 |
+| RR | ramp down (3.92 m) | 3.29 | 4.63 |
+| RR | ramp up (3.92 m) | 5.96 | 4.66 |
+| RR | end above the start (0 m) | 2.67 | 0.01 |
+| E1 | floor 1 → 2 (3.92 m) | 3.77 | 3.77 |
+| E2 | floor 1 → 2 (3.92 m) | 4.20 | 4.20 |
+| E3 | floor 1 → 2 (3.92 m) | 3.93 | 3.93 |
+| E4 | floors 1 → 2, 2 → 3 (3.92 m each) | 4.20, 4.05 | 4.20, 4.05 |
+
+- All 17 loops of RR join places less than 4 m apart horizontally and 0.8 m on the barometer.
+- E1 to E4 keep their height ranges per visit, and no loop joins two floors.
+- The value was chosen on RR, so RR is no independent check of it. E1 to E4 only show that it does
+  no harm. The lower floor is still 0.7 m too low: nothing measures the ramp itself again.
+- The barometer alone reads 4.15 m down and 3.72 m up. Blending it into the heights was tried and
+  dropped: it carries the weather into the map (E3's way down 3.0 m instead of 3.95 m).
+
 ## Limits
 
 - Without `barometer_height_correction`, both floors have the same z in `map.pcd` after an elevator
   ride the odometry missed. With it, the odometry's height drift within a floor stays;
   `barometer_climb_correction` takes out only the part that grows with the distance travelled, and
-  only where a stay comes back to the same places. Between floors, on ramps, it does nothing: RR
-  ends 4 m too high.
+  only where a stay comes back to the same places. Between floors, on ramps, it does nothing;
+  there the height rests on the loops.
 - An elevator ride can be reported as `stairs`: the horizontal travel is taken between two
   submaps, whose spacing (1.5 m) is at the 1.5 m limit for `elevator`.
 - The floor change must show up in the pose height. A ride the odometry does not see (an
