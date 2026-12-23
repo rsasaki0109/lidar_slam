@@ -27,7 +27,7 @@
 # WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
 # OF SUCH DAMAGE.
 
-"""Render the EKF outage video: the same drive, with an all-zero twist covariance and a measured one.
+"""Render the EKF outage video: one drive, with an all-zero twist covariance and a measured one.
 
 Inputs: an output directory of ``scripts/evaluate_ekf_covariance.py`` run with ``--scale 0 1e-4``
 (the filters' estimates and the odometry), the drive's bag from ``download_urbannav_hk.py`` for
@@ -66,7 +66,7 @@ TEXTS = {
                 'A stretch with a large difference, {:.0f}x speed',
         'end': 'True position inside the 95 % ellipse',
         'sub': '28-31 s after the last fix, whole 20 min drive, {} samples. Ideal: 95 %',
-        'foot': 'Same position error on average. Only one filter knows it.   lidar_slam (RKO-LIO)'},
+        'foot': 'Same position error on average. Only one filter knows it.  lidar_slam (RKO-LIO)'},
     'ja': {
         'font': '/usr/share/fonts/opentype/ipafont-gothic/ipagp.ttf',
         'title': '測位が30秒途切れたとき、EKFは自分のズレに気づけるか？',
@@ -177,17 +177,21 @@ def panel(image, origin, cell, view, run, truth, s, since, heading):
     car = truth(np.array([s]))[0]
     zoom = PANEL_H / view
     shift = np.array([PANEL_W / 2, PANEL_H / 2])
+
     def px(p):
         d = (np.atleast_2d(p) - car) * zoom
         return np.stack([d[:, 0], -d[:, 1]], 1) + shift
+
     m = np.array([[cell * zoom, 0, *(px(origin)[0][:1])], [0, -cell * zoom, px(origin)[0][1]]])
     out = cv2.warpAffine(image, m, (PANEL_W, PANEL_H), flags=cv2.INTER_LINEAR, borderValue=BG)
     est, cov = run.at(s)
     inside = (car - est) @ np.linalg.solve(cov, car - est) < CHI2
     color = OK if inside else BAD
     back = np.append(np.arange(max(s - 14, 0), s, 0.1), s)
+
     def line(points, c, width):
         cv2.polylines(out, [np.round(px(points) * 8).astype(int)], False, c, width, cv2.LINE_AA, 3)
+
     line(truth(back), WHITE, 3)
     line(np.array([run.at(x)[0] for x in back]), color, 4)
     if since < 1.0:  # a fix has just arrived
@@ -195,7 +199,8 @@ def panel(image, origin, cell, view, run, truth, s, since, heading):
         cv2.circle(out, tuple(int(v) for v in px(car)[0]), r, FIX, 3, cv2.LINE_AA)
     values, vectors = np.linalg.eigh(cov)
     ring = np.linspace(0, 2 * np.pi, 90)
-    ellipse = est + (np.stack([np.cos(ring), np.sin(ring)], 1) * np.sqrt(values * CHI2)) @ vectors.T
+    circle = np.stack([np.cos(ring), np.sin(ring)], 1)
+    ellipse = est + (circle * np.sqrt(values * CHI2)) @ vectors.T
     corners = np.round(px(ellipse) * 8).astype(int)
     shade = out.copy()
     cv2.fillPoly(shade, [corners], color, cv2.LINE_AA, 3)
@@ -269,7 +274,8 @@ def main():
             states.append((x, inside, error))
         fade = np.clip((f - drive) / (0.4 * FPS), 0, 1)
         if fade > 0:
-            frame = cv2.addWeighted(frame, 1 - 0.93 * fade, np.full_like(frame, BG), 0.93 * fade, 0)
+            dark = np.full_like(frame, BG)
+            frame = cv2.addWeighted(frame, 1 - 0.93 * fade, dark, 0.93 * fade, 0)
         pil = Image.fromarray(frame)
         draw = ImageDraw.Draw(pil)
         if fade < 0.5:
@@ -281,7 +287,8 @@ def main():
             for (x, inside, error), name in zip(states, ('left', 'right')):
                 color = OK if inside else BAD
                 text(draw, (x + PANEL_W // 2, 128), words[name], 38, WHITE, font, 'mm')
-                draw.rectangle([x, TOP, x + PANEL_W - 1, TOP + PANEL_H - 1], outline=color, width=5)
+                draw.rectangle([x, TOP, x + PANEL_W - 1, TOP + PANEL_H - 1], outline=color,
+                               width=5)
                 label = words['in'] if inside else words['out']
                 text(draw, (x + 34, TOP + 30), label, 62, color, font)
                 text(draw, (x + PANEL_W - 34, TOP + 36), words['error'].format(error), 42, WHITE,
