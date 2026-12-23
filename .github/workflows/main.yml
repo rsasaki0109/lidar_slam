@@ -16,9 +16,12 @@ on:
 permissions:
   contents: read
 
+# A pull request keeps only its latest run. On develop and main a started run finishes: cancelling
+# it on every merge left the branch untested while merges came faster than runs completed. Of the
+# runs waiting behind it, only the newest is kept.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   docs-and-release-metadata:
