@@ -404,21 +404,26 @@ def test_the_height_reference_from_pieces_is_the_one_from_all_points(tmp_path: P
     assert len(whole) > 0
     for key in ('index', 'local', 'height'):
         np.testing.assert_array_equal(getattr(found, key), getattr(whole, key))
-    # The stored ground read once serves the session a little moved too, and is read again beyond.
+    # The stored ground is read once for several steps, and again beyond the box that was read.
     stored, reads = height_check.StoredGround([(first, a)]), []
-    for shift, expected in ((0., 1), (1., 1), (50., 2)):
-        moved = np.array(b)
-        moved[0, 3] += shift
-        try:
-            _core.store_point_chunks = lambda dirs, visit, **kw: (
-                reads.append(dirs) if dirs == [first] else None, read(dirs, visit, **kw))
-            shared = height_check.ground_reference([(first, a)], second, moved, stored)
-        finally:
-            _core.store_point_chunks = read
-        assert len(reads) == expected
-        alone = height_check.ground_reference([(first, a)], second, moved)
+
+    def counted(dirs, visit, **kw):
+        reads.extend(d for d in dirs if d == str(first))
+        read(dirs, visit, **kw)
+
+    try:
+        _core.store_point_chunks = counted
+        shared = [height_check.ground_reference([(first, a)], second, b, stored)
+                  for _ in range(2)]
+        assert len(reads) == 1
+        lo, hi = first_points[:, :2].min(axis=0), first_points[:, :2].max(axis=0)
+        assert stored.around(lo, hi) is not None and len(reads) == 1
+        assert stored.around(lo + 100., hi + 100.) is None and len(reads) == 2
+    finally:
+        _core.store_point_chunks = read
+    for found in shared:
         for key in ('index', 'local', 'height'):
-            np.testing.assert_array_equal(getattr(shared, key), getattr(alone, key))
+            np.testing.assert_array_equal(getattr(found, key), getattr(whole, key))
     with pytest.raises(ValueError, match='transform'):
         read([first, second], pieces.append, transforms=[np.eye(4)])
 
@@ -725,11 +730,11 @@ def test_tilt_correction_replaces_the_committed_transform(tmp_path: Path, monkey
     lowered[2, 3] = -0.3
     checked = []
 
-    def corrected(aligned, directory, transform):
+    def corrected(aligned, directory, transform, stored=None):
         return {'corrected': True, 'roll_deg': 0.0, 'pitch_deg': 0.0, 'offset_m': 0.3,
                 'store_from_session': (lowered @ np.asarray(transform)).tolist()}
 
-    def passing(aligned, directory, transform, limit):
+    def passing(aligned, directory, transform, limit, stored=None):
         checked.append(np.asarray(transform))
         return {'compared_submaps': 30, 'limit_m': limit, 'refused': False}
 
@@ -765,7 +770,7 @@ def test_height_check_keeps_a_drifting_session_out(tmp_path: Path, monkeypatch) 
 
     checked = []
 
-    def drifting(aligned, directory, transform, limit):
+    def drifting(aligned, directory, transform, limit, stored=None):
         checked.append((len(aligned), Path(directory).name, limit))
         return {'compared_submaps': 30, 'limit_m': limit, 'refused': True,
                 'median_dz_m': 1.0, 'p95_abs_dz_m': 3.0}
