@@ -13,6 +13,11 @@
 
 ### Added
 
+- RKO-LIO fork: `twist_covariance_scale` (default 0, off) fills the twist covariance of
+  `/rko_lio/odometry` in m²/s² and rad²/s², for filters such as an EKF. It needs
+  `point_to_plane_diagnostics` and a scale measured with
+  `scripts/evaluate_covariance_consistency.py` (1e-5 on UrbanNav-HK). Poses and the pose
+  covariance do not change (`docs/research/odometry-covariance-scale-2026-12.md`).
 - `scripts/calibrate_lidar_elevation.py`: finds RKO-LIO's `lidar_elevation_offset_deg` without a
   ground truth, from a drive that returns to places it has been. On UrbanNav-HK it gives 0.77°
   (0.64–0.83° over quarters of the revisits; the shipped value is 0.7°).

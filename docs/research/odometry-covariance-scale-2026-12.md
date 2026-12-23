@@ -78,6 +78,42 @@ error in the tunnel is below it and cannot be measured with this ground truth.
 - The backend's `use_degeneracy_covariance_weighting` uses only the shape (normalized
   eigenvalues), so none of this changes it.
 
+## Using it in a filter
+
+RKO-LIO's `twist_covariance_scale` (default 0, off) takes the measured `s` and fills the twist
+covariance of `/rko_lio/odometry`, which is otherwise all zero:
+
+```yaml
+point_to_plane_diagnostics: true   # required
+twist_covariance_scale: 1.0e-5     # measured on UrbanNav-HK with rko_lio_urbannav_hk.yaml
+```
+
+The value belongs in the twist, not the pose: `s · H⁻¹` is the error of one scan's motion, while
+the error of the odometry's pose keeps growing along the drive. The driver divides it by the
+squared scan interval and moves it from the sensor to the base frame's origin and axes, as
+`nav_msgs/Odometry` defines the twist. The pose covariance stays the unscaled `H⁻¹` that the
+backend's degeneracy checks read, so a filter such as `robot_localization` should fuse the
+twist and not the pose.
+
+On UrbanNav (all 7,847 scans, the shipped configuration plus the two lines above):
+
+- The poses and velocities are identical with and without it.
+- The scale measured again from the published twist covariance alone is 1.06e-5 over 1 s and
+  1.04e-5 over 2 s, so with `s = 1e-5` the mean NEES of the travelled distance is about 1.05.
+- The median standard deviation is 5–6 cm/s per axis in translation and 0.10–0.21°/s in rotation.
+
+Limits:
+
+- A filter treats the scans' errors as independent. They are not: over 10 s the error is that
+  of a scale of 2.4e-5. Use that value where drift between fixes matters more than smoothness.
+- A scan that saw no plane reports a variance of 1e6 (the first scan here); a filter then
+  ignores it.
+- With `velocity_window_sec` or `gait_speed_prior` the velocity is no longer one scan's motion,
+  and the covariance does not describe it.
+- `online_imu_rate_node`'s extra IMU-rate odometry is a prediction, not a registered scan;
+  use the scan-rate topic.
+- The filter itself was not run here.
+
 ## Side finding: the UrbanNav odometry frame tilts
 
 Compared in 2D, the odometry's travelled distance was 1.2 % shorter than the ground truth's;

@@ -257,6 +257,7 @@ class LifelongNode(Node):
         v, w = message.twist.twist.linear, message.twist.twist.angular
         v.x, v.y, v.z = (float(x) for x in output['velocity'])
         w.x, w.y, w.z = (float(x) for x in output['angular_velocity'])
+        message.twist.covariance = [float(v) for v in output['twist_covariance']]
         self._odometry.publish(message)
         if self._scan.get_subscription_count() == 0:
             return
