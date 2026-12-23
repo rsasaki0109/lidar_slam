@@ -405,6 +405,37 @@ other recordings: E2 and RR for the first time, E4 seen before only with the til
   0.2 m with the correction on). No floor change counts as missed there, so
   `barometer_height_correction` adds nothing, and no loop joins the two visits to P2.
 
+### The elevation offset
+
+`scripts/calibrate_lidar_elevation.py` (probes 0 and 0.7°, its defaults) on the levelled odometry:
+
+| Recording | date | offset without climb [°] | quarters of the revisits [°] |
+| --- | --- | ---: | --- |
+| E1 | 30 Nov | 0.58 | 0.55 to 0.66 |
+| E2 | 1 Dec | 0.82 | 0.79 to 0.88 |
+| E3 | 3 Dec | 0.91 | 0.86 to 0.98 |
+| E4 | 3 Dec | 1.10 | 0.92 to 1.33 |
+
+One robot and one LiDAR, but no single value: E1's range does not meet the others, so something
+besides a fixed mounting angle climbs too. The cause is not known. The mean, 0.85°, was fixed as the
+value to try before any run with it, with RR kept out of it as the check. All with the climb
+correction, the limits by travel and the prior:
+
+| Recording | measure (true value) | 0.7° | 0.85° |
+| --- | --- | ---: | ---: |
+| RR | ramp down (3.92 m) | 2.49 | 3.29 |
+| RR | ramp up (3.92 m) | 6.69 | 5.96 |
+| RR | end above the start (0 m) | 4.15 | 2.67 |
+| E1 | floor 1 → 2 (3.92 m) | 3.81 | 3.77 |
+| E2 | floor 1 → 2 (3.92 m) | 4.18 | 4.20 |
+| E3 | floor 1 → 2 (3.92 m) | 4.00 | 3.93 |
+| E4 | floors 1 → 2, 2 → 3 (3.92 m each) | 4.28, 4.03 | 4.20, 4.05 |
+
+- On RR, where the climb correction cannot reach the ramps, the offset matters, and 2.7 m remain.
+- On the elevator recordings the climb correction makes up for the offset: the gaps move by at most
+  0.08 m, and the height range per visit stays below 0.5 m.
+- On another robot, calibrate on a drive that returns to its places instead of taking 0.7 or 0.85.
+
 ## Limits
 
 - Without `barometer_height_correction`, both floors have the same z in `map.pcd` after an elevator
