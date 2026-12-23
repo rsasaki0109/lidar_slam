@@ -200,6 +200,7 @@ public:
       item["velocity"] = output.velocity;
       item["angular_velocity"] = output.angular_velocity;
       item["pose_covariance"] = output.pose_covariance;
+      item["twist_covariance"] = output.twist_covariance;
       item["sector_disagreement"] = output.sector_disagreement;
       item["rejected_sectors"] = output.rejected_sectors;
       if (!output.scan.empty()) {
@@ -230,6 +231,7 @@ private:
     std::array<double, 3> velocity;
     std::array<double, 3> angular_velocity;
     std::array<double, 36> pose_covariance;
+    std::array<double, 36> twist_covariance;
     double sector_disagreement;
     unsigned rejected_sectors;
     rko_lio::core::Vector3dVector scan;
@@ -245,6 +247,7 @@ private:
         {output.velocity.x(), output.velocity.y(), output.velocity.z()},
         {output.angular_velocity.x(), output.angular_velocity.y(), output.angular_velocity.z()},
         output.pose_covariance,
+        output.twist_covariance,
         output.sector_disagreement,
         output.rejected_sectors,
         output.deskewed_scan});
@@ -267,7 +270,8 @@ void bind_frontend(py::module_ & m)
   .def("add_lidar", &OdometryDriver::add_lidar, py::arg("cloud"))
   .def("take_outputs", &OdometryDriver::take_outputs,
     "Odometry produced since the last call: dicts with time_ns, pose [x y z qx qy qz qw], "
-    "velocity, angular_velocity, pose_covariance, sector_disagreement (NaN unless "
+    "velocity, angular_velocity, pose_covariance, twist_covariance (zero unless "
+    "twist_covariance_scale is set), sector_disagreement (NaN unless "
     "point_to_plane_diagnostics is on), rejected_sectors (bit s: sector s left out by "
     "sector_reject_disagreement) and, with publish_deskewed_scan, deskewed_scan.")
   .def("write_tum", &OdometryDriver::write_tum, py::arg("path"),
