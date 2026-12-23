@@ -37,8 +37,8 @@ stop for part of every period. During these outages the filter runs on the twist
 position covariance should describe the error it makes.
 
 ``--order live`` gives each fix a time inside a scan and delivers it before that scan's twist, as
-on a robot, where the twist is known only once its scan has been registered. ``--order stamp`` delivers everything in the order of the
-stamps.
+on a robot, where the twist is known only once its scan has been registered. ``--order stamp``
+delivers everything in the order of the stamps.
 
 Per time since the last fix it reports the horizontal error, the filter's own standard
 deviation, the normalized squared error (NEES / 2, 1 when consistent) and how often the ground

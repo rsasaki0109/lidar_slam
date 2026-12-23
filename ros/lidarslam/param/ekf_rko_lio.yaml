@@ -1,10 +1,13 @@
 # robot_localization ekf_node fusing RKO-LIO's twist with position fixes (e.g. RTK GNSS in the
-# odometry frame). Checked on UrbanNav-HK with scripts/evaluate_ekf_covariance.py; results and
-# limits: docs/research/odometry-covariance-scale-2026-12.md#checked-in-robot_localization.
+# odometry frame). Checked on two UrbanNav-HK drives and in a GEODE tunnel with
+# scripts/evaluate_ekf_covariance.py; results and limits:
+# docs/research/odometry-covariance-scale-2026-12.md#checked-in-robot_localization.
 #
-# RKO-LIO needs (the scale measured for the sensor, scripts/evaluate_covariance_consistency.py):
+# RKO-LIO needs the following. The scale is a cautious one for all three drives; the value
+# measured per drive (scripts/evaluate_covariance_consistency.py) went from 2e-5 to 9e-5 with
+# the same car and LiDAR.
 #   point_to_plane_diagnostics: true
-#   twist_covariance_scale: 2.4e-5
+#   twist_covariance_scale: 1.0e-4
 #   interval_twist_topic: /rko_lio/interval_twist
 # Its twist is the mean velocity since the previous scan, and ekf_node applies a velocity from
 # its stamp onwards. interval_twist_topic stamps it with the previous scan's time; fed from
