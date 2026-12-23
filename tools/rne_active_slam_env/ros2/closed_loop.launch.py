@@ -27,7 +27,7 @@ import os
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, EmitEvent, ExecuteProcess, OpaqueFunction,
                             RegisterEventHandler, TimerAction)
-from launch.event_handlers import OnProcessExit
+from launch.event_handlers import OnProcessExit, OnProcessIO
 from launch.events import Shutdown
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
@@ -51,6 +51,8 @@ def stored_map_parameters(out_dir):
         nav2 = yaml.safe_load(stream)
     nav2['bt_navigator']['ros__parameters']['global_frame'] = 'map'
     nav2['behavior_server']['ros__parameters']['global_frame'] = 'map'
+    # 20 ms aborted a goal when the computer was busy.
+    nav2['bt_navigator']['ros__parameters']['default_server_timeout'] = 200
     costmap = nav2['global_costmap']['global_costmap']['ros__parameters']
     costmap['global_frame'] = 'map'
     costmap['initial_transform_timeout'] = 600.0  # map -> odom comes once the robot is localized
@@ -61,17 +63,27 @@ def stored_map_parameters(out_dir):
     return path
 
 
-def navigation_nodes(parameters):
+def navigation_nodes(parameters, bridge):
     """Return Nav2's servers for a parameter file and their lifecycle manager."""
     servers = [('nav2_controller', 'controller_server'), ('nav2_planner', 'planner_server'),
                ('nav2_behaviors', 'behavior_server'), ('nav2_bt_navigator', 'bt_navigator')]
     nodes = [Node(package=package, executable=name, name=name, parameters=[parameters],
                   output='log') for package, name in servers]
-    # After the bridge's first /clock: a costmap that starts waiting for its transform at time 0
-    # times out when the clock jumps to the simulated stamps, and Nav2 aborts its bringup.
-    nodes.append(TimerAction(period=5.0, actions=[
-        Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
-             name='lifecycle_manager_navigation', parameters=[parameters], output='log')]))
+    # After the bridge's first frame, and so its first /clock: a costmap that starts waiting for its
+    # transform at time 0 times out when the clock jumps to the simulated stamps, and Nav2 aborts
+    # its bringup. The bridge logs its first frame as "t=0s"; a fixed delay was too short once.
+    manager = Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
+                   name='lifecycle_manager_navigation', parameters=[parameters], output='log')
+    started = []
+
+    def on_output(event):
+        if not started and b' t=0s ' in event.text:
+            started.append(True)
+            return TimerAction(period=1.0, actions=[manager])
+        return None
+
+    nodes.append(RegisterEventHandler(OnProcessIO(
+        target_action=bridge, on_stdout=on_output, on_stderr=on_output)))
     return nodes
 
 
@@ -134,6 +146,7 @@ def nodes(context):
             package='lidarslam_lifelong', executable='lifelong_node', name='lidarslam_lifelong',
             output='screen', sigterm_timeout='600', sigkill_timeout='30',
             parameters=[LIFELONG_PARAM, {
+                'drop_covered': LaunchConfiguration('drop_covered').perform(context) == 'true',
                 'use_sim_time': True, 'store': store, 'out_dir': os.path.join(out_dir, 'session'),
                 'odometry_params_file': RKO_PARAM, 'backend_params_files': [GRAPH_PARAM, extra],
                 'sensor_qos_reliable': True, 'start': LaunchConfiguration('start')}])]
@@ -144,6 +157,7 @@ def nodes(context):
             cmd=[PYTHON, os.path.join(HERE, 'stored_map_drive.py'), '--ros-args',
                  '-p', 'use_sim_time:=true', '-p', ['goals:=', LaunchConfiguration('goals')],
                  '-p', ['initial_pose:=', LaunchConfiguration('initial_pose')],
+                 '-p', ['repeat_seconds:=', LaunchConfiguration('repeat_seconds')],
                  '-p', f'out_dir:={out_dir}'], output='screen')
     else:
         goals = Node(
@@ -156,7 +170,7 @@ def nodes(context):
         bridge,
         *slam,
         goals,
-        *(navigation_nodes(nav2_parameters) if navigator == 'nav2' else [ExecuteProcess(
+        *(navigation_nodes(nav2_parameters, bridge) if navigator == 'nav2' else [ExecuteProcess(
             cmd=[PYTHON, os.path.join(HERE, 'path_follower.py'), '--ros-args',
                  '-p', 'use_sim_time:=true', '-p', ['speed:=', LaunchConfiguration('speed')]],
             output='log')]),
@@ -183,9 +197,13 @@ def generate_launch_description():
                                           'RKO-LIO and graph_based_slam'),
         DeclareLaunchArgument('start', default_value='initial_pose',
                               description="lidarslam_lifelong's start mode"),
+        DeclareLaunchArgument('drop_covered', default_value='false',
+                              description='lidarslam_lifelong keeps a place driven again once'),
         DeclareLaunchArgument('goals', default_value='',
                               description='drive to these map-frame goals ([x,y,x,y,...]) on the '
                                           'stored map instead of exploring; needs nav2'),
+        DeclareLaunchArgument('repeat_seconds', default_value='0.0',
+                              description='with goals: visit them again for this long'),
         DeclareLaunchArgument('robot_start', default_value='[0.0]',
                               description='[x,y,yaw] in the world instead of its own start'),
         DeclareLaunchArgument('map_start', default_value='[0.0]',

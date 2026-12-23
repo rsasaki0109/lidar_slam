@@ -118,6 +118,8 @@ struct SubmapMeta
   // The odometry failed just before this submap (SubmapNode::odometry_break_before); the live
   // shell's relocalization searches from here.
   bool odometry_break_before{false};
+  // The submap left the map (drop_covered_submaps): never a loop candidate.
+  bool dropped{false};
   // An independent height of this submap (barometric_height.hpp) [m], any datum. When every
   // submap of a query prefix has one, the multi-floor gate segments floors on it instead of the
   // pose height.
@@ -525,6 +527,11 @@ public:
     std::vector<std::pair<double, int>> distance_candidates =
       candidate_aggregator::collectDistanceCandidates(
       submap_positions, submap_travel_distances, latest_idx, search_config.aggregator);
+    distance_candidates.erase(
+      std::remove_if(
+        distance_candidates.begin(), distance_candidates.end(),
+        [&](const std::pair<double, int> & candidate) {return submaps[candidate.second].dropped;}),
+      distance_candidates.end());
 
     if (config_.use_scan_context) {
       candidate_aggregator::collectScanContextCandidate(
@@ -574,6 +581,15 @@ public:
         candidates,
         output.logs);
     }
+    // The descriptor databases still hold submaps that left the map.
+    candidates.erase(
+      std::remove_if(
+        candidates.begin(), candidates.end(),
+        [&](const LoopCandidate & candidate) {
+          return candidate.index >= 0 && candidate.index < latest_idx &&
+                 submaps[candidate.index].dropped;
+        }),
+      candidates.end());
     if (
       search_config.scan_context_yaw_for_distance_candidates && config_.use_scan_context &&
       static_cast<int>(scan_context_db_.descriptors.size()) > latest_idx)

@@ -48,8 +48,10 @@ class GridBuilder:
         self.band = (obstacle_min_z, obstacle_max_z)
         self.robot_radius, self.gap = robot_radius, gap
         self._tree = cKDTree(self.path[:, :2])
-        # Cells with points: their (y, x) indices, whether ground, points in the obstacle band.
-        self._cells = np.zeros((0, 2), dtype=np.int64)
+        # Cells with points: their y and x index as one integer, the height of the path nearest to
+        # their centre (nan beyond max_range), points at ground height and in the obstacle band.
+        self._cells = np.zeros(0, dtype=np.int64)
+        self._floor = np.zeros(0)
         self._ground = np.zeros(0, dtype=np.int64)
         self._band = np.zeros(0, dtype=np.int64)
 
@@ -59,30 +61,51 @@ class GridBuilder:
     def add(self, points: np.ndarray) -> None:
         """Adds points (N x 3, store frame)."""
         points = np.asarray(points, dtype=float).reshape(-1, 3)
-        distance, nearest = self._tree.query(points[:, :2],
-                                             distance_upper_bound=self.max_range)
-        near = np.isfinite(distance)
-        points, height = points[near], points[near, 2] - self.path[nearest[near], 2]
+        cell = self._cell(points[:, :2])
+        cells, at = np.unique((cell[:, 1] << 32) + cell[:, 0] + (1 << 31), return_inverse=True)
+        at = at.ravel()
+        new = cells[~np.isin(cells, self._cells)]
+        if len(new):
+            known, size = self._cells, len(self._cells) + len(new)
+            self._cells = np.union1d(known, new)
+            kept, added = np.searchsorted(self._cells, known), np.searchsorted(self._cells, new)
+            for name, values in (('_floor', self._path_height(new)), ('_ground', 0), ('_band', 0)):
+                old = getattr(self, name)
+                merged = np.zeros(size, dtype=old.dtype)
+                merged[kept], merged[added] = old, values
+                setattr(self, name, merged)
+        where = np.searchsorted(self._cells, cells)
+        height = points[:, 2] - self._floor[where][at]  # nan: too far from the path
         ground = height <= self.ground_max_z
         band = (height > self.band[0]) & (height <= self.band[1])
-        cells = np.concatenate([self._cells, self._cell(points[:, :2])[:, ::-1]])
-        self._cells, at = np.unique(cells, axis=0, return_inverse=True)
-        at, size = at.ravel(), len(self._cells)
-        self._ground, self._band = (
-            np.bincount(at, np.r_[old, new], minlength=size).astype(np.int64)
-            for old, new in ((self._ground, ground), (self._band, band)))
+        self._ground[where] += np.bincount(at[ground], minlength=len(cells))
+        self._band[where] += np.bincount(at[band], minlength=len(cells))
+
+    def _indices(self, cells: np.ndarray) -> np.ndarray:
+        """The (x, y) indices of ``cells``."""
+        return np.stack([(cells & 0xffffffff) - (1 << 31), cells >> 32], axis=1)
+
+    def _path_height(self, cells: np.ndarray) -> np.ndarray:
+        centre = (self._indices(cells) + 0.5) * self.resolution
+        distance, nearest = self._tree.query(centre, distance_upper_bound=self.max_range)
+        height = np.full(len(cells), np.nan)
+        near = np.isfinite(distance)
+        height[near] = self.path[nearest[near], 2]
+        return height
 
     def grid(self) -> tuple[np.ndarray, tuple[float, float]]:
         """The grid of the points so far (see :func:`build`)."""
         from scipy.ndimage import binary_closing
         path, resolution, radius = self.path[:, :2], self.resolution, self.robot_radius
-        extent = np.concatenate([self._cells[:, ::-1], self._cell(path - radius),
+        cells = self._indices(self._cells[np.isfinite(self._floor)])
+        extent = np.concatenate([cells, self._cell(path - radius),
                                  self._cell(path + radius)])
         low = extent.min(axis=0)
         width, rows = extent.max(axis=0) - low + 1
         grid = np.full((int(rows), int(width)), UNKNOWN, dtype=np.int8)
-        ground, occupied = (tuple((self._cells[mask] - low[::-1]).T) for mask in (
-            self._ground > 0, self._band >= self.min_points))
+        ground, occupied = (
+            tuple((self._indices(self._cells[mask]) - low)[:, ::-1].T)
+            for mask in (self._ground > 0, self._band >= self.min_points))
         grid[ground] = FREE
         reach = int(np.ceil(radius / resolution))
         for dx in range(-reach, reach + 1):

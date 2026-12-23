@@ -400,6 +400,13 @@ if(BUILD_TESTING)
     target_include_directories(test_loop_edge_robustifier PRIVATE include)
   endif()
   ament_add_gtest(
+    test_submap_coverage
+    ${GBS_CORE_TEST}/test_submap_coverage.cpp
+  )
+  if(TARGET test_submap_coverage)
+    target_include_directories(test_submap_coverage PRIVATE include ${EIGEN3_INCLUDE_DIR})
+  endif()
+  ament_add_gtest(
     test_loop_search_schedule
     ${GBS_CORE_TEST}/test_loop_search_schedule.cpp
   )

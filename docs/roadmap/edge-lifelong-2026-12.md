@@ -329,3 +329,177 @@ robot was located throughout. A slower computer may need a longer timeout.
 
 **Still open:** growth over hours next to Nav2 was not measured; the export and the correction still
 grow with the store, by about 10 MiB per session of this size.
+
+## Two hours with Nav2 on a stored map (2026-12-22)
+
+**Rule** (written before the run). `branches2`, the store with run 1, an initial pose 0.4 m and 5 degrees
+off, then Nav2 drives laps of the same five goals for 7200 simulated seconds, at twice real time;
+at the end the session is added to the store. `default_server_timeout` is 200 ms. It passes if
+
+- the node's RSS stays below 1 GiB, adding the session included,
+- the pose in the map is within 0.5 m of the truth at every scan after locating, at its own stamp,
+- every goal is reached, without a collision, and the session is added.
+
+Reported besides: the node's growth over the second hour, and what that means for 8 hours.
+
+The first attempt did not drive: Nav2 started 3 s after the simulator process, before its first
+`/clock`, and aborted its bringup. The launch file now starts it 1 s after the simulator's first
+frame instead of after a fixed delay. That attempt was stopped and the run started again.
+
+**Result: fail**, on memory. 7,154 m driven.
+
+| rule | result | |
+|---|---|---|
+| node below 1 GiB, adding the session included | about 0.75 GiB at the end of the drive, **2.6 GiB** while finishing | **fail** |
+| pose within 0.5 m at its own stamp | 0.24 m at most, 0.11 m rmse, no worse in the second hour | pass |
+| goals, collisions | 245 of 245, none | pass |
+| session added | yes, 10 minutes after the drive ended | pass |
+
+The pose error uses the final `store_from_session`; the height corrections do not enter (it is
+horizontal).
+
+**While driving** the node's mean RSS was 273 MiB at 10 minutes, 424 at one hour and 725 at two: 180 MiB
+per hour in the first hour, 310 in the second. At that last rate it passes 1 GiB after about three hours
+and needs at least 2.5 GiB for eight. The robot's whole stack (PSS) reached 932 MiB. That is ten times the 30 MiB per hour of the six-lap run
+above. Its cause is not known. The keyframe windows are not it: they are already on disk. Kept poses
+(about 1 KB per scan, 36 MiB per hour at 10 Hz) explain a small part.
+
+**While finishing**, RSS rose by 1.1 GiB within 5 s of the start of the final optimization. By the
+code and the sizes, that is the copy of all submap clouds for the offline refinement (`refine`, on by
+default): 56.0 million points of 24 bytes are 1.25 GiB. The refinement writes `trajectory_refined.tum`; the
+stored session takes its poses before it, so the node does not need it. The rest is not split up yet; one
+part is the 508 MB of stored clouds, which are read back into memory together before they are written.
+
+**Late poses.** The pose in TF was up to 2.6 s old at twice real time (99 % within 0.9 s in the worst ten
+minutes), 2.6 m on the ground; the pose itself was right. Which work held it up was not looked at. It
+matters on a slower computer.
+
+**The store** grew from 32 to 745 MB by driving the same 0.15 km loop 49 times: every lap is kept in
+full. The next session has to read all of it.
+
+Next: turn `refine` off in the node and write the stored clouds one at a time; find what grows while
+driving; do not store places again that the map already covers.
+
+## The two-hour run again, with the finish and the driving memory reduced (2026-12-22)
+
+**Rule** (written before the run): the one of the first run, with the same command.
+
+**Changes.**
+- The node sets `refine: false`.
+- A stored session's scans stay on disk until each is used (`map_store::storedCloud`): writing a session,
+  the export, the height correction and the grid read one submap's scan at a time.
+- The height correction compares the new session's ground submap by submap instead of holding it.
+- The grid looks up the path's height once per cell, at its centre, not once per point.
+- `Session.poses` keeps numbers (200 bytes per pose), not dicts (over 1 KB).
+
+On the 745 MB store of the first run, each step alone, starting at 99 MiB:
+
+| step | before | now |
+|---|---|---|
+| export | 1094 MiB, 35 s | 294 MiB, 35 s |
+| height check | 816 MiB, 86 s | 202 MiB, 25 s |
+| occupancy grid | not finished in 280 s | 188 MiB, 8 s |
+
+The exported map and the check's result are identical, and so are the trajectories and the stored submaps of
+a small test log. Of the grid's 72,918 known cells of the three-session store, 61 changed, all between free and
+unknown.
+
+**What grows while driving.** The run's speed commands were replayed through `Session` without ROS, with
+jemalloc's heap profile. From 1500 to 2700 s the live heap grew by 64 MB. About 45 MB of it is the running
+pose-graph optimization: after each accepted loop closure it solves the graph of all submaps from the start,
+and on a loop driven again and again the matrix fills in faster than the distance grows. It is freed after
+each solve, but one is running most of the time. The loop search itself kept up (16 submaps behind at 2640 s).
+
+**Result: pass.** 7,231 m driven in 7,319 simulated seconds.
+
+| rule | first run | this run | |
+|---|---|---|---|
+| node below 1 GiB, driving | 827 MiB at most | 719 MiB at most | pass |
+| node below 1 GiB, adding the session | 2,627 MiB at most | **759 MiB** at most | pass |
+| pose within 0.5 m at its own stamp | 0.22 m at most, 0.11 m rmse | 0.22 m at most, 0.09 m rmse | pass |
+| goals, collisions | 245 of 245, none | 250 of 250, none | pass |
+| session added | yes, after 612 s | yes, after 539 s | pass |
+
+(The first run's table above says 0.24 m; both columns here come from one script.) Node and Nav2 together
+reached 866 MiB (PSS).
+
+**Growth remains.** The mean RSS was 358 MiB halfway and 632 MiB in the last ten minutes: about 275 MiB in
+the second hour, against 310 before. At that rate the node passes 1 GiB between three and four hours, and
+eight hours need at least 2.3 GiB; the growth speeds up, so rather more. One session of two hours fits,
+a working day does not.
+
+**Also open.**
+- Finishing takes 9 minutes here, and the launch file kills the node 10 minutes after Ctrl-C. A longer session
+  on a slower computer would be cut off before it is stored. `~/finish` has no such limit, but its
+  caller has to wait as long.
+- The pose in TF was still up to 1.4 m behind at twice real time (99 % within 0.5 s in the worst ten minutes).
+- The store again grew to about 750 MB: every lap is kept in full.
+
+All of these get worse with the number of times a place is driven, so the next step is not to keep places
+again that the map already covers.
+
+## Keeping a place once (`drop_covered_submaps`) (2026-12-22)
+
+**Idea.** A submap leaves the pose graph and the map when it is 30 submaps old and the submaps kept from
+earlier in the same session (at least one loop distance of travel before) show all it shows. Its scan is
+dropped. Memory, the graph, the finishing time and the store then grow with what is new.
+
+- *Covered* (`submap_coverage.hpp`): of its 0.3 m cells within 15 m, at least 97 % hold a point of the
+  8 nearest kept submaps within 6 m, in the cell or beside it, and no connected group of 8 or more cells is
+  uncovered. On the store of the two-hour run (110 of the submaps of laps 2 to 8 against lap 1) the lowest share
+  was 98.3 %, the median 99.7 %. The connected group is for objects that were not there before.
+- A registration near the submap must tie its lap to an earlier one, so a drifted lap is never compared.
+- The submap after a gap keeps its place by one edge taken from the optimized graph (a *carried* edge). The
+  odometry across the gap is weakened by the submaps it spans.
+- The loop search takes the optimized poses, not the odometry's: the odometry was up to 76 m off after
+  two hours, and the lap before, which kept the candidates in range so far, is gone.
+- The trajectories still hold every pose: a dropped submap keeps its place next to the kept one.
+- Off by default. Not with GNSS, change detection, store tracking or the uncertainty timeline.
+
+What it gives up: a place is kept as it was first seen in the session. An object that goes away leaves nothing
+new to show, so it stays, as it does without the option. Submaps of *earlier sessions* do not count: every session
+still adds its own first lap.
+
+**Rule** (written before the runs). The two-hour run with the same command and `drop_covered: true`,
+compared with the run above. It passes if
+
+- everything the rule of the first run asks for still holds,
+- the node's mean RSS in the last ten minutes is at most 30 MiB above that at half time (above: 275 MiB),
+- the pose error at its own stamp is at most 0.02 m worse (rmse, above: 0.09 m),
+- of the 0.3 m cells of the map stored above, at least 98 % hold a point of the new map, in the cell or beside it,
+- the next session finds its place in the new store,
+- in a replay of 20 minutes in which a 0.8 m box appears after 12, the box is in the stored map.
+
+**Result: pass.** 7,228 m driven in 7,308 simulated seconds, 49 laps.
+
+| | run above | `drop_covered: true` | |
+|---|---|---|---|
+| node's RSS while driving | 719 MiB at most | 354 MiB at most | pass |
+| mean RSS, half time -> last ten minutes | 358 -> 632 MiB | 295 -> 317 MiB | pass (+21) |
+| adding the session | 539 s, 759 MiB at most | **12 s**, see below | pass |
+| pose error at its own stamp | 0.22 m at most, 0.09 m rmse | 0.22 m at most, 0.10 m rmse | pass |
+| goals, collisions | 250 of 250, none | 250 of 250, none | pass |
+| submaps, size of the session | 4646, 720 MB | 159, 25 MB | |
+| pose in TF behind | up to 1.4 m | up to 0.46 m | |
+| node's CPU time per simulated second | 0.75 s | 0.36 s | |
+
+- *Finishing memory.* The sampler looks every 5 s, so it saw the 12 s of finishing about three times and may have
+  missed the peak. In the 20-minute replays, where the kernel's own peak was read, finishing took up to 404 MiB
+  with about as many submaps.
+- *Map.* 99.8 % of the cells of the stored map (both sessions) hold a point of the new one. For the
+  session alone it is 97.8 %: one lap has 2 M points where 49 have 57 M, and thin or far surfaces fill in with
+  repetition. 100 % of the new map's cells are in the old one.
+- *Next session.* It found its place in the new store and drove its five goals, at most 0.20 m off
+  (rmse 0.12 m). It added 14 MB of its own.
+- *Box.* In the 20-minute replay the box, 1.2 m beside the path from minute 12 on, is in 11 kept submaps, all from
+  the lap that first saw it; 154 of 754 submaps were kept, 16 more than with the box out of the way. (A first replay had it
+  8 m away by a mistake in the script; it was kept there too, in two submaps.)
+- *Unchanged without the option.* A 300 s replay with 7 loop edges, searched in line, gave byte-identical submaps, loop
+  edges, optimized trajectory and map before and after the change.
+
+At 21 MiB per hour, eight hours would need about 450 MiB. That is an extrapolation; what still grows
+was not looked at, beyond the kept poses (7 MiB per hour).
+
+**Open.** One simulated world without people. A crowd is new in every lap, so there more submaps would be kept. Earlier
+sessions do not count as cover, so the store still grows by a lap per session. Jetson and a real
+robot are not measured. The option stays off by default.

@@ -68,12 +68,22 @@ class KeyframeWindows:
         while self.samples and self.samples[0][0] < keep_after:
             self.samples.popleft()
 
-    def write(self, directory):
+    def write(self, directory, kept=None):
+        """Writes the windows to a stored session. ``kept``: the keyframe each of its submaps is,
+        when the session does not hold every keyframe."""
         try:
             self._archive.close()
             self._spool.seek(0)
             with (Path(directory) / 'keyframe_windows.npz').open('wb') as handle:
-                shutil.copyfileobj(self._spool, handle)
+                if not kept:
+                    shutil.copyfileobj(self._spool, handle)
+                    return
+                with zipfile.ZipFile(self._spool) as source, zipfile.ZipFile(
+                        handle, mode='w', compression=zipfile.ZIP_DEFLATED) as target:
+                    names = set(source.namelist())
+                    for submap, keyframe in enumerate(kept):
+                        if f'{keyframe}.npy' in names:
+                            target.writestr(f'{submap}.npy', source.read(f'{keyframe}.npy'))
         finally:
             self._spool.close()
 

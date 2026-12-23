@@ -13,6 +13,9 @@ lidarslam_lifelong:
     start: initial_pose
     commit: true
     detect_changes: false
+    # Keep a place driven again and again once: memory, the finishing time and the store then grow
+    # with what is new, not with the time driven. Not together with detect_changes.
+    drop_covered: false
     sensor_qos_reliable: false
     grid:
       resolution: 0.1
