@@ -882,7 +882,9 @@ void storePointChunks(
     const auto sessions = loadStoreSessions({session_dirs[k]}, one(transforms),
         one(optimized_poses));
     graphslam::map_store::forEachPoint(
-      sessions, one(removed), edits,
+      sessions,
+      removed.empty() ? graphslam::map_store::RemovedVoxels{} :
+      graphslam::map_store::RemovedVoxels{{removed[k]}}, edits,
       [&](std::size_t, std::size_t j, const Eigen::Vector3f & p, const std::array<int, 3> &,
       graphslam::map_store::PointState s) {
         if (state.size() >= max_points && submap.back() != j) {
@@ -953,6 +955,100 @@ int runJoinTool(const py::dict & params, py::object read, py::object log)
 
 void bind_backend(py::module_ & m)
 {
+  using graphslam::map_store::RemovedVoxels;
+  using Rows = py::array_t<std::int64_t, py::array::c_style | py::array::forcecast>;
+  py::class_<RemovedVoxels>(m, "RemovedVoxels",
+    "The voxels taken out of each session's submaps, 12 bytes each. masks[i] is a copy of those "
+    "of session i as a dict of sets.")
+  .def(py::init([](std::size_t sessions) {
+      RemovedVoxels masks;
+      masks.sessions.resize(sessions);
+      return masks;
+    }), py::arg("sessions"))
+  .def(py::init([](const py::list & sessions) {
+      RemovedVoxels masks;
+      for (const auto & session : sessions) {
+        masks.sessions.emplace_back();
+        for (const auto & submap : py::cast<py::dict>(session)) {
+          graphslam::map_store::VoxelSet::Changes changes;
+          for (const auto & voxel : submap.second) {
+            changes.emplace_back(py::cast<std::array<int, 3>>(voxel), true);
+          }
+          masks.sessions.back()[py::cast<std::size_t>(submap.first)].apply(std::move(changes));
+        }
+      }
+      return masks;
+    }), py::arg("sessions"))
+  .def("__len__", &RemovedVoxels::size)
+  .def("__getitem__", [](const RemovedVoxels & masks, py::ssize_t index) {
+      const auto n = static_cast<py::ssize_t>(masks.size());
+      if (index < -n || index >= n) {
+        throw py::index_error();
+      }
+      py::dict out;
+      for (const auto & [submap, voxels] : masks[static_cast<std::size_t>((index + n) % n)]) {
+        py::set all;
+        for (const auto & voxel : voxels) {
+          all.add(py::make_tuple(voxel[0], voxel[1], voxel[2]));
+        }
+        out[py::int_(submap)] = all;
+      }
+      return out;
+    })
+  .def("__getitem__", [](const RemovedVoxels & masks, const py::slice & slice) {
+      py::ssize_t start = 0, stop = 0, step = 0, length = 0;
+      if (!slice.compute(static_cast<py::ssize_t>(masks.size()), &start, &stop, &step, &length)) {
+        throw py::error_already_set();
+      }
+      RemovedVoxels out;
+      for (py::ssize_t i = 0; i < length; ++i, start += step) {
+        out.sessions.push_back(masks[static_cast<std::size_t>(start)]);
+      }
+      return out;
+    })
+  .def("take", [](const RemovedVoxels & masks, const std::vector<std::size_t> & sessions) {
+      RemovedVoxels out;
+      for (const std::size_t session : sessions) {
+        out.sessions.push_back(masks.sessions.at(session));
+      }
+      return out;
+    }, py::arg("sessions"), "The masks of these sessions, in this order.")
+  .def("decide", [](RemovedVoxels & masks, const std::vector<std::size_t> & sessions,
+    const Rows & rows) {
+      if (rows.ndim() != 2 || rows.shape(1) != 9) {
+        throw std::invalid_argument("expected evidence rows of 9 values");
+      }
+      std::map<std::pair<std::size_t, std::size_t>,
+      graphslam::map_store::VoxelSet::Changes> changes;
+      const auto row = rows.unchecked<2>();
+      for (py::ssize_t i = 0; i < row.shape(0); ++i) {
+        if (row(i, 8) != 0) {
+          changes[{sessions.at(static_cast<std::size_t>(row(i, 0))),
+              static_cast<std::size_t>(row(i, 1))}].push_back({{static_cast<int>(row(i, 2)),
+                static_cast<int>(row(i, 3)), static_cast<int>(row(i, 4))}, row(i, 8) == 2});
+        }
+      }
+      for (auto & [key, voxels] : changes) {
+        masks.sessions.at(key.first)[key.second].apply(std::move(voxels));
+      }
+    }, py::arg("sessions"), py::arg("rows"),
+    "Applies the decisions of change evidence rows whose first value indexes sessions.")
+  .def("suppress", [](RemovedVoxels & masks, std::size_t session, const Rows & rows) {
+      if (rows.ndim() != 2 || rows.shape(1) != 4) {
+        throw std::invalid_argument("expected rows of 4 values");
+      }
+      std::map<std::size_t, graphslam::map_store::VoxelSet::Changes> changes;
+      const auto row = rows.unchecked<2>();
+      for (py::ssize_t i = 0; i < row.shape(0); ++i) {
+        changes[static_cast<std::size_t>(row(i, 0))].push_back({{static_cast<int>(row(i, 1)),
+              static_cast<int>(row(i, 2)), static_cast<int>(row(i, 3))}, true});
+      }
+      for (auto & [submap, voxels] : changes) {
+        masks.sessions.at(session)[submap].apply(std::move(voxels));
+      }
+    }, py::arg("session"), py::arg("rows"),
+    "Takes the voxels (submap, x, y, z) out of the session.");
+  py::implicitly_convertible<py::list, RemovedVoxels>();
   using Evidence = lidarslam_core::MapChangeEvidence;
   py::class_<Evidence>(m, "MapChangeEvidence")
   .def(py::init<const std::vector<std::string> &, const Evidence::Poses &>())
@@ -976,6 +1072,28 @@ void bind_backend(py::module_ & m)
       return rows;
     },
     "The evidence rows, sorted, as an int64 N x 9 array (snapshot() without the lists).");
+  using Spilled = lidarslam_core::SpilledMapChangeEvidence;
+  py::class_<Spilled>(m, "SpilledMapChangeEvidence",
+    "MapChangeEvidence with the stored voxels and the rays in a file, traced tile by tile.")
+  .def(py::init<const std::vector<std::string> &, const Spilled::Poses &, const std::string &,
+    std::size_t>(), py::arg("directories"), py::arg("poses"), py::arg("path"),
+    py::arg("max_voxels") = 1000000, py::call_guard<py::gil_scoped_release>())
+  .def("observe", &Spilled::observe)
+  .def(
+    "changed_rows", [](Spilled & evidence, const std::string & directory,
+    const std::vector<Eigen::Matrix4d> & poses, const RemovedVoxels & removed) {
+      std::vector<Evidence::EvidenceRow> rows;
+      {
+        py::gil_scoped_release release;
+        rows = evidence.changedRows(directory, poses, removed);
+      }
+      py::array_t<std::int64_t> out({static_cast<py::ssize_t>(rows.size()),
+          static_cast<py::ssize_t>(9)});
+      std::copy(rows.begin(), rows.end(),
+        reinterpret_cast<Evidence::EvidenceRow *>(out.mutable_data()));
+      return out;
+    }, py::arg("directory"), py::arg("poses"), py::arg("removed"),
+    "As MapChangeEvidence.changed_rows, as an int64 N x 9 array.");
   using Refined = lidarslam_core::RefinedNewPointEvidence;
   py::class_<Refined>(m, "RefinedNewPointEvidence")
   .def(py::init<>())

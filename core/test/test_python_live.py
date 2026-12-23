@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import time
 
 import numpy as np
 import pytest
@@ -118,9 +119,13 @@ def test_a_realtime_replay_runs_the_backend_loop_search_on_a_worker(tmp_path: Pa
     assert session.finish()['live_poses'] > 0
 
 
-def _feed(session: live.Session, log: Path) -> None:
+def _feed(session: live.Session, log: Path, realtime: bool = False) -> None:
+    start = None
     with SensorLog(log) as sensor_log:
         for record in sensor_log.records([session.lidar_topic, session.imu_topic]):
+            if realtime:
+                start = start or time.monotonic() - record.log_time_ns * 1e-9
+                time.sleep(max(0., start + record.log_time_ns * 1e-9 - time.monotonic()))
             if record.topic == session.imu_topic:
                 session.add_imu(record.message)
             else:
@@ -209,7 +214,8 @@ def test_a_place_driven_again_is_kept_once(tmp_path: Path, background: bool) -> 
     session = live.Session(ODOMETRY_PARAMS, {**BACKEND_PARAMS, **DROP_PARAMS}, tmp_path / 'live',
                            log=lambda level, text: lines.append(text), store=tmp_path / 'store',
                            background_search=background, spill_clouds=True)
-    _feed(session, log)
+    # A background search covers what it had time for: feed it at the rate of a robot.
+    _feed(session, log, realtime=background)
     summary = session.finish()
     kept = Store.open(tmp_path / 'store').sessions[0]['submaps']
     poses = summary['live_poses']
@@ -445,6 +451,67 @@ def test_what_a_session_shows_again_decides_what_leaves_the_map(tmp_path: Path) 
     assert all(row[8] == 1 for row in back)
     with pytest.raises(ValueError, match='one pose per submap'):
         evidence.changed_rows(directory, list(poses[:1]), [{}])
+
+
+def test_evidence_kept_on_disk_decides_as_evidence_in_memory(tmp_path: Path) -> None:
+    from lidarslam import _core
+    from lidarslam.height_check import submap_poses
+    log, path = _store_with_a_session(tmp_path)
+    directory = str(path / 'sessions' / '0000')
+    poses = np.asarray(submap_poses([directory], [np.eye(4)])[0]).reshape(-1, 4, 4)
+    away = poses.copy()
+    away[:, 0, 3] += .4
+    points = np.concatenate([_submap_points(directory, i) @ poses[i][:3, :3].T + poses[i][:3, 3]
+                             for i in range(len(poses))])
+    rng = np.random.default_rng(0)
+    scans = [(np.array([.75 * (i % 2), .1 * i, 0.]),
+              (points[rng.permutation(len(points))[:300]] * rng.uniform(.8, 1.6, (300, 1))
+               ).astype('f4')) for i in range(12)]
+    masks = [{0: {tuple(v) for v in np.floor(_submap_points(directory, 0)[::7] / .15)
+                  .astype(int).tolist()}}]
+    for columns in (10 ** 6, 200, 1):
+        memory = _core.MapChangeEvidence([directory] * 2, [list(poses), list(away)])
+        spill = tmp_path / 'scans.voxels'
+        disk = _core.SpilledMapChangeEvidence([directory] * 2, [list(poses), list(away)],
+                                              str(spill), columns)
+        for origin, rays in scans:
+            memory.observe(origin, rays)
+            disk.observe(origin, rays)
+        expected = memory.changed_rows(directory, list(away), [*masks, {}])
+        assert {row[8] for row in expected} == {1, 2}
+        rows = disk.changed_rows(directory, list(away), [*masks, {}])
+        assert rows.dtype == np.int64 and rows.tolist() == expected
+        assert spill.is_file()
+        del disk
+        assert not spill.exists()
+
+
+def test_removed_voxels_replay_decisions_in_order() -> None:
+    from lidarslam import _core
+    masks = _core.RemovedVoxels(3)
+    rng = np.random.default_rng(1)
+    expected = [{}, {}, {}]
+    for _ in range(4):
+        rows = np.zeros((500, 9), dtype=np.int64)
+        rows[:, 0] = rng.integers(0, 2, 500)
+        rows[:, 1] = rng.integers(0, 3, 500)
+        rows[:, 2:5] = rng.integers(-3, 3, (500, 3))
+        rows[:, 8] = rng.integers(0, 3, 500)
+        masks.decide([2, 0], rows)
+        for ref, submap, x, y, z, *_, decision in rows.tolist():
+            if decision:
+                voxels = expected[[2, 0][ref]].setdefault(submap, set())
+                (voxels.add if decision == 2 else voxels.discard)((x, y, z))
+    masks.suppress(1, np.array([[4, 1, 2, 3], [4, 1, 2, 3]]))
+    expected[1] = {4: {(1, 2, 3)}}
+    assert len(masks) == 3 and [masks[i] for i in range(3)] == expected
+    assert masks.take([2, 1])[0] == expected[2] and masks[-1] == expected[2]
+    assert _core.RemovedVoxels(expected)[0] == expected[0]
+    assert [m for m in masks[1:]] == expected[1:]
+    with pytest.raises(IndexError):
+        masks[3]
+    with pytest.raises(ValueError, match='9 values'):
+        masks.decide([0], np.zeros((1, 4), dtype=np.int64))
 
 
 def _submap_points(directory: str, index: int) -> np.ndarray:

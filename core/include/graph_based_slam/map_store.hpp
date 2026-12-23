@@ -50,6 +50,7 @@
 
 #include <Eigen/Geometry>  // NOLINT(build/include_order)
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -58,6 +59,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "graph_based_slam/cloud_compression_core.hpp"
@@ -116,8 +118,63 @@ void exportBundle(
   const std::vector<SessionMap> & sessions, const map_export::MapExportConfig & config,
   const std::string & save_dir, const map_export::MapExportLog & log);
 
+// A set of voxels as one sorted array: 12 bytes each, where a node of a std::set takes 64.
+class VoxelSet
+{
+public:
+  using Voxel = std::array<std::int32_t, 3>;
+  // Voxels to put in (true) or take out (false), in order: the last word on a voxel counts.
+  using Changes = std::vector<std::pair<Voxel, bool>>;
+
+  bool empty() const {return voxels_.empty();}
+  std::size_t size() const {return voxels_.size();}
+  std::size_t count(const Voxel & voxel) const
+  {
+    return std::binary_search(voxels_.begin(), voxels_.end(), voxel) ? 1U : 0U;
+  }
+  std::vector<Voxel>::const_iterator begin() const {return voxels_.begin();}
+  std::vector<Voxel>::const_iterator end() const {return voxels_.end();}
+
+  void apply(Changes changes)
+  {
+    std::stable_sort(changes.begin(), changes.end(),
+      [](const auto & a, const auto & b) {return a.first < b.first;});
+    std::vector<Voxel> merged;
+    merged.reserve(voxels_.size() + changes.size());
+    auto old = voxels_.cbegin();
+    for (std::size_t i = 0; i < changes.size(); ++i) {
+      if (i + 1U < changes.size() && changes[i + 1U].first == changes[i].first) {
+        continue;
+      }
+      while (old != voxels_.cend() && *old < changes[i].first) {
+        merged.push_back(*old++);
+      }
+      if (old != voxels_.cend() && *old == changes[i].first) {
+        ++old;
+      }
+      if (changes[i].second) {
+        merged.push_back(changes[i].first);
+      }
+    }
+    merged.insert(merged.end(), old, voxels_.cend());
+    merged.shrink_to_fit();
+    voxels_.swap(merged);
+  }
+
+private:
+  std::vector<Voxel> voxels_;
+};
+
 // Session order, then submap index and suppressed submap-local voxels.
-using RemovedVoxels = std::vector<std::map<std::size_t, std::set<std::array<int, 3>>>>;
+struct RemovedVoxels
+{
+  using Submaps = std::map<std::size_t, VoxelSet>;
+  std::vector<Submaps> sessions;
+
+  bool empty() const {return sessions.empty();}
+  std::size_t size() const {return sessions.size();}
+  const Submaps & operator[](std::size_t session) const {return sessions[session];}
+};
 
 // Reviewed edits of a person or an agent (lidarslam.map_edits), folded to their final state:
 // store-frame voxels (map_change::voxel of a point at its exported pose). A point in a `keep`
@@ -142,7 +199,7 @@ enum class PointState : std::uint8_t
 // The state of a point given in its submap frame, with its submap's mask (may be null), its
 // exported pose and the edits.
 PointState pointState(
-  const pcl::PointXYZI & point, const std::set<std::array<int, 3>> * mask,
+  const pcl::PointXYZI & point, const VoxelSet * mask,
   const Eigen::Isometry3d & pose, const StoreFrameEdits & edits);
 
 void exportBundle(

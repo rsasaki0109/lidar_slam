@@ -31,7 +31,7 @@ def aligned_sessions(store) -> list[dict[str, Any]]:
 
 def coverage(store, directory: str | Path, transform,
              params: dict[str, Any] | None = None,
-             removed: list[dict] | None = None) -> np.ndarray:
+             removed=None) -> np.ndarray:
     """One row per submap of the written session in ``directory`` (store transform
     ``transform``): cells, cells the store does not cover, the largest group of those, and
     whether the submap shows nothing new. ``removed``: the removal masks of the sessions in the

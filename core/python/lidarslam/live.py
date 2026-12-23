@@ -595,7 +595,7 @@ class Session:
         return summary
 
     def _save_changes(self, directory: str, placed: np.ndarray,
-                      summary: dict[str, Any]) -> list[dict]:
+                      summary: dict[str, Any]):
         """Saves the decisions that change the map with the written session; returns the removal
         masks of the stored sessions with them."""
         from lidarslam import stored_cover
@@ -605,7 +605,7 @@ class Session:
         references = [index[name] for name in self._changes.references]
         masks = removal_masks(self._store, sessions)
         self._change_rows = self._changes.changed_rows(
-            directory, placed, [masks[i] for i in references])
+            directory, placed, masks.take(references))
         if len(self._change_rows):
             self._changes.write(directory, self._change_rows)
             decide(masks, references, self._change_rows)
@@ -614,7 +614,7 @@ class Session:
         return masks
 
     def _drop_stored_submaps(self, directory: str, transform, summary: dict[str, Any],
-                             masks: list[dict] | None = None) -> dict[str, Any]:
+                             masks=None) -> dict[str, Any]:
         """Takes the submaps the stored sessions cover out of the written session. A session that
         only takes things out of the map keeps the submap that shows most."""
         from lidarslam import stored_cover
