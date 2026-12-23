@@ -36,6 +36,10 @@ waiting for the filter's answer, so the result does not depend on the machine's 
 stop for part of every period. During these outages the filter runs on the twist alone, and its
 position covariance should describe the error it makes.
 
+``--order live`` gives each fix a time inside a scan and delivers it before that scan's twist, as
+on a robot, where the twist is known only once its scan has been registered. ``--order stamp`` delivers everything in the order of the
+stamps.
+
 Per time since the last fix it reports the horizontal error, the filter's own standard
 deviation, the normalized squared error (NEES / 2, 1 when consistent) and how often the ground
 truth lies in the filter's 95 % ellipse.
@@ -133,15 +137,18 @@ class Filter:
 
     def __init__(self, params, out, start_ns):
         import rclpy
-        from geometry_msgs.msg import PoseWithCovarianceStamped
+        from geometry_msgs.msg import PoseWithCovarianceStamped, TwistWithCovarianceStamped
         from nav_msgs.msg import Odometry
         from rosgraph_msgs.msg import Clock
-        self._types = Odometry, PoseWithCovarianceStamped, Clock
+        self._types = TwistWithCovarianceStamped, PoseWithCovarianceStamped, Clock
         self._spin = rclpy.spin_once
         self._node = rclpy.create_node('ekf_covariance_check')
-        self.answers = {}
+        self.answers = {}  # by stamp; a corrected answer replaces the earlier one
+        self._received = 0
+        self._newest_ns = 0
         self._node.create_subscription(Odometry, '/odometry/filtered', self._keep, 100)
-        self._odom = self._node.create_publisher(Odometry, params['odom0'], 50)
+        self._twist = self._node.create_publisher(
+            TwistWithCovarianceStamped, params['twist0'], 50)
         self._fix = self._node.create_publisher(PoseWithCovarianceStamped, params['pose0'], 50)
         self._clock = self._node.create_publisher(Clock, '/clock', 10)
         path = Path(f'{out}.yaml')
@@ -155,7 +162,7 @@ class Filter:
                 stdout=log, stderr=subprocess.STDOUT)
         end = time.monotonic() + 20.0
         while not (self._node.count_publishers('/odometry/filtered') and all(
-                p.get_subscription_count() for p in (self._odom, self._fix, self._clock))):
+                p.get_subscription_count() for p in (self._twist, self._fix, self._clock))):
             if time.monotonic() > end:
                 self.close()
                 raise RuntimeError(f'ekf_node did not start; see {out}.log')
@@ -164,6 +171,7 @@ class Filter:
 
     def _keep(self, m):
         p = m.pose.pose.position
+        self._received += 1
         self.answers[m.header.stamp.sec * 10**9 + m.header.stamp.nanosec] = (
             [p.x, p.y, p.z], np.array(m.pose.covariance).reshape(6, 6)[:3, :3])
 
@@ -173,35 +181,38 @@ class Filter:
         message.clock.sec, message.clock.nanosec = divmod(int(now_ns), 10**9)
         self._clock.publish(message)
 
-    def _stamped(self, kind, stamp_ns):
+    def _stamped(self, kind, stamp_ns, frame):
         message = kind()
         message.header.stamp.sec, message.header.stamp.nanosec = divmod(int(stamp_ns), 10**9)
-        message.header.frame_id = 'odom'
-        message.pose.pose.orientation.w = 1.0
+        message.header.frame_id = frame
         return message
 
     def fix(self, stamp_ns, position, sigma):
         """Publish a position fix."""
-        m = self._stamped(self._types[1], stamp_ns)
+        self._newest_ns = max(self._newest_ns, int(stamp_ns))
+        m = self._stamped(self._types[1], stamp_ns, 'odom')
+        m.pose.pose.orientation.w = 1.0
         p = m.pose.pose.position
         p.x, p.y, p.z = (float(v) for v in position)
         m.pose.covariance = np.diag([sigma ** 2] * 3 + [0.0] * 3).ravel()
         self._fix.publish(m)
 
     def twist(self, stamp_ns, twist, covariance, now_ns):
-        """Publish a twist and wait until the filter has answered for its stamp."""
-        m = self._stamped(self._types[0], stamp_ns)
-        m.child_frame_id = 'base_link'
+        """Publish a twist and wait for the filter's answer to all it was sent."""
+        self._newest_ns = max(self._newest_ns, int(stamp_ns))
+        m = self._stamped(self._types[0], stamp_ns, 'base_link')
         v, w = m.twist.twist.linear, m.twist.twist.angular
         v.x, v.y, v.z, w.x, w.y, w.z = (float(x) for x in twist)
         m.twist.covariance = np.asarray(covariance, float).ravel()
-        self._odom.publish(m)
+        self._twist.publish(m)
         time.sleep(0.0004)
         end = time.monotonic() + 2.0
         step = 0
-        while int(stamp_ns) not in self.answers:
+        # The third answer from now on was computed after the twist arrived.
+        enough = self._received + 3
+        while self._newest_ns not in self.answers or self._received < enough:
             if time.monotonic() > end:
-                raise RuntimeError(f'ekf_node gave no output for stamp {stamp_ns}')
+                raise RuntimeError(f'ekf_node gave no output for stamp {self._newest_ns}')
             self.tick(now_ns + min(step, 9) * 10**7)
             step += 1
             self._spin(self._node, timeout_sec=0.004)
@@ -220,7 +231,8 @@ def replay(odom, gt_s, gt_p, config, scale, phase, args, out):
     params = dict(config)
     first = [float(np.interp(0.0, gt_s, gt_p[:, k])) for k in range(3)]
     params.update(
-        use_sim_time=True, frequency=100.0, odom0='/ekf_check/odometry', pose0='/ekf_check/fix',
+        use_sim_time=True, frequency=100.0, permit_corrected_publication=True,
+        twist0='/ekf_check/twist', pose0='/ekf_check/fix',
         initial_state=first + [0.0, 0.0, start_yaw(time_s, odom['pose'], gt_s, gt_p)] + [0.0] * 9,
         initial_estimate_covariance=[1.0] * 3 + [1e-3, 1e-3, 1e-2] + [1.0] * 9)
     if args.process_noise == 'default':
@@ -232,9 +244,12 @@ def replay(odom, gt_s, gt_p, config, scale, phase, args, out):
     try:
         for i, stamp in enumerate(twist_stamps, start=1):
             if fix_due(time_s[i - 1], time_s[i], args.period, args.on, phase):
-                s = (stamp - t[0]) * 1e-9
+                at = int(stamp)
+                if args.order == 'live':
+                    at = int(t[i - 1] + rng.uniform(0.1, 0.9) * (t[i] - t[i - 1]))
+                s = (at - t[0]) * 1e-9
                 truth = np.array([np.interp(s, gt_s, gt_p[:, k]) for k in range(3)])
-                ekf.fix(stamp, truth + rng.normal(0.0, args.fix_sigma, 3), args.fix_sigma)
+                ekf.fix(at, truth + rng.normal(0.0, args.fix_sigma, 3), args.fix_sigma)
                 fixes.append(s)
             ekf.twist(stamp, odom['twist'][i], odom['twist_covariance'][i] * scale, int(t[i]))
     finally:
@@ -270,6 +285,8 @@ def main(argv=None):
                         help='twist_covariance_scale values; 0 sends an all-zero covariance')
     parser.add_argument('--stamp', choices=('start', 'end'), default='start',
                         help="stamp each twist with its interval's start, or its end as published")
+    parser.add_argument('--order', choices=('stamp', 'live'), default='live',
+                        help='delivery order of fixes and twists (see above)')
     parser.add_argument('--process-noise', choices=('file', 'default'), default='file',
                         help="the parameter file's process noise, or robot_localization's default")
     parser.add_argument('--fix-sigma', type=float, default=0.1, help='noise of the fixes (m)')

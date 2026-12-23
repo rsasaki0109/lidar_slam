@@ -81,6 +81,7 @@ def test_parameter_file_fuses_the_twist_and_the_fix_position_only():
     """The shipped filter settings leave out the odometry's pose."""
     path = ROOT / 'ros/lidarslam/param/ekf_rko_lio.yaml'
     params = yaml.safe_load(path.read_text())['ekf_filter_node']['ros__parameters']
-    assert params['odom0_config'] == [False] * 6 + [True] * 6 + [False] * 3
+    assert params['twist0_config'] == [False] * 6 + [True] * 6 + [False] * 3
     assert params['pose0_config'] == [True] * 3 + [False] * 12
+    assert 'odom0' not in params
     assert len(params['process_noise_covariance']) == 15

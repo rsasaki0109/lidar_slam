@@ -124,29 +124,41 @@ shifted by 15 s are pooled. Horizontal position 28–31 s after the last fix (14
 
 | Twist covariance | Error rms | Filter's σ | NEES / 2 | Ground truth in the 95 % ellipse |
 |---|---|---|---|---|
-| all zero (as before) | 1.59 m | 0.36 m | 20.3 | 27 % |
-| `s` = 1e-7 | 1.15 m | 0.36 m | 9.5 | 42 % |
-| `s` = 1e-5 (the 1–2 s scale) | 1.03 m | 0.62 m | 2.1 | 79 % |
-| `s` = 2.4e-5 (the 10 s scale) | 1.09 m | 0.82 m | 1.4 | 91 % |
-| `s` = 1e-3 | 1.29 m | 4.35 m | 0.1 | 100 % |
+| all zero (as before) | 1.07 m | 0.49 m | 5.9 | 35 % |
+| `s` = 1e-7 | 1.06 m | 0.49 m | 5.9 | 36 % |
+| `s` = 1e-5 (the 1–2 s scale) | 1.02 m | 0.67 m | 2.9 | 63 % |
+| `s` = 2.4e-5 (the 10 s scale) | 0.99 m | 0.85 m | 1.8 | 85 % |
+| `s` = 1e-3 | 1.01 m | 4.35 m | 0.1 | 100 % |
 
-A consistent filter has a NEES / 2 of 1 and 95 % in the ellipse. The measured scale makes the
-filter both the most accurate and close to honest about its error. Of the two values, take the
-10 s one for a filter: at every time since the fix it is the closer to consistent (86–91 %
-against 74–84 %).
+A consistent filter has a NEES / 2 of 1 and 95 % in the ellipse. The scale hardly changes the
+error, but it decides whether the filter knows its error. Of the two measured values, take the
+10 s one for a filter: at every time since the fix it is the closer to consistent (71–85 % in the
+ellipse against 61–74 %). It is still somewhat overconfident.
 
-Two settings matter as much as the scale:
+The fixes get times inside a scan and arrive before that scan's twist, as on a robot
+(`--order live`). Two settings matter as much as the scale:
+
+- **The stamp.** RKO-LIO's twist is the mean velocity since the previous scan. In
+  `/rko_lio/odometry` it has the scan's time, but `ekf_node` applies a velocity from its stamp
+  onwards, so the filter runs one scan late whenever the speed or heading changes. The fork's
+  `interval_twist_topic` publishes the same twist and covariance stamped with the previous scan's
+  time (`geometry_msgs/TwistWithCovarianceStamped`); the parameter file reads that topic. With
+  `s` = 2.4e-5:
+
+  | Twist stamped with | Error 4–6 s after a fix | Error 28–31 s | In the ellipse, 28–31 s |
+  |---|---|---|---|
+  | the scan's time (`/rko_lio/odometry`) | 0.43 m | 1.85 m | 57 % |
+  | the previous scan's time (`interval_twist_topic`) | 0.23 m | 0.99 m | 85 % |
 
 - **Process noise.** `robot_localization`'s default (0.05 m²/s on the position, 0.06 rad²/s on
   the yaw) is far above the twist's own noise. With it this filter diverged, by hundreds of
-  metres. The parameter file sets the position's and orientation's to 1e-9 and the velocities'
-  to 1.
-- **The stamp.** RKO-LIO's twist is the mean velocity since the previous scan, stamped with the
-  scan's time; `ekf_node` applies a velocity from its stamp onwards, so the filter runs one scan
-  late whenever the speed or heading changes. Stamped as published, the error 4–6 s after a fix
-  is 0.49 m instead of 0.24 m, and at 28–31 s only 65 % (`s` = 2.4e-5) are in the ellipse. The
-  results above stamp each twist with the previous scan's time. The repository has no node that
-  does this for a live filter; the parameter file expects such a topic.
+  metres. The parameter file sets the position's and orientation's to 1e-9, the linear
+  velocities' to 0.3 and the angular ones' to 0.01. A fix taken during a scan splits the
+  prediction in two, and the second part turns the velocities' noise into position and heading
+  noise: with 1.0 for all six, which is as good when every fix falls on a scan's time (1.09 m),
+  the error is 1.64 m and the filter's σ 2.84 m. The two values were chosen on this drive.
+
+`smooth_lagged_data` (going back in time for the late twist) made no difference.
 
 Limits: one drive, one LiDAR and simulated fixes; the four runs share the same odometry. The
 starting heading comes from the ground truth. The scale was measured on this same drive, so this
@@ -185,7 +197,8 @@ python3 tools/readme_media/degeneracy_demo/render_degeneracy_real_demo.py \
   --rko-param point_to_plane_diagnostics=true --source covariance --summary-only
 python3 scripts/evaluate_covariance_consistency.py --odometry /tmp/urbannav_cov/odometry.npz \
   --gt ~/urbannav_dl/gt_enu_tum.txt
-# the filter check; --stamp end and --process-noise default for the two settings
+# the filter check; --stamp end and --process-noise default for the two settings, --order stamp
+# for fixes on the scans' times
 ROS_DOMAIN_ID=77 python3 scripts/evaluate_ekf_covariance.py --bag ~/urbannav_dl/bag \
   --params ros/lidarslam/param/rko_lio_urbannav_hk.yaml --gt ~/urbannav_dl/gt_enu_tum.txt \
   --scale 0 1e-7 1e-5 2.4e-5 1e-3 --out /tmp/ekf_check
