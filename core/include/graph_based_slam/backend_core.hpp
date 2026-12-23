@@ -228,7 +228,11 @@ struct LoopSearchConfig
   // from the stored world poses: a revisit the odometry has drifted away from
   // by more than NDT's reach, but still within the search radius, then
   // closes. Its correction is checked with the descriptor caps (and the
-  // drift gate).
+  // drift gate). The descriptor gives no translation, so that start puts one
+  // submap on top of the other: between two that are metres apart (parallel
+  // aisles) the registration can settle metres off with an acceptable fitness.
+  // The candidate therefore also registers from the stored poses, with the
+  // generic caps, and the better fitness of those that pass the gates wins.
   bool scan_context_yaw_for_distance_candidates{false};
   int three_d_bbs_source_submap_num{2};
   int three_d_bbs_target_submap_radius{1};
@@ -659,6 +663,7 @@ public:
       }
       candidates.swap(same_floor);
     }
+    loop_verifier::addStoredPoseStarts(candidates);
     if (candidates.empty()) {
       return output;
     }
