@@ -43,6 +43,7 @@ delivers everything in the order of the stamps.
 Per time since the last fix it reports the horizontal error, the filter's own standard
 deviation, the normalized squared error (NEES / 2, 1 when consistent) and how often the ground
 truth lies in the filter's 95 % ellipse.
+Each run's estimates are saved as ``ekf_SCALE_PHASE.npz``.
 
     source /opt/ros/jazzy/setup.bash    # with ros-jazzy-robot-localization
     ROS_DOMAIN_ID=77 python3 scripts/evaluate_ekf_covariance.py --bag ~/urbannav_dl/bag \
@@ -255,8 +256,11 @@ def replay(odom, gt_s, gt_p, config, scale, phase, args, out):
     finally:
         ekf.close()
     keys = sorted(ekf.answers)
-    return evaluate((np.array(keys) - t[0]) * 1e-9, np.array([ekf.answers[k][0] for k in keys]),
-                    np.array([ekf.answers[k][1] for k in keys]), np.array(fixes), gt_s, gt_p)
+    run = {'time_s': (np.array(keys) - t[0]) * 1e-9,
+           'position': np.array([ekf.answers[k][0] for k in keys]),
+           'covariance': np.array([ekf.answers[k][1] for k in keys]), 'fix_s': np.array(fixes)}
+    np.savez(f'{out}.npz', **run)
+    return evaluate(run['time_s'], run['position'], run['covariance'], run['fix_s'], gt_s, gt_p)
 
 
 def markdown(results):
