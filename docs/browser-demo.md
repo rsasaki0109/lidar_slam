@@ -921,8 +921,9 @@ the technical text (topic, field and type names) is under *Technical details*.
   turned 38.9° where the drift is 20.6°; it now turns 17.7°). The heading comes
   without a translation, so that start puts one submap on top of the other;
   between two parallel aisles 8 m apart the registration then settled 3.9 m
-  off and passed the gates. These candidates therefore also register from the
-  stored poses, and the better fitness of the starts that pass the gates wins.
+  off and passed the gates. These candidates therefore register from the
+  stored poses first, and from the heading only if that fails a gate; on the
+  loop clip the results at 0, 1, 2, 6 and 8°/100 m are unchanged.
 - On the 60 s clip the backend's submap trajectory equals the native build's
   (`web/demo_backend_reference.tum`). On the loop clip the WebAssembly odometry
   is not bit-identical to the native one (the math libraries round differently

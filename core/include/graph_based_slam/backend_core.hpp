@@ -231,8 +231,9 @@ struct LoopSearchConfig
   // drift gate). The descriptor gives no translation, so that start puts one
   // submap on top of the other: between two that are metres apart (parallel
   // aisles) the registration can settle metres off with an acceptable fitness.
-  // The candidate therefore also registers from the stored poses, with the
-  // generic caps, and the better fitness of those that pass the gates wins.
+  // The candidate therefore registers from the stored poses first, with the
+  // generic caps, and from the descriptor only if that fails a gate. (The
+  // fitness does not tell the two apart: a wrong pose can have the better one.)
   bool scan_context_yaw_for_distance_candidates{false};
   int three_d_bbs_source_submap_num{2};
   int three_d_bbs_target_submap_radius{1};
@@ -752,8 +753,13 @@ public:
     loop_verifier::SelectionState selection;
     bool attempted_registration = false;
 
+    // The last candidate whose registration from the stored poses passed the gates.
+    int stored_pose_valid_index = -1;
     for (const auto & candidate : candidates) {
       if (candidate.index < 0 || candidate.index >= latest_idx) {
+        continue;
+      }
+      if (candidate.descriptor_guess && candidate.index == stored_pose_valid_index) {
         continue;
       }
 
@@ -1118,6 +1124,9 @@ public:
 
       candidate_result.valid = true;
       selection.considerValid(candidate_result);
+      if (candidate.source == LoopCandidate::Source::DISTANCE && !candidate.descriptor_guess) {
+        stored_pose_valid_index = candidate.index;
+      }
     }
 
     if (search_config.prefer_scan_context_candidates && selection.best_scan_context.valid) {
