@@ -21,6 +21,10 @@
   backend): NDT finds the place from a poor initial guess, then small_gicp's GICP places it to
   about two centimetres in simulation. With 5 m NDT cells alone, loops were several centimetres off where the
   odometry was within one, and closing them made the trajectory worse. The defaults are unchanged.
+- The browser backend (`web/slam_backend_web.cpp`) takes `multi_floor_loop_gate` and the `floor_*`
+  parameters. In RobotNativeEngine's simulated three-storey parking garage (a cart, 493 m, no
+  detailed model) the gate drops the two loops between storeys, which passed every other check
+  0.2 m off in height: ATE 0.156 -> 0.127 m, against 0.125 m for the odometry.
 - `lidarslam_lifelong`, an opt-in ROS 2 node that maps on top of an earlier run's map next to Nav2:
   it publishes the stored map on `/map`, locates the robot from `/initialpose` or a known start area,
   broadcasts `map -> odom` only once located, and adds the run to the store. Tested in simulation
