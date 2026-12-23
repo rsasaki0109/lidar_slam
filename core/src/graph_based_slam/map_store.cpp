@@ -384,7 +384,7 @@ void exportBundle(
     throw std::invalid_argument("expected one removal mask per exported session");
   }
   std::vector<const StoredSubmap *> submaps;
-  std::vector<const std::set<std::array<int, 3>> *> masks;
+  std::vector<const VoxelSet *> masks;
   std::vector<Eigen::Isometry3d> poses;
   std::size_t map_points = 0U;
   std::size_t loop_edges = 0U;
@@ -393,7 +393,7 @@ void exportBundle(
     loop_edges += session.loop_edge_count;
     for (std::size_t j = 0; j < session.submaps.size(); ++j) {
       const auto & submap = session.submaps[j];
-      const std::set<std::array<int, 3>> * mask = nullptr;
+      const VoxelSet * mask = nullptr;
       if (!removed.empty()) {
         const auto found = removed[i].find(j);
         if (found != removed[i].end() && !found->second.empty()) {
@@ -445,7 +445,7 @@ std::array<int, 3> storeFrameVoxel(const pcl::PointXYZI & point, const Eigen::Is
 }
 
 PointState pointState(
-  const pcl::PointXYZI & point, const std::set<std::array<int, 3>> * mask,
+  const pcl::PointXYZI & point, const VoxelSet * mask,
   const Eigen::Isometry3d & pose, const StoreFrameEdits & edits)
 {
   const map_change::Point xyz{point.x, point.y, point.z};
@@ -478,7 +478,7 @@ void forEachPoint(
   for (std::size_t i = 0; i < sessions.size(); ++i) {
     for (std::size_t j = 0; j < sessions[i].submaps.size(); ++j) {
       const StoredSubmap & submap = sessions[i].submaps[j];
-      const std::set<std::array<int, 3>> * mask = nullptr;
+      const VoxelSet * mask = nullptr;
       if (!removed.empty()) {
         const auto found = removed[i].find(j);
         if (found != removed[i].end() && !found->second.empty()) {
@@ -526,7 +526,7 @@ std::vector<submap_coverage::Coverage> storeCoverage(
               }));
         }
         const StoredSubmap & submap = sessions[key.first].submaps[key.second];
-        const std::set<std::array<int, 3>> * mask = nullptr;
+        const VoxelSet * mask = nullptr;
         if (!removed.empty()) {
           const auto at = removed[key.first].find(key.second);
           mask = at != removed[key.first].end() && !at->second.empty() ? &at->second : nullptr;

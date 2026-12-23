@@ -447,6 +447,67 @@ def test_what_a_session_shows_again_decides_what_leaves_the_map(tmp_path: Path) 
         evidence.changed_rows(directory, list(poses[:1]), [{}])
 
 
+
+def test_evidence_kept_on_disk_decides_as_evidence_in_memory(tmp_path: Path) -> None:
+    from lidarslam import _core
+    from lidarslam.height_check import submap_poses
+    log, path = _store_with_a_session(tmp_path)
+    directory = str(path / 'sessions' / '0000')
+    poses = np.asarray(submap_poses([directory], [np.eye(4)])[0]).reshape(-1, 4, 4)
+    away = poses.copy()
+    away[:, 0, 3] += .4
+    points = np.concatenate([_submap_points(directory, i) @ poses[i][:3, :3].T + poses[i][:3, 3]
+                             for i in range(len(poses))])
+    rng = np.random.default_rng(0)
+    scans = [(np.array([.75 * (i % 2), .1 * i, 0.]),
+              (points[rng.permutation(len(points))[:300]] * rng.uniform(.8, 1.6, (300, 1))
+               ).astype('f4')) for i in range(12)]
+    masks = [{0: {tuple(v) for v in np.floor(_submap_points(directory, 0)[::7] / .15)
+                  .astype(int).tolist()}}]
+    for columns in (10 ** 6, 200, 1):
+        memory = _core.MapChangeEvidence([directory] * 2, [list(poses), list(away)])
+        spill = tmp_path / 'scans.voxels'
+        disk = _core.SpilledMapChangeEvidence([directory] * 2, [list(poses), list(away)],
+                                              str(spill), columns)
+        for origin, rays in scans:
+            memory.observe(origin, rays)
+            disk.observe(origin, rays)
+        expected = memory.changed_rows(directory, list(away), [*masks, {}])
+        assert {row[8] for row in expected} == {1, 2}
+        rows = disk.changed_rows(directory, list(away), [*masks, {}])
+        assert rows.dtype == np.int64 and rows.tolist() == expected
+        assert spill.is_file()
+        del disk
+        assert not spill.exists()
+
+
+def test_removed_voxels_replay_decisions_in_order() -> None:
+    from lidarslam import _core
+    masks = _core.RemovedVoxels(3)
+    rng = np.random.default_rng(1)
+    expected = [{}, {}, {}]
+    for _ in range(4):
+        rows = np.zeros((500, 9), dtype=np.int64)
+        rows[:, 0] = rng.integers(0, 2, 500)
+        rows[:, 1] = rng.integers(0, 3, 500)
+        rows[:, 2:5] = rng.integers(-3, 3, (500, 3))
+        rows[:, 8] = rng.integers(0, 3, 500)
+        masks.decide([2, 0], rows)
+        for ref, submap, x, y, z, *_, decision in rows.tolist():
+            if decision:
+                voxels = expected[[2, 0][ref]].setdefault(submap, set())
+                (voxels.add if decision == 2 else voxels.discard)((x, y, z))
+    masks.suppress(1, np.array([[4, 1, 2, 3], [4, 1, 2, 3]]))
+    expected[1] = {4: {(1, 2, 3)}}
+    assert len(masks) == 3 and [masks[i] for i in range(3)] == expected
+    assert masks.take([2, 1])[0] == expected[2] and masks[-1] == expected[2]
+    assert _core.RemovedVoxels(expected)[0] == expected[0]
+    assert [m for m in masks[1:]] == expected[1:]
+    with pytest.raises(IndexError):
+        masks[3]
+    with pytest.raises(ValueError, match='9 values'):
+        masks.decide([0], np.zeros((1, 4), dtype=np.int64))
+
 def _submap_points(directory: str, index: int) -> np.ndarray:
     from lidarslam import _core
     pose = np.asarray(_core.store_submap_poses([directory])[0][index])

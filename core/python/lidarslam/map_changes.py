@@ -154,7 +154,12 @@ class MapChanges:
     @property
     def evidence(self):
         if self._evidence is None:
-            self._evidence = _core.MapChangeEvidence(*self._sources)
+            if self.recent is not None:
+                # Only the decisions are needed: the stored voxels stay on disk.
+                self._evidence = _core.SpilledMapChangeEvidence(
+                    *self._sources, str(self.recent.directory) + '.voxels')
+            else:
+                self._evidence = _core.MapChangeEvidence(*self._sources)
             self._sources = None
         return self._evidence
 
@@ -165,8 +170,7 @@ class MapChanges:
     def changed_rows(self, directory, placed, masks):
         """The rows that change the removal ``masks`` of the references, given the surfaces of the
         written session in ``directory`` with its submaps at ``placed``."""
-        rows = self.evidence.changed_rows(str(directory), list(placed), masks)
-        return np.asarray(rows, dtype=np.int64).reshape(-1, 9)
+        return self.evidence.changed_rows(str(directory), list(placed), masks)
 
     def write(self, directory, rows):
         """Save the scan evidence and decisions in the updating session's directory."""
@@ -181,20 +185,16 @@ class MapChanges:
 
 
 def decide(masks, references, rows):
-    """Applies the decisions of ``rows`` to the masks of the sessions ``references`` (indices)."""
-    for ref, submap, x, y, z, _, _, _, decision in rows[rows[:, 8] != 0].tolist():
-        mask = masks[references[ref]].setdefault(submap, set())
-        voxel = (x, y, z)
-        if decision == 2:
-            mask.add(voxel)
-        else:
-            mask.discard(voxel)
+    """Applies the decisions of ``rows`` to the masks (``_core.RemovedVoxels``) of the sessions
+    ``references`` (indices)."""
+    masks.decide(references, rows)
 
 
 def removal_masks(store, sessions):
-    """Replay committed decisions in session order into per-submap removal masks."""
+    """Replay committed decisions in session order into per-submap removal masks
+    (``_core.RemovedVoxels``)."""
     index = {entry['id']: i for i, entry in enumerate(sessions)}
-    masks = [{} for _ in sessions]
+    masks = _core.RemovedVoxels(len(sessions))
     for i, entry in enumerate(sessions):
         if not entry.get('map_change_evidence'):
             continue
@@ -213,11 +213,10 @@ def removal_masks(store, sessions):
             if (new_rows.ndim != 2 or new_rows.shape[1] != 4 or new_rows.dtype.kind != 'i' or
                     np.any((new_rows[:, 0] < 0) | (new_rows[:, 0] >= entry['submaps']))):
                 raise ValueError(f'{path}: invalid new-point suppression mask')
-            for submap, x, y, z in new_rows.tolist():
-                masks[i].setdefault(submap, set()).add((x, y, z))
-        decided = rows[rows[:, 8] != 0]
+            masks.suppress(i, new_rows)
+        rows = rows[rows[:, 8] != 0]
         counts = np.array([sessions[ref]['submaps'] for ref in references], dtype=np.int64)
-        if np.any((decided[:, 1] < 0) | (decided[:, 1] >= counts[decided[:, 0]])):
+        if np.any((rows[:, 1] < 0) | (rows[:, 1] >= counts[rows[:, 0]])):
             raise ValueError(f'{path}: evidence refers to a missing submap')
         decide(masks, references, rows)
     return masks
