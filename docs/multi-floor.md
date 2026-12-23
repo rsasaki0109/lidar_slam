@@ -57,7 +57,8 @@ graph_based_slam:
 ```
 
 The same parameters are read by `graph_slam_offline_runner` (`save_floor_maps` with
-`offline_map_bundle`). Each refused candidate is logged as
+`offline_map_bundle`), and the gate's (all but `save_floor_maps`) by the browser backend
+(`web/slam_backend_web.cpp`). Each refused candidate is logged as
 `Multi-floor gate rejects loop candidate …`.
 
 With `save_floor_maps`, a map save writes
