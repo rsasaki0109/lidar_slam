@@ -145,6 +145,8 @@ class Session:
     its submaps that show nothing the stored sessions do not show are left out, and a session that
     shows nothing new is not added at all (``store_nothing_new`` in the summary;
     :mod:`lidarslam.stored_cover`). The trajectories keep every pose.
+    ``compact_windows`` stores the scans that later sessions are located against rounded to about
+    a millimetre: about 0.4 times the space, and less time to write them.
     ``relocalize_anywhere`` searches every stored keyframe for as long as the session runs
     and anchors once two keyframes agree on the session's place in the store.
     ``background_search`` runs those searches, and the backend's loop search and graph
@@ -169,6 +171,7 @@ class Session:
                  keep_poses: bool = True, wait_for_initial_pose: bool = False,
                  commit: str = 'always', spill_clouds: bool = False,
                  drop_covered: bool = False, drop_stored: bool = False,
+                 compact_windows: bool = False,
                  on_scan: Callable[[dict[str, Any]], None] | None = None):
         if commit not in ('always', 'anchored', 'never'):
             raise ValueError("commit must be 'always', 'anchored' or 'never'")
@@ -221,7 +224,7 @@ class Session:
             from lidarslam.relocalization import KeyframeWindows
             lidar_pose = (list(extrinsic[4:]) + list(extrinsic[:4]) if extrinsic is not None
                           else [0., 0., 0., 0., 0., 0., 1.])
-            self._windows = KeyframeWindows(lidar_pose, self.out)
+            self._windows = KeyframeWindows(lidar_pose, self.out, compact_windows)
         if localize:
             if self._store is None or not self._store.sessions:
                 raise ValueError('startup localization requires a store with a committed session')
@@ -505,13 +508,15 @@ class Session:
                 aligned = self._store._aligned_sessions()
 
                 def before_commit(directory: str) -> dict[str, Any] | None:
-                    from lidarslam.height_check import check, correct, profile, submap_poses
+                    from lidarslam.height_check import (
+                        check, correct, profile, StoredGround, submap_poses)
+                    ground = StoredGround(aligned)
                     updates = None
                     deferred = self._changes is not None and self._changes.defer
                     if deferred:
                         anchored = submap_poses([directory], [info['store_from_session']])[0]
                     if self._correct_tilt:
-                        result = correct(aligned, directory, info['store_from_session'])
+                        result = correct(aligned, directory, info['store_from_session'], ground)
                         summary['store_tilt_correction'] = {
                             k: v for k, v in result.items() if k != 'store_from_session'}
                         if result['corrected']:
@@ -523,18 +528,20 @@ class Session:
                             summary['store_from_session'] = result['store_from_session']
                     transform = (updates or info)['store_from_session']
                     if self._height_profile:
-                        result = profile(aligned, directory, transform)
+                        result = profile(aligned, directory, transform, ground)
                         summary['store_height_profile'] = result
                         if result['corrected']:
                             updates = {**(updates or {}), 'store_height_profile': result}
                     if self._max_height_drift:
-                        result = check(aligned, directory, transform, self._max_height_drift)
+                        result = check(aligned, directory, transform, self._max_height_drift,
+                                       ground)
                         summary['store_height_check'] = result
                         if result['refused']:
                             raise SessionRefused(
                                 f"{result['p95_abs_dz_m']} m height difference (95th percentile "
                                 f"over {result['compared_submaps']} submaps) to the stored "
                                 f"sessions, above {self._max_height_drift} m")
+                    ground = None
                     masks = None
                     if deferred and self._changes.recent is not None:
                         # The session is written: what the backend holds is no longer needed.

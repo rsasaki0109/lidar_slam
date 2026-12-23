@@ -404,6 +404,26 @@ def test_the_height_reference_from_pieces_is_the_one_from_all_points(tmp_path: P
     assert len(whole) > 0
     for key in ('index', 'local', 'height'):
         np.testing.assert_array_equal(getattr(found, key), getattr(whole, key))
+    # The stored ground is read once for several steps, and again beyond the box that was read.
+    stored, reads = height_check.StoredGround([(first, a)]), []
+
+    def counted(dirs, visit, **kw):
+        reads.extend(d for d in dirs if d == str(first))
+        read(dirs, visit, **kw)
+
+    try:
+        _core.store_point_chunks = counted
+        shared = [height_check.ground_reference([(first, a)], second, b, stored)
+                  for _ in range(2)]
+        assert len(reads) == 1
+        lo, hi = first_points[:, :2].min(axis=0), first_points[:, :2].max(axis=0)
+        assert stored.around(lo, hi) is not None and len(reads) == 1
+        assert stored.around(lo + 100., hi + 100.) is None and len(reads) == 2
+    finally:
+        _core.store_point_chunks = read
+    for found in shared:
+        for key in ('index', 'local', 'height'):
+            np.testing.assert_array_equal(getattr(found, key), getattr(whole, key))
     with pytest.raises(ValueError, match='transform'):
         read([first, second], pieces.append, transforms=[np.eye(4)])
 
@@ -510,6 +530,28 @@ def test_height_differences_keep_stacked_levels_apart() -> None:
     # A session drifting between the levels is still off by its distance to the nearest one.
     between = np.array([[x, .1, 1.5] for x in range(10)])
     assert np.allclose(height_differences(reference, between), 1.5)
+
+
+def test_height_differences_are_those_of_a_plain_loop() -> None:
+    from lidarslam.height_check import HeightReference, LEVEL_GAP_M
+    rng = np.random.default_rng(3)
+    for count, spread in ((400, 12.), (60, 30.), (1, 1.), (0, 1.)):
+        # Three levels, one too close to the next to be its own.
+        reference = np.c_[rng.uniform(-spread, spread, (count, 2)),
+                          rng.choice([0., 1.5, 6.], count) + rng.normal(0, .1, count)]
+        update = np.c_[rng.uniform(-spread - 3, spread + 3, (200, 2)), rng.uniform(-2, 8, 200)]
+        expected = []
+        for i, position in enumerate(update):
+            near = np.sum((reference[:, :2] - position[:2]) ** 2, axis=1) <= 1.5 ** 2
+            heights = np.sort(reference[near, 2])
+            levels = np.split(heights, np.flatnonzero(np.diff(heights) > LEVEL_GAP_M) + 1)
+            medians = np.array([np.median(level) for level in levels if len(level) >= 3])
+            if len(medians):
+                nearest = medians[np.argmin(np.abs(medians - position[2]))]
+                expected.append((position[2] - nearest, i))
+        differences, index = HeightReference(reference).differences(update, with_index=True)
+        assert list(zip(differences.tolist(), index.tolist())) == expected
+        assert (len(expected) > 20) == (count == 400)
 
 
 def test_fit_tilt_recovers_a_tilted_session() -> None:
@@ -668,7 +710,7 @@ def test_change_evidence_is_traced_where_the_session_is_committed(tmp_path: Path
     # With a correction, every scan is traced where the corrected session places it.
     lowered = np.eye(4)
     lowered[2, 3] = -0.6
-    monkeypatch.setattr(height_check, 'correct', lambda aligned, directory, transform: {
+    monkeypatch.setattr(height_check, 'correct', lambda aligned, directory, transform, stored: {
         'corrected': True, 'roll_deg': 0.0, 'pitch_deg': 0.0, 'offset_m': 0.6,
         'store_from_session': (lowered @ np.asarray(transform)).tolist()})
     corrected = update('corrected', height_profile=False)
@@ -688,11 +730,11 @@ def test_tilt_correction_replaces_the_committed_transform(tmp_path: Path, monkey
     lowered[2, 3] = -0.3
     checked = []
 
-    def corrected(aligned, directory, transform):
+    def corrected(aligned, directory, transform, stored=None):
         return {'corrected': True, 'roll_deg': 0.0, 'pitch_deg': 0.0, 'offset_m': 0.3,
                 'store_from_session': (lowered @ np.asarray(transform)).tolist()}
 
-    def passing(aligned, directory, transform, limit):
+    def passing(aligned, directory, transform, limit, stored=None):
         checked.append(np.asarray(transform))
         return {'compared_submaps': 30, 'limit_m': limit, 'refused': False}
 
@@ -728,7 +770,7 @@ def test_height_check_keeps_a_drifting_session_out(tmp_path: Path, monkeypatch) 
 
     checked = []
 
-    def drifting(aligned, directory, transform, limit):
+    def drifting(aligned, directory, transform, limit, stored=None):
         checked.append((len(aligned), Path(directory).name, limit))
         return {'compared_submaps': 30, 'limit_m': limit, 'refused': True,
                 'median_dz_m': 1.0, 'p95_abs_dz_m': 3.0}

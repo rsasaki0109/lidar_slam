@@ -67,8 +67,11 @@ site every day: `drop_covered` limits the memory of a run, `drop_stored` the siz
 disappeared since an earlier run stays in the map unless `detect_changes` is on as well.
 
 On outdoor recordings of a real robot (NCLT, eight days of one campus) `drop_stored` saved only 13 % of the space. With
-all three options a run needed at most 640 MiB on the eighth day (840 MiB without them), but finishing it took about two minutes
-on a PC (`docs/roadmap/edge-lifelong-2026-12.md`).
+all three options a run needed at most 640 MiB on the eighth day (840 MiB without them), and finishing it took about a minute
+on a PC (`docs/roadmap/edge-lifelong-2026-12.md`). `compact_windows` (below) halves the store.
+
+`compact_windows: true` stores the scans a later run is located with (most of the store) rounded to about a millimetre:
+0.4 times their space, and less CPU time while driving. Older versions of this package cannot read a store with such runs.
 
 `detect_changes: true` takes out of the map what is gone: when a run finishes, points of earlier runs
 that its scans looked through, from places at least 0.5 m apart, leave the map, and come back when a
