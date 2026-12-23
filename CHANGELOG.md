@@ -23,7 +23,7 @@
   after the last simulated position fix the ground truth is in the filter's 95 % ellipse 85 % of
   the time with the measured covariance, 35 % with the all-zero one. The scale does not carry over
   between drives, even with the same car and LiDAR; the file now suggests 1e-4, which covers
-  another UrbanNav drive (81 %) and a GEODE tunnel (99 %)
+  two other UrbanNav drives (81 and 97 %) and a GEODE tunnel (99 %)
   (`docs/research/odometry-covariance-scale-2026-12.md`).
 - `ros/lidarslam/param/rko_lio_summit_xl.yaml` and `lidarslam_summit_xl_multi_floor.yaml`: the
   settings of `docs/multi-floor.md` for a building with an elevator or ramps and a robot with a

@@ -105,7 +105,7 @@ On UrbanNav (all 7,847 scans, the shipped configuration plus the two lines above
 Limits:
 
 - A filter treats the scans' errors as independent. They are not: over 10 s the error is that
-  of a scale of 2.4e-5 on this drive and about 9e-5 on another. Use 1e-4 where drift between
+  of a scale of 2.4e-5 on this drive and about 1e-4 on two others. Use 1e-4 where drift between
   fixes matters more than smoothness ([On other drives](#on-other-drives)).
 - A scan that saw no plane reports a variance of 1e6 (the first scan here); a filter then
   ignores it.
@@ -203,13 +203,30 @@ reference velocities) and taking their errors as independent leaves this for the
 |---|---|---|
 | TST | 1.3e-5 | 2.2e-5 (1.0–3.6e-5) |
 | Mongkok | 2.2e-5 | 9.3e-5 (6.4e-5–1.3e-4) |
+| Whampoa (below) | 3.8e-5 | 1.2e-4 (3.8e-5–1.9e-4) |
 
-So the drift over 10 s is about twice as large (four times the variance) for the same `H⁻¹`.
+So Mongkok's drift over 10 s is about twice TST's (four times the variance) for the same
+`H⁻¹`.
 
 **For a filter that must bridge gaps, use `s` = 1e-4** unless you have measured your own drives.
 The position error is about the same as with 2.4e-5, and the filter is overconfident on none of
 the three but Mongkok, where the reference's own errors count against it. The value was picked
-after seeing these three drives; it has not been checked on a fourth.
+after seeing these three drives, so it was then checked on a fourth.
+
+**Check on a fourth drive.** UrbanNav-HK Whampoa (`UrbanNav-HK-Deep-Urban-1`; same car and LiDAR,
+a third day and district; the first 20 min, 3.3 km), with the settings, the scale and the runs
+fixed before the data was read, run once:
+
+| Since the last fix | `s` = 1e-4: error, σ | In the 95 % ellipse: 1e-4 | 2.4e-5 | all zero |
+|---|---|---|---|---|
+| 0–1.2 s | 0.12 m, 0.13 m | 97 % | 87 % | 71 % |
+| 4–6 s | 0.24 m, 0.28 m | 95 % | 80 % | 64 % |
+| 9–11 s | 0.37 m, 0.44 m | 96 % | 82 % | 60 % |
+| 28–31 s | 0.73 m, 1.10 m | 97 % | 87 % | 58 % |
+
+The filter is close to consistent at every time since the fix. With the scan's own stamp instead
+of the previous scan's, the error is 0.37 m at 4–6 s and 0.91 m at 28–31 s. This confirms 1e-4 for
+this car and LiDAR; for other sensors there is only the coarse check in the GEODE tunnel.
 
 ## Side finding: the UrbanNav odometry frame tilts
 
@@ -253,6 +270,8 @@ ROS_DOMAIN_ID=77 python3 scripts/evaluate_ekf_covariance.py --bag ~/urbannav_dl/
 python3 scripts/download_urbannav_hk.py ~/urbannav_mk --max-seconds 1200 \
   --bag-url 'https://www.dropbox.com/s/ee4fw96cdewebd0/UrbanNav-HK_Mongkok-20210518_sensors_part.bag?dl=1' \
   --gt-url 'https://www.dropbox.com/s/zqmxgf59bp7en6c/UrbanNav_mongkok_GT_part_raw.txt?dl=1'
+# Whampoa: the dataset's Deep-Urban-1 folder holds a split zip (38 GB); unpack the bag and pass it
+# with --bag-url file:///...
 python3 scripts/evaluate_covariance_consistency.py --odometry /tmp/t4b/odometry.npz \
   --gt Tunneling_tunnel4_gt.txt
 # the tilt table: run_urbannav_odometry.py with --set lidar_elevation_offset_deg=0 and
