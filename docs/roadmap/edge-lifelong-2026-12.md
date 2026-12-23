@@ -820,3 +820,15 @@ day 7), so the 60 s are still missed by 2 s there; the sessions take 613 instead
 **Fixed after this: the memory of the ground comparison** (criterion 4). The highest point of day 2 was the comparison of the ground,
 in both arms: it looked up 64 neighbours of 50000 points at once, 200 MiB beside what the backend still holds. With 5000 at a time the
 three height steps need 90 instead of 246 MiB more on day 2 and 240 instead of 300 on day 5, in the same time and with the same result.
+
+The same five days again with this fix (`fresh_E_fixed.jsonl`; they are seen now, so this shows the fix and does not turn the result
+into a pass). Highest resident memory of finishing in MiB, with the CPU time of finishing in seconds:
+
+| day | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| L | 311, 2 s | 476, 65 s | 483, 65 s | 500, 67 s | 636, 66 s |
+| E | 303, 2 s | 522, 25 s | 471, 26 s | 504, 30 s | 623, 34 s |
+| E fixed | 314, 2 s | 383, 18 s | 417, 23 s | 507, 27 s | 629, 34 s |
+
+The other numbers are those of E. Days 4 and 5 do not go down, so another step has the peak there; it was not looked into. CPU times
+differ by 10 to 25 % between runs of the same code (driving day 2: 173 and 130 s). Nothing was measured on a Jetson.
