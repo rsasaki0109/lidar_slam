@@ -145,6 +145,8 @@ class Session:
     its submaps that show nothing the stored sessions do not show are left out, and a session that
     shows nothing new is not added at all (``store_nothing_new`` in the summary;
     :mod:`lidarslam.stored_cover`). The trajectories keep every pose.
+    ``compact_windows`` stores the scans that later sessions are located against rounded to about
+    a millimetre: about 0.4 times the space, and less time to write them.
     ``relocalize_anywhere`` searches every stored keyframe for as long as the session runs
     and anchors once two keyframes agree on the session's place in the store.
     ``background_search`` runs those searches, and the backend's loop search and graph
@@ -169,6 +171,7 @@ class Session:
                  keep_poses: bool = True, wait_for_initial_pose: bool = False,
                  commit: str = 'always', spill_clouds: bool = False,
                  drop_covered: bool = False, drop_stored: bool = False,
+                 compact_windows: bool = False,
                  on_scan: Callable[[dict[str, Any]], None] | None = None):
         if commit not in ('always', 'anchored', 'never'):
             raise ValueError("commit must be 'always', 'anchored' or 'never'")
@@ -221,7 +224,7 @@ class Session:
             from lidarslam.relocalization import KeyframeWindows
             lidar_pose = (list(extrinsic[4:]) + list(extrinsic[:4]) if extrinsic is not None
                           else [0., 0., 0., 0., 0., 0., 1.])
-            self._windows = KeyframeWindows(lidar_pose, self.out)
+            self._windows = KeyframeWindows(lidar_pose, self.out, compact_windows)
         if localize:
             if self._store is None or not self._store.sessions:
                 raise ValueError('startup localization requires a store with a committed session')
