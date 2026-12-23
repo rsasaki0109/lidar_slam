@@ -1,0 +1,102 @@
+# Copyright 2026 Sasaki
+# All rights reserved.
+#
+# Software License Agreement (BSD 2-Clause Simplified License)
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions
+# are met:
+#
+#  * Redistributions of source code must retain the above copyright
+#    notice, this list of conditions and the following disclaimer.
+#  * Redistributions in binary form must reproduce the above
+#    copyright notice, this list of conditions and the following disclaimer
+#    in the documentation and/or other materials provided with the distribution.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+# "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+# LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+# FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+# COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+# INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+# BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+# LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+# CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+# LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY
+# WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
+# OF SUCH DAMAGE.
+
+"""Tests for scripts/calibrate_lidar_elevation.py on synthetic trajectories."""
+
+import importlib.util
+import json
+from pathlib import Path
+
+import numpy as np
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+SPEC = importlib.util.spec_from_file_location(
+    'calibrate_lidar_elevation', ROOT / 'scripts/calibrate_lidar_elevation.py')
+tool = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(tool)
+
+
+def drive(offset, true_offset=0.7, laps=2.0, hill=0.0, sensitivity=0.027):
+    """Circle of 100 m radius, driven at 1 m a sample; a climb linear in the offset error."""
+    travel = np.arange(0.0, laps * 2 * np.pi * 100.0, 1.0)
+    angle = travel / 100.0
+    z = sensitivity * (true_offset - offset) * travel + hill * np.sin(angle)
+    return np.stack([100 * np.cos(angle), 100 * np.sin(angle), z], axis=1)
+
+
+def test_finds_the_offset_whatever_the_terrain():
+    """Hills cancel between visits; the climb gives the offset."""
+    runs = {o: drive(o, hill=8.0) for o in (0.0, 0.5)}
+    report = tool.calibrate(runs, 10.0, 100.0, 20)
+    assert report['lidar_elevation_offset_deg'] == pytest.approx(0.7, abs=0.01)
+    assert report['range_deg'] == pytest.approx([0.7, 0.7], abs=0.02)
+    assert report['sensitivity_per_deg'] == pytest.approx(-0.027, abs=1e-3)
+
+
+def test_a_true_offset_of_zero_and_a_negative_one():
+    """Beams that read right, or low."""
+    for true in (0.0, -0.4):
+        report = tool.calibrate({o: drive(o, true) for o in (0.0, 0.7)}, 10.0, 100.0, 20)
+        assert report['lidar_elevation_offset_deg'] == pytest.approx(true, abs=0.01)
+
+
+def test_a_stop_is_not_counted_as_many_revisits():
+    """Revisits are counted by distance, not by scan."""
+    path = drive(0.0)
+    stopped = np.concatenate([path, np.repeat(path[-1:], 5000, axis=0)])
+    assert len(tool.find_revisits(stopped, 10.0, 100.0)) == \
+        len(tool.find_revisits(path, 10.0, 100.0))
+
+
+def test_refuses_a_drive_without_revisits():
+    """A course that never returns gives no estimate."""
+    with pytest.raises(tool.CannotCalibrate, match='revisits'):
+        tool.calibrate({o: drive(o, laps=0.8) for o in (0.0, 0.7)}, 10.0, 100.0, 20)
+
+
+def test_refuses_when_the_offset_has_no_effect():
+    """Two identical runs give no estimate."""
+    with pytest.raises(tool.CannotCalibrate, match='does not read'):
+        tool.calibrate({o: drive(0.0) for o in (0.0, 0.7)}, 10.0, 100.0, 20)
+
+
+def test_command_line_on_finished_runs(tmp_path, capsys):
+    """Two TUM files in, report out; exit code 2 without an estimate."""
+    args = ['--out', str(tmp_path / 'out')]
+    for offset in (0.0, 0.7):
+        path = drive(offset, true_offset=0.3)
+        tum = np.c_[np.arange(len(path)), path, np.tile([0, 0, 0, 1], (len(path), 1))]
+        np.savetxt(tmp_path / f'{offset}.tum', tum)
+        args += ['--trajectory', f'{offset}={tmp_path / f"{offset}.tum"}']
+    assert tool.main(args) == 0
+    assert 'lidar_elevation_offset_deg: 0.30' in capsys.readouterr().out
+    report = json.loads((tmp_path / 'out/report.json').read_text())
+    assert report['lidar_elevation_offset_deg'] == pytest.approx(0.3, abs=0.01)
+    assert tool.main(args + ['--min-revisits', '100000']) == 2

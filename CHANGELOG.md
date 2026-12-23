@@ -13,6 +13,9 @@
 
 ### Added
 
+- `scripts/calibrate_lidar_elevation.py`: finds RKO-LIO's `lidar_elevation_offset_deg` without a
+  ground truth, from a drive that returns to places it has been. On UrbanNav-HK it gives 0.77°
+  (0.64–0.83° over quarters of the revisits; the shipped value is 0.7°).
 - `ros/lidarslam/param/lidarslam_urbannav_hk.yaml`: `graph_based_slam` settings for UrbanNav-HK TST,
   for `python3 -m lidarslam map` with `rko_lio_urbannav_hk.yaml` (which now sets the `base_frame`
   that command needs). Loop closure over the second lap takes the 3D APE RMSE from 4.27 to 2.44 m
