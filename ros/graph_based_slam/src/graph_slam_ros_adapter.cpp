@@ -585,7 +585,8 @@ void GraphBasedSlamComponent::Impl::doPoseAdjustment(
       heights.push_back(height);
     }
     floor_height_correction::correctNodes(
-      heights, makeLoopSearchConfig(config_).floor_segmentation, submap_nodes);
+      heights, makeLoopSearchConfig(config_).floor_segmentation, submap_nodes,
+      config_.barometer_climb_correction_);
   }
 
   /* IMU rotation constraints (pre-pass over the IMU buffer) */

@@ -1,0 +1,37 @@
+== calibration-room_trial-1
+sg05: 17 edges, 17 with GT; loop err median 17.5 mm / 0.298 deg, max 57.5 mm / 0.879 deg; frontend median 17.3 mm / 0.343 deg; loop better (translation) 9/17
+ndt2_sg05: 17 edges, 17 with GT; loop err median 17.5 mm / 0.298 deg, max 57.5 mm / 0.879 deg; frontend median 17.3 mm / 0.343 deg; loop better (translation) 9/17
+ndt5_sg05: 17 edges, 17 with GT; loop err median 17.5 mm / 0.297 deg, max 57.5 mm / 0.879 deg; frontend median 17.3 mm / 0.343 deg; loop better (translation) 9/17
+ndt2: 17 edges, 17 with GT; loop err median 25.6 mm / 0.392 deg, max 44.0 mm / 0.964 deg; frontend median 22.5 mm / 0.362 deg; loop better (translation) 7/17
+== calibration-room_trial-2
+sg05: 1 edges, 1 with GT; loop err median 15.9 mm / 0.507 deg, max 15.9 mm / 0.507 deg; frontend median 18.7 mm / 0.264 deg; loop better (translation) 1/1
+ndt2_sg05: 1 edges, 1 with GT; loop err median 15.9 mm / 0.507 deg, max 15.9 mm / 0.507 deg; frontend median 18.7 mm / 0.264 deg; loop better (translation) 1/1
+ndt2: 1 edges, 1 with GT; loop err median 61.3 mm / 0.910 deg, max 61.3 mm / 0.910 deg; frontend median 18.7 mm / 0.264 deg; loop better (translation) 0/1
+ndt5_sg05: 0 edges
+== flat-room_trial-1
+sg05: 1 edges, 1 with GT; loop err median 2.5 mm / 0.321 deg, max 2.5 mm / 0.321 deg; frontend median 5.7 mm / 0.146 deg; loop better (translation) 1/1
+ndt2_sg05: 1 edges, 1 with GT; loop err median 2.5 mm / 0.321 deg, max 2.5 mm / 0.321 deg; frontend median 5.7 mm / 0.146 deg; loop better (translation) 1/1
+ndt5_sg05: 1 edges, 1 with GT; loop err median 2.5 mm / 0.321 deg, max 2.5 mm / 0.321 deg; frontend median 5.7 mm / 0.146 deg; loop better (translation) 1/1
+ndt2: 1 edges, 1 with GT; loop err median 30.7 mm / 1.879 deg, max 30.7 mm / 1.879 deg; frontend median 5.7 mm / 0.146 deg; loop better (translation) 0/1
+== outdoor-urk_trial-1
+sg05: 1 edges, 1 with GT; loop err median 43.6 mm / 0.246 deg, max 43.6 mm / 0.246 deg; frontend median 48.2 mm / 0.222 deg; loop better (translation) 1/1
+ndt2_sg05: 1 edges, 1 with GT; loop err median 43.5 mm / 0.246 deg, max 43.5 mm / 0.246 deg; frontend median 48.2 mm / 0.222 deg; loop better (translation) 1/1
+ndt5_sg05: 1 edges, 1 with GT; loop err median 43.6 mm / 0.246 deg, max 43.6 mm / 0.246 deg; frontend median 48.2 mm / 0.222 deg; loop better (translation) 1/1
+ndt2: 1 edges, 1 with GT; loop err median 23.3 mm / 0.424 deg, max 23.3 mm / 0.424 deg; frontend median 48.2 mm / 0.222 deg; loop better (translation) 1/1
+== underground-garage_trial-1
+sg05: 2 edges, 2 with GT; loop err median 36.0 mm / 0.565 deg, max 39.0 mm / 0.642 deg; frontend median 34.3 mm / 0.592 deg; loop better (translation) 1/2
+ndt2_sg05: 2 edges, 2 with GT; loop err median 36.1 mm / 0.565 deg, max 39.1 mm / 0.642 deg; frontend median 34.3 mm / 0.592 deg; loop better (translation) 1/2
+ndt5_sg05: 2 edges, 2 with GT; loop err median 1388.7 mm / 0.583 deg, max 2759.2 mm / 0.657 deg; frontend median 31.4 mm / 0.497 deg; loop better (translation) 1/2
+ndt2: 2 edges, 2 with GT; loop err median 94.6 mm / 0.559 deg, max 97.4 mm / 0.604 deg; frontend median 34.3 mm / 0.592 deg; loop better (translation) 0/2
+== underground-garage_trial-2
+sg05: 4 edges, 4 with GT; loop err median 23.4 mm / 0.317 deg, max 24.8 mm / 0.407 deg; frontend median 23.1 mm / 0.289 deg; loop better (translation) 2/4
+ndt2_sg05: 4 edges, 4 with GT; loop err median 23.4 mm / 0.317 deg, max 24.8 mm / 0.407 deg; frontend median 23.1 mm / 0.289 deg; loop better (translation) 2/4
+ndt5_sg05: 5 edges, 5 with GT; loop err median 23.9 mm / 0.364 deg, max 1020.5 mm / 0.407 deg; frontend median 21.2 mm / 0.336 deg; loop better (translation) 2/5
+ndt2: 4 edges, 4 with GT; loop err median 72.8 mm / 0.570 deg, max 120.5 mm / 0.793 deg; frontend median 23.1 mm / 0.289 deg; loop better (translation) 0/4
+== underground-garage_trial-3
+sg05: 1 edges, 1 with GT; loop err median 21.1 mm / 0.262 deg, max 21.1 mm / 0.262 deg; frontend median 26.8 mm / 0.297 deg; loop better (translation) 1/1
+ndt2_sg05: 1 edges, 1 with GT; loop err median 21.1 mm / 0.262 deg, max 21.1 mm / 0.262 deg; frontend median 26.8 mm / 0.297 deg; loop better (translation) 1/1
+ndt5_sg05: 1 edges, 1 with GT; loop err median 1982.1 mm / 0.386 deg, max 1982.1 mm / 0.386 deg; frontend median 26.8 mm / 0.297 deg; loop better (translation) 0/1
+ndt2: 1 edges, 1 with GT; loop err median 130.3 mm / 0.807 deg, max 130.3 mm / 0.807 deg; frontend median 26.8 mm / 0.297 deg; loop better (translation) 0/1
+== long-corridor_trial-1
+no loop edges in any variant

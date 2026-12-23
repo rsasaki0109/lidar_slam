@@ -1,0 +1,50 @@
+Loop registration NDT_SMALL_GICP on real MID-360 recordings (2026-12-22). Plan and reading fixed before any run.
+
+Question: should the walking backend preset (ros/lidarslam/param/lidarslam_mid360_rko_graph_walking.yaml) register loops
+with NDT_SMALL_GICP (PR #811: NDT, then small_gicp from its result) instead of SMALL_GICP? In the LiDAR simulator
+SMALL_GICP alone closed two loops 2 m off when the place descriptor's yaw was wrong; NDT first avoided that. No real
+recording has been run with it.
+
+Data: the 8 trials of MapsHD's HUMANOID-LIO-DATASET used in chapters 15 to 37 and 50 (Zenodo record 21318128, CC BY 4.0;
+a humanoid with a Livox MID-360, 6-DoF ground truth), converted with mapshd_to_ros2_rosbags.py. All are development
+data: chapter 37 already scored NDT 2 m and SMALL_GICP on them.
+Program: the cp313 x86_64 wheel built by CI for lidar_slam fb511776 (merged as feeec3e5), no ROS 2.
+Frontend: the shipped rko_lio_mid360_walking.yaml. Run once per trial; every variant gets the same frontend output.
+Backend: the shipped walking preset, one thread. Variants:
+  sg05       the preset (SMALL_GICP, 0.5 m, 1e-4);
+  ndt2_sg05  registration_method NDT_SMALL_GICP, everything else the preset's (ndt_resolution 2.0);
+  ndt5_sg05  the same with ndt_resolution 5.0 (the simulator's);
+  ndt2       registration_method NDT (the preset until 2026-11), for reference.
+Scored as in chapter 37: the optimized submap poses densified onto the frontend's trajectory, moved to the LiDAR
+frame, evo_ape -a (front_score.py). The frontend alone is scored the same way.
+Reading, for ndt2_sg05 and ndt5_sg05. A variant is recommended for the preset only if all four hold:
+  1. it does not hurt: no trial's APE more than 5 % above the frontend's;
+  2. no trial's APE more than 2 % above sg05's;
+  3. it helps: the geometric mean of the 8 APEs is at least 1 % below sg05's;
+  4. its backend time, summed over the trials, is at most 1.5 times sg05's.
+If 1 and 2 hold and 3 does not, it is safe on this data but the preset stays as it is.
+Reported besides: loop edges and backend time per trial.
+
+Results (2026-12-22; scores.csv, loop_errors.txt; p16_ndt_sg_loops.sh, p16_ndt_sg_summary.py). APE in m, ratio to the
+frontend, loop edges in brackets. Three trials ran at a time on four cores, so the times are only comparable by ratio.
+  trial                          front                  sg05             ndt2_sg05             ndt5_sg05                  ndt2
+  calibration-room_trial-1      0.0292     0.0293 1.005 (17)     0.0293 1.005 (17)     0.0293 1.005 (17)     0.0282 0.967 (17)
+  calibration-room_trial-2      0.0199     0.0201 1.009 ( 1)     0.0201 1.009 ( 1)     0.0199 1.000 ( 0)     0.0203 1.019 ( 1)
+  flat-room_trial-1             0.0147     0.0147 0.998 ( 1)     0.0147 0.998 ( 1)     0.0147 0.998 ( 1)     0.0149 1.009 ( 1)
+  long-corridor_trial-1         0.0708     0.0708 1.000 ( 0)     0.0708 1.000 ( 0)     0.0708 1.000 ( 0)     0.0708 1.000 ( 0)
+  outdoor-urk_trial-1           0.0505     0.0505 1.000 ( 1)     0.0505 1.000 ( 1)     0.0505 1.000 ( 1)     0.0501 0.992 ( 1)
+  underground-garage_trial-1    0.0436     0.0437 1.003 ( 2)     0.0437 1.003 ( 2)     0.0489 1.121 ( 2)     0.0420 0.963 ( 2)
+  underground-garage_trial-2    0.0297     0.0299 1.008 ( 4)     0.0299 1.008 ( 4)     0.0300 1.011 ( 5)     0.0334 1.123 ( 4)
+  underground-garage_trial-3    0.0284     0.0284 0.997 ( 1)     0.0284 0.997 ( 1)     0.0332 1.167 ( 1)     0.0324 1.140 ( 1)
+  geometric mean                0.0321   0.0322                0.0322                0.0333                0.0329             
+  backend time, s                          70.8                 145.0                 350.4                 114.1             
+  ndt2_sg05: worst/front 1.009 (<=1.05 True), worst/sg05 1.000 (<=1.02 True), gmean/sg05 1.0000 (<=0.99 False), time/sg05 2.05 (<=1.5 False)
+  ndt5_sg05: worst/front 1.167 (<=1.05 False), worst/sg05 1.170 (<=1.02 False), gmean/sg05 1.0334 (<=0.99 False), time/sg05 4.95 (<=1.5 False)
+Reading:
+  ndt2_sg05 meets 1 and 2, not 3 (the same result as sg05) nor 4 (2.05 times its time): safe here, not recommended.
+  ndt5_sg05 meets none: garages 1 and 3 are 12.1 % and 16.7 % worse than the frontend.
+  The preset stays SMALL_GICP.
+Diagnosis (p3_mapshd_loop_errors.py): from 5 m cells NDT slid along the garage, and GICP settled where it ended. Each
+garage trial got one loop 1.0 to 2.8 m off (sg05's and ndt2_sg05's worst garage loop: 39 mm). In garage 3 the same pair
+(3, 102) fits better at the wrong place (0.60 m2, 1982 mm off) than at the right one (0.70 m2, 21 mm off): neither the
+fitness threshold nor picking the better-fitting pose would reject it.

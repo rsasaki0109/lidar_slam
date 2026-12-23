@@ -351,6 +351,9 @@ struct GraphSlamConfig
   // for every submap. Heights within a floor stay the odometry's
   // (graph_based_slam/floor_height_correction.hpp).
   bool barometer_height_correction_ {false};
+  // Also takes out the height the odometry gains per metre travelled within each stay on a floor,
+  // from the places it comes back to there. Needs barometer_height_correction.
+  bool barometer_climb_correction_ {false};
 
   // Optional absolute and inertial constraints.
   bool use_gnss_ {false};
