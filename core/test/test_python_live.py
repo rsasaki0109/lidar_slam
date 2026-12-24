@@ -526,7 +526,7 @@ def test_a_session_with_nothing_new_still_takes_things_out_of_the_map(
         scans.add(pose, np.full((3, 3), float(i)))
     scans.flush()
     assert len(list((tmp_path / 'scans').iterdir())) == 8
-    assert [points[0, 0] for _, points in scans.take()] == list(range(12, 20))
+    assert [points[0, 0] for _, _, points in scans.take()] == list(range(12, 20))
     scans.close()
     assert not (tmp_path / 'scans').exists()
 
@@ -558,7 +558,7 @@ def test_a_disk_that_waits_does_not_stop_the_scans(tmp_path: Path, monkeypatch) 
     assert [window[0] for window in windows.advance(float('inf'))] == [0, 1, 2, 3]
     assert not list((tmp_path / 'scans').iterdir())
     disk.set()
-    assert [kept[0, 0] for _, kept in scans.take()] == [2, 3, 4, 5]
+    assert [kept[0, 0] for _, _, kept in scans.take()] == [2, 3, 4, 5]
     scans.close()
     windows.write(tmp_path)
     with zipfile.ZipFile(tmp_path / 'keyframe_windows.npz') as archive:
@@ -735,6 +735,47 @@ def test_what_moved_leaves_the_written_session(tmp_path: Path) -> None:
         assert not person.any()
         assert (np.abs(points[:, 1] - 4.) < .05).sum() > .98 * (scan[:, 1] == 4.).sum()
         assert (points[:, 2] < .02).sum() > .9 * (scan[:, 2] == 0.).sum()
+
+
+def test_what_moved_leaves_the_session_that_starts_a_store(tmp_path: Path) -> None:
+    from lidarslam import _core
+    from lidarslam.map_changes import FirstSessionScans
+    from lidarslam.relocalization import pose_matrix
+    sensors = [np.array([-3. + .8 * i, 0., .5]) for i in range(8)]
+    rng = np.random.default_rng(0)
+    scans = [_hall(-4. + i, sensor, rng) for i, sensor in enumerate(sensors)]
+    placed = np.array([pose_matrix([*s, 0, 0, 0, 1]) for s in sensors])
+    written = tmp_path / 'written'
+    _write_submaps(written, [scan - s for s, scan in zip(sensors, scans)], placed)
+    # While driving, the poses had drifted; the finished session has them where they belong.
+    kept = FirstSessionScans(np.eye(4), tmp_path / 'scans')
+    for i, (s, scan) in enumerate(zip(sensors, scans)):
+        live_pose = [s[0] * 1.2, s[1] + .1 * i, s[2], 0, 0, 0, 1]
+        kept.observe({'new_submap': True, 'stamp_sec': float(i), 'map': live_pose}, scan - s)
+        kept.observe({'new_submap': False, 'stamp_sec': i + .5, 'map': live_pose}, scan - s)
+
+    def move(stamps, poses):
+        assert stamps.tolist() == list(range(8)) and poses[1][1, 3] == pytest.approx(.1)
+        return placed
+
+    gone = kept.trace(written, placed, move)
+    assert [p.name for p in tmp_path.iterdir()] == ['written']
+    _core.drop_stored_voxels(str(written), gone)
+    for i, (sensor, scan) in enumerate(zip(sensors, scans)):
+        points = _submap_points(str(written), i) + sensor
+        assert not ((np.abs(points[:, 1] - 2.) < .05) & (points[:, 2] > .3)).any()
+        assert (np.abs(points[:, 1] - 4.) < .05).sum() > .98 * (scan[:, 1] == 4.).sum()
+
+    # In a whole session.
+    log = tmp_path / 'log'
+    _write_log(log)
+    session = live.Session(ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'first',
+                           store=tmp_path / 'store', detect_changes=True, drop_covered=True,
+                           drop_moving=True)
+    _feed(session, log)
+    summary = session.finish()
+    assert summary['store_session'] == '0000' and summary['store_moving_voxels'] >= 0
+    assert not list((tmp_path / 'first').glob('change_scans*'))
 
 
 def test_evidence_does_not_depend_on_how_far_apart_the_sessions_lie(tmp_path: Path) -> None:

@@ -1332,3 +1332,21 @@ before and after side by side: three drives with the person beside the robot, fi
 - With 12 people the drives take 2 % longer than with the settings before, with somebody beside the robot all the time 14 %.
 - One contact in five drives against none is too little to tell the settings apart with 12 people; the test with the person beside the robot does.
 - Only the settings of Nav2 changed, so the SLAM node's memory and CPU were not judged again.
+
+### The first run, with people around (2026-12-25)
+
+`drop_moving` so far needed a map to locate the run in, so what people left in the very first run stayed until later runs looked through it. The first run now
+keeps its latest scans of each place too and traces them through its own submaps before they are committed. One thing differs: a loop closure can move the whole
+map while it is made. The kept scans are therefore first moved to where the finished run has them (`trajectory_optimized.tum`, by their time stamps).
+
+In a first trial (exploration of 420 s, 12 people) people covered 5.6 % of the known free cells without it and 0.41 % with it. With nobody around 12 of 9344
+occupied cells changed. It took 1.0 to 1.5 s of CPU time and did not raise the peak.
+
+**Rule, written before the runs.** Five new first runs in real time, each exploring from an empty store for at most 420 s: three with 12 people (seeds 811 to 813),
+two with nobody (814, 815). Each run gives both maps, as it was written before and after what moved was dropped, so that both come from the same drive.
+Then one drive of eight goals with 12 people on each of the three maps made with people.
+
+1. With people: at least 90 % of the occupied free cells (more than 0.5 m from walls) are gone, and at most 0.5 % of the known free cells stay occupied, in each run.
+2. With nobody: at most 0.5 % of the occupied cells are lost, in each run.
+3. The step takes at most 3 s of CPU time and raises the peak of the node by at most 10 MiB, in each run.
+4. The three drives reach all goals without a collision with the world and with a pose error of at most 0.5 m.

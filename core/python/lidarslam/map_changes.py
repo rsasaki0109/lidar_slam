@@ -56,13 +56,14 @@ class RecentScans:
         self._writer.flush()
 
     def take(self):
-        """The kept scans in the order they were taken, each read when its turn comes."""
+        """The kept scans in the order they were taken (how many came before each, its pose and
+        its end points), each read when its turn comes."""
         self.flush()
         kept = sorted((scan for cell in self._cells.values() for scan in cell),
                       key=lambda scan: scan[0])
         self._cells = {}
-        for _, world_from_base, path in kept:
-            yield world_from_base, np.load(path, allow_pickle=False).astype(float)
+        for index, world_from_base, path in kept:
+            yield index, world_from_base, np.load(path, allow_pickle=False).astype(float)
 
     def close(self):
         self._cells = {}
@@ -70,6 +71,48 @@ class RecentScans:
             self.flush()
         finally:
             shutil.rmtree(self.directory, ignore_errors=True)
+
+
+def _rays(world_from_lidar, endpoints):
+    """Where the sensor was, and the end points, in the world frame."""
+    world = endpoints @ world_from_lidar[:3, :3].T + world_from_lidar[:3, 3]
+    return world_from_lidar[:3, 3], np.ascontiguousarray(world, dtype='f4')
+
+
+class FirstSessionScans:
+    """What moved during the session that starts a store: there is no map to compare with, only
+    the session's own latest scans of each place."""
+
+    def __init__(self, extrinsic, directory):
+        self.extrinsic = extrinsic
+        self.recent = RecentScans(directory)
+        self.stamps, self.poses = [], []
+
+    def observe(self, pose, scan):
+        """Keeps the scans that start a submap."""
+        if pose is not None and pose['new_submap']:
+            self.stamps.append(pose['stamp_sec'])
+            self.poses.append(pose_matrix(pose['map']))
+            self.recent.add(self.poses[-1], np.asarray(scan).reshape(-1, 3))
+
+    def trace(self, directory, placed, move):
+        """The voxels (N x 4: submap, x, y, z) of the session written in ``directory``, with its
+        submaps at ``placed``, that something moving left. ``move(stamps, poses)`` moves the live
+        poses to where the finished session has them: a loop closure can move the whole map."""
+        if not self.stamps:
+            self.close()
+            return np.zeros((0, 4), dtype=np.int32)
+        own = _core.SpilledMapChangeEvidence([str(directory)], [list(placed)],
+                                             str(self.recent.directory) + '.own')
+        poses = move(np.array(self.stamps), np.array(self.poses))
+        for index, _, endpoints in self.recent.take():
+            own.observe(*_rays(poses[index] @ self.extrinsic, endpoints))
+        self.close()
+        return own.passed_rows()[:, 1:5]
+
+    def close(self):
+        """Removes the scans kept on disk."""
+        self.recent.close()
 
 
 class MapChanges:
@@ -155,12 +198,12 @@ class MapChanges:
         if directory is not None:
             own = _core.SpilledMapChangeEvidence([str(directory)], [list(placed)],
                                                  str(self.recent.directory) + '.own')
-        for world_from_base, endpoints in self.recent.take():
+        for _, world_from_base, endpoints in self.recent.take():
             distance = np.linalg.norm(anchored[:, :3, 3] - world_from_base[:3, 3], axis=1)
             world_from_base = corrections[np.argmin(distance)] @ world_from_base
             self._trace(world_from_base, 0, False, endpoints)
             if own is not None:
-                own.observe(*self._rays(world_from_base, endpoints))
+                own.observe(*_rays(world_from_base @ self.extrinsic, endpoints))
         self.recent.close()
         return own.passed_rows()[:, 1:5] if own is not None else None
 
@@ -172,17 +215,11 @@ class MapChanges:
     def _trace(self, world_from_base, submap, sample, endpoints):
         if submap is not None and self.new_evidence is not None:
             self.capture_poses[submap] = world_from_base
-        origin, world = self._rays(world_from_base, endpoints)
+        origin, world = _rays(world_from_base @ self.extrinsic, endpoints)
         if submap is not None:
             self.evidence.observe(origin, world)
         if sample and self.new_evidence is not None:
             self.new_evidence.observe(origin, world)
-
-    def _rays(self, world_from_base, endpoints):
-        """Where the sensor was, and the end points, in the store frame."""
-        transform = world_from_base @ self.extrinsic
-        world = endpoints @ transform[:3, :3].T + transform[:3, 3]
-        return transform[:3, 3], np.ascontiguousarray(world, dtype='f4')
 
     @property
     def evidence(self):
