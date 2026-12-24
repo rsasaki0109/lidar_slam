@@ -1165,3 +1165,28 @@ What the scan leaves out near the robot has not changed.
 
 **Second round** (rule written before the runs): 14 new drives from another random seed (20261225: starts, goals, noise and crates), again from
 the store of the first run, with the new setup and the same seven points.
+
+**Second round, as it is: point 6 fails by its letter, the others pass.** All 112 goals were reached and nothing was touched.
+
+| rule | result | |
+|---|---|---|
+| 1. located, eight goals, no collision, stored | 112 of 112 goals, no collision, all stored | pass |
+| 2. pose error at most 0.5 m; rmse, last three against first three | 0.24 m; 0.090 against 0.104 m | pass |
+| 3. node's peak, last three against first three; with Nav2 | 324 against 316 MiB; 421 MiB | pass |
+| 4. CPU time per simulated second, last three against first three | 1.09 times | pass |
+| 5. occupied cells in free space: at most 0.1 % | 0.032 % (17 of 53,916) | pass |
+| 6. crates gone and passed again: 90 % out of the grid | 15 of 17 (88 %) | **fail** |
+| 7. growth, drives 8 to 14 against 1 to 7 | 11 against 19 MB (32 MB at first, 62 MB at the end) | pass |
+
+- *The two crates of point 6* are not there any more. 14 and 19 % of the cells of their footprints are occupied by the wall: the crates stood
+  0.1 m from it, and the points left lie 0.10 to 0.15 m in front of its true place, reach above the crate, and are as dense as beside it.
+  The rule should have left out the strip along the wall. Looked at after the result, so it stays a fail.
+- *Point 4* was first computed with the 9 to 15 s of CPU time that finishing takes, which the rule leaves out: 1.11 times then. The first
+  round has 1.05 times either way. Single drives differ more than that (0.34 to 0.45 s per simulated second).
+- *The levelled scan costs something.* While driving the node took 0.36 s per simulated second in the median drive, 0.33 s in the first round. The
+  drives differ, so this is only a rough figure.
+- *Peaks* of point 3 are over the whole run, finishing included, which is stricter than the rule. While driving they are 317 and 315 MiB at
+  most in the two rounds, over all runs 342 and 334 MiB.
+- The part of the free floor that the grid does not know shrank from 49 to 37 %.
+
+No third round. One run of each drive, in simulation on a PC.
