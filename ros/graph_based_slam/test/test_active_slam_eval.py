@@ -161,3 +161,21 @@ def test_thin_pilasters_keeps_multiples_and_routes_stay_on_the_floor() -> None:
             i = int((x - coverage.origin[0]) / coverage.res)
             j = int((y - coverage.origin[1]) / coverage.res)
             assert coverage.free[i, j], (name, x, y)
+
+
+def test_person_beside_the_robot_comes_closer_and_goes_away() -> None:
+    import people as walkers
+
+    crowd = walkers.People([[0.0, -5.0, 60.0, 5.0]], [], [1.0, 0.0, 0.0], 3, 0, beside=True)
+    person = crowd.beside.person
+    gaps, x = [], 1.0
+    for _ in range(300):  # 30 s straight on at 1 m/s
+        x += 0.1
+        crowd.step(0.1, (x, 0.0), 0.0, 1.0)
+        gaps.append(math.dist(person.at, (x, 0.0)) if person.at != crowd.beside.AWAY else None)
+    assert crowd.beside.times[0] >= 5.0 and len(crowd.beside.times) >= 2
+    first = next(k for k, gap in enumerate(gaps) if gap is not None)
+    assert gaps[first] == pytest.approx(1.3, abs=0.2)
+    assert min(gap for gap in gaps if gap is not None) < 0.5
+    assert None in gaps[first:]
+    assert walkers.People([[0.0, -5.0, 60.0, 5.0]], [], [1.0, 0.0, 0.0], 3, 2).beside is None

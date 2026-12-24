@@ -95,17 +95,62 @@ class Person:
         self.walking = False
 
 
+class Beside:
+    """Somebody who again and again walks beside the robot and comes closer at a slight angle.
+
+    A test of what random walks seldom show. The person appears 1.3 m to the side of the robot while
+    it drives, walks 9 m straight on, about as fast as the robot, so that the two lines cross after
+    4 to 8 m, and disappears.
+    """
+
+    AWAY = (-50.0, -50.0)
+
+    def __init__(self, floor: Floor, rng: random.Random):
+        self.floor, self.random = floor, rng
+        self.person = Person(self.AWAY, 1.0)
+        self.times: list[float] = []
+        self.clock, self.rest, self.left = 0.0, 5.0, 0.0
+
+    def present(self, seconds: float, robot: Point, yaw: float, speed: float) -> bool:
+        """Whether the person walks now; places them when the robot drives along."""
+        person = self.person
+        self.clock += seconds
+        if person.at != self.AWAY:
+            self.left -= seconds
+            if person.way and self.left > 0.0:
+                return True
+            person.at, person.way, person.waited, self.rest = self.AWAY, [], 0.0, 4.0
+            return False
+        self.rest -= seconds
+        if self.rest > 0.0 or speed < 0.8:
+            return False
+        for side in self.random.sample((1.0, -1.0), 2):
+            turn = yaw - side * math.atan(1.3 / self.random.uniform(4.0, 8.0))
+            at = (robot[0] - side * 1.3 * math.sin(yaw), robot[1] + side * 1.3 * math.cos(yaw))
+            to = (at[0] + 9.0 * math.cos(turn), at[1] + 9.0 * math.sin(turn))
+            if self.floor.clear(at, to):
+                person.at, person.last_corner, person.way = at, at, [to]
+                person.speed, self.left = self.random.uniform(0.85, 1.15), 20.0
+                self.times.append(round(self.clock, 1))
+                return True
+        self.rest = 0.5
+        return False
+
+
 class People:
     """All people of a run."""
 
     def __init__(self, rects: list[list[float]], boxes: list[dict[str, Any]], robot: list[float],
-                 seed: int, count: int):
+                 seed: int, count: int, beside: bool = False):
         self.random = random.Random(seed)
         self.floor = Floor(rects, boxes)
         self.places = sorted(self.floor.cells)
         away = [c for c in self.places if math.dist(self.floor.at(c), robot[:2]) > 5.0]
         self.all = [Person(self.floor.at(self.random.choice(away)), self.random.uniform(0.8, 1.3))
                     for _ in range(count)]
+        self.beside = Beside(self.floor, self.random) if beside else None
+        if self.beside is not None:
+            self.all.append(self.beside.person)
         self.contacts: list[dict[str, float]] = []
         self.touching: set[int] = set()
         self.closest = math.inf
@@ -118,10 +163,14 @@ class People:
                  'max': [p.home[0] + h, p.home[1] + h, HEIGHT_M], 'keyframes': []}
                 for p in self.all]
 
-    def step(self, seconds: float, robot: Point) -> list[Point]:
+    def step(self, seconds: float, robot: Point, yaw: float = 0.0, speed: float = 0.0
+             ) -> list[Point]:
         """Walk on; returns everybody's offset from where they started."""
         for person in self.all:
-            self._walk(person, seconds, robot)
+            if self.beside is None or person is not self.beside.person:
+                self._walk(person, seconds, robot)
+            elif self.beside.present(seconds, robot, yaw, speed):
+                self._walk(person, seconds, robot)
         return [(p.at[0] - p.home[0], p.at[1] - p.home[1]) for p in self.all]
 
     def _walk(self, person: Person, seconds: float, robot: Point) -> None:
@@ -172,8 +221,11 @@ class People:
         self.rows.append(f'{t:.1f},' + ','.join(f'{v:.2f}' for p in self.all for v in p.at))
 
     def summary(self) -> dict[str, Any]:
-        return {'count': len(self.all), 'contacts': self.contacts,
-                'closest_m': round(self.closest, 3), 'frames_within_3_m': self.met}
+        out = {'count': len(self.all), 'contacts': self.contacts,
+               'closest_m': round(self.closest, 3), 'frames_within_3_m': self.met}
+        if self.beside is not None:
+            out['walked_beside'] = self.beside.times
+        return out
 
     def write(self, path: Path) -> None:
         header = 't,' + ','.join(f'x{k},y{k}' for k in range(len(self.all)))
