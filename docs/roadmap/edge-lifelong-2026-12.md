@@ -1190,3 +1190,16 @@ the store of the first run, with the new setup and the same seven points.
 - The part of the free floor that the grid does not know shrank from 49 to 37 %.
 
 No third round. One run of each drive, in simulation on a PC.
+
+## Obstacles right in front of the robot (2026-12-24)
+
+The scans for Nav2 leave out points closer than the odometry's `min_range` (0.7 m). The new option `scan_min_range` (off by default) adds them
+again from the given distance on, taken from the raw scan, in the two published scans only. The odometry and the map do not get them.
+Taking them out of a scan of 20,000 points needs 0.14 ms.
+
+**Rule** (written before the runs). On copies of the store of the second round, with `scan_min_range` 0 and 0.3 in turn:
+
+1. five starts with a crate of 0.7 m, 0.7 or 0.9 m high, 0.5 m in front of the robot, whose goal lies behind it: with 0.3 all five goals are
+   reached and nothing is touched. What happens with 0 is reported.
+2. drives 2, 8 and 12 of the second round once more each way: with 0.3 all goals are reached without a collision, the node's CPU time while
+   driving is on average at most 5 % more, its peak at most 15 MiB more, and the pose's rmse at most 0.02 m worse.

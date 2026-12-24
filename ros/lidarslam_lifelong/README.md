@@ -128,8 +128,11 @@ global_costmap:
           raytrace_max_range: 8.0
 ```
 
-`/rko_lio/frame` and this topic leave out points closer than the odometry's `min_range`: right in front of the robot
-Nav2 needs a source of its own.
+Both scan topics leave out points closer than the odometry's `min_range`. A robot that stands right in front of something
+then loses sight of it once Nav2 clears its costmap, and drives into it. `scan_min_range: 0.3` keeps the points from 0.3 m
+on, in these two topics only: the odometry and the map do not change. Choose it larger than the distance of the farthest part of the
+robot that the sensor sees. These points are not corrected for the robot's motion during the scan (at most
+0.1 m at 1 m/s and 10 Hz). What lies outside the sensor's vertical field of view stays invisible near the robot.
 
 Tested in simulation only (`docs/roadmap/edge-lifelong-2026-12.md`, "The lifelong node"), not yet on
 a robot.

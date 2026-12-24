@@ -167,6 +167,8 @@ def nodes(context):
                 'use_sim_time': True, 'store': store, 'out_dir': os.path.join(out_dir, 'session'),
                 'odometry_params_file': RKO_PARAM, 'backend_params_files': [GRAPH_PARAM, extra],
                 'sensor_qos_reliable': True, 'level_scan_topic': LEVEL_SCAN,
+                'scan_min_range':
+                    float(LaunchConfiguration('scan_min_range').perform(context)),
                 'start': LaunchConfiguration('start')}])]
     nav2_parameters = NAV2_PARAM
     if LaunchConfiguration('goals').perform(context):
@@ -225,6 +227,8 @@ def generate_launch_description():
                               description='lifelong: store the scans it is located with smaller'),
         DeclareLaunchArgument('window_sessions', default_value='0',
                               description='lifelong: keep those scans of the latest runs only'),
+        DeclareLaunchArgument('scan_min_range', default_value='0.3',
+                              description='with a store: the closest points Nav2 gets [m]'),
         DeclareLaunchArgument('goals', default_value='',
                               description='drive to these map-frame goals ([x,y,x,y,...]) on the '
                                           'stored map instead of exploring; needs nav2'),

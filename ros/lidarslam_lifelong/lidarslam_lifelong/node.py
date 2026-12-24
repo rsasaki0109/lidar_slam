@@ -49,7 +49,8 @@ from lidarslam.io import to_imu_sample, to_packed_cloud
 from lidarslam.live import Session, write_trajectories
 from lidarslam.params import load_parameters
 from lidarslam.store import Store
-from lidarslam_lifelong.transforms import level_scan, map_to_odom, matrix, pose_list, yaw
+from lidarslam_lifelong.transforms import (level_scan, map_to_odom, matrix, near_points,
+                                           pose_list, yaw)
 from lidarslam_lifelong.worker import Worker
 from nav_msgs.msg import OccupancyGrid, Odometry
 import numpy as np
@@ -117,6 +118,7 @@ class LifelongNode(Node):
         window_sessions = self.declare_parameter('window_sessions', 0).value
         reliable = self.declare_parameter('sensor_qos_reliable', False).value
         rate = self.declare_parameter('map_to_odom_tf_rate', 20.0).value
+        self._closest = float(self.declare_parameter('scan_min_range', 0.0).value)
         self._grid_options = {name: self.declare_parameter(f'grid.{name}', default).value
                               for name, default in (
                                   ('resolution', 0.1), ('ground_max_z', -0.4),
@@ -163,6 +165,8 @@ class LifelongNode(Node):
             if name not in odometry and text[f'{sensor}_frame'] != text['base_frame']:
                 raise ValueError(f"{text['odometry_params_file']}: {name} is required (this "
                                  'node does not read the extrinsics from TF)')
+        self._farthest = float(odometry['min_range'])
+        self._near = np.zeros((0, 3), dtype='<f4')
         extrinsic = list(odometry.get('extrinsic_lidar2base_quat_xyzw_xyz', [0, 0, 0, 1, 0, 0, 0]))
         self._base_from_lidar = matrix(extrinsic[4:] + extrinsic[:4])
         start = {}
@@ -206,12 +210,16 @@ class LifelongNode(Node):
     def _on_lidar(self, message):
         if not self._lidar_frame:
             self._lidar_frame = message.header.frame_id
-        self._worker.scan(self._add, 'add_lidar', to_packed_cloud(message))
+        near = (near_points(message, self._closest, self._farthest)
+                if 0.0 < self._closest < self._farthest else None)
+        self._worker.scan(self._add, 'add_lidar', to_packed_cloud(message), near)
 
-    def _add(self, method, message):
+    def _add(self, method, message, near=None):
         """Give the session one message (worker thread)."""
         if self._finished:
             return
+        if near is not None:
+            self._near = near
         was_anchored = self._session.anchored
         getattr(self._session, method)(message)
         if self._session.anchored and not was_anchored:
@@ -285,6 +293,8 @@ class LifelongNode(Node):
         message.twist.covariance = [float(v) for v in output['twist_covariance']]
         self._odometry.publish(message)
         points = np.asarray(output['deskewed_scan'], dtype='<f4').reshape(-1, 3)
+        if len(self._near):  # for Nav2 only: the odometry and the map do not get these
+            points = np.concatenate([points, self._near])
         if self._scan.get_subscription_count() > 0:
             self._scan.publish(cloud_message(stamp, self._lidar_frame, points))
         if self._level_scan is None or self._level_scan.get_subscription_count() == 0:

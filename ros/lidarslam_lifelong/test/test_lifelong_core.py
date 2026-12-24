@@ -30,8 +30,10 @@
 """The parts of the lifelong node that need neither ROS nor the lidarslam core."""
 
 import threading
+from types import SimpleNamespace
 
-from lidarslam_lifelong.transforms import level_scan, map_to_odom, matrix, pose_list, yaw
+from lidarslam_lifelong.transforms import (level_scan, map_to_odom, matrix, near_points,
+                                           pose_list, yaw)
 from lidarslam_lifelong.worker import Worker
 import numpy as np
 import pytest
@@ -67,6 +69,21 @@ def test_level_scan_has_heights_relative_to_the_base():
     scan = level_scan(np.array([[1.0, 0.0, -0.5]], dtype='<f4'), robot, sensor)
     assert scan.dtype == np.dtype('<f4')
     assert scan[0] == pytest.approx([5.0, 8.0, -0.3])
+
+
+def test_near_points_reads_only_the_ring_around_the_sensor():
+    kind = np.dtype({'names': ['x', 'y', 'z', 't'], 'formats': ['<f4', '<f4', '<f4', '<f8'],
+                     'offsets': [0, 4, 8, 18], 'itemsize': 26})  # as the Livox driver packs them
+    cloud = np.zeros(5, dtype=kind)
+    cloud['x'] = [0.1, 0.4, 0.0, 2.0, np.nan]
+    cloud['z'] = [0.0, 0.0, 0.7, 0.0, 0.0]
+    message = SimpleNamespace(
+        width=5, height=1, point_step=26, is_bigendian=False, data=cloud.tobytes(),
+        fields=[SimpleNamespace(name=n, offset=o, datatype=t)
+                for n, o, t in (('x', 0, 7), ('y', 4, 7), ('z', 8, 7), ('t', 18, 8))])
+    points = near_points(message, 0.3, 0.75)
+    assert points.dtype == np.dtype('<f4')
+    assert points == pytest.approx(np.array([[0.4, 0, 0], [0, 0, 0.7]]))
 
 
 def test_worker_keeps_the_order_and_drops_old_scans():
