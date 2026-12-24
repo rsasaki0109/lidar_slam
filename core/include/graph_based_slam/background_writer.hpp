@@ -21,7 +21,7 @@ class BackgroundWriter
 public:
   // With more than `limit_bytes` waiting, the next call waits too: a disk that is too slow for the
   // session must not fill the memory.
-  explicit BackgroundWriter(std::size_t limit_bytes = 16U << 20U)
+  explicit BackgroundWriter(std::size_t limit_bytes = 16U * 1024U * 1024U)
   : limit_bytes_(limit_bytes) {}
 
   // Does every call still waiting first.
