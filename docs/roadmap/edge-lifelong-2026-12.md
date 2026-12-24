@@ -1055,3 +1055,17 @@ sessions are located against were written on that thread too. `detect_changes` w
 - *As it is:* 5,000 simulated seconds with the new code. It passes if no message waits over 250 ms, the pose in TF is at most
   0.5 m behind, the node's own peak is at most 20 MiB and its CPU time per simulated second at most 5 % above the timed run with the
   old code, every goal is reached and nothing is hit.
+
+**Result, slow disk on purpose.** The old code stopped 22 times for 0.56 to 0.57 s, the pose 1.0 to 1.3 m behind. The new code did not
+stop: the 0.5 s went by on the writer's thread. The bridge still saw the pose 0.55 m behind once, so by the letter of the rule (0.5 m) it
+fails.
+
+**Most of the lag is the measurement's.** In the whole timed run with the old code (5,150 simulated seconds) the bridge saw the pose more than 0.5 m behind
+39 times, up to 3.8 m, but the disk stopped the node once. Around the other moments the node finished its scans every 45 ms as usual. So in
+a run of 1,000 simulated seconds with the new code another process, which does nothing else, wrote down every `/tf` message. When the bridge
+saw the pose up to 1.07 m behind, the newest pose had reached that process long before: over the whole run it was never more than 0.3 s old.
+The simulator's bridge does its simulation step and its TF messages on one Python thread, one call at a time, and at twice real time it
+falls behind with the messages. This also holds for the "pose in TF behind" of the runs above: those numbers are upper bounds.
+
+**Rule for the long run, changed before it:** the pose's age is measured by that process, at most 0.5 simulated seconds, instead of by the
+bridge. The rest stays.
