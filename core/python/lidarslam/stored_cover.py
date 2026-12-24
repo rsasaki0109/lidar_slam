@@ -38,9 +38,7 @@ def coverage(store, directory: str | Path, transform,
     sessions = aligned_sessions(store)
     if not sessions:
         return np.zeros((0, 4), dtype=np.int64)
-    dirs, extra = store._session_args(sessions)
-    if removed is not None:
-        extra['removed'] = removed
+    dirs, extra = store._session_args(sessions, removed)
     return _core.store_coverage(dirs, str(directory), np.asarray(transform, dtype=float),
                                 tracked_poses(directory), params=params or {}, **extra)
 

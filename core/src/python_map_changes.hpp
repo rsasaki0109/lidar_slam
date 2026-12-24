@@ -89,14 +89,66 @@ public:
   using Scan = ChangeScan;
   // session, submap, local voxel xyz, hits, misses, separated views, decision
   using EvidenceRow = std::array<std::int64_t, 9>;
+  // The same for the rows that change the map, which are held in memory next to the stored voxels.
+  using ChangedRow = std::array<std::int32_t, 9>;
 
-  // A stored voxel that rays passed and the session does not show.
-  struct Leaving
+  // The stored voxels that rays passed and the session does not show: those still in the map, and
+  // the heights that all of them reach in each cell of 0.3 m. After some sessions most have left
+  // the map already.
+  struct LeavingVoxels
   {
-    std::int32_t session, submap;
-    changes::Voxel local;
-    std::int32_t hits, misses;
-    changes::Point center;
+    struct Voxel
+    {
+      std::int32_t session, submap;
+      changes::Voxel local;
+      std::int32_t hits, misses;
+      changes::Point center;
+    };
+    struct Cell
+    {
+      changes::Voxel key;
+      double low, high;
+    };
+
+    static changes::Voxel cellOf(const changes::Point & center)
+    {
+      constexpr double cell_m = 0.3;
+      changes::Voxel cell;
+      for (std::size_t axis = 0; axis < 3; ++axis) {
+        cell[axis] = static_cast<int>(std::floor(center[axis] / cell_m));
+      }
+      return cell;
+    }
+
+    void add(const changes::Point & center)
+    {
+      cells.push_back({cellOf(center), center[2], center[2]});
+      if (cells.size() >= limit) {
+        merge();
+        limit = std::max(limit, 2U * cells.size());
+      }
+    }
+
+    // One entry per cell, sorted.
+    void merge()
+    {
+      std::sort(cells.begin(), cells.end(),
+        [](const Cell & a, const Cell & b) {return a.key < b.key;});
+      std::size_t used = 0;
+      for (std::size_t i = 0; i < cells.size(); ++i) {
+        if (used > 0 && cells[used - 1U].key == cells[i].key) {
+          cells[used - 1U].low = std::min(cells[used - 1U].low, cells[i].low);
+          cells[used - 1U].high = std::max(cells[used - 1U].high, cells[i].high);
+        } else {
+          cells[used++] = cells[i];
+        }
+      }
+      cells.resize(used);
+    }
+
+    std::deque<Voxel> voxels;
+    std::deque<Cell> cells;
+    std::size_t limit{500000};
   };
 
   MapChangeEvidence(const std::vector<std::string> & directories, const Poses & poses)
@@ -168,21 +220,36 @@ public:
     const std::string & directory, const std::vector<Eigen::Matrix4d> & poses,
     const graphslam::map_store::RemovedVoxels & removed)
   {
-    show(sessionPoints(directory, poses));
-    std::vector<EvidenceRow> rows;
-    std::vector<Leaving> leaving;
-    judge(removed, rows, leaving);
-    addStanding(leaving, removed, rows);
-    return rows;
+    forEachSubmap(directory, poses, [this](const auto & points) {show(points);});
+    std::deque<ChangedRow> rows;
+    LeavingVoxels leaving;
+    judge({removed, {}}, rows, leaving);
+    addStanding(leaving, rows);
+    std::vector<EvidenceRow> out;
+    out.reserve(rows.size());
+    for (const auto & row : rows) {
+      out.emplace_back();
+      std::copy(row.begin(), row.end(), out.back().begin());
+    }
+    return out;
   }
 
 private:
   friend class RefinedNewPointEvidence;
   friend class SpilledMapChangeEvidence;
 
-  // The points of a written session at its absolute submap poses.
-  static std::vector<changes::Point> sessionPoints(
-    const std::string & directory, const std::vector<Eigen::Matrix4d> & poses)
+  // The removal masks, and which of them are those of the reference sessions (all in order when
+  // empty).
+  struct Removed
+  {
+    const graphslam::map_store::RemovedVoxels & masks;
+    std::vector<std::size_t> sessions;
+  };
+
+  // The points of each submap of a written session at its absolute submap poses.
+  template<typename Visit>
+  static void forEachSubmap(
+    const std::string & directory, const std::vector<Eigen::Matrix4d> & poses, Visit visit)
   {
     graphslam::map_store::SessionMap session;
     std::string error;
@@ -194,6 +261,7 @@ private:
     }
     std::vector<changes::Point> points;
     for (std::size_t i = 0; i < poses.size(); ++i) {
+      points.clear();
       // Held while its points are read.
       const auto cloud = graphslam::map_store::submapCloud(session.submaps[i]);
       for (const auto & stored : *cloud) {
@@ -204,8 +272,8 @@ private:
           points.push_back(point);
         }
       }
+      visit(points);
     }
-    return points;
   }
 
   // Marks the voxels the session shows a surface at.
@@ -213,35 +281,30 @@ private:
   {
     constexpr double same_surface_m = 0.15;
     for (const auto & point : points) {
-      const auto cell = changes::voxel(point);
-      for (int x = -1; x <= 1; ++x) {
-        for (int y = -1; y <= 1; ++y) {
-          for (int z = -1; z <= 1; ++z) {
-            visitCell({cell[0] + x, cell[1] + y, cell[2] + z}, [&](State & state) {
-                if (!state.shown && changes::squaredDistance(point, state.center) <=
-                same_surface_m * same_surface_m)
-                {
-                  state.shown = true;
-                }
-              });
+      visitAround(point, same_surface_m, [&](State & state) {
+          if (!state.shown && changes::squaredDistance(point, state.center) <=
+          same_surface_m * same_surface_m)
+          {
+            state.shown = true;
           }
-        }
-      }
+        });
     }
   }
 
   // Adds the rows of the voxels that come back, and those that leave unless they lie flat.
   void judge(
-    const graphslam::map_store::RemovedVoxels & removed, std::vector<EvidenceRow> & rows,
-    std::vector<Leaving> & leaving) const
+    const Removed & removed, std::deque<ChangedRow> & rows, LeavingVoxels & leaving) const
   {
     for (const auto & state : states_) {
       const bool gone = state.separated &&
         state.misses >= 4 * std::max(std::int32_t{1}, state.hits);
       const bool seen = (state.hits >= 2 && state.hits >= state.misses) || (state.shown && !gone);
       if (gone && !state.shown) {
-        leaving.push_back({state.session, state.submap, state.local, state.hits, state.misses,
-            state.center});
+        leaving.add(state.center);
+        if (!isRemoved(removed, state)) {
+          leaving.voxels.push_back({state.session, state.submap, state.local, state.hits,
+              state.misses, state.center});
+        }
       } else if (seen && isRemoved(removed, state)) {
         rows.push_back(changedRow(state, state.separated, 1));
       }
@@ -249,14 +312,10 @@ private:
   }
 
   // Adds the rows of the voxels that leave the map to those that come back, and sorts all.
-  static void addStanding(
-    std::vector<Leaving> & leaving, const graphslam::map_store::RemovedVoxels & removed,
-    std::vector<EvidenceRow> & rows)
+  static void addStanding(LeavingVoxels & leaving, std::deque<ChangedRow> & rows)
   {
-    standing(leaving, [&](const Leaving & voxel) {
-        if (!isRemoved(removed, voxel)) {
-          rows.push_back(changedRow(voxel, true, 2));
-        }
+    standing(leaving, [&](const LeavingVoxels::Voxel & voxel) {
+        rows.push_back(changedRow(voxel, true, 2));
       });
     std::sort(rows.begin(), rows.end());
   }
@@ -264,25 +323,19 @@ private:
   void observeRays(const changes::Point & origin, const std::vector<changes::Point> & rays)
   {
     ++frame_;
+    origins_.push_back(origin);
     const double hit_radius = refined_ ? .10 : .09;
     // Finish counting hits first so the same frame cannot also count a miss.
     for (const auto & point : rays) {
-      const auto cell = changes::voxel(point);
-      for (int x = -1; x <= 1; ++x) {
-        for (int y = -1; y <= 1; ++y) {
-          for (int z = -1; z <= 1; ++z) {
-            visitCell({cell[0] + x, cell[1] + y, cell[2] + z}, [&](State & state) {
-              if (state.last_hit != frame_ &&
-                changes::squaredDistance(point, state.center) <= hit_radius * hit_radius)
-              {
-                state.last_hit = frame_;
-                ++state.hits;
-                state.marked = true;
-              }
-            });
+      visitAround(point, hit_radius, [&](State & state) {
+          if (state.last_hit != frame_ &&
+          changes::squaredDistance(point, state.center) <= hit_radius * hit_radius)
+          {
+            state.last_hit = frame_;
+            ++state.hits;
+            state.marked = true;
           }
-        }
-      }
+        });
     }
     for (const auto & point : rays) {
       const Eigen::Vector3d ray(point[0] - origin[0], point[1] - origin[1], point[2] - origin[2]);
@@ -303,13 +356,22 @@ private:
           }
           state.last_miss = frame_;
           if (state.misses++ == 0) {
-            state.first_view = origin;
-          } else if (changes::squaredDistance(origin, state.first_view) >= .5 * .5) {
-            state.separated = true;
+            state.first_view = static_cast<std::int32_t>(origins_.size() - 1U);
+          } else if (!state.separated) {
+            state.separated =
+              changes::squaredDistance(origin, origins_[state.first_view]) >= .5 * .5;
           }
           state.marked = true;
         };
       changes::traceFree(origin, point, [&](const auto & cell) {
+        for (std::size_t axis = 0; axis < 2; ++axis) {
+          // Past the last column on its way out: nothing to see any more.
+          if ((cell[axis] > high_[axis] && ray[axis] >= 0.) ||
+            (cell[axis] < low_[axis] && ray[axis] <= 0.))
+          {
+            return false;
+          }
+        }
         if (grid_.used() && !refined_) {
           // Every ray through a cell says the same: one a frame is enough.
           const auto bit = grid_.bit(cell);
@@ -319,24 +381,25 @@ private:
         } else {
           visitCell(cell, miss);
         }
+        return true;
       });
     }
     grid_.reopen();
   }
-  // One stored voxel centroid: 88 bytes. The frame counters fit 32 bits (a frame is one
+  // One stored voxel centroid: 72 bytes. The frame counters fit 32 bits (a frame is one
   // submap of the session being recorded).
   struct State
   {
     std::int32_t session, submap;
     changes::Voxel local;
     changes::Point center;
-    changes::Point first_view{};
+    std::int32_t first_view{-1};  // in origins_
     std::int32_t hits{0}, misses{0}, last_hit{-1}, last_miss{-1};
     bool separated{false}, marked{false}, shown{false};
   };
 
   template<typename Stored>
-  static EvidenceRow changedRow(const Stored & state, bool separated, std::int64_t decision)
+  static ChangedRow changedRow(const Stored & state, bool separated, std::int32_t decision)
   {
     return {state.session, state.submap, state.local[0], state.local[1], state.local[2],
       state.hits, state.misses, separated, decision};
@@ -344,31 +407,19 @@ private:
 
   // Of each connected group (0.3 m cells touching each other), the voxels in columns of cells that
   // are at least 0.3 m high, and those at least 0.3 m above the group's lowest: not the floor
-  // around something that stood on it.
-  // Sorts the voxels by cell; visit(voxel) gets those that leave.
+  // around something that stood on it. visit(voxel) gets those of leaving.voxels.
   template<typename Visit>
-  static void standing(std::vector<Leaving> & voxels, Visit visit)
+  static void standing(LeavingVoxels & leaving, Visit visit)
   {
-    constexpr double cell_m = 0.3;
     constexpr double min_height_m = 0.3;
-    const auto cellOf = [](const Leaving & voxel) {
-        changes::Voxel cell;
-        for (std::size_t axis = 0; axis < 3; ++axis) {
-          cell[axis] = static_cast<int>(std::floor(voxel.center[axis] / cell_m));
-        }
-        return cell;
+    leaving.merge();
+    const auto & cells = leaving.cells;
+    const auto find = [&cells](const changes::Voxel & key) {
+        return std::lower_bound(cells.begin(), cells.end(), key,
+                 [](const auto & cell, const auto & wanted) {return cell.key < wanted;});
       };
-    std::sort(voxels.begin(), voxels.end(), [&](const Leaving & a, const Leaving & b) {
-        return cellOf(a) < cellOf(b);
-      });
-    // Where the voxels of each cell start; the end is where the next cell starts.
-    std::vector<std::pair<changes::Voxel, std::size_t>> cells;
-    for (std::size_t i = 0; i < voxels.size(); ++i) {
-      const auto cell = cellOf(voxels[i]);
-      if (cells.empty() || cells.back().first != cell) {
-        cells.emplace_back(cell, i);
-      }
-    }
+    // From where on the voxels of each cell stand: anywhere in a high column.
+    std::vector<double> from(cells.size());
     std::vector<bool> taken(cells.size(), false);
     std::vector<std::size_t> group;
     for (std::size_t first = 0; first < cells.size(); ++first) {
@@ -378,15 +429,14 @@ private:
       group.assign(1, first);
       taken[first] = true;
       for (std::size_t open = 0; open < group.size(); ++open) {
-        const auto cell = cells[group[open]].first;
+        const auto cell = cells[group[open]].key;
         for (int x = -1; x <= 1; ++x) {
           for (int y = -1; y <= 1; ++y) {
             // The three cells above each other are neighbours in the sorted order.
-            const changes::Voxel lowest{cell[0] + x, cell[1] + y, cell[2] - 1};
             const changes::Voxel highest{cell[0] + x, cell[1] + y, cell[2] + 1};
-            auto found = std::lower_bound(cells.begin(), cells.end(), lowest,
-                [](const auto & entry, const auto & key) {return entry.first < key;});
-            for (; found != cells.end() && found->first <= highest; ++found) {
+            for (auto found = find({cell[0] + x, cell[1] + y, cell[2] - 1});
+              found != cells.end() && found->key <= highest; ++found)
+            {
               const auto index = static_cast<std::size_t>(found - cells.begin());
               if (!taken[index]) {
                 taken[index] = true;
@@ -396,44 +446,39 @@ private:
           }
         }
       }
-      const auto each = [&](const auto & use) {
-          for (const std::size_t index : group) {
-            const std::size_t end =
-              index + 1U < cells.size() ? cells[index + 1U].second : voxels.size();
-            for (std::size_t i = cells[index].second; i < end; ++i) {
-              use(voxels[i], cells[index].first);
-            }
-          }
-        };
       double lowest = std::numeric_limits<double>::infinity();
       std::map<std::pair<int, int>, std::pair<double, double>> columns;
-      each([&](const Leaving & voxel, const changes::Voxel & cell) {
-          const double z = voxel.center[2];
-          lowest = std::min(lowest, z);
-          const auto range =
-          columns.emplace(std::make_pair(cell[0], cell[1]), std::make_pair(z, z)).first;
-          range->second.first = std::min(range->second.first, z);
-          range->second.second = std::max(range->second.second, z);
-        });
-      each([&](const Leaving & voxel, const changes::Voxel & cell) {
-          const auto & range = columns.at({cell[0], cell[1]});
-          if (range.second - range.first >= min_height_m ||
-          voxel.center[2] >= lowest + min_height_m)
-          {
-            visit(voxel);
-          }
-        });
+      for (const std::size_t index : group) {
+        const auto & cell = cells[index];
+        lowest = std::min(lowest, cell.low);
+        const auto range = columns.emplace(std::make_pair(cell.key[0], cell.key[1]),
+            std::make_pair(cell.low, cell.high)).first;
+        range->second.first = std::min(range->second.first, cell.low);
+        range->second.second = std::max(range->second.second, cell.high);
+      }
+      for (const std::size_t index : group) {
+        const auto & range = columns.at({cells[index].key[0], cells[index].key[1]});
+        from[index] = range.second - range.first >= min_height_m ?
+          -std::numeric_limits<double>::infinity() : lowest + min_height_m;
+      }
+    }
+    for (const auto & voxel : leaving.voxels) {
+      const auto cell = find(LeavingVoxels::cellOf(voxel.center));
+      if (voxel.center[2] >= from[static_cast<std::size_t>(cell - cells.begin())]) {
+        visit(voxel);
+      }
     }
   }
 
   template<typename Stored>
-  static bool isRemoved(
-    const graphslam::map_store::RemovedVoxels & removed, const Stored & state)
+  static bool isRemoved(const Removed & removed, const Stored & state)
   {
-    if (static_cast<std::size_t>(state.session) >= removed.size()) {
+    const auto session = removed.sessions.empty() ? static_cast<std::size_t>(state.session) :
+      removed.sessions.at(state.session);
+    if (session >= removed.masks.size()) {
       return false;
     }
-    const auto & submaps = removed[state.session];
+    const auto & submaps = removed.masks[session];
     const auto found = submaps.find(static_cast<std::size_t>(state.submap));
     return found != submaps.end() && found->second.count(state.local) > 0;
   }
@@ -457,6 +502,39 @@ private:
     }
   }
 
+  // Where a state goes: the block of 8 x 8 x 8 cells it is in (21 bits an axis: a usable point is
+  // within 1e6 m), its cell in the block (9 bits) and its present place.
+  struct Order
+  {
+    std::uint64_t block, cell_state;
+
+    static Order of(const changes::Voxel & cell, std::uint32_t state)
+    {
+      std::uint64_t block = 0, inside = 0;
+      for (std::size_t axis = 0; axis < 3; ++axis) {
+        block = block << 21 | static_cast<std::uint64_t>((cell[axis] >> 3) + kMiddle);
+        inside = inside << 3 | static_cast<std::uint64_t>(cell[axis] & 7);
+      }
+      return {block, inside << 32 | state};
+    }
+
+    changes::Voxel cell() const
+    {
+      changes::Voxel out;
+      for (std::size_t axis = 0; axis < 3; ++axis) {
+        const auto up = static_cast<unsigned>(2U - axis);
+        const int high = static_cast<int>(block >> (21U * up) & 0x1fffffU) - kMiddle;
+        out[axis] = high * 8 + static_cast<int>(cell_state >> (32U + 3U * up) & 7U);
+      }
+      return out;
+    }
+
+    std::size_t state() const {return static_cast<std::uint32_t>(cell_state);}
+    void setState(std::size_t state) {cell_state = cell_state >> 32 << 32 | state;}
+
+    static constexpr int kMiddle = 1 << 20;
+  };
+
   // Group the states by world cell in place, so that a cell is one range of states_ (the rows
   // are sorted when they are written, so their order here does not matter). states_ is a deque:
   // it grows and sorts without a second copy of the states.
@@ -465,30 +543,79 @@ private:
     if (states_.size() >= static_cast<std::size_t>(std::numeric_limits<std::uint32_t>::max())) {
       throw std::length_error("too many stored voxels for change evidence");
     }
-    const auto key = [](const State & state) {return changes::voxel(state.center);};
-    std::sort(states_.begin(), states_.end(), [&](const State & a, const State & b) {
-        const auto first = key(a), second = key(b);
-        const auto blocks = std::make_pair(CellGrid::block(first), CellGrid::block(second));
-        return blocks.first != blocks.second ? blocks.first < blocks.second : first < second;
+    std::vector<Order> order;
+    order.reserve(states_.size());
+    for (std::size_t i = 0; i < states_.size(); ++i) {
+      order.push_back(Order::of(changes::voxel(states_[i].center), static_cast<std::uint32_t>(i)));
+    }
+    std::sort(order.begin(), order.end(), [](const Order & a, const Order & b) {
+        return a.block != b.block ? a.block < b.block : a.cell_state < b.cell_state;
       });
+    // Move the states to their places, one cycle of the permutation after the other.
+    for (std::size_t first = 0; first < order.size(); ++first) {
+      if (order[first].state() == first) {
+        continue;
+      }
+      const State held = states_[first];
+      std::size_t to = first;
+      for (std::size_t from = order[to].state(); from != first; from = order[to].state()) {
+        states_[to] = states_[from];
+        order[to].setState(to);
+        to = from;
+      }
+      states_[to] = held;
+      order[to].setState(to);
+    }
     cells_.clear();
-    if (grid_.build(states_.size(), [&](std::size_t i) {return key(states_[i]);})) {
+    const auto key = [&order](std::size_t i) {return order[i].cell();};
+    if (grid_.build(states_.size(), key)) {
       return;
     }
     std::size_t count = 0;
     for (std::size_t i = 0; i < states_.size(); ++i) {
-      count += i == 0 || key(states_[i]) != key(states_[i - 1]);
+      count += i == 0 || key(i) != key(i - 1);
     }
     cells_.reserve(count);
     for (std::size_t begin = 0; begin < states_.size(); ) {
-      const auto cell = key(states_[begin]);
+      const auto cell = key(begin);
       std::size_t end = begin + 1;
-      while (end < states_.size() && key(states_[end]) == cell) {
+      while (end < states_.size() && key(end) == cell) {
         ++end;
       }
       cells_.emplace(cell, std::make_pair(static_cast<std::uint32_t>(begin),
         static_cast<std::uint32_t>(end)));
       begin = end;
+    }
+  }
+
+  // Visits the states of the cells that reach within radius (at most a cell) of the point.
+  template<typename Visit>
+  void visitAround(const changes::Point & point, double radius, Visit visit)
+  {
+    const auto cell = changes::voxel(point);
+    for (std::size_t axis = 0; axis < 2; ++axis) {
+      if (cell[axis] < low_[axis] - std::int64_t{1} || cell[axis] > high_[axis] + std::int64_t{1}) {
+        return;
+      }
+    }
+    // Squared distances to the cells before, at and after the point's, by axis.
+    std::array<std::array<double, 3>, 3> away{};
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+      const double before = point[axis] - cell[axis] * changes::voxel_m;
+      const double after = (cell[axis] + 1.0) * changes::voxel_m - point[axis];
+      away[axis] = {before * before, 0.0, after * after};
+    }
+    // A little more than the radius: which cell a point at a border is in is subject to rounding.
+    const double most = (radius + 1e-6) * (radius + 1e-6);
+    for (int x = 0; x < 3; ++x) {
+      for (int y = 0; y < 3; ++y) {
+        const double across = away[0][x] + away[1][y];
+        for (int z = 0; z < 3; ++z) {
+          if (across + away[2][z] <= most) {
+            visitCell({cell[0] + x - 1, cell[1] + y - 1, cell[2] + z - 1}, visit);
+          }
+        }
+      }
     }
   }
 
@@ -666,6 +793,7 @@ private:
   // In place of grid_ when the states lie too far apart for it.
   std::unordered_map<changes::Voxel, Range, changes::VoxelHash> cells_;
   std::deque<State> states_;
+  std::vector<changes::Point> origins_;  // of the frames
   std::int64_t frame_{0};
   bool refined_{false};
   // World cells outside these columns hold no state.
@@ -680,7 +808,7 @@ class SpilledMapChangeEvidence
 {
 public:
   using Poses = MapChangeEvidence::Poses;
-  using EvidenceRow = MapChangeEvidence::EvidenceRow;
+  using ChangedRow = MapChangeEvidence::ChangedRow;
 
   // max_voxels: a tile holds at most this many, unless a single column of the site has more.
   SpilledMapChangeEvidence(
@@ -720,14 +848,30 @@ public:
     scans_.push_back({origin, write(packed.data(), packed.size()), packed.size()});
   }
 
-  // As MapChangeEvidence::changedRows.
-  std::vector<EvidenceRow> changedRows(
+  // As MapChangeEvidence::changedRows. sessions: which of the masks are those of the reference
+  // sessions (all in order when empty).
+  std::deque<ChangedRow> changedRows(
     const std::string & directory, const std::vector<Eigen::Matrix4d> & poses,
-    const graphslam::map_store::RemovedVoxels & removed)
+    const graphslam::map_store::RemovedVoxels & masks, const std::vector<std::size_t> & sessions)
   {
-    const auto points = MapChangeEvidence::sessionPoints(directory, poses);
-    std::vector<EvidenceRow> rows;
-    std::vector<MapChangeEvidence::Leaving> leaving;
+    const MapChangeEvidence::Removed removed{masks, sessions};
+    // The points of the session wait in the file too, with the columns each submap reaches.
+    std::vector<Shown> shown;
+    MapChangeEvidence::forEachSubmap(directory, poses, [&](const auto & points) {
+        if (points.empty()) {
+          return;
+        }
+        Shown submap{write(points.data(), points.size()), points.size(), {}, {}};
+        for (std::size_t axis = 0; axis < 2; ++axis) {
+          const auto range = std::minmax_element(points.begin(), points.end(),
+          [axis](const auto & a, const auto & b) {return a[axis] < b[axis];});
+          submap.low[axis] = changes::voxel(*range.first)[axis];
+          submap.high[axis] = changes::voxel(*range.second)[axis];
+        }
+        shown.push_back(submap);
+      });
+    std::deque<ChangedRow> rows;
+    MapChangeEvidence::LeavingVoxels leaving;
     std::vector<Column> columns;
     for (const auto & column : columns_) {
       columns.push_back({column.first, column.second.count});
@@ -738,11 +882,17 @@ public:
       for (const auto & scan : scans_) {
         trace(scan, evidence);
       }
-      evidence.show(points);
+      for (const auto & submap : shown) {
+        if (submap.high[0] + 1 >= evidence.low_[0] && submap.low[0] - 1 <= evidence.high_[0] &&
+          submap.high[1] + 1 >= evidence.low_[1] && submap.low[1] - 1 <= evidence.high_[1])
+        {
+          evidence.show(read<changes::Point>(submap.offset, submap.count));
+        }
+      }
       evidence.judge(removed, rows, leaving);
     }
     releaseFreeMemory();
-    MapChangeEvidence::addStanding(leaving, removed, rows);
+    MapChangeEvidence::addStanding(leaving, rows);
     return rows;
   }
 
@@ -773,6 +923,12 @@ private:
     changes::Point origin;
     std::int64_t offset;
     std::size_t count;
+  };
+  struct Shown
+  {
+    std::int64_t offset;
+    std::size_t count;
+    std::array<int, 2> low, high;
   };
   using Key = std::array<int, 2>;
   struct Column
@@ -1048,7 +1204,7 @@ public:
       changes::traceFree(origin, point, [&](const auto & key) {
         const auto found = cells_.find(key);
         if (found == cells_.end()) {
-          return;
+          return true;
         }
         auto & cell = found->second;
         if (cell.last_hit != frame_ && cell.last_miss != frame_) {
@@ -1056,6 +1212,7 @@ public:
           ++cell.trailing_misses;
           cell.last_miss = frame_;
         }
+        return true;
       });
     }
   }

@@ -714,6 +714,10 @@
   834 MiB and takes 15 instead of 55 s of CPU time. The points are the same. They go through temporary files in the
   output directory (16 bytes per point before and after downsampling), or as before when there is no room for them; a `map.pcd`
   above 32 MB is compressed in pieces, so its bytes, not its points, differ slightly from before.
+- Committing a session that updates a map store (`drop_stored`, `detect_changes`, height corrections) takes less memory and CPU
+  time: on the same store the peak is 394 instead of 768 MiB, and finishing the session, export included, takes 78 instead of
+  111 s of CPU time. The corrections and decisions are the same. The change evidence of such a session holds 32-bit
+  instead of 64-bit integers.
 - `rko_lio_urbannav_hk.yaml` turns on `gravity_window_alignment` and
   `gravity_alignment_relevel_map`. Without them the odometry frame tilted by up to 17° (roll
   and pitch, 95th percentile) while the car stayed level; with them 4.7° / 2.9°, and the 2D

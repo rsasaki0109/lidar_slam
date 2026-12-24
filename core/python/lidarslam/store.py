@@ -284,8 +284,10 @@ class Store:
             self.edit_document(entry['id']) for entry in self._index['edits'])
         return {'edit_remove': remove.tolist(), 'edit_keep': keep.tolist()}
 
-    def _session_args(self, sessions: list[dict[str, Any]]) -> tuple[list[str], dict[str, Any]]:
-        """The session directories and the pose, evidence and edit arguments of the export."""
+    def _session_args(self, sessions: list[dict[str, Any]], removed=None
+                      ) -> tuple[list[str], dict[str, Any]]:
+        """The session directories and the pose, evidence and edit arguments of the export.
+        ``removed``: the removal masks, when they are at hand."""
         aligned = self._aligned_sessions()
         dirs = [str(self.session_dir(entry['id'])) for entry in sessions]
         transforms = dict(aligned)
@@ -295,7 +297,9 @@ class Store:
         if any((Path(directory) / 'store_submap_poses.npy').is_file() for directory in dirs):
             from lidarslam.relocalization import tracked_poses
             extra['optimized_poses'] = [tracked_poses(directory) for directory in dirs]
-        if any(entry.get('map_change_evidence') for entry in sessions):
+        if removed is not None:
+            extra['removed'] = removed
+        elif any(entry.get('map_change_evidence') for entry in sessions):
             from lidarslam.map_changes import removal_masks
             extra['removed'] = removal_masks(self, sessions)
         extra.update(self._edit_voxels())

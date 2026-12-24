@@ -51,11 +51,16 @@ inline bool usable(const Point & point)
          });
 }
 
+// The voxel of a usable point: the floor of its coordinates, without a call per coordinate.
 inline Voxel voxel(const Point & point)
 {
-  return {static_cast<int>(std::floor(point[0] / voxel_m)),
-    static_cast<int>(std::floor(point[1] / voxel_m)),
-    static_cast<int>(std::floor(point[2] / voxel_m))};
+  Voxel key;
+  for (std::size_t axis = 0; axis < 3; ++axis) {
+    const double at = point[axis] / voxel_m;
+    const int towards_zero = static_cast<int>(at);
+    key[axis] = towards_zero - (at < towards_zero ? 1 : 0);
+  }
+  return key;
 }
 
 struct VoxelHash
@@ -76,8 +81,9 @@ inline double squaredDistance(const Point & a, const Point & b)
   return x * x + y * y + z * z;
 }
 
-// Visit world-grid cells strictly before the endpoint margin. At a corner or
-// edge, advance all tied axes so zero-length intersections do not count.
+// Visit world-grid cells strictly before the endpoint margin, until visit
+// returns false. At a corner or edge, advance all tied axes so zero-length
+// intersections do not count.
 template<typename Visit>
 void traceFree(const Point & origin, const Point & hit, Visit visit)
 {
@@ -103,9 +109,9 @@ void traceFree(const Point & origin, const Point & hit, Visit visit)
   }
   double entered = 0.0;
   while (entered < limit && cell != endpoint) {
-    const double left = *std::min_element(crossing.begin(), crossing.end());
-    if (left > entered) {
-      visit(cell);
+    const double left = std::min(crossing[0], std::min(crossing[1], crossing[2]));
+    if (left > entered && !visit(cell)) {
+      break;
     }
     if (left >= limit) {
       break;
