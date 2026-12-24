@@ -510,7 +510,8 @@ seconds are shown first. The MP4 is 19 s at 1280x720.
 `robot_localization` with three twist covariances: all zero (the odometry's default), one fixed
 value taken from another drive (TST), and RKO-LIO's own from the ICP, the last two at
 `twist_covariance_scale: 1.0e-4`. White is the ground truth, the ellipse the filter's 95 % region
-to scale. The outage is from the minute in which the ICP's did best against the fixed one, and
+to scale. The box in the ICP's panel is the odometry's own output: the standard deviation of its
+velocity forward and sideways, which grows forward between the two long walls. The outage is from the minute in which the ICP's did best against the fixed one, and
 the video says so; the closing card is the whole 20 min: 58 %, 95 % and 97 % of the ground truth
 inside, 28–31 s after the last fix. A fixed covariance of the right size does almost as well
 ([comparison](research/odometry-covariance-scale-2026-12.md#against-one-fixed-covariance)).
