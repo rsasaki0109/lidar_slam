@@ -1069,3 +1069,24 @@ falls behind with the messages. This also holds for the "pose in TF behind" of t
 
 **Rule for the long run, changed before it:** the pose's age is measured by that process, at most 0.5 simulated seconds, instead of by the
 bridge. The rest stays.
+
+**Result, as it is: fail.** 5,012 simulated seconds, no collision, the same memory (peak of the node 340 MiB, before 345) and CPU time (0.404 s per
+simulated second, before 0.403), pose at its own stamp 0.26 m at most. But two messages stopped the node for 534 and 341 ms, in the backend's
+C++ (`add_odometry`), and the pose was up to 1.2 s old. 167 of 170 goals were reached. During the first stop neither `map -> odom` nor
+`odom -> base` came, Nav2 could not transform its goal and gave up two goals. (The third was the planner's: NavFn found no path in the
+0.5 m grid in five tries, with no stop near it.)
+
+**Second change.** The backend writes on the scan thread as well: the submap clouds that leave RAM, the holes for the dropped ones, and
+the causal trajectory. A writer thread of its own does these now, at most 16 MiB waiting. A cloud is read from RAM until it is on
+disk, and stays there when it cannot be written (tried with a 64 KiB disk: same outputs).
+
+**Rule for the runs with both changes** (the short pair had been run when this was committed, the long run not). A shim around the node's
+file calls writes down each one over 50 ms with its thread, and can make every 10th write of a submap cloud take 0.5 s longer.
+
+- *Slow on purpose,* 200 simulated seconds, before and after the second change: before, messages over 250 ms; after, none.
+- *As it is,* 5,000 simulated seconds: the rule above, and no file call over 50 ms on the scan thread. A goal the planner gives up
+  with no message over 250 ms in the 10 s before is counted, but is not the node's.
+
+**Result, slow on purpose: pass.** Before: the 9 slow writes were on the scan thread, messages took up to 538 ms, the pose was up to 1.1 s old,
+and 2 of 5 goals were reached. After: the 11 slow writes were on the writer's thread, no message took over 105 ms, the pose was at most
+0.2 s old, and all 5 goals were reached.

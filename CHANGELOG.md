@@ -55,8 +55,9 @@
   memory is 637 MiB, where it had grown to 2.6 GiB, with the same decisions.
 - Adding a session to a store takes less CPU time: the search of the tilt, the change evidence and the renumbering
   of the keyframe windows give the same results several times faster (`docs/roadmap/edge-lifelong-2026-12.md`).
-- A live session writes the scans it keeps for `detect_changes` and for later runs on a thread of its own. The pose no
-  longer waits for the disk there, which had stopped it for 0.4 s in simulation (`docs/roadmap/edge-lifelong-2026-12.md`).
+- A live session writes its files on threads of its own while scans come in: the scans it keeps for `detect_changes` and for later
+  runs, the submap clouds that leave RAM and the causal trajectory. The pose no longer waits for the disk, which had
+  stopped it for up to 0.5 s in simulation and cost Nav2 two goals (`docs/roadmap/edge-lifelong-2026-12.md`).
 - `compact_windows` (lifelong node, `lidarslam.live.Session`) stores the scans later runs are located with rounded to
   5 cm, in a fifth of the space and of the CPU time to write them. Off by default; earlier versions cannot read such a store.
 - `window_sessions` (same places) keeps those scans at each place of only the latest so many runs. The map keeps
