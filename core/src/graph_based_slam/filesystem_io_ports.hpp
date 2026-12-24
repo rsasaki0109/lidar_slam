@@ -74,6 +74,11 @@ public:
   bool writePointCloudXyz(
     const std::string & artifact, const ports::PointCloudXyz & cloud) override;
   bool writeMapCloud(const std::string & artifact, const ports::MapCloud & cloud) override;
+  // A map of more than 32 MB is compressed in pieces, so that it is never whole in memory: the
+  // same points in the same format, in a file a few bytes different from writeMapCloud()'s.
+  bool writeMapPoints(
+    const std::string & artifact, std::size_t count, const MapPointReader & read) override;
+  std::string scratchDirectory(const std::string & directory) const override {return directory;}
 };
 
 }  // namespace adapters

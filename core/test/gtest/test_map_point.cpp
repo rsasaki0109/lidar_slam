@@ -29,10 +29,16 @@
 
 #include <gtest/gtest.h>
 
+#ifdef __linux__
+#include <sys/resource.h>
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <csignal>
 #include <cstring>
+#include <filesystem>
 #include <limits>
 #include <map>
 #include <random>
@@ -44,6 +50,7 @@
 #include <pcl/point_types.h>  // NOLINT(build/include_order)
 
 #include "graph_based_slam/map_point.hpp"
+#include "graph_based_slam/point_spool.hpp"
 #include "graph_based_slam/voxel_grid_overflow.hpp"
 
 namespace
@@ -299,6 +306,76 @@ TEST(MapPoint, StreamedMatchesVoxelGridOverTheAssembledMap)
     ASSERT_EQ(other.size(), actual.size());
     EXPECT_EQ(std::memcmp(other.points.data(), actual.points.data(), actual.size() * 16), 0);
   }
+}
+
+// With a directory the points go through a temporary file: the same bytes, the parts read twice,
+// and nothing left behind. Where the file cannot be written, the same without it.
+TEST(MapPoint, StreamedThroughATemporaryFileGivesTheSamePoints)
+{
+  const auto parts = movedParts(20, 5000, 31);
+  const MapCloud expected = streamed(parts, 0.1f, 7000);
+  const std::string directory = ::testing::TempDir() + "/map_point_spill";
+  std::filesystem::remove_all(directory);
+  std::filesystem::create_directories(directory);
+  std::size_t reads = 0;
+  const auto run = [&](const std::string & where, std::size_t per_pass) {
+      reads = 0;
+      MapCloud out;
+      graphslam::map_saver::voxelGridFilterStreamed(
+        parts.size(), [&](std::size_t i, MapCloud & cloud) {cloud = parts[i]; ++reads;}, 0.1f,
+        per_pass, where, [&out](const graphslam::MapPoint & p) {out.push_back(p);});
+      return out.size() == expected.size() &&
+             std::memcmp(out.points.data(), expected.points.data(), out.size() * 16) == 0;
+    };
+  EXPECT_TRUE(run(directory, 7000));
+  EXPECT_EQ(reads, 2 * parts.size());
+  EXPECT_TRUE(run(directory, 1));
+  EXPECT_TRUE(run(directory, 1000000));
+  EXPECT_TRUE(std::filesystem::is_empty(directory));
+  EXPECT_TRUE(run(directory + "/missing", 7000));
+  EXPECT_GT(reads, 2 * parts.size());
+#ifdef __linux__
+  // A disk that fills up on the way.
+  std::signal(SIGXFSZ, SIG_IGN);
+  rlimit before;
+  ASSERT_EQ(getrlimit(RLIMIT_FSIZE, &before), 0);
+  rlimit small = before;
+  small.rlim_cur = 1500000;
+  ASSERT_EQ(setrlimit(RLIMIT_FSIZE, &small), 0);
+  const bool same = run(directory, 7000);
+  graphslam::map_saver::PointSpool spool(directory);
+  for (std::size_t i = 0; i < 200000; ++i) {
+    graphslam::MapPoint p;
+    p.x = static_cast<float>(i);
+    spool.push(p);
+  }
+  ASSERT_EQ(setrlimit(RLIMIT_FSIZE, &before), 0);
+  EXPECT_TRUE(same);
+  EXPECT_GT(reads, 2 * parts.size());
+  std::vector<graphslam::map_saver::PointFile::Record> all(spool.size());
+  spool.read(0, all.size(), all.data());
+  ASSERT_EQ(all.size(), 200000U);
+  for (std::size_t i = 0; i < all.size(); ++i) {
+    ASSERT_EQ(all[i][0], static_cast<float>(i));
+  }
+#endif
+}
+
+TEST(MapPoint, SpoolReadsAcrossFileAndMemory)
+{
+  graphslam::map_saver::PointSpool spool(::testing::TempDir());
+  for (std::size_t i = 0; i < 150000; ++i) {
+    graphslam::MapPoint p;
+    p.intensity = static_cast<float>(i);
+    spool.push(p);
+  }
+  std::vector<graphslam::map_saver::PointFile::Record> some(100000);
+  spool.read(40000, some.size(), some.data());
+  for (std::size_t i = 0; i < some.size(); ++i) {
+    ASSERT_EQ(some[i][3], static_cast<float>(40000 + i));
+  }
+  spool.read(149999, 1, some.data());
+  EXPECT_EQ(some[0][3], 149999.0f);
 }
 
 // A map too large for VoxelGrid's 32-bit index: the voxels of voxelGridFilterInParts (in another

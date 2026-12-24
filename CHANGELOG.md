@@ -55,9 +55,10 @@
   memory is 637 MiB, where it had grown to 2.6 GiB, with the same decisions.
 - Adding a session to a store takes less CPU time: the search of the tilt, the change evidence and the renumbering
   of the keyframe windows give the same results several times faster (`docs/roadmap/edge-lifelong-2026-12.md`).
-- `compact_windows` (lifelong node, `lidarslam.live.Session`) stores the scans later runs are located with in 0.4
-  times the space and a fifth of the CPU time, rounded to about a millimetre. Off by default; earlier versions cannot
-  read such a store.
+- `compact_windows` (lifelong node, `lidarslam.live.Session`) stores the scans later runs are located with rounded to
+  5 cm, in a fifth of the space and of the CPU time to write them. Off by default; earlier versions cannot read such a store.
+- `window_sessions` (same places) keeps those scans at each place of only the latest so many runs. The map keeps
+  everything. Off by default (`docs/roadmap/edge-lifelong-2026-12.md`).
 - `drop_stored` (lifelong node, `lidarslam.live.Session`): a finished session adds only the submaps that
   show something the store does not show yet, and nothing when there is none. Six simulated days added
   12 MB instead of 120 MB. Off by default (`docs/roadmap/edge-lifelong-2026-12.md`).
@@ -708,6 +709,11 @@
 
 ### Changed
 
+- Saving a map downsampled in passes (more than `map_save_points_per_pass` points) and exporting a map store take less
+  memory and CPU time: on a store of 17 NCLT days (36 million points, 11 million saved) the export peaks at 264 instead of
+  834 MiB and takes 15 instead of 55 s of CPU time. The points are the same. They go through temporary files in the
+  output directory (16 bytes per point before and after downsampling), or as before when there is no room for them; a `map.pcd`
+  above 32 MB is compressed in pieces, so its bytes, not its points, differ slightly from before.
 - `rko_lio_urbannav_hk.yaml` turns on `gravity_window_alignment` and
   `gravity_alignment_relevel_map`. Without them the odometry frame tilted by up to 17° (roll
   and pitch, 95th percentile) while the car stayed level; with them 4.7° / 2.9°, and the 2D

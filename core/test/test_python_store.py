@@ -275,6 +275,19 @@ def test_change_evidence_removal_and_rollback(tmp_path: Path) -> None:
     assert _bundle_files(store_path / 'export') == original
 
 
+def test_change_evidence_is_read_in_blocks(tmp_path: Path) -> None:
+    from lidarslam.map_changes import _blocks
+    rows = np.arange(70, dtype=np.int64).reshape(10, 7)
+    np.savez_compressed(tmp_path / 'a.npz', rows=rows, turned=np.asfortranarray(rows),
+                        none=rows[:0])
+    with np.load(tmp_path / 'a.npz') as archive:
+        blocks = list(_blocks(archive, 'rows', 4))
+        assert [len(block) for block in blocks] == [4, 4, 2]
+        np.testing.assert_array_equal(np.concatenate(blocks), rows)
+        np.testing.assert_array_equal(np.concatenate(list(_blocks(archive, 'turned', 4))), rows)
+        assert [block.shape for block in _blocks(archive, 'none')] == [(0, 7)]
+
+
 def test_new_point_filter_keeps_repeated_hits_and_rolls_back(tmp_path: Path) -> None:
     from lidarslam.map_changes import EVIDENCE_FILE, removal_masks
 

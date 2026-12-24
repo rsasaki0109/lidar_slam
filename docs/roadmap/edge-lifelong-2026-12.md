@@ -832,3 +832,132 @@ into a pass). Highest resident memory of finishing in MiB, with the CPU time of 
 
 The other numbers are those of E. Days 4 and 5 do not go down, so another step has the peak there; it was not looked into. CPU times
 differ by 10 to 25 % between runs of the same code (driving day 2: 173 and 130 s). Nothing was measured on a Jetson.
+
+## Which stored scans to keep (rule written 2026-12-23, before the confirmation runs)
+
+With `compact_windows` the keyframe windows are still about 60 % of the store (376 of 613 MB on the eight seen days), and searching the
+whole store for the start takes 4 to 7 s of CPU time per try. Tried on the seen days: every 14th keyframe of days 3 to 8 within 2 m
+of the stored path (136) is searched in the store of the days before it, with the windows cut in different ways. Found means within 4 m of where the
+session was committed (day 7 itself is up to 5 m off the ground truth); nothing was found at another place in any arm.
+
+| windows of the earlier days | found | windows before day 8 |
+|---|---|---|
+| all | 118 | 376 MB |
+| at each place of the latest 3 / 2 / 1 sessions that have one within 1.5 m | 118 / 116 / 91 | 300 / 235 / 153 MB |
+| at each place of the first 3 / 2 sessions | 116 / 114 | 312 / 241 MB |
+| thinned to 0.3 / 0.4 / 0.5 m instead of 0.2 m | 113 / 111 / 91 | 245 / 193 / 145 MB |
+| rounded to 5 / 10 cm instead of 1.25 mm | 118 / 117 | 196 / 162 MB |
+| rounded to 5 cm, latest 2 | 115 | 122 MB |
+
+Rounding coordinates costs nothing here and thinning the points does. Plain rounding would move a floor or wall as a whole by up to half
+a step, so each point is shifted by its own known part of a step before rounding and back after; a floor then keeps its height within
+1 mm, in the same space. `compact_windows` now rounds to 5 cm this way (it was not released yet; windows of the first version can still
+be read). New option, off by default: `window_sessions` keeps at each place only the windows of the latest so many sessions, once a
+session is committed. The submaps, and so the map, are not touched. Meant for use: 3.
+
+**Confirmation:** 13 days in date order, the eight seen days and the five of `fresh_windows.json` (2012-01-08, 02-04, 02-12, 02-19,
+2013-04-05), which the choice above has not used; the measurements of CPU time before have. All options as for E. A: the code of develop
+(ce5d756) with `compact_windows`. B: this branch with `compact_windows` and `window_sessions: 3`. One run at a time, in line. B passes when:
+
+1. of every 7th keyframe of the four fresh days after the first, searched in A's store of the days before with all its windows and
+   with those B keeps (latest 3, 5 cm), B finds at most 3 percentage points fewer,
+2. it finds none more than 4 m off that A does not,
+3. every day A locates while driving is located by B too, on no fresh day more than 10 s later,
+4. the horizontal error to the ground truth is at most 0.02 m larger than A's on each day,
+5. the stored sessions take at most 0.5 times the space of A's after the 13 days,
+6. the CPU time of driving and finishing, summed over the days, is at most 1.05 times A's,
+7. no day's highest resident memory is more than 5 % above A's.
+
+**Result: not passed (4 of 7).** (`windows_A.jsonl`, `windows_B.jsonl`)
+
+| | A | B | |
+|---|---|---|---|
+| 1. found, of 139 | 106 (76.3 %) | 108 (77.7 %) | passed |
+| 2. more than 4 m off | 0 | 1 (9.8 m) | **failed** |
+| 3. located while driving | 12 of 12 | 12 of 12, never later | passed |
+| 4. horizontal error | | at most 0.01 m larger | passed |
+| 5. stored sessions | 985 MB | 549 MB (0.557) | **failed** (0.5) |
+| 6. CPU time | 2608 s | 2540 s (0.97) | passed |
+| 7. highest resident memory | 791 MiB | 848 MiB; +11 % on 2012-11-04, +9 % on 2013-04-05 | **failed** |
+
+*Memory.* This was a mistake here: a submap without a window was not left out of the search, as assumed when `window_sessions` was
+written. The matcher takes the submap's own cloud instead and holds it in memory, about 140 MB on the last day. Such submaps are now
+marked and really left out; describing and searching the store of the last day then peaks at 194 MB instead of 347 (A: 252).
+Reading a window also needs 2.9 instead of 4.7 MB of temporary memory, with the same points.
+
+*Off by more than 4 m.* Every second keyframe of that day (117) gives one such place for A (10.8 m) and none for B, so both have them.
+A session starts only after two keyframes agree, and none started at a wrong place.
+
+*Size.* The windows shrank to 0.33 times (653 to 214 MB); the rest is mostly the map's own clouds (264 MB), which both keep.
+
+The clouds that stood in also took part in the choice of 3 above, so it was measured again without them: every 14th keyframe of
+the 12 days after the first (261), all in A's store.
+
+| windows of the earlier days | found | more than 4 m off | windows before the last day |
+|---|---|---|---|
+| all | 203 | 0 | 614 MB |
+| rounded to 5 cm, latest 3 | 207 | 1 | 205 MB |
+| rounded to 5 cm, latest 2 | 205 | 2 | 158 MB |
+
+It stays at 3.
+
+**Second confirmation (rule written 2026-12-23, before the runs):** four days not used in this work: the 2nd, 5th, 8th and
+11th of the twelve unused days that pass the area (`new_windows.json`: 2012-02-02, 03-25, 08-20, 12-01), run in this order as days 14 to
+17 on the stores of A and B above. In B's store the submaps without a window are marked first, as the corrected code would have done. A as
+before, B with the corrections. B passes when, on these four days:
+
+1. of every 7th keyframe searched as in 1 above, B finds at most 3 percentage points fewer,
+2. the share B places more than 4 m off is at most 1 percentage point above A's (looser than before, as both have such places),
+3. every day A locates while driving is located by B too, at most 10 s later,
+4. the horizontal error to the ground truth is at most 0.02 m larger on each day, so no session starts at a wrong place,
+5. the stored sessions grow by at most 0.6 times what A's do,
+6. the CPU time of driving and finishing, summed, is at most 1.05 times A's,
+7. no day's highest resident memory is more than 5 % above A's.
+
+**Result: 6 of 7, so not passed as a whole.** (lines 14 to 17 of `windows_A.jsonl`, `windows_B.jsonl`)
+
+| | A | B | |
+|---|---|---|---|
+| 1. found, of 195 | 133 (68.2 %) | 135 (69.2 %) | passed |
+| 2. more than 4 m off | 0 | 1 (4.5 m; 0.5 %) | passed |
+| 3. located while driving | 4 of 4 | 4 of 4, at the same time | passed |
+| 4. horizontal error | 0.55 to 0.79 m | at most 0.01 m larger | passed |
+| 5. growth of the stored sessions | 347 MB | 156 MB (0.45) | passed |
+| 6. CPU time | 1185 s | 1166 s (0.98) | passed |
+| 7. highest resident memory, per day | 792, 865, 910, 998 MiB | 855, 876, 987, 967 MiB (+8, +1, +8, -3 %) | **failed** |
+
+By day B finds 28, 43, 30 and 34 against 34, 34, 32 and 33: on the first day clearly fewer, on the second more. (The searches of A
+for the last three days were run again one at a time: the machine had run out of memory with four at once.)
+
+*Memory, looked at afterwards.* The peak is in the export of the map after the session is stored, which does not read the windows. Run once
+more from the same store (A's, day 2012-08-20) the two peak at 991 and 987 MiB, and before the export at 764 and 744; while driving B
+stays below A on all four days. Repeated runs of one day with the same code differed by 5 % too (771 to 811). So no
+cause in these options was found, but the criterion as written is not met.
+
+*For the 1 GiB aim* this matters more than the difference: with 17 days in the store the export alone comes to nearly 1000 MiB with
+either code, and it grows with the map.
+
+## A smaller export (2026-12-24)
+
+What took the memory and the time, on the store of 17 days (36 million stored points, 11 million after the 0.1 m downsampling):
+
+- `map.pcd` was written from the whole map in memory, and the compressing writer holds further copies of about its size. The
+  downsampled map now goes to a temporary file, the grid cells are written in groups of 2 million points, and `map.pcd` is compressed
+  in pieces of 8 MB.
+- The downsampling works in passes of 2 million points, and every pass read all submaps again: 15 times. Now they are read twice, the
+  second time to sort their points into a temporary file by pass.
+- The change evidence of a session was read whole, as 64-bit integers, and copied. It is read 200 000 rows at a time.
+
+| | before | now |
+|---|---|---|
+| export alone: peak | 834 MiB | 264 MiB |
+| export alone: CPU time | 55 s | 15 s |
+| reading the change evidence: peak | 526 MiB | 253 MiB |
+| 2012-08-20 on the 17-day store: peak while exporting | 987 MiB | 376 MiB |
+| the same: CPU time to finish | 152 s | 117 s |
+
+All 183 files have the same points; 182 are the same byte for byte, `map.pcd` differs by the seams between the pieces (476 bytes more).
+The temporary files need room next to the export: 570 MB here while downsampling and 170 MB until the map is written, one
+partly after the other. Without room the passes read the submaps again, as before. No Jetson was measured.
+
+The highest point of that session is now committing it to the store: 766 MiB.

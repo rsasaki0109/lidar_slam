@@ -100,6 +100,7 @@ class LifelongNode(Node):
         drop_covered = self.declare_parameter('drop_covered', False).value
         drop_stored = self.declare_parameter('drop_stored', False).value
         compact = self.declare_parameter('compact_windows', False).value
+        window_sessions = self.declare_parameter('window_sessions', 0).value
         reliable = self.declare_parameter('sensor_qos_reliable', False).value
         rate = self.declare_parameter('map_to_odom_tf_rate', 20.0).value
         self._grid_options = {name: self.declare_parameter(f'grid.{name}', default).value
@@ -159,7 +160,7 @@ class LifelongNode(Node):
             commit='anchored' if commit else 'never', keep_poses=bool(commit),
             spill_clouds=True, detect_changes=changes and self._localizes,
             drop_covered=drop_covered, drop_stored=drop_stored, compact_windows=compact,
-            **start)
+            window_sessions=window_sessions, **start)
         self._worker = Worker(self._on_error)
         self._set_status('waiting_for_initial_pose' if 'wait_for_initial_pose' in start else
                          'searching' if start else 'mapping')

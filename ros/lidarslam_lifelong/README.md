@@ -70,8 +70,13 @@ On outdoor recordings of a real robot (NCLT, eight days of one campus) `drop_sto
 all three options a run needed at most 640 MiB on the eighth day (840 MiB without them), and finishing it took about a minute
 on a PC (`docs/roadmap/edge-lifelong-2026-12.md`). `compact_windows` (below) halves the store.
 
-`compact_windows: true` stores the scans a later run is located with (most of the store) rounded to about a millimetre:
-0.4 times their space, and less CPU time while driving. Older versions of this package cannot read a store with such runs.
+`compact_windows: true` stores the scans a later run is located with (most of the store) rounded to 5 cm: a fifth of
+their space, and less CPU time while driving. Older versions of this package cannot read a store with such runs.
+`window_sessions: 3` keeps these scans at each place of only the latest three runs, so they stop growing where the robot
+always drives; the map keeps every run.
+
+Saving the map after a run uses temporary files in the store, 16 bytes per stored point (570 MB for 17 outdoor runs).
+Without room for them it still works, but takes more memory and CPU time.
 
 `detect_changes: true` takes out of the map what is gone: when a run finishes, points of earlier runs
 that its scans looked through, from places at least 0.5 m apart, leave the map, and come back when a

@@ -2,6 +2,7 @@
 
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+import os
 from pathlib import Path
 import shutil
 import tempfile
@@ -25,38 +26,110 @@ def pose_matrix(pose):
     return transform
 
 
-WINDOW_STEP_M = 0.00125  # of a compact window: 16 bits reach 40.9 m, the windows end at 40 m
+WINDOW_STEP_M = 0.05  # of a compact window; registration averages the points of 0.25 m voxels
+
+
+def _offsets(count, axis):
+    """A shift in [-0.5, 0.5) steps per point of an axis, spread evenly. The points are shifted by
+    it before they are rounded and back after: a floor or wall then keeps its place on average,
+    where plain rounding moves all of its points the same way."""
+    turns = np.arange(1, count + 1) * (.8191725134, .6710436067, .5497004779)[axis]
+    turns %= 1.
+    turns -= .5
+    return turns
 
 
 def pack_window(points):
-    """The points (N x 3, float32) as a compressed byte array: rounded to WINDOW_STEP_M, each as
-    its difference from the one before (neighbours, in the order the thinning gives). The points
-    as they are when one is out of reach."""
-    steps = np.round(np.asarray(points) / WINDOW_STEP_M)
+    """The points (N x 3, float32) as a compressed byte array: rounded to WINDOW_STEP_M
+    (:func:`_offsets`), each as its difference from the one before (neighbours, in the order the
+    thinning gives). The points as they are when one is out of reach."""
+    shifts = np.stack([_offsets(len(points), axis) for axis in range(3)], axis=1)
+    steps = np.round(np.asarray(points) / WINDOW_STEP_M + shifts)
     if not len(steps) or not np.abs(steps).max() < 2 ** 15:
         return points
     # Differences wrap around in 16 bits, and so does the sum that undoes them.
     steps = np.diff(steps.astype('<i2'), axis=0, prepend=np.zeros((1, 3), '<i2'))
     data = np.ascontiguousarray(steps.T).view(np.uint8).reshape(3, -1, 2).transpose(0, 2, 1)
     packer = zlib.compressobj(1, zlib.DEFLATED, zlib.MAX_WBITS, 9, zlib.Z_RLE)
-    return np.frombuffer(packer.compress(data.tobytes()) + packer.flush(), dtype=np.uint8)
+    header = b'\x01' + np.array([WINDOW_STEP_M], '<f8').tobytes()
+    return np.frombuffer(header + packer.compress(data.tobytes()) + packer.flush(), dtype=np.uint8)
 
 
 def unpack_window(stored):
     """The points of a stored window, compact (:func:`pack_window`) or not."""
     if stored.dtype != np.uint8:
         return stored
-    data = np.frombuffer(zlib.decompress(stored.tobytes()), dtype=np.uint8).reshape(3, 2, -1)
-    steps = np.ascontiguousarray(data.transpose(0, 2, 1)).view('<i2')[..., 0].T
-    return np.ascontiguousarray(np.cumsum(steps, axis=0, dtype='<i2') * WINDOW_STEP_M, dtype='f4')
+    data = stored.tobytes()
+    first = data[0] == 0x78  # the first version: 1.25 mm, without header and shifts
+    if not first and data[0] != 1:
+        raise ValueError(f'unknown compact window format {data[0]}')
+    step = .00125 if first else np.frombuffer(data[1:9], '<f8')[0]
+    data = np.frombuffer(zlib.decompress(data[0 if first else 9:]), np.uint8).reshape(3, 2, -1)
+    points = np.empty((data.shape[2], 3), dtype='f4')
+    for axis in range(3):  # one at a time: less memory at once
+        steps = np.ascontiguousarray(data[axis].T).view('<i2')[:, 0]
+        steps = np.cumsum(steps, dtype='<i2')
+        points[:, axis] = (steps if first else steps - _offsets(len(steps), axis)) * step
+    return points
+
+
+THINNED = b'thinned'  # the comment of an archive that thin_windows has dropped windows from
+
+
+def _unsearched(data, directory):
+    """Empty scans for the submaps that lost their window to :func:`thin_windows`. Without one the
+    matcher would search the submap's own cloud instead, and hold it in memory."""
+    if data is None or data.zip.comment != THINNED:
+        return {}
+    from lidarslam.height_check import submap_poses
+    count = len(submap_poses([str(directory)], [np.eye(4)])[0])
+    return {index: np.empty((0, 3), dtype='f4')
+            for index in set(range(count)) - {int(name) for name in data.files}}
+
+
+def thin_windows(aligned_sessions, sessions, radius=1.5):
+    """Leaves each place the windows of the latest ``sessions`` stored sessions that have one within
+    ``radius`` of it (3-D, submap positions; the windows of one session do not count for each
+    other) and drops the older ones: later sessions are not searched for there. The submaps, and so
+    the map, stay. Returns how many were dropped."""
+    from scipy.spatial import cKDTree
+    from lidarslam.height_check import submap_poses
+    later, dropped = [], 0
+    for directory, transform in reversed(list(aligned_sessions)):
+        path = Path(directory) / 'keyframe_windows.npz'
+        if not path.is_file():
+            continue
+        with zipfile.ZipFile(path) as archive:
+            indices = sorted(int(Path(name).stem) for name in archive.namelist())
+        if not indices:
+            continue
+        positions = submap_poses([str(directory)], [transform])[0][indices, :3, 3]
+        count = np.zeros(len(indices), dtype=int)
+        for tree in later:
+            count += tree.query(positions)[0] <= radius
+        stay = count < sessions
+        if stay.any():
+            later.append(cKDTree(positions[stay]))
+        if stay.all():
+            continue
+        thinned = path.with_suffix('.npz.tmp')
+        kept = {index: index for index, keep in zip(indices, stay) if keep}
+        renumber_windows(path, thinned, kept)
+        with zipfile.ZipFile(thinned, 'a') as archive:
+            archive.comment = THINNED
+        os.replace(thinned, path)
+        dropped += len(indices) - len(kept)
+    return dropped
 
 
 def renumber_windows(source, target, kept):
     """Writes the windows of the archive ``source`` that ``kept`` names to the file ``target``,
-    numbered by their place in it. They are copied as they are, not compressed again."""
+    numbered by their place in it (or, for a dict, by its keys). They are copied as they are, not
+    compressed again."""
+    numbered = kept.items() if isinstance(kept, dict) else enumerate(kept)
     with zipfile.ZipFile(source) as archive, zipfile.ZipFile(target, mode='w') as renumbered:
         members = {member.filename: member for member in archive.infolist()}
-        for new, old in enumerate(kept):
+        for new, old in numbered:
             member = members.get(f'{old}.npy')
             if member is None:
                 continue
@@ -80,7 +153,7 @@ def renumber_windows(source, target, kept):
 
 class KeyframeWindows:
     """Collect the deskewed scans around each committed backend keyframe. ``compact``: keep them
-    rounded to about a millimetre (:func:`pack_window`), in less space and time."""
+    rounded to a few centimetres (:func:`pack_window`), in less space and time."""
 
     def __init__(self, lidar_extrinsic, out_dir, compact=False):
         self.compact = compact
@@ -192,15 +265,19 @@ class StartupRelocalization:
         poses = [tracked_poses(path) for path in directories]
         archives = [Path(directory) / 'keyframe_windows.npz' for directory in directories]
         if shared_surfaces:
-            windows = []
-            for path in archives:
+            windows, unsearched = [], []
+            for directory, path in zip(directories, archives):
                 if path.is_file():
                     with np.load(path, allow_pickle=False) as data:
                         windows.append({int(index): unpack_window(data[index])
                                         for index in data.files})
+                        unsearched.append(_unsearched(data, directory))
                 else:
                     windows.append({})
-            self.matcher = _core.StoreRelocalizer(directories, transforms, windows, poses)
+                    unsearched.append({})
+            self.matcher = _core.StoreRelocalizer(
+                directories, transforms,
+                [{**window, **empty} for window, empty in zip(windows, unsearched)], poses)
         else:
             # The stored keyframe windows are read when a keyframe is described or registered,
             # not held: a store of many sessions would otherwise need them all in memory.
@@ -212,8 +289,9 @@ class StartupRelocalization:
             def loader(session, submap):
                 return unpack_window(opened[session][str(submap)])
 
-            self.matcher = _core.StoreRelocalizer(directories, transforms, [{}] * len(opened),
-                                                  poses, on_demand, loader)
+            unsearched = [_unsearched(*pair) for pair in zip(opened, directories)]
+            self.matcher = _core.StoreRelocalizer(directories, transforms, unsearched, poses,
+                                                  on_demand, loader)
             if anywhere:
                 # Read and describe every stored keyframe before the session starts, as the
                 # search needs them all and should not spend its first search reading them.

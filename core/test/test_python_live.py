@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 import time
 import zipfile
+import zlib
 
 import numpy as np
 import pytest
@@ -23,7 +24,7 @@ if not (hasattr(core, 'OdometryDriver') and hasattr(core, 'BackendPipeline')):
 if not hasattr(core.BackendPipeline, 'set_live_pose_listener'):
     pytest.skip('lidarslam built without live poses', allow_module_level=True)
 
-from lidarslam import live, mapping, relocalization  # noqa: E402
+from lidarslam import height_check, live, mapping, relocalization  # noqa: E402
 from lidarslam.io import SensorLog  # noqa: E402
 from test_python_mapping import ODOMETRY_PARAMS  # noqa: E402
 from test_python_odometry import _write_log  # noqa: E402
@@ -242,9 +243,20 @@ def test_compact_windows_hold_the_same_points(tmp_path: Path) -> None:
         unpacked = relocalization.unpack_window(packed)
         assert unpacked.dtype == np.float32 and unpacked.flags.c_contiguous
         assert np.abs(unpacked - points).max() <= relocalization.WINDOW_STEP_M / 2 + 1e-5
-    for points in (np.zeros((0, 3), 'f4'), np.full((2, 3), 41., 'f4'),
+    for points in (np.zeros((0, 3), 'f4'), np.full((2, 3), 1700., 'f4'),
                    np.full((2, 3), np.nan, 'f4')):
         assert relocalization.unpack_window(relocalization.pack_window(points)) is points
+
+    floor = np.c_[rng.uniform(-40, 40, (20000, 2)), np.full(20000, -1.02)].astype('f4')
+    unpacked = relocalization.unpack_window(relocalization.pack_window(floor))
+    assert abs(unpacked[:, 2].mean() + 1.02) < 1e-3  # a floor keeps its height
+    # As the first version wrote them: 1.25 mm steps, no header.
+    steps = np.array([[8, -16, 24], [800, 1600, -32000]], '<i2')
+    differences = np.diff(steps, axis=0, prepend=np.zeros((1, 3), '<i2')).T.copy()
+    data = differences.view(np.uint8).reshape(3, -1, 2).transpose(0, 2, 1).tobytes()
+    np.testing.assert_allclose(
+        relocalization.unpack_window(np.frombuffer(zlib.compress(data), np.uint8)),
+        steps * .00125, rtol=1e-6)
 
     log = tmp_path / 'log'
     _write_log(log)
@@ -268,7 +280,7 @@ def test_compact_windows_hold_the_same_points(tmp_path: Path) -> None:
     assert stored[0].keys() == stored[1].keys() and len(stored[0]) > 0
     for name, points in stored[0].items():
         assert np.abs(points - stored[1][name]).max() <= relocalization.WINDOW_STEP_M / 2 + 1e-5
-    assert sizes[1] < 0.6 * sizes[0]
+    assert sizes[1] < 0.4 * sizes[0]
 
 
 def test_renumbered_windows_are_copied_as_they_are(tmp_path: Path) -> None:
@@ -284,6 +296,54 @@ def test_renumbered_windows_are_copied_as_they_are(tmp_path: Path) -> None:
             assert sorted(copied.files) == ['1', '2']
             np.testing.assert_array_equal(copied['1'], windows['2'])
             np.testing.assert_array_equal(copied['2'], windows['5'])
+
+
+def test_each_place_keeps_the_windows_of_the_latest_sessions(tmp_path: Path) -> None:
+    log = tmp_path / 'log'
+    _write_log(log)
+    path = tmp_path / 'store'
+    windows, dropped = [], []
+    for i in range(4):
+        start = {'initial_pose': [.05, 0, 0, 0, 0, 0, 1]} if i else {}
+        session = live.Session(ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / f'run{i}', store=path,
+                               window_sessions=2, compact_windows=True, **start)
+        _feed(session, log)
+        assert session.anchored or not i
+        dropped.append(session.finish().get('store_dropped_windows', 0))
+        store = live.Store.open(path)
+        windows.append([])
+        for entry in store.sessions:
+            with np.load(store.session_dir(entry['id']) / 'keyframe_windows.npz') as archive:
+                windows[-1].append({name: archive[name] for name in archive.files})
+    counts = [[len(session) for session in stored] for stored in windows]
+    full = counts[0][0]
+    # The same place every time: the two latest runs keep theirs, in one piece.
+    assert full > 1 and counts == [[full], [full] * 2, [0, full, full], [0, 0, full, full]]
+    assert dropped == [0, 0, full, full]
+    for name, points in windows[0][0].items():
+        np.testing.assert_array_equal(windows[1][0][name], points)
+    assert all(entry['submaps'] >= full for entry in store.sessions)
+    # Where a run lost its windows it is not searched: its own clouds do not stand in for them.
+    thinned = store.session_dir(store.sessions[0]['id'])
+    rng = np.random.default_rng(2)
+    for shared in (False, True):
+        for directory in (thinned, store.session_dir(store.sessions[3]['id'])):
+            search = relocalization.StartupRelocalization(
+                [(str(directory), np.eye(4))], [0, 0, 0, 0, 0, 0, 1],
+                shared_surfaces=shared)
+            ranked = search.matcher.rank_anywhere(rng.uniform(-9, 9, (2000, 3)).astype('f4'), 999)
+            assert len(ranked) == (0 if directory == thinned else full)
+    # A place only the first run saw keeps its windows.
+    aligned = [(store.session_dir(entry['id']), np.eye(4)) for entry in store.sessions[2:]]
+    poses = height_check.submap_poses(*zip(*aligned))[1]
+    poses[:, 0, 3] += 100.
+    np.save(aligned[1][0] / 'store_submap_poses.npy', poses)
+    assert relocalization.thin_windows(aligned, 1) == 0
+    poses[:, 0, 3] -= 100.
+    np.save(aligned[1][0] / 'store_submap_poses.npy', poses)
+    assert relocalization.thin_windows(aligned, 1) == full
+    with pytest.raises(ValueError, match='window_sessions'):
+        live.Session(ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'x', window_sessions=-1)
 
 
 def test_covered_submaps_stay_where_every_submap_is_needed(tmp_path: Path) -> None:

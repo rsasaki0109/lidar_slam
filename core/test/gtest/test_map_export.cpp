@@ -29,12 +29,16 @@
 
 #include <gtest/gtest.h>
 
+#include <pcl/io/pcd_io.h>
+
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <random>
 #include <string>
 #include <vector>
 
+#include "filesystem_io_ports.hpp"
 #include "graph_based_slam/map_export.hpp"
 
 namespace
@@ -190,6 +194,45 @@ TEST(MapExport, StreamedSaveInPassesKeepsTheVoxels)
     reported = reported || line.find("without assembling the map") != std::string::npos;
   }
   EXPECT_TRUE(reported);
+}
+
+// Saved to files the map goes through temporary files: the same points and cells, none left over.
+TEST(MapExport, StreamedSaveToFilesHasTheSamePoints)
+{
+  const Submaps s = makeSubmaps();
+  MapExportConfig config;
+  config.map_leaf_size = 0.1;
+  config.map_save_points_per_pass = 2000;
+  const std::string directory = ::testing::TempDir() + "/map_export_streamed";
+  std::filesystem::remove_all(directory);
+  graphslam::ports::InMemoryMapOutput memory;
+  graphslam::adapters::FilesystemMapOutput files;
+  std::vector<std::string> memory_lines, file_lines;
+  graphslam::map_export::saveStreamedMap(
+    s.loader(), s.poses, s.points, directory, config, ProjectorOrigin{}, memory,
+    quietLog(&memory_lines));
+  graphslam::map_export::saveStreamedMap(
+    s.loader(), s.poses, s.points, directory, config, ProjectorOrigin{}, files,
+    quietLog(&file_lines));
+  EXPECT_EQ(memory_lines, file_lines);
+  std::size_t clouds = 0;
+  std::size_t others = 0;
+  for (const auto & entry : std::filesystem::recursive_directory_iterator(directory)) {
+    if (entry.is_directory()) {
+      continue;
+    }
+    if (entry.path().extension() == ".pcd") {
+      Cloud cloud;
+      ASSERT_EQ(pcl::io::loadPCDFile(entry.path().string(), cloud), 0);
+      EXPECT_GT(cloud.size(), 0U);
+      EXPECT_TRUE(sameCloud(cloud, *memory.pointCloud(entry.path().string()))) << entry.path();
+      ++clouds;
+    } else {
+      ++others;
+    }
+  }
+  EXPECT_GT(clouds, 3U);
+  EXPECT_EQ(others, 2U);  // the cells' metadata and the projector info
 }
 
 TEST(MapExport, ProjectorInfoAndManifestFollowTheConfig)

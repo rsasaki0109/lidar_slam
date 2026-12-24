@@ -518,7 +518,10 @@ if(BUILD_TESTING)
     ${GBS_CORE_TEST}/test_map_export.cpp
   )
   if(TARGET test_map_export)
-    target_link_libraries(test_map_export graph_slam_map_export)
+    target_include_directories(test_map_export PRIVATE ${GBS_CORE_SRC})
+    target_compile_features(test_map_export PRIVATE cxx_std_17)
+    target_link_libraries(
+      test_map_export graph_slam_map_export graph_slam_io_adapters ${PCL_LIBRARIES})
   endif()
   ament_add_gtest(
     test_voxel_grid_overflow
@@ -533,6 +536,7 @@ if(BUILD_TESTING)
     ${GBS_CORE_TEST}/test_map_point.cpp
   )
   if(TARGET test_map_point)
+    target_compile_features(test_map_point PRIVATE cxx_std_17)
     target_link_libraries(test_map_point graph_slam_map_point)
   endif()
   ament_add_gtest(
