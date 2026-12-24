@@ -13,6 +13,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation, Slerp
 
 from lidarslam import _core
+from lidarslam.disk_writer import DiskWriter
 
 
 def pose_matrix(pose):
@@ -160,6 +161,7 @@ class KeyframeWindows:
         self.extrinsic = pose_matrix(lidar_extrinsic)
         self.samples = deque()
         self.pending = deque()
+        self._writer = DiskWriter()  # the only one that touches the archive until `write`
         self._spool = tempfile.TemporaryFile(dir=out_dir)
         self._archive = zipfile.ZipFile(self._spool, mode='w', compression=(
             zipfile.ZIP_STORED if compact else zipfile.ZIP_DEFLATED))
@@ -191,18 +193,22 @@ class KeyframeWindows:
             base_from_frame = np.linalg.inv(odometry) @ frame
             local = points @ base_from_frame[:3, :3].T + base_from_frame[:3, 3]
             thinned = _core.StoreRelocalizer.thin(np.ascontiguousarray(local, dtype='f4'))
-            with self._archive.open(f'{index}.npy', 'w') as handle:
-                np.lib.format.write_array(
-                    handle, pack_window(thinned) if self.compact else thinned, allow_pickle=False)
+            self._writer.post(self._save, index, thinned)
             yield index, frame, odometry, local_map, points, thinned
         keep_after = (self.pending[0][1] if self.pending else stamp) - 1
         while self.samples and self.samples[0][0] < keep_after:
             self.samples.popleft()
 
+    def _save(self, index, thinned):
+        with self._archive.open(f'{index}.npy', 'w') as handle:
+            np.lib.format.write_array(
+                handle, pack_window(thinned) if self.compact else thinned, allow_pickle=False)
+
     def write(self, directory, kept=None):
         """Writes the windows to a stored session. ``kept``: the keyframe each of its submaps is,
         when the session does not hold every keyframe."""
         try:
+            self.flush()
             self._archive.close()
             self._spool.seek(0)
             with (Path(directory) / 'keyframe_windows.npz').open('wb') as handle:
@@ -212,6 +218,10 @@ class KeyframeWindows:
                     renumber_windows(self._spool, handle, kept)
         finally:
             self._spool.close()
+
+    def flush(self):
+        """Waits until the archive holds every window so far."""
+        self._writer.flush()
 
 
 ANYWHERE_INTERVAL_SEC = 2.0

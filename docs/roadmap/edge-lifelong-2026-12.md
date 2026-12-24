@@ -1037,3 +1037,21 @@ adds one session to a store of one. They are for stores of many sessions.
   The run did not clean them (167 cells after it). The store of the two hours and the short runs has 6 to 13 such cells and no trend over 5
   sessions. So the memory and time of this run count, its route does not; 15 different sessions have not been driven.
 - Not measured on a Jetson or a robot.
+
+## Why the pose stood still (2026-12-24)
+
+Another run like the two hours above (twice real time, all five options, the simulator and Nav2 on the same PC), with the wall time,
+CPU time, wait for a CPU and page faults of every message written down. A scan that stopped the node for 412 ms had used 10 ms of CPU
+time and waited 0.1 ms for a CPU; 403 ms were in the change detection's `observe`. That writes the scan of each new submap to disk
+and deletes an older one, on the thread that processes the scans: the pose waited for the disk. The scans that later
+sessions are located against were written on that thread too. `detect_changes` was off in the earlier two hours.
+
+**Change.** Both are written by a thread of their own, at most 32 writes waiting (then the scans wait, so memory stays bounded).
+
+**Rule (written before the runs with the change).**
+
+- *Slow disk on purpose:* 300 simulated seconds, old and new code, where every 20th of these writes takes 0.5 s longer. It passes if the
+  old code shows the stops (the test works) and the new code has no message over 250 ms and the pose in TF at most 0.5 m behind.
+- *As it is:* 5,000 simulated seconds with the new code. It passes if no message waits over 250 ms, the pose in TF is at most
+  0.5 m behind, the node's own peak is at most 20 MiB and its CPU time per simulated second at most 5 % above the timed run with the
+  old code, every goal is reached and nothing is hit.
