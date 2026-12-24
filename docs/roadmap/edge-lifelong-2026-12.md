@@ -913,3 +913,26 @@ before, B with the corrections. B passes when, on these four days:
 5. the stored sessions grow by at most 0.6 times what A's do,
 6. the CPU time of driving and finishing, summed, is at most 1.05 times A's,
 7. no day's highest resident memory is more than 5 % above A's.
+
+**Result: 6 of 7, so not passed as a whole.** (lines 14 to 17 of `windows_A.jsonl`, `windows_B.jsonl`)
+
+| | A | B | |
+|---|---|---|---|
+| 1. found, of 195 | 133 (68.2 %) | 135 (69.2 %) | passed |
+| 2. more than 4 m off | 0 | 1 (4.5 m; 0.5 %) | passed |
+| 3. located while driving | 4 of 4 | 4 of 4, at the same time | passed |
+| 4. horizontal error | 0.55 to 0.79 m | at most 0.01 m larger | passed |
+| 5. growth of the stored sessions | 347 MB | 156 MB (0.45) | passed |
+| 6. CPU time | 1185 s | 1166 s (0.98) | passed |
+| 7. highest resident memory, per day | 792, 865, 910, 998 MiB | 855, 876, 987, 967 MiB (+8, +1, +8, -3 %) | **failed** |
+
+By day B finds 28, 43, 30 and 34 against 34, 34, 32 and 33: on the first day clearly fewer, on the second more. (The searches of A
+for the last three days were run again one at a time: the machine had run out of memory with four at once.)
+
+*Memory, looked at afterwards.* The peak is in the export of the map after the session is stored, which does not read the windows. Run once
+more from the same store (A's, day 2012-08-20) the two peak at 991 and 987 MiB, and before the export at 764 and 744; while driving B
+stays below A on all four days. Repeated runs of one day with the same code differed by 5 % too (771 to 811). So no
+cause in these options was found, but the criterion as written is not met.
+
+*For the 1 GiB aim* this matters more than the difference: with 17 days in the store the export alone comes to nearly 1000 MiB with
+either code, and it grows with the map.
