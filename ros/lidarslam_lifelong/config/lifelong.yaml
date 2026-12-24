@@ -29,6 +29,10 @@ lidarslam_lifelong:
     # For the obstacle layer of Nav2's global costmap (README.md, "With Nav2"): two scans a second in
     # the map frame, with heights relative to base_frame. Empty: not published.
     level_scan_topic: ''
+    # The scans published for Nav2 leave out what is closer than the odometry's min_range. With a value
+    # above 0 they keep points from this distance [m] on. It must be more than the farthest part of
+    # the robot that the sensor sees, or Nav2 takes the robot for an obstacle. 0: off.
+    scan_min_range: 0.0
     sensor_qos_reliable: false
     grid:
       resolution: 0.1

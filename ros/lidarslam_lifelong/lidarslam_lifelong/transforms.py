@@ -91,3 +91,17 @@ def level_scan(points, map_from_base, base_from_lidar):
     result = np.asarray(points, dtype=float) @ transform[:3, :3].T + transform[:3, 3]
     result[:, 2] -= map_from_base[2, 3]
     return result.astype('<f4')
+
+
+def near_points(message, closest, farthest):
+    """Return the points (N x 3 float32) of a PointCloud2 between two ranges from its sensor."""
+    types = {7: 'f4', 8: 'f8'}
+    fields = {field.name: field for field in message.fields if field.name in ('x', 'y', 'z')}
+    order = '>' if message.is_bigendian else '<'
+    records = np.frombuffer(message.data, count=message.width * message.height, dtype=np.dtype({
+        'names': ['x', 'y', 'z'], 'formats': [order + types[fields[n].datatype] for n in 'xyz'],
+        'offsets': [fields[n].offset for n in 'xyz'], 'itemsize': message.point_step}))
+    x, y, z = (records[name].astype('<f4') for name in 'xyz')
+    squared = x * x + y * y + z * z
+    keep = (squared > closest * closest) & (squared <= farthest * farthest)  # false for NaN
+    return np.stack([x[keep], y[keep], z[keep]], axis=1)
