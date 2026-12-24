@@ -86,7 +86,7 @@ still shows a surface within 0.15 m of it, and so does what lies flat: a pallet,
 the numbers (`store_removed_voxels`, `store_restored_voxels`). Something put down and taken away
 within one run is not removed by that run, but by a later one.
 
-`/map` is the map as it was when the node started. What has changed since is for Nav2's local costmap.
+`/map` is the map as it was when the node started. What has changed since has to come from the scans ("With Nav2").
 The height bands of the grid (`grid.*` in `config/lifelong.yaml`) are relative to `base_frame`:
 adjust them when that frame is not at the sensor. The same grid as files for `map_server`:
 
@@ -100,6 +100,36 @@ Use `map` as the global frame of the BT navigator, the behaviour server and the 
 with a static layer on `/map`. Raise the global costmap's `initial_transform_timeout` (60 s by
 default): Nav2 aborts its bringup when the robot is not located in that time. On a loaded computer
 also raise the BT navigator's `default_server_timeout` (20 ms by default), or goals can be aborted.
+
+`/map` does not show what was put down since the last run. With the static layer alone the planner keeps planning through
+it and the robot stands in front of it, so give the global costmap an obstacle layer too. Nav2 cuts obstacles at
+fixed heights of the costmap's frame, but the floor of a map is not at one height. Set `level_scan_topic` in
+`config/lifelong.yaml` (for example to `/level_scan`): it carries scans in the map frame with heights relative to
+`base_frame`, as in `grid.*`.
+
+```yaml
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
+      obstacle_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        # The layer has its own limit besides the source's. The default, 0, drops all that is lower
+        # than the sensor. Set it in the local costmap as well.
+        min_obstacle_height: -0.3
+        observation_sources: scan
+        scan:
+          topic: /level_scan
+          data_type: "PointCloud2"
+          sensor_frame: livox_frame
+          min_obstacle_height: -0.3
+          max_obstacle_height: 1.0
+          obstacle_max_range: 6.0
+          raytrace_max_range: 8.0
+```
+
+`/rko_lio/frame` and this topic leave out points closer than the odometry's `min_range`: right in front of the robot
+Nav2 needs a source of its own.
 
 Tested in simulation only (`docs/roadmap/edge-lifelong-2026-12.md`, "The lifelong node"), not yet on
 a robot.

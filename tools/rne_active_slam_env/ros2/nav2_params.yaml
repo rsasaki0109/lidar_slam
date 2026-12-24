@@ -76,6 +76,9 @@ local_costmap:
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: true
+        # The layer's own limit, besides the source's below: its default of 0 drops everything
+        # lower than the sensor.
+        min_obstacle_height: -0.3
         observation_sources: cloud
         cloud:
           topic: /rko_lio/frame

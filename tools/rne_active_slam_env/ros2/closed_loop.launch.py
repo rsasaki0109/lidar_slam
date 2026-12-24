@@ -22,6 +22,7 @@ ros2 here may run on another Python than rclpy's, so start it with the ROS one, 
       tools/rne_active_slam_env/ros2/closed_loop.launch.py out_dir:=/tmp/run
 """
 
+import copy
 import os
 
 from launch import LaunchDescription
@@ -42,6 +43,7 @@ GRAPH_PARAM = os.path.join(ROOT, 'ros', 'lidarslam', 'param', 'lidarslam_mid360_
 LONG_RUNNING_PARAM = os.path.join(ROOT, 'ros', 'lidarslam', 'param', 'lidarslam_long_running.yaml')
 LIFELONG_PARAM = os.path.join(ROOT, 'ros', 'lidarslam_lifelong', 'config', 'lifelong.yaml')
 NAV2_PARAM = os.path.join(HERE, 'nav2_params.yaml')
+LEVEL_SCAN = '/level_scan'
 EXPLORATION_PARAM = os.path.join(ROOT, 'ros', 'lidarslam_active', 'config', 'exploration.yaml')
 
 
@@ -57,6 +59,13 @@ def stored_map_parameters(out_dir):
     costmap['global_frame'] = 'map'
     costmap['initial_transform_timeout'] = 600.0  # map -> odom comes once the robot is localized
     costmap['static_layer']['map_topic'] = '/map'
+    # The planner also has to see what the stored map does not hold yet: with /map alone it kept
+    # planning through a crate put down since the last session, and the robot stood against it.
+    # The level scan's heights are relative to the sensor: the map's floor is not at one height.
+    local = nav2['local_costmap']['local_costmap']['ros__parameters']
+    costmap['obstacle_layer'] = copy.deepcopy(local['obstacle_layer'])
+    costmap['obstacle_layer']['cloud'].update(topic=LEVEL_SCAN, sensor_frame='livox_frame')
+    costmap['plugins'] = ['static_layer', 'obstacle_layer', 'inflation_layer']
     path = os.path.join(out_dir, 'nav2_params.yaml')
     with open(path, 'w', encoding='utf-8') as stream:
         yaml.safe_dump(nav2, stream)
@@ -123,6 +132,7 @@ def nodes(context):
              '-p', ['seed:=', LaunchConfiguration('seed')],
              '-p', ['start:=', LaunchConfiguration('robot_start')],
              '-p', ['map_start:=', LaunchConfiguration('map_start')],
+             '-p', ['crates:=', LaunchConfiguration('crates')],
              '-p', ['pilaster_spacing:=', LaunchConfiguration('pilaster_spacing')],
              '-p', ['max_seconds:=', LaunchConfiguration('max_seconds')],
              '-p', ['real_time_factor:=', LaunchConfiguration('real_time_factor')],
@@ -156,7 +166,8 @@ def nodes(context):
                     LaunchConfiguration('detect_changes').perform(context) == 'true',
                 'use_sim_time': True, 'store': store, 'out_dir': os.path.join(out_dir, 'session'),
                 'odometry_params_file': RKO_PARAM, 'backend_params_files': [GRAPH_PARAM, extra],
-                'sensor_qos_reliable': True, 'start': LaunchConfiguration('start')}])]
+                'sensor_qos_reliable': True, 'level_scan_topic': LEVEL_SCAN,
+                'start': LaunchConfiguration('start')}])]
     nav2_parameters = NAV2_PARAM
     if LaunchConfiguration('goals').perform(context):
         nav2_parameters = stored_map_parameters(out_dir)
@@ -223,6 +234,8 @@ def generate_launch_description():
                               description='[x,y,yaw] in the world instead of its own start'),
         DeclareLaunchArgument('map_start', default_value='[0.0]',
                               description="[x,y,yaw] where the stored map's first run started"),
+        DeclareLaunchArgument('crates', default_value='[0.0]',
+                              description='[x,y,size,height,...] in the world: boxes to add'),
         DeclareLaunchArgument('initial_pose', default_value='[0.0,0.0,0.0]',
                               description='with goals: the pose given on /initialpose'),
         DeclareLaunchArgument('out_dir', default_value='/tmp/active_slam_ros2'),

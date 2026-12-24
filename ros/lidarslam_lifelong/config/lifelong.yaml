@@ -26,6 +26,9 @@ lidarslam_lifelong:
     # Keep those scans of only the latest so many runs at each place (0: of all). The map itself
     # keeps everything.
     window_sessions: 0
+    # For the obstacle layer of Nav2's global costmap (README.md, "With Nav2"): two scans a second in
+    # the map frame, with heights relative to base_frame. Empty: not published.
+    level_scan_topic: ''
     sensor_qos_reliable: false
     grid:
       resolution: 0.1

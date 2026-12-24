@@ -31,7 +31,7 @@
 
 import threading
 
-from lidarslam_lifelong.transforms import map_to_odom, matrix, pose_list, yaw
+from lidarslam_lifelong.transforms import level_scan, map_to_odom, matrix, pose_list, yaw
 from lidarslam_lifelong.worker import Worker
 import numpy as np
 import pytest
@@ -58,6 +58,15 @@ def test_map_to_odom_places_the_odometry_in_the_map():
     transform = map_to_odom(pose, localized=True)
     assert transform[:3, 3] == pytest.approx([5.0, 5.0, 0.0])
     assert yaw(pose_list(transform)[3:]) == pytest.approx(np.pi / 2)
+
+
+def test_level_scan_has_heights_relative_to_the_base():
+    half = np.sqrt(0.5)
+    robot = matrix([5.0, 7.0, -0.7, 0.0, 0.0, half, half])  # where the map's floor is lower
+    sensor = matrix([0.0, 0.0, 0.2, 0.0, 0.0, 0.0, 1.0])
+    scan = level_scan(np.array([[1.0, 0.0, -0.5]], dtype='<f4'), robot, sensor)
+    assert scan.dtype == np.dtype('<f4')
+    assert scan[0] == pytest.approx([5.0, 8.0, -0.3])
 
 
 def test_worker_keeps_the_order_and_drops_old_scans():
