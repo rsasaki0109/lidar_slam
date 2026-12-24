@@ -89,8 +89,9 @@ within one run is not removed by that run, but by a later one, unless `drop_movi
 `drop_moving: true` keeps what moves during a run, such as people, out of the stored map. It needs `detect_changes` with
 `drop_covered` or `drop_stored`: when the run finishes, points of its own that its latest scans of each place looked through
 are not stored. Twelve people in a simulated building left traces in 7 % of the free floor without it and in 0.2 % with it, and
-a run over the same corridors then adds about as much to the store as one without people. The very first run, which makes the map, is stored as it is: record it
-while few people are around, or drive the same places once more.
+a run over the same corridors then adds about as much to the store as one without people. It works for the
+very first run too, which makes the map: traces in 6 to 9 % of the free floor fell to 0.3 to 0.7 %. Few people are still better then: an exploring
+robot covered less of the building among them. A run that never finds its place in the store is not cleaned.
 
 `/map` is the map as it was when the node started. What has changed since has to come from the scans ("With Nav2").
 The height bands of the grid (`grid.*` in `config/lifelong.yaml`) are relative to `base_frame`:

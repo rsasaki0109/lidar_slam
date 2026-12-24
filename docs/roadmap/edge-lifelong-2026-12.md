@@ -1350,3 +1350,22 @@ Then one drive of eight goals with 12 people on each of the three maps made with
 2. With nobody: at most 0.5 % of the occupied cells are lost, in each run.
 3. The step takes at most 3 s of CPU time and raises the peak of the node by at most 10 MiB, in each run.
 4. The three drives reach all goals without a collision with the world and with a pose error of at most 0.5 m.
+
+**Result: fail on point 1 (one of three runs), pass on points 2 to 4.**
+
+| first run | free cells occupied, before | after | gone | occupied cells before, after | CPU time |
+| --- | --- | --- | --- | --- | --- |
+| 811, 12 people | 5.93 % (1890) | 0.39 % (118) | 94 % | 9990, 8176 | 1.2 s |
+| 812, 12 people | 7.61 % (2598) | 0.31 % (103) | 96 % | 10607, 8025 | 1.4 s |
+| 813, 12 people | 8.62 % (2244) | **0.74 %** (183) | 92 % | 9926, 7841 | 0.9 s |
+| 814, nobody | 0.02 % (5) | 0.01 % (4) | | 9199, 9196 | 1.6 s |
+| 815, nobody | 0.02 % (6) | 0.01 % (5) | | 9081, 9069 | 1.6 s |
+
+- *Peak.* The step did not raise the peak in any run (361 to 395 MiB, reached before it).
+- *Next drives.* All reached 8 of 8 goals without a collision with the world or a contact. Pose error rmse 0.05 to 0.08 m, at most 0.14 m.
+  After them 0.53 to 0.55 % of the known free cells were occupied. In the runs of 811 and 812 that is more than after the first run (the drives also mapped new
+  places), so these traces do not go away by themselves within one drive.
+- *What stays.* In run 813 most of the points left over were hit by one scan and looked through by three or fewer at their height, though other scans looked past the same
+  place above or below. Looser conditions would take them, but also thin things that stand still, so they were left as they are.
+- *Exploration.* With people around the robot covered 74 to 83 % of the building instead of 92 to 95 %; run 813 ended by itself after 372 s with 74 %. That is
+  the explorer, not the map: `drop_moving` acts only once the run is over.
