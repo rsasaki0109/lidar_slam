@@ -1317,3 +1317,18 @@ before and after side by side: three drives with the person beside the robot, fi
 2. 12 people: no contact with the new settings, and not more than with the old ones.
 3. All goals reached and no collision with the world in every drive with the new settings.
 4. Drives with nobody take at most 10 % longer than with the old settings.
+
+**Result: fail on point 1, pass on points 2 to 4.**
+
+| | settings before | new settings | |
+| --- | --- | --- | --- |
+| 1. contacts, person beside, 3 drives (goals 24 of 24 in both) | 21 (5, 8, 8) | 2 (1, 1, 0) | fail |
+| 2. contacts, 12 people, 5 drives (goals 40 of 40 in both) | 1 | 0 | pass |
+| 3. collisions with the world | 0 | 0 | pass |
+| 4. time, nobody, 2 drives | 738 s | 745 s | pass (+1 %) |
+
+- Both remaining contacts happened in a bend: the robot turned towards the person's line, slowed down and was about to stop or had just stopped when the person,
+  who does not look aside, walked into it at a slant.
+- With 12 people the drives take 2 % longer than with the settings before, with somebody beside the robot all the time 14 %.
+- One contact in five drives against none is too little to tell the settings apart with 12 people; the test with the person beside the robot does.
+- Only the settings of Nav2 changed, so the SLAM node's memory and CPU were not judged again.
