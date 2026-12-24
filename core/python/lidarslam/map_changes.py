@@ -190,6 +190,23 @@ def decide(masks, references, rows):
     masks.decide(references, rows)
 
 
+def _blocks(archive, name, size=200000):
+    """The array ``name`` of an open npz archive, at most ``size`` rows at a time: the evidence of a
+    long session is hundreds of MB when it is read whole."""
+    with archive.zip.open(f'{name}.npy') as member:
+        version = np.lib.format.read_magic(member)
+        read_header = {(1, 0): np.lib.format.read_array_header_1_0,
+                       (2, 0): np.lib.format.read_array_header_2_0}.get(version)
+        shape, fortran, dtype = read_header(member) if read_header else ((), True, None)
+        if len(shape) == 2 and not fortran and not dtype.hasobject and shape[1]:
+            stride = dtype.itemsize * shape[1]
+            for first in range(0, max(shape[0], 1), size):
+                data = member.read(min(size, shape[0] - first) * stride)
+                yield np.frombuffer(data, dtype=dtype).reshape(-1, shape[1])
+            return
+    yield archive[name]
+
+
 def removal_masks(store, sessions):
     """Replay committed decisions in session order into per-submap removal masks
     (``_core.RemovedVoxels``)."""
@@ -201,22 +218,23 @@ def removal_masks(store, sessions):
         path = store.session_dir(entry['id']) / EVIDENCE_FILE
         with np.load(path, allow_pickle=False) as evidence:
             references = [index[name] for name in evidence['references'].tolist()]
-            rows = evidence['rows']
-            new_rows = evidence['new_rows'] if 'new_rows' in evidence else None
-        if any(ref >= i for ref in references):
-            raise ValueError(f'{path}: evidence must refer to earlier committed sessions')
-        if (rows.ndim != 2 or rows.shape[1] != 9 or rows.dtype.kind != 'i' or
-                np.any((rows[:, 0] < 0) | (rows[:, 0] >= len(references))) or
-                np.any((rows[:, 8] < 0) | (rows[:, 8] > 2))):
-            raise ValueError(f'{path}: invalid change evidence rows')
-        if new_rows is not None:
-            if (new_rows.ndim != 2 or new_rows.shape[1] != 4 or new_rows.dtype.kind != 'i' or
-                    np.any((new_rows[:, 0] < 0) | (new_rows[:, 0] >= entry['submaps']))):
-                raise ValueError(f'{path}: invalid new-point suppression mask')
-            masks.suppress(i, new_rows)
-        rows = rows[rows[:, 8] != 0]
-        counts = np.array([sessions[ref]['submaps'] for ref in references], dtype=np.int64)
-        if np.any((rows[:, 1] < 0) | (rows[:, 1] >= counts[rows[:, 0]])):
-            raise ValueError(f'{path}: evidence refers to a missing submap')
-        decide(masks, references, rows)
+            if any(ref >= i for ref in references):
+                raise ValueError(f'{path}: evidence must refer to earlier committed sessions')
+            if 'new_rows' in evidence:
+                for new_rows in _blocks(evidence, 'new_rows'):
+                    if (new_rows.ndim != 2 or new_rows.shape[1] != 4 or
+                            new_rows.dtype.kind != 'i' or
+                            np.any((new_rows[:, 0] < 0) | (new_rows[:, 0] >= entry['submaps']))):
+                        raise ValueError(f'{path}: invalid new-point suppression mask')
+                    masks.suppress(i, new_rows)
+            counts = np.array([sessions[ref]['submaps'] for ref in references], dtype=np.int64)
+            for rows in _blocks(evidence, 'rows'):
+                if (rows.ndim != 2 or rows.shape[1] != 9 or rows.dtype.kind != 'i' or
+                        np.any((rows[:, 0] < 0) | (rows[:, 0] >= len(references))) or
+                        np.any((rows[:, 8] < 0) | (rows[:, 8] > 2))):
+                    raise ValueError(f'{path}: invalid change evidence rows')
+                rows = rows[rows[:, 8] != 0]
+                if np.any((rows[:, 1] < 0) | (rows[:, 1] >= counts[rows[:, 0]])):
+                    raise ValueError(f'{path}: evidence refers to a missing submap')
+                decide(masks, references, rows)
     return masks

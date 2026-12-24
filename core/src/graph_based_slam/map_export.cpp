@@ -33,11 +33,15 @@
 
 #include "graph_based_slam/map_export.hpp"
 
-#include <pcl/common/common.h>
 #include <pcl/common/transforms.h>
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdint>
+#include <functional>
 #include <iomanip>
+#include <limits>
 #include <map>
 #include <memory>
 #include <sstream>
@@ -45,6 +49,7 @@
 #include <utility>
 #include <vector>
 
+#include "graph_based_slam/point_spool.hpp"
 #include "graph_based_slam/voxel_grid_overflow.hpp"
 
 namespace graphslam
@@ -59,6 +64,115 @@ map_saver::GridConfig MapExportConfig::gridConfig() const
   result.grid_size_y = map_grid_size_y;
   return result;
 }
+
+namespace
+{
+
+void startMapFiles(
+  std::size_t map_points, std::size_t downsampled_points, const std::string & save_dir,
+  const MapExportConfig & config, ports::MapOutputPort & output, const MapExportLog & log)
+{
+  // Create output directory (clean existing PCD files to prevent orphans)
+  const std::string out_dir = save_dir + "/pointcloud_map";
+  output.prepareDirectory(out_dir);
+  output.removeByExtension(out_dir, {".pcd", ".yaml"});
+  log.line(map_saver::downsampleLogLine(map_points, downsampled_points, config.map_leaf_size));
+}
+
+// The files of a downsampled map of `count` points, which `read` gives in pieces. `map`: the same
+// map when it is in memory (needed for map_export_formats), else null.
+void saveMapFiles(
+  std::size_t count, const ports::MapOutputPort::MapPointReader & read,
+  const std::string & save_dir, const MapExportConfig & config, const ProjectorOrigin & origin,
+  ports::MapOutputPort & output, const MapExportLog & log, const MapCloud * map)
+{
+  const std::string out_dir = save_dir + "/pointcloud_map";
+  std::vector<std::array<float, 4>> block(std::min<std::size_t>(count, 65536U));
+  const auto each = [&](const auto & visit) {
+      for (std::size_t first = 0; first < count; first += block.size()) {
+        const std::size_t n = std::min(block.size(), count - first);
+        read(first, n, block.data());
+        for (std::size_t i = 0; i < n; ++i) {
+          visit(block[i]);
+        }
+      }
+    };
+
+  // Compute bounding box and grid-aligned bounds (semantics pinned by
+  // test_map_saver.cpp)
+  std::array<float, 2> min_pt, max_pt;
+  min_pt.fill(std::numeric_limits<float>::max());
+  max_pt.fill(std::numeric_limits<float>::lowest());
+  each([&](const std::array<float, 4> & p) {
+      if (std::isfinite(p[0]) && std::isfinite(p[1]) && std::isfinite(p[2])) {
+        for (int axis = 0; axis < 2; ++axis) {
+          min_pt[axis] = std::min(min_pt[axis], p[axis]);
+          max_pt[axis] = std::max(max_pt[axis], p[axis]);
+        }
+      }
+    });
+  const map_saver::GridConfig grid_config = config.gridConfig();
+  const map_saver::GridBounds grid_bounds =
+    map_saver::computeGridBounds(min_pt[0], min_pt[1], max_pt[0], max_pt[1], grid_config);
+  const auto cell_of = [&](const std::array<float, 4> & p) {
+      return map_saver::cellIndexFor(p[0], p[1], grid_bounds, grid_config);
+    };
+
+  // The points of each grid cell, counted first: the map is then read once for every group of
+  // cells with about two million points, and their clouds (points in map order) are written.
+  std::map<std::pair<int, int>, std::size_t> cell_points;
+  each([&](const std::array<float, 4> & p) {++cell_points[cell_of(p)];});
+
+  // Save each grid cell as PCD and build the Autoware pointcloud_map_loader
+  // metadata (content produced in map_saver.hpp)
+  std::ostringstream meta;
+  meta << map_saver::metadataHeader(grid_config);
+  constexpr std::size_t kGroupPoints = 2000000U;
+  int saved = 0;
+  for (auto next = cell_points.begin(); next != cell_points.end(); ) {
+    std::map<std::pair<int, int>, MapCloud> group;
+    for (std::size_t points = 0; next != cell_points.end() &&
+      (group.empty() || points + next->second <= kGroupPoints); ++next)
+    {
+      points += next->second;
+      group[next->first].reserve(next->second);
+    }
+    each([&](const std::array<float, 4> & p) {
+        const auto found = group.find(cell_of(p));
+        if (found != group.end()) {
+          found->second.push_back(map_saver::toMapPoint(p));
+        }
+      });
+    for (auto & [key, cloud] : group) {
+      const map_saver::CellFile cell = map_saver::makeCellFile(key, grid_bounds, grid_config);
+      output.writeMapCloud(out_dir + "/" + cell.filename, cloud);
+      meta << map_saver::metadataEntry(cell);
+      saved++;
+      cloud = MapCloud();
+    }
+  }
+  output.writeBytes(out_dir + "/pointcloud_map_metadata.yaml", meta.str());
+
+  // Also save the full map as a single PCD for convenience
+  if (map != nullptr) {
+    output.writeMapCloud(save_dir + "/map.pcd", *map);
+    writeExtraMapFormats(*map, save_dir, config, origin, output, log);
+  } else {
+    output.writeMapPoints(save_dir + "/map.pcd", count, read);
+  }
+
+  log.line(map_saver::savedMapLogLine(saved, grid_config, out_dir));
+  log.line("Total points: " + std::to_string(count));
+  log.line("Metadata: " + out_dir + "/pointcloud_map_metadata.yaml");
+
+  // Always emit map_projector_info.yaml so Autoware can load pointcloud-only maps.
+  std::string proj_file = save_dir + "/map_projector_info.yaml";
+  output.writeBytes(
+    proj_file, map_saver::projectorInfoYaml(origin.set, origin.latitude, origin.longitude));
+  log.line(map_saver::projectorInfoLogLine(origin.set, proj_file));
+}
+
+}  // namespace
 
 void transformSubmapCloud(
   const SubmapCloudLoader & load, const std::vector<Eigen::Isometry3d> & poses, std::size_t i,
@@ -132,7 +246,19 @@ void saveStreamedMap(
       assembleMap(load, poses, map_points), save_dir, config, origin, output, log);
     return;
   }
+  // Without the options that work on the whole map, the downsampled one goes to a temporary file
+  // where the output has room for that.
+  const bool whole = config.use_planar_map_filter || !config.map_export_formats.empty();
+  const std::string scratch = output.scratchDirectory(save_dir);
+  map_saver::PointSpool spool(whole ? std::string() : scratch);
   MapCloud::Ptr downsampled(new MapCloud);
+  const std::function<void(const MapPoint &)> keep = [&](const MapPoint & point) {
+      if (whole) {
+        downsampled->push_back(point);
+      } else {
+        spool.push(point);
+      }
+    };
   const std::size_t passes = map_saver::voxelGridFilterStreamed(
     poses.size(),
     [&](std::size_t i, MapCloud & part) {
@@ -143,11 +269,20 @@ void saveStreamedMap(
         part.points.emplace_back(p);
       }
     },
-    static_cast<float>(config.map_leaf_size), points_per_pass, *downsampled);
+    static_cast<float>(config.map_leaf_size), points_per_pass, scratch, keep);
   std::ostringstream message;
   message << "[map save] " << map_points << " points downsampled without assembling the map, in " <<
     passes << " passes of at most " << points_per_pass << " points";
   log.line(message.str());
+  if (!whole) {
+    startMapFiles(map_points, spool.size(), save_dir, config, output, log);
+    saveMapFiles(
+      spool.size(),
+      [&spool](std::size_t first, std::size_t count, std::array<float, 4> * out) {
+        spool.read(first, count, out);
+      }, save_dir, config, origin, output, log, nullptr);
+    return;
+  }
   saveDownsampledMap(std::move(downsampled), map_points, save_dir, config, origin, output, log);
 }
 
@@ -156,12 +291,7 @@ void saveDownsampledMap(
   const MapExportConfig & config, const ProjectorOrigin & origin,
   ports::MapOutputPort & output, const MapExportLog & log)
 {
-  // Create output directory (clean existing PCD files to prevent orphans)
-  std::string out_dir = save_dir + "/pointcloud_map";
-  output.prepareDirectory(out_dir);
-  output.removeByExtension(out_dir, {".pcd", ".yaml"});
-
-  log.line(map_saver::downsampleLogLine(map_points, downsampled->size(), config.map_leaf_size));
+  startMapFiles(map_points, downsampled->size(), save_dir, config, output, log);
 
   // Apply map-quality refinement to the same leaf-sized point set that is
   // exported and evaluated. Filtering before this VoxelGrid changes local
@@ -181,57 +311,13 @@ void saveDownsampledMap(
     log.info(message.str());
   }
 
-  // Compute bounding box and grid-aligned bounds (semantics pinned by
-  // test_map_saver.cpp)
-  MapPoint min_pt, max_pt;
-  pcl::getMinMax3D(*downsampled, min_pt, max_pt);
-
-  const map_saver::GridConfig grid_config = config.gridConfig();
-  const map_saver::GridBounds grid_bounds =
-    map_saver::computeGridBounds(min_pt.x, min_pt.y, max_pt.x, max_pt.y, grid_config);
-
-  // Assign points to grid cells. Only the point indices are grouped; each cell's cloud
-  // is built (points in map order, as before) and written one cell at a time.
-  std::map<std::pair<int, int>, std::vector<std::size_t>> grid_cells;
-  for (std::size_t j = 0; j < downsampled->points.size(); ++j) {
-    const auto & pt = downsampled->points[j];
-    grid_cells[map_saver::cellIndexFor(pt.x, pt.y, grid_bounds, grid_config)].push_back(j);
-  }
-
-  // Save each grid cell as PCD and build the Autoware pointcloud_map_loader
-  // metadata (content produced in map_saver.hpp)
-  std::ostringstream meta;
-  meta << map_saver::metadataHeader(grid_config);
-
-  int saved = 0;
-  for (auto & [key, indices] : grid_cells) {
-    if (indices.empty()) {continue;}
-    MapCloud cloud;
-    cloud.reserve(indices.size());
-    for (const std::size_t j : indices) {
-      cloud.push_back(downsampled->points[j]);
-    }
-    std::vector<std::size_t>().swap(indices);
-    const map_saver::CellFile cell = map_saver::makeCellFile(key, grid_bounds, grid_config);
-    output.writeMapCloud(out_dir + "/" + cell.filename, cloud);
-    meta << map_saver::metadataEntry(cell);
-    saved++;
-  }
-  output.writeBytes(out_dir + "/pointcloud_map_metadata.yaml", meta.str());
-
-  // Also save the full map as a single PCD for convenience
-  output.writeMapCloud(save_dir + "/map.pcd", *downsampled);
-  writeExtraMapFormats(*downsampled, save_dir, config, origin, output, log);
-
-  log.line(map_saver::savedMapLogLine(saved, grid_config, out_dir));
-  log.line("Total points: " + std::to_string(downsampled->size()));
-  log.line("Metadata: " + out_dir + "/pointcloud_map_metadata.yaml");
-
-  // Always emit map_projector_info.yaml so Autoware can load pointcloud-only maps.
-  std::string proj_file = save_dir + "/map_projector_info.yaml";
-  output.writeBytes(
-    proj_file, map_saver::projectorInfoYaml(origin.set, origin.latitude, origin.longitude));
-  log.line(map_saver::projectorInfoLogLine(origin.set, proj_file));
+  const MapCloud & map = *downsampled;
+  saveMapFiles(
+    map.size(), [&map](std::size_t first, std::size_t count, std::array<float, 4> * out) {
+      for (std::size_t i = 0; i < count; ++i) {
+        out[i] = map_saver::toRecord(map.points[first + i]);
+      }
+    }, save_dir, config, origin, output, log, &map);
 }
 
 void writeExtraMapFormats(

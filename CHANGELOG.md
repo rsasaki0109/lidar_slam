@@ -709,6 +709,11 @@
 
 ### Changed
 
+- Saving a map downsampled in passes (more than `map_save_points_per_pass` points) and exporting a map store take less
+  memory and CPU time: on a store of 17 NCLT days (36 million points, 11 million saved) the export peaks at 264 instead of
+  834 MiB and takes 15 instead of 55 s of CPU time. The points are the same. They go through temporary files in the
+  output directory (16 bytes per point before and after downsampling), or as before when there is no room for them; a `map.pcd`
+  above 32 MB is compressed in pieces, so its bytes, not its points, differ slightly from before.
 - `rko_lio_urbannav_hk.yaml` turns on `gravity_window_alignment` and
   `gravity_alignment_relevel_map`. Without them the odometry frame tilted by up to 17° (roll
   and pitch, 95th percentile) while the car stayed level; with them 4.7° / 2.9°, and the 2D

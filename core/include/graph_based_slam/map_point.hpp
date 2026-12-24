@@ -36,6 +36,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <string>
 
 namespace graphslam
 {
@@ -148,6 +149,15 @@ void voxelGridFilterInParts(const MapCloud & input, float leaf_size, MapCloud & 
 std::size_t voxelGridFilterStreamed(
   std::size_t parts, const std::function<void(std::size_t, MapCloud &)> & part, float leaf_size,
   std::size_t points_per_pass, MapCloud & output);
+
+// The same, giving the voxels' points to visit one by one, in order. With a directory
+// (spill_directory not empty) the parts are read twice instead of once per pass and once more:
+// their points are put in a temporary file there, 16 bytes each, sorted by pass. When it cannot
+// be written (a full disk) they are read once per pass after all; the result is the same.
+std::size_t voxelGridFilterStreamed(
+  std::size_t parts, const std::function<void(std::size_t, MapCloud &)> & part, float leaf_size,
+  std::size_t points_per_pass, const std::string & spill_directory,
+  const std::function<void(const MapPoint &)> & visit);
 
 }  // namespace map_saver
 }  // namespace graphslam

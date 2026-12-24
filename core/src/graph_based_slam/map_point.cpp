@@ -39,10 +39,14 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
+#include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include "graph_based_slam/map_point.hpp"
+#include "graph_based_slam/point_spool.hpp"
 #include "graph_based_slam/voxel_grid_overflow.hpp"
 
 namespace graphslam
@@ -139,6 +143,22 @@ std::size_t voxelGridFilterStreamed(
   std::size_t parts, const std::function<void(std::size_t, MapCloud &)> & part, float leaf_size,
   std::size_t points_per_pass, MapCloud & output)
 {
+  MapCloud result;
+  const std::size_t passes = voxelGridFilterStreamed(
+    parts, part, leaf_size, points_per_pass, std::string(),
+    [&result](const MapPoint & point) {result.push_back(point);});
+  result.width = static_cast<std::uint32_t>(result.size());
+  result.height = 1;
+  result.is_dense = true;
+  output = std::move(result);
+  return passes;
+}
+
+std::size_t voxelGridFilterStreamed(
+  std::size_t parts, const std::function<void(std::size_t, MapCloud &)> & part, float leaf_size,
+  std::size_t points_per_pass, const std::string & spill_directory,
+  const std::function<void(const MapPoint &)> & visit)
+{
   // As pcl::VoxelGrid::setLeafSize computes it.
   const float inverse_leaf = 1.0f / leaf_size;
   const auto finite = [](const MapPoint & p) {
@@ -172,8 +192,9 @@ std::size_t voxelGridFilterStreamed(
     int first_layer;
     int last_layer;
     std::size_t points;
+    // Where its points start in the temporary file.
+    std::size_t first_point;
   };
-  MapCloud result;
   std::vector<Pass> passes;
   if (!layer_points.empty()) {
     // VoxelGrid's grid: its first voxel and the multipliers of its index, in 64 bits.
@@ -191,7 +212,7 @@ std::size_t voxelGridFilterStreamed(
       if (passes.empty() || (passes.back().points > 0 &&
         passes.back().points + entry.second > points_per_pass))
       {
-        passes.push_back({entry.first, entry.first, 0});
+        passes.push_back({entry.first, entry.first, 0, 0});
       }
       passes.back().last_layer = entry.first;
       passes.back().points += entry.second;
@@ -201,11 +222,85 @@ std::size_t voxelGridFilterStreamed(
       std::int64_t index;
       float x, y, z, intensity;
     };
+    const auto entry_of = [&min_b, &mul, inverse_leaf](const float * xyzi) {
+        // As VoxelGrid::applyFilter computes a point's voxel.
+        std::int64_t index = 0;
+        for (int axis = 0; axis < 3; ++axis) {
+          const int ijk = static_cast<int>(
+            std::floor(xyzi[axis] * inverse_leaf) - static_cast<float>(min_b[axis]));
+          index += ijk * mul[axis];
+        }
+        return Entry{index, xyzi[0], xyzi[1], xyzi[2], xyzi[3]};
+      };
+
+    // Sort the points into the file by pass, in the parts' order within each.
+    std::unique_ptr<PointFile> file;
+    if (passes.size() > 1) {
+      file = PointFile::create(spill_directory);
+    }
+    if (file) {
+      std::vector<std::size_t> next;
+      std::size_t total = 0;
+      for (Pass & pass : passes) {
+        pass.first_point = total;
+        next.push_back(total);
+        total += pass.points;
+      }
+      // All the buffers together hold at most half a pass.
+      const std::size_t block =
+        std::min<std::size_t>(16384U, points_per_pass / (2 * passes.size()) + 1);
+      std::vector<std::vector<PointFile::Record>> buffers(passes.size());
+      const auto flush = [&](std::size_t k) {
+          if (!file->write(next[k], buffers[k].data(), buffers[k].size())) {
+            file.reset();
+          } else {
+            next[k] += buffers[k].size();
+            buffers[k].clear();
+          }
+        };
+      for (std::size_t i = 0; i < parts && file; ++i) {
+        cloud.clear();
+        part(i, cloud);
+        for (const MapPoint & p : cloud.points) {
+          if (!finite(p)) {
+            continue;
+          }
+          const auto found = std::upper_bound(
+            passes.begin(), passes.end(), layer_of(p.z),
+            [](int layer, const Pass & pass) {return layer < pass.first_layer;});
+          const std::size_t k = static_cast<std::size_t>(found - passes.begin()) - 1;
+          buffers[k].push_back(toRecord(p));
+          if (buffers[k].size() >= block) {
+            flush(k);
+            if (!file) {
+              break;
+            }
+          }
+        }
+      }
+      for (std::size_t k = 0; k < passes.size() && file; ++k) {
+        flush(k);
+      }
+    }
+
     std::vector<Entry> entries;
     for (const Pass & pass : passes) {
       entries.clear();
       entries.reserve(pass.points);
-      for (std::size_t i = 0; i < parts; ++i) {
+      if (file) {
+        std::vector<PointFile::Record> records(std::min<std::size_t>(65536U, pass.points));
+        for (std::size_t done = 0; done < pass.points; ) {
+          const std::size_t n = std::min(records.size(), pass.points - done);
+          if (!file->read(pass.first_point + done, records.data(), n)) {
+            throw std::runtime_error("cannot read the temporary file of the map");
+          }
+          for (std::size_t i = 0; i < n; ++i) {
+            entries.push_back(entry_of(records[i].data()));
+          }
+          done += n;
+        }
+      }
+      for (std::size_t i = 0; i < parts && !file; ++i) {
         cloud.clear();
         part(i, cloud);
         for (const MapPoint & p : cloud.points) {
@@ -216,14 +311,7 @@ std::size_t voxelGridFilterStreamed(
           if (layer < pass.first_layer || layer > pass.last_layer) {
             continue;
           }
-          // As VoxelGrid::applyFilter computes a point's voxel.
-          std::int64_t index = 0;
-          for (int axis = 0; axis < 3; ++axis) {
-            const int ijk = static_cast<int>(
-              std::floor(p.data[axis] * inverse_leaf) - static_cast<float>(min_b[axis]));
-            index += ijk * mul[axis];
-          }
-          entries.push_back({index, p.x, p.y, p.z, p.intensity});
+          entries.push_back(entry_of(p.data));
         }
       }
       std::stable_sort(
@@ -243,15 +331,11 @@ std::size_t voxelGridFilterStreamed(
         for (int k = 0; k < 4; ++k) {
           centroid.data[k] = static_cast<float>(sum[k] / n);
         }
-        result.push_back(centroid);
+        visit(centroid);
         first = last;
       }
     }
   }
-  result.width = static_cast<std::uint32_t>(result.size());
-  result.height = 1;
-  result.is_dense = true;
-  output = std::move(result);
   return passes.size();
 }
 

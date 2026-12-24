@@ -75,6 +75,9 @@ their space, and less CPU time while driving. Older versions of this package can
 `window_sessions: 3` keeps these scans at each place of only the latest three runs, so they stop growing where the robot
 always drives; the map keeps every run.
 
+Saving the map after a run uses temporary files in the store, 16 bytes per stored point (570 MB for 17 outdoor runs).
+Without room for them it still works, but takes more memory and CPU time.
+
 `detect_changes: true` takes out of the map what is gone: when a run finishes, points of earlier runs
 that its scans looked through, from places at least 0.5 m apart, leave the map, and come back when a
 later run sees them again. Together with `drop_covered` or `drop_stored` a point also stays when the run

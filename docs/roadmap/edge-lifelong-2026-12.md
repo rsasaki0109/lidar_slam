@@ -936,3 +936,28 @@ cause in these options was found, but the criterion as written is not met.
 
 *For the 1 GiB aim* this matters more than the difference: with 17 days in the store the export alone comes to nearly 1000 MiB with
 either code, and it grows with the map.
+
+## A smaller export (2026-12-24)
+
+What took the memory and the time, on the store of 17 days (36 million stored points, 11 million after the 0.1 m downsampling):
+
+- `map.pcd` was written from the whole map in memory, and the compressing writer holds further copies of about its size. The
+  downsampled map now goes to a temporary file, the grid cells are written in groups of 2 million points, and `map.pcd` is compressed
+  in pieces of 8 MB.
+- The downsampling works in passes of 2 million points, and every pass read all submaps again: 15 times. Now they are read twice, the
+  second time to sort their points into a temporary file by pass.
+- The change evidence of a session was read whole, as 64-bit integers, and copied. It is read 200 000 rows at a time.
+
+| | before | now |
+|---|---|---|
+| export alone: peak | 834 MiB | 264 MiB |
+| export alone: CPU time | 55 s | 15 s |
+| reading the change evidence: peak | 526 MiB | 253 MiB |
+| 2012-08-20 on the 17-day store: peak while exporting | 987 MiB | 376 MiB |
+| the same: CPU time to finish | 152 s | 117 s |
+
+All 183 files have the same points; 182 are the same byte for byte, `map.pcd` differs by the seams between the pieces (476 bytes more).
+The temporary files need room next to the export: 570 MB here while downsampling and 170 MB until the map is written, one
+partly after the other. Without room the passes read the submaps again, as before. No Jetson was measured.
+
+The highest point of that session is now committing it to the store: 766 MiB.

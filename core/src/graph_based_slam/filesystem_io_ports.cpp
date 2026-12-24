@@ -30,11 +30,16 @@
 #include "filesystem_io_ports.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <limits>
+#include <string>
 #include <utility>
 #include <vector>
 
+#include <pcl/io/lzf.h>  // NOLINT(build/include_order)
 #include <pcl/io/pcd_io.h>  // NOLINT(build/include_order)
 
 #include "graph_based_slam/map_saver.hpp"
@@ -171,6 +176,66 @@ bool FilesystemMapOutput::writeMapCloud(
 {
   createParentDirectory(artifact);
   return pcl::io::savePCDFileBinaryCompressed(artifact, cloud) == 0;
+}
+
+bool FilesystemMapOutput::writeMapPoints(
+  const std::string & artifact, std::size_t count, const MapPointReader & read)
+{
+  constexpr std::size_t kWhole = 32U << 20U;
+  const std::size_t bytes = count * sizeof(ports::MapCloud::PointType);
+  if (bytes <= kWhole) {
+    return MapOutputPort::writeMapPoints(artifact, count, read);
+  }
+  // The format keeps both sizes in 32 bits.
+  if (bytes > std::numeric_limits<std::uint32_t>::max()) {
+    return false;
+  }
+  createParentDirectory(artifact);
+  std::ofstream out(artifact, std::ios::binary | std::ios::trunc);
+  // What pcl::PCDWriter::writeBinaryCompressed writes, but for how the data is compressed: all x,
+  // all y, all z, all intensities as one LZF stream. LZF streams put one after the other are one.
+  out << pcl::PCDWriter::generateHeader(ports::MapCloud(), static_cast<int>(count)) <<
+    "DATA binary_compressed\n";
+  const std::streampos sizes = out.tellp();
+  const auto put = [&out](std::uint32_t value) {
+      out.write(reinterpret_cast<const char *>(&value), sizeof(value));
+    };
+  put(0U);
+  put(static_cast<std::uint32_t>(bytes));
+  constexpr std::size_t kPiece = 2U << 20U;  // floats
+  std::vector<float> piece;
+  piece.reserve(kPiece);
+  std::vector<char> compressed(kPiece * sizeof(float) * 3U / 2U);
+  std::vector<std::array<float, 4>> block(65536U);
+  std::size_t written = 0U;
+  for (std::size_t field = 0U; field < 4U; ++field) {
+    for (std::size_t first = 0U; first < count; first += block.size()) {
+      const std::size_t n = std::min(block.size(), count - first);
+      read(first, n, block.data());
+      for (std::size_t i = 0U; i < n; ++i) {
+        piece.push_back(block[i][field]);
+      }
+      const bool last = first + n == count;
+      if (piece.size() + block.size() > kPiece || last) {
+        const unsigned int size = pcl::lzfCompress(
+          piece.data(), static_cast<unsigned int>(piece.size() * sizeof(float)),
+          compressed.data(), static_cast<unsigned int>(compressed.size()));
+        if (size == 0U) {
+          return false;
+        }
+        out.write(compressed.data(), size);
+        written += size;
+        piece.clear();
+      }
+    }
+  }
+  if (written > std::numeric_limits<std::uint32_t>::max()) {
+    return false;
+  }
+  out.seekp(sizes);
+  put(static_cast<std::uint32_t>(written));
+  out.close();
+  return !out.fail();
 }
 
 }  // namespace adapters

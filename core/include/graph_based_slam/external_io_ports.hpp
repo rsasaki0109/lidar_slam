@@ -31,7 +31,10 @@
 #define GRAPH_BASED_SLAM__EXTERNAL_IO_PORTS_HPP_
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -120,6 +123,36 @@ public:
     const std::string & artifact, const PointCloudXyz & cloud) = 0;
   // Written exactly as writePointCloud() writes the PointXYZI cloud with the same points.
   virtual bool writeMapCloud(const std::string & artifact, const MapCloud & cloud) = 0;
+  // Gives points first to first + count - 1 of a map, as x, y, z, intensity.
+  using MapPointReader =
+    std::function<void(std::size_t first, std::size_t count, std::array<float, 4> * out)>;
+  // Writes the same points as writeMapCloud() of a cloud with them, which need not be in memory.
+  virtual bool writeMapPoints(
+    const std::string & artifact, std::size_t count, const MapPointReader & read)
+  {
+    std::vector<std::array<float, 4>> block(std::min<std::size_t>(count, 65536U));
+    MapCloud cloud;
+    cloud.points.reserve(count);
+    for (std::size_t first = 0; first < count; first += block.size()) {
+      const std::size_t n = std::min(block.size(), count - first);
+      read(first, n, block.data());
+      for (std::size_t i = 0; i < n; ++i) {
+        MapPoint p;
+        std::copy(block[i].begin(), block[i].end(), p.data);
+        cloud.points.push_back(p);
+      }
+    }
+    cloud.width = static_cast<std::uint32_t>(count);
+    cloud.height = 1;
+    return writeMapCloud(artifact, cloud);
+  }
+  // A directory for the temporary files of an artifact saved in `directory`; empty: none, keep
+  // everything in memory.
+  virtual std::string scratchDirectory(const std::string & directory) const
+  {
+    (void)directory;
+    return std::string();
+  }
 };
 
 struct ExternalIoPorts

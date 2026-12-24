@@ -122,6 +122,8 @@ void saveGridDividedMap(
 
 // As saveGridDividedMap for the map of the submap clouds moved by their poses, without assembling
 // it when it has more than map_save_points_per_pass points.
+// Where the output has a scratch directory the points then go through temporary files there
+// (point_spool.hpp), so that neither the map nor the downsampled map is held in memory.
 void saveStreamedMap(
   const SubmapCloudLoader & load, const std::vector<Eigen::Isometry3d> & poses,
   std::size_t map_points, const std::string & save_dir, const MapExportConfig & config,

@@ -29,6 +29,10 @@
 
 #include <gtest/gtest.h>
 
+#include <pcl/io/pcd_io.h>
+
+#include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <cstring>
@@ -215,6 +219,55 @@ TEST(ExternalIoPorts, MapCloudIsWrittenAsThePointXYZICloudWithTheSamePoints)
   for (std::size_t i = 0; i < cloud.size(); ++i) {
     EXPECT_EQ(0, std::memcmp(&stored->points[i].x, &cloud.points[i].x, 3 * sizeof(float)));
     EXPECT_EQ(stored->points[i].intensity, cloud.points[i].intensity);
+  }
+  std::filesystem::remove_all(directory);
+}
+
+// A map given in pieces: the bytes of writeMapCloud() while it is small; compressed in pieces when
+// it is large, with the same header and points.
+TEST(ExternalIoPorts, MapPointsGivenInPiecesAreTheCloud)
+{
+  const std::filesystem::path directory =
+    std::filesystem::path(::testing::TempDir()) / "external_io_map_points";
+  std::filesystem::remove_all(directory);
+  adapters::FilesystemMapOutput output;
+  const auto bytes = [](const std::filesystem::path & path) {
+      std::ifstream input(path, std::ios::binary);
+      return std::string(
+        (std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    };
+  for (const std::size_t count : {std::size_t{0}, std::size_t{70000}, std::size_t{2500000}}) {
+    MapCloud cloud;
+    cloud.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+      MapPoint p;
+      p.x = 0.37F * static_cast<float>(i % 1000);
+      p.y = -1.5F + 0.01F * static_cast<float>(i % 17);
+      p.z = 2.0F / static_cast<float>(i + 1);
+      p.intensity = static_cast<float>(i % 256);
+      cloud.push_back(p);
+    }
+    cloud.height = 1;  // of an empty cloud too, as the map saving gives it
+    const auto read = [&cloud](std::size_t first, std::size_t n, std::array<float, 4> * out) {
+        for (std::size_t i = 0; i < n; ++i) {
+          std::copy_n(cloud.points[first + i].data, 4, out[i].begin());
+        }
+      };
+    const bool whole = output.writeMapCloud((directory / "whole.pcd").string(), cloud);
+    ASSERT_EQ(output.writeMapPoints((directory / "pieces.pcd").string(), count, read), whole);
+    const std::string a = bytes(directory / "whole.pcd");
+    const std::string b = bytes(directory / "pieces.pcd");
+    if (count < 2000000) {
+      EXPECT_EQ(a, b);
+      continue;
+    }
+    const std::size_t header = a.find("DATA binary_compressed\n") + 23;
+    EXPECT_EQ(a.substr(0, header), b.substr(0, header));
+    EXPECT_LT(b.size(), a.size() * 101 / 100);
+    MapCloud loaded;
+    ASSERT_EQ(pcl::io::loadPCDFile((directory / "pieces.pcd").string(), loaded), 0);
+    ASSERT_EQ(loaded.size(), cloud.size());
+    EXPECT_EQ(std::memcmp(loaded.points.data(), cloud.points.data(), count * 16), 0);
   }
   std::filesystem::remove_all(directory);
 }
