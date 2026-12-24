@@ -34,6 +34,8 @@ Inputs: an output directory of ``scripts/evaluate_ekf_covariance.py`` run with `
 odometry and ``--scale 1e-4`` (the fixed covariance), the drive's bag from
 ``download_urbannav_hk.py`` for the street, and its ground truth. The panels follow the
 ground-truth car, north up, and show the filter's position and its 95 % ellipse to scale.
+The ICP's panel also shows the standard deviations of the velocity that the odometry reported
+(median over 1 s).
 ``--lang ja`` writes Japanese captions.
 
     python3 tools/readme_media/ekf_demo/render_ekf_outage_demo.py --run /tmp/ekf_whampoa \
@@ -61,9 +63,10 @@ OK, BAD, FIX = (64, 214, 140), (255, 84, 84), (90, 170, 255)
 TEXTS = {
     'en': {
         'font': '/usr/share/fonts/opentype/inter/InterDisplay-Bold.otf',
-        'title': 'GPS drops out for 30 s. Does the filter know how lost it is?',
-        'head': 'Twist covariance given to the filter',
-        'zero': 'Zero (default)', 'fixed': 'Fixed, tuned elsewhere', 'icp': 'From the ICP',
+        'title': 'LiDAR SLAM that reports its own uncertainty, every scan',
+        'head': 'GPS is cut for 30 s: which velocity covariance keeps the EKF honest?',
+        'output': 'LiDAR odometry output', 'fwd': 'forward', 'side': 'sideways',
+        'zero': 'Zero (default)', 'fixed': 'Fixed, tuned elsewhere', 'icp': 'From LiDAR (ICP)',
         'on': 'Position fixes: ON', 'off': 'Position fixes: LOST  {:.0f} s',
         'in': 'inside', 'out': 'OUTSIDE', 'error': 'Error {:.1f} m',
         'legend': 'white: true position    ellipse: where the filter is 95 % sure it is',
@@ -75,9 +78,10 @@ TEXTS = {
                 'a fixed one does almost as well.'},
     'ja': {
         'font': '/usr/share/fonts/opentype/ipafont-gothic/ipagp.ttf',
-        'title': '測位が30秒途切れたとき、EKFは自分のズレに気づけるか？',
-        'head': 'EKFに渡す速度の共分散',
-        'zero': 'ゼロ（デフォルト）', 'fixed': '固定値（別の走行で調整）', 'icp': 'ICPから推定',
+        'title': 'LiDAR SLAMが、自分の不確かさを毎スキャン出力する',
+        'head': 'GPSが30秒途切れる。EKFに渡す速度の共分散で、何が変わる？',
+        'output': 'LiDARオドメトリの出力', 'fwd': '前後', 'side': '左右',
+        'zero': 'ゼロ（デフォルト）', 'fixed': '固定値（別の走行で調整）', 'icp': 'LiDARが出力（ICP）',
         'on': '測位：受信中', 'off': '測位：途絶  {:.0f} 秒',
         'in': '範囲内', 'out': '範囲の外！', 'error': 'ズレ {:.1f} m',
         'legend': '白：本当の位置　　楕円：EKFが「95%ここにいる」と考える範囲',
@@ -243,7 +247,12 @@ def main():
     words = TEXTS[args.lang]
     font = words['font']
     with np.load(args.run / 'odometry_twist.npz') as z:
-        odom = {k: z[k] for k in ('time_ns', 'pose')}
+        odom = {k: z[k] for k in ('time_ns', 'pose', 'twist', 'twist_covariance')}
+    odom_s = (odom['time_ns'] - odom['time_ns'][0]) * 1e-9
+    # forward is x or y, depending on how the LiDAR is mounted (y on the UrbanNav car)
+    forward = int(np.argmax(np.median(np.abs(odom['twist'][:, :2]), axis=0)))
+    axes = [forward, 1 - forward]
+    var = odom['twist_covariance'].reshape(-1, 6, 6)[:, axes, axes] * args.scale
     gt = np.loadtxt(args.gt)
     gt_s = (np.round(gt[:, 0] * 1e9).astype(np.int64) - odom['time_ns'][0]) * 1e-9
 
@@ -309,6 +318,19 @@ def main():
                 text(draw, (x + 26, TOP + 26), label, 52, color, font)
                 text(draw, (x + PANEL_W - 26, TOP + 32), words['error'].format(error), 38, WHITE,
                      font, 'ra')
+            near = np.abs(odom_s - s) < 0.5
+            along, across = np.sqrt(np.median(var[near], 0))
+            x0, y0 = states[2][0] + 14, TOP + PANEL_H - 164
+            draw.rounded_rectangle([x0, y0, x0 + 600, y0 + 150], 14, fill=(20, 26, 36),
+                                   outline=FIX, width=3)
+            cx, cy, z = x0 + 85, y0 + 75, 90
+            draw.ellipse([cx - across * z, cy - along * z, cx + across * z, cy + along * z],
+                         fill=(35, 75, 125), outline=FIX, width=3)
+            draw.polygon([(cx, cy - 9), (cx - 6, cy + 7), (cx + 6, cy + 7)], fill=WHITE)
+            text(draw, (x0 + 180, y0 + 14), words['output'], 28, FIX, font)
+            for row, (name, v) in enumerate(((words['fwd'], along), (words['side'], across))):
+                text(draw, (x0 + 180, y0 + 58 + 42 * row), name, 32, WHITE, font)
+                text(draw, (x0 + 580, y0 + 58 + 42 * row), f'± {v:.2f} m/s', 34, WHITE, font, 'ra')
         else:
             a = (fade - 0.5) * 2
             text(draw, (W // 2, 190), words['end'], 58, WHITE, font, 'mm', a)
