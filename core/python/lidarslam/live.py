@@ -515,6 +515,10 @@ class Session:
                 def before_commit(directory: str) -> dict[str, Any] | None:
                     from lidarslam.height_check import (
                         check, correct, profile, StoredGround, submap_poses)
+                    # The session is written: what the backend holds is no longer needed.
+                    self._pipeline = None
+                    gc.collect()
+                    _core.release_free_memory()
                     ground = StoredGround(aligned)
                     updates = None
                     deferred = self._changes is not None and self._changes.defer
@@ -549,8 +553,6 @@ class Session:
                     ground = None
                     masks = None
                     if deferred and self._changes.recent is not None:
-                        # The session is written: what the backend holds is no longer needed.
-                        self._pipeline = None
                         gc.collect()
                         _core.release_free_memory()
                         placed = submap_poses([directory], [transform])[0]
@@ -621,7 +623,7 @@ class Session:
         references = [index[name] for name in self._changes.references]
         masks = removal_masks(self._store, sessions)
         self._change_rows = self._changes.changed_rows(
-            directory, placed, masks.take(references))
+            directory, placed, masks, references)
         if len(self._change_rows):
             self._changes.write(directory, self._change_rows)
             decide(masks, references, self._change_rows)

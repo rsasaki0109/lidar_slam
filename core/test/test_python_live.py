@@ -474,8 +474,8 @@ def test_a_session_with_nothing_new_still_takes_things_out_of_the_map(
 
     monkeypatch.setattr(MapChanges, 'trace_recent', trace_recent)
 
-    def changed_rows(self, directory, placed, masks):
-        real_rows(self, directory, placed, masks)
+    def changed_rows(self, directory, placed, masks, references):
+        real_rows(self, directory, placed, masks, references)
         rows = [r for r in decisions if r[8] and
                 (r[8] == 2) != (tuple(r[2:5]) in masks[0].get(r[1], ()))]
         return np.array(rows, dtype=np.int64).reshape(-1, 9)
@@ -594,7 +594,10 @@ def test_evidence_kept_on_disk_decides_as_evidence_in_memory(tmp_path: Path) -> 
         expected = memory.changed_rows(directory, list(away), [*masks, {}])
         assert {row[8] for row in expected} == {1, 2}
         rows = disk.changed_rows(directory, list(away), [*masks, {}])
-        assert rows.dtype == np.int64 and rows.tolist() == expected
+        assert rows.dtype == np.int32 and rows.tolist() == expected
+        # The masks of a whole store, of which the references are some.
+        rows = disk.changed_rows(directory, list(away), [{}, {0: {(0, 0, 0)}}, *masks], [2, 0])
+        assert rows.tolist() == expected
         assert spill.is_file()
         del disk
         assert not spill.exists()

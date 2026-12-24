@@ -34,6 +34,7 @@
 #include "graph_based_slam/offline_runtime.hpp"
 #include "graph_based_slam/startup_relocalization.hpp"
 #include "lidarslam_core/sensor_messages.hpp"
+#include "python_ground.hpp"
 #include "python_map_changes.hpp"
 
 namespace py = pybind11;
@@ -1077,23 +1078,96 @@ void bind_backend(py::module_ & m)
     "MapChangeEvidence with the stored voxels and the rays in a file, traced tile by tile.")
   .def(py::init<const std::vector<std::string> &, const Spilled::Poses &, const std::string &,
     std::size_t>(), py::arg("directories"), py::arg("poses"), py::arg("path"),
-    py::arg("max_voxels") = 1000000, py::call_guard<py::gil_scoped_release>())
+    py::arg("max_voxels") = 500000, py::call_guard<py::gil_scoped_release>())
   .def("observe", &Spilled::observe)
   .def(
     "changed_rows", [](Spilled & evidence, const std::string & directory,
-    const std::vector<Eigen::Matrix4d> & poses, const RemovedVoxels & removed) {
-      std::vector<Evidence::EvidenceRow> rows;
+    const std::vector<Eigen::Matrix4d> & poses, const RemovedVoxels & removed,
+    const std::vector<std::size_t> & sessions) {
+      std::deque<Evidence::ChangedRow> rows;
       {
         py::gil_scoped_release release;
-        rows = evidence.changedRows(directory, poses, removed);
+        rows = evidence.changedRows(directory, poses, removed, sessions);
       }
-      py::array_t<std::int64_t> out({static_cast<py::ssize_t>(rows.size()),
+      py::array_t<std::int32_t> out({static_cast<py::ssize_t>(rows.size()),
           static_cast<py::ssize_t>(9)});
       std::copy(rows.begin(), rows.end(),
-        reinterpret_cast<Evidence::EvidenceRow *>(out.mutable_data()));
+        reinterpret_cast<Evidence::ChangedRow *>(out.mutable_data()));
       return out;
     }, py::arg("directory"), py::arg("poses"), py::arg("removed"),
-    "As MapChangeEvidence.changed_rows, as an int64 N x 9 array.");
+    py::arg("sessions") = std::vector<std::size_t>{},
+    "As MapChangeEvidence.changed_rows, as an int32 N x 9 array. sessions: which of the masks "
+    "are those of the reference sessions (all in order when empty).");
+  using lidarslam_core::GroundPoint;
+  using lidarslam_core::GroundPoints;
+  using lidarslam_core::LowestPoints;
+  using Points = py::array_t<float, py::array::c_style | py::array::forcecast>;
+  using States = py::array_t<std::uint8_t, py::array::c_style | py::array::forcecast>;
+  using Positions = py::array_t<double, py::array::c_style | py::array::forcecast>;
+  const auto checkPoints = [](const py::array & points) {
+      if (points.ndim() != 2 || points.shape(1) != 3) {
+        throw std::invalid_argument("expected N x 3 points");
+      }
+    };
+  py::class_<LowestPoints>(m, "LowestPoints",
+    "The height of the lowest point in each column of points that arrive in pieces; none of them "
+    "is held.")
+  .def(py::init<double, double>(), py::arg("column"), py::arg("band"))
+  .def("__len__", &LowestPoints::size)
+  .def("add", [checkPoints](LowestPoints & lowest, const Points & points) {
+      checkPoints(points);
+      const auto * data = reinterpret_cast<const GroundPoint *>(points.data());
+      for (py::ssize_t i = 0; i < points.shape(0); ++i) {
+        lowest.add(data[i]);
+      }
+    }, py::arg("points"))
+  .def("ground", [checkPoints](const LowestPoints & lowest, const Points & points) {
+      checkPoints(points);
+      const auto * data = reinterpret_cast<const GroundPoint *>(points.data());
+      py::array_t<bool> out(points.shape(0));
+      for (py::ssize_t i = 0; i < points.shape(0); ++i) {
+        out.mutable_data()[i] = lowest.ground(data[i]);
+      }
+      return out;
+    }, py::arg("points"), "Which of some points added lie within the band above the lowest.");
+  py::class_<GroundPoints>(m, "GroundPoints",
+    "The points within a band above the lowest in their column, of points that arrive in pieces, "
+    "12 bytes each, and the height differences of other points to them.")
+  .def(py::init<double, double>(), py::arg("column"), py::arg("band"))
+  .def("__len__", &GroundPoints::size)
+  .def("add", [checkPoints](GroundPoints & ground, const Points & points, const States & state,
+    const std::array<double, 2> & low, const std::array<double, 2> & high) {
+      checkPoints(points);
+      if (state.ndim() != 1 || state.shape(0) != points.shape(0)) {
+        throw std::invalid_argument("expected one state per point");
+      }
+      using graphslam::map_store::PointState;
+      const auto * data = reinterpret_cast<const GroundPoint *>(points.data());
+      for (py::ssize_t i = 0; i < points.shape(0); ++i) {
+        const auto kept = static_cast<PointState>(state.data()[i]);
+        const auto & point = data[i];
+        if ((kept == PointState::kept || kept == PointState::kept_by_edit) &&
+          point[0] >= low[0] && point[0] < high[0] && point[1] >= low[1] && point[1] < high[1])
+        {
+          ground.add(point);
+        }
+      }
+    }, py::arg("points"), py::arg("state"), py::arg("low"), py::arg("high"),
+    "Adds the points the map holds (store_points states) inside the box across.")
+  .def("index", &GroundPoints::index, py::arg("radius"),
+    "Sorts the points for differences(); none can be added afterwards.")
+  .def("differences", [checkPoints](GroundPoints & ground, const Positions & points,
+    std::size_t neighbours, double level_gap) {
+      checkPoints(points);
+      const auto * data = reinterpret_cast<const std::array<double, 3> *>(points.data());
+      py::array_t<double> out(points.shape(0));
+      for (py::ssize_t i = 0; i < points.shape(0); ++i) {
+        out.mutable_data()[i] = ground.difference(data[i], neighbours, level_gap);
+      }
+      return out;
+    }, py::arg("points"), py::arg("neighbours"), py::arg("level_gap"),
+    "Of the nearest ground points within the radius across each point, the height difference to "
+    "the one nearest in height; NaN without any or from level_gap on.");
   using Refined = lidarslam_core::RefinedNewPointEvidence;
   py::class_<Refined>(m, "RefinedNewPointEvidence")
   .def(py::init<>())

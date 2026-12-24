@@ -960,4 +960,32 @@ All 183 files have the same points; 182 are the same byte for byte, `map.pcd` di
 The temporary files need room next to the export: 570 MB here while downsampling and 170 MB until the map is written, one
 partly after the other. Without room the passes read the submaps again, as before. No Jetson was measured.
 
-The highest point of that session is now committing it to the store: 766 MiB.
+The highest point of that session was then committing it to the store: 766 MiB.
+
+## Committing a session in less memory (2026-12-24)
+
+The steps between the end of a drive and the export, on the store of 17 days with the same day (2012-08-20) as an update:
+
+- The back end's keyframes and scans (130 MiB) were held until the height corrections were done, though the session was already
+  written. They are now released first.
+- The height corrections kept the stored ground (2.7 million points) in 64-bit arrays with a search tree. It is now one array of 12 bytes a point,
+  sorted into cells.
+- Of the voxels that rays passed (3.6 million here), most had left the map in earlier sessions. They were all held with their
+  counts, only to know how high the group around a voxel reaches. Now only those still in the map are held, and of the rest the
+  height range in each cell of 0.3 m.
+- The points of the new session wait in the evidence file and not in memory, the removal masks are not copied, and they are
+  not read again for the coverage.
+- The stored voxels are sorted by cell numbers that are computed once, and a ray is followed only as long as it can reach the part of the site
+  in memory.
+
+| | before | now |
+|---|---|---|
+| highest while committing | 768 MiB | 394 MiB |
+| height corrections: CPU time | 26 s | 12 s |
+| tracing and deciding what left the map: CPU time | 47 s | 31 s |
+| what the store covers already: CPU time | 8 s | 5 s |
+| all of finishing, with the export: CPU time | 111 s | 78 s |
+
+The corrections, the 951 435 decisions and the coverage of every submap are the same values as before, computed from the same state by both
+versions. Change evidence written this way holds 32-bit instead of 64-bit integers; earlier versions read it too. The highest point of the whole
+session, driving included, is now these 394 MiB, on a PC; no Jetson was measured. One run each.

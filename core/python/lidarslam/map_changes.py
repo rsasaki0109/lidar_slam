@@ -167,10 +167,12 @@ class MapChanges:
         """Return evidence rows in deterministic session, submap and local voxel order."""
         return self.evidence.rows()
 
-    def changed_rows(self, directory, placed, masks):
-        """The rows that change the removal ``masks`` of the references, given the surfaces of the
-        written session in ``directory`` with its submaps at ``placed``."""
-        return self.evidence.changed_rows(str(directory), list(placed), masks)
+    def changed_rows(self, directory, placed, masks, references):
+        """The rows that change the removal ``masks`` (those at ``references`` are of the reference
+        sessions), given the surfaces of the written session in ``directory`` with its submaps at
+        ``placed``. The kept scans are used up."""
+        evidence, self._evidence = self.evidence, None
+        return evidence.changed_rows(str(directory), list(placed), masks, references)
 
     def write(self, directory, rows):
         """Save the scan evidence and decisions in the updating session's directory."""
@@ -186,8 +188,9 @@ class MapChanges:
 
 def decide(masks, references, rows):
     """Applies the decisions of ``rows`` to the masks (``_core.RemovedVoxels``) of the sessions
-    ``references`` (indices)."""
-    masks.decide(references, rows)
+    ``references`` (indices), some at a time: each takes a copy."""
+    for first in range(0, len(rows), 200000):
+        masks.decide(references, rows[first:first + 200000])
 
 
 def _blocks(archive, name, size=200000):

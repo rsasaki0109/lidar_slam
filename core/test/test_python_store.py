@@ -873,6 +873,44 @@ def test_an_export_built_from_an_old_list_is_dropped(tmp_path: Path, monkeypatch
     assert (final / 'sessions.txt').read_text() == '2'
 
 
+def test_the_native_ground_lookup_agrees_with_a_search_tree() -> None:
+    from lidarslam import _core, height_check as check
+    rng = np.random.default_rng(0)
+    for count, extent, height in ((60000, 12., 6.), (4000, 40., 1.), (30, 5000., 1.)):
+        stored = np.c_[rng.uniform(-extent, extent, (count, 2)),
+                       rng.uniform(-1, height, count)].astype('f4')
+        state = rng.integers(0, 4, count).astype('u1')
+        lo, hi = np.array([-extent, -.9 * extent]), np.array([.8 * extent, extent])
+        native = _core.GroundPoints(check.GROUND_COLUMN_M, check.GROUND_BAND_M)
+        lowest = _core.LowestPoints(check.GROUND_COLUMN_M, check.GROUND_BAND_M)
+        for part in np.array_split(np.arange(count), 7):
+            native.add(stored[part], state[part], lo, hi)
+            lowest.add(stored[part])
+        native.index(check.GROUND_RADIUS_M)
+        held = stored[np.isin(state, (0, 3))].astype(float)
+        held = held[check._inside(held, lo, hi)]
+        ground = held[check.ground_points(held)]
+        assert len(native) == len(ground) > 0
+        assert np.array_equal(lowest.ground(stored), check.ground_points(stored.astype(float)))
+        asked = np.r_[np.c_[rng.uniform(-1.2 * extent, 1.2 * extent, (3000, 2)),
+                            rng.uniform(-4, 4, 3000)], ground[:50] + [.05, 0., .1]]
+        found = native.differences(asked, check.GROUND_NEIGHBOURS, check.LEVEL_GAP_M)
+        np.testing.assert_array_equal(found, check._tree_differences(ground, asked))
+        assert np.isfinite(found).any() and np.isnan(found).any()
+        # Fewer neighbours than there are: the nearest.
+        few = native.differences(asked, 2, check.LEVEL_GAP_M)
+        from scipy.spatial import cKDTree
+        distance, index = cKDTree(ground[:, :2]).query(
+            asked[:, :2], k=2, distance_upper_bound=check.GROUND_RADIUS_M)
+        dz = np.where(np.isfinite(distance), asked[:, 2:] -
+                      np.r_[ground[:, 2], np.nan][index], np.inf)
+        dz = dz[np.arange(len(dz)), np.argmin(np.abs(dz), axis=1)]
+        np.testing.assert_array_equal(few, np.where(np.abs(dz) < check.LEVEL_GAP_M, dz, np.nan))
+    nothing = _core.GroundPoints(1., .3)
+    nothing.index(.3)
+    assert len(nothing) == 0 and np.isnan(nothing.differences(asked, 64, 2.)).all()
+
+
 def test_ground_differences_compare_where_the_paths_do_not_overlap() -> None:
     from lidarslam.height_check import (MIN_COMPARED, SHORT_OVERLAP, fit_correction,
                                         ground_differences)
