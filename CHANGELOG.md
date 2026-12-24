@@ -13,6 +13,10 @@
 
 ### Added
 
+- Browser backend: `soften_odometry_to_loops` (default off) lowers the weight of the odometry when
+  the robust kernel holds back more than half of the loops, so that loops also correct odometry
+  that has drifted far (`docs/browser-demo.md`). In the core it is
+  `optimizePoseGraphSofteningOdometry`; the ROS 2 node does not use it yet.
 - RKO-LIO fork: `interval_twist_topic` (default empty, off) publishes each scan's twist and its
   covariance stamped with the previous scan's time, the start of the interval it describes, for
   filters that apply a velocity from its stamp onwards. In `robot_localization` on UrbanNav-HK the

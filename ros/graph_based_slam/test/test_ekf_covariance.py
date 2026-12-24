@@ -77,6 +77,24 @@ def test_consistent_errors_have_unit_nees():
     assert '| 95 % |' in MODULE.markdown({'1e-05': [row]})
 
 
+def test_nll_is_lowest_for_the_true_covariance():
+    """A covariance that is too large covers more, but scores worse; so does one too small."""
+    e = np.random.default_rng(0).normal(0.0, 1.0, (4000, 2))
+    rows = [MODULE.summarize(np.column_stack(
+        [np.full(4000, 5.0), e, np.tile([v, 0.0, v], (4000, 1))]))[0] for v in (0.25, 1.0, 4.0)]
+    assert rows[2]['in_95_percent'] > rows[1]['in_95_percent']
+    assert rows[1]['nll'] < min(rows[0]['nll'], rows[2]['nll'])
+    assert abs(rows[1]['nll'] - (1.0 + np.log(2.0 * np.pi))) < 0.05
+
+
+def test_constant_covariance_is_the_median_of_each_axis():
+    """One scan that saw no plane (1e6) does not move it."""
+    cov = np.tile(np.diag([1.0, 2.0, 3.0, 4.0, 5.0, 6.0]), (5, 1, 1))
+    cov[0] = np.eye(6) * 1e6
+    fixed = MODULE.constant_covariance(cov.reshape(5, 36))
+    assert np.array_equal(fixed, np.diag([1.0, 2.0, 3.0, 4.0, 5.0, 6.0]))
+
+
 def test_parameter_file_fuses_the_twist_and_the_fix_position_only():
     """The shipped filter settings leave out the odometry's pose."""
     path = ROOT / 'ros/lidarslam/param/ekf_rko_lio.yaml'
