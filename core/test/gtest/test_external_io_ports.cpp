@@ -253,7 +253,17 @@ TEST(ExternalIoPorts, MapPointsGivenInPiecesAreTheCloud)
           std::copy_n(cloud.points[first + i].data, 4, out[i].begin());
         }
       };
-    const bool whole = output.writeMapCloud((directory / "whole.pcd").string(), cloud);
+    bool whole = false;
+    try {
+      whole = output.writeMapCloud((directory / "whole.pcd").string(), cloud);
+    } catch (const pcl::IOException &) {
+      // PCL 1.12 (Humble) refuses to compress an empty cloud, however its points are given.
+      ASSERT_EQ(count, std::size_t{0});
+      EXPECT_THROW(
+        output.writeMapPoints((directory / "pieces.pcd").string(), count, read),
+        pcl::IOException);
+      continue;
+    }
     ASSERT_EQ(output.writeMapPoints((directory / "pieces.pcd").string(), count, read), whole);
     const std::string a = bytes(directory / "whole.pcd");
     const std::string b = bytes(directory / "pieces.pcd");
