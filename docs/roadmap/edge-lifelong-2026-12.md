@@ -1090,3 +1090,20 @@ file calls writes down each one over 50 ms with its thread, and can make every 1
 **Result, slow on purpose: pass.** Before: the 9 slow writes were on the scan thread, messages took up to 538 ms, the pose was up to 1.1 s old,
 and 2 of 5 goals were reached. After: the 11 slow writes were on the writer's thread, no message took over 105 ms, the pose was at most
 0.2 s old, and all 5 goals were reached.
+
+**Result, as it is: pass.** 5,130 simulated seconds, 5,063 m.
+
+| | old code | first change | both changes |
+|---|---|---|---|
+| longest message | 412 ms | 534 ms | 128 ms |
+| pose's age at most (separate process) | not measured | 1.2 s | 0.2 s |
+| goals, collisions | 175 of 175, none | 167 of 170, none | 175 of 175, none |
+| node's own peak (kernel, RSS) | 345 MiB | 340 MiB | 349 MiB |
+| node + Nav2, PSS at most | 444 MiB | 445 MiB | 451 MiB |
+| node's CPU time per simulated second, finishing included | 0.403 s | 0.404 s | 0.397 s |
+| pose error at its own stamp | 0.20 m at most | 0.26 m | 0.20 m |
+
+No watched file call took over 50 ms on any thread, so the disk did not happen to wait in this run: it shows that the changes cost nothing, and
+the pair with the slow disk shows that they work. The longest messages left are the scans kept for later sessions (`windows.advance`),
+about 70 ms at each new submap. The bridge saw the pose up to 3.5 m behind in the same run, where it was never more than 0.2 s old. One
+run each, in simulation on a PC.
