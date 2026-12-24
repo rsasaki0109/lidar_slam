@@ -140,10 +140,13 @@ struct BackendParams {
     loop.constant_info_rot = value(j, "loop_edge_info_constant_rot", 0.0);
     loop.robust_kernel_type = value<std::string>(j, "loop_edge_robust_kernel_type", "huber");
     loop.robust_kernel_delta = value(j, "loop_edge_robust_kernel_delta", 1.0);
+    // Loosen the odometry edges when the loops disagree with them by more than the robust kernel allows.
+    soften_odometry_to_loops = value(j, "soften_odometry_to_loops", false);
     iterations = value(j, "pose_graph_iterations", iterations);
     debug = value(j, "debug", false);
     aggregator.debug = debug;
   }
+  bool soften_odometry_to_loops = false;
   bool debug = false;
 };
 
@@ -348,9 +351,14 @@ private:
       c.registration_information = edge.registration_information;
       constraints.push_back(c);
     }
-    const auto result = graphslam::pose_graph::optimizePoseGraph(
-        nodes, constraints, {}, {}, params_.adjacent, params_.loop, graphslam::pose_graph::ImuEdgeConfig(),
-        graphslam::pose_graph::Chi2Collection::NONE, true, params_.iterations);
+    const graphslam::pose_graph::ImuEdgeConfig imu;
+    const auto result =
+        params_.soften_odometry_to_loops
+            ? graphslam::pose_graph::optimizePoseGraphSofteningOdometry(
+                  nodes, constraints, {}, {}, params_.adjacent, params_.loop, imu, true, params_.iterations)
+            : graphslam::pose_graph::optimizePoseGraph(nodes, constraints, {}, {}, params_.adjacent, params_.loop, imu,
+                                                       graphslam::pose_graph::Chi2Collection::NONE, true,
+                                                       params_.iterations);
     if (result.poses.size() == submaps_.size()) {
       optimized_ = result.poses;
       ++optimizations_;

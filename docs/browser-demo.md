@@ -924,6 +924,14 @@ the technical text (topic, field and type names) is under *Technical details*.
   off and passed the gates. These candidates therefore register from the
   stored poses first, and from the heading only if that fails a gate; on the
   loop clip the results at 0, 1, 2, 6 and 8°/100 m are unchanged.
+- `soften_odometry_to_loops` (off by default, not used by this page) is for weights that trust
+  accurate odometry. Once such odometry has drifted, a true loop looks like an outlier and the
+  Huber kernel takes most of its pull. While more than half of the loops are held back that way,
+  the odometry's information is divided by ten, at most twice; if the loops still do not fit, the
+  given weights stay. With RobotNativeEngine's simulator weights and 2°/100 m of heading drift
+  added to 17 simulated runs, the final error (geometric mean) goes from 1.99 m to 0.10 m, at
+  8°/100 m from 11.7 m to 1.1 m (the 14 runs with loops), and without added drift nothing
+  changes. A lone wrong loop within that range is still followed.
 - On the 60 s clip the backend's submap trajectory equals the native build's
   (`web/demo_backend_reference.tum`). On the loop clip the WebAssembly odometry
   is not bit-identical to the native one (the math libraries round differently
