@@ -1134,3 +1134,34 @@ that the drives before left, with all five memory options as in the runs above. 
 7. the last seven drives add at most as much to the size of the stored sessions as the seven before.
 
 The peak while finishing, the time it takes, the unknown part of the grid and the size after each drive are reported as well.
+
+**First round, as it is: fail on point 1.** The store took all 14 drives, and points 2 to 7 pass. But on three drives (4, 7 and 13) the
+robot stood against a crate for 100 to 150 s, and two of 112 goals were given up.
+
+| rule | result | |
+|---|---|---|
+| 1. located, eight goals, no collision, stored | 110 of 112 goals; drives 4, 7, 13 touch a crate | **fail** |
+| 2. pose error at most 0.5 m; rmse, last three against first three | 0.24 m; 0.115 against 0.084 m | pass |
+| 3. node's peak, last three against first three; with Nav2 | 329 against 306 MiB; 417 MiB | pass |
+| 4. CPU time per simulated second, last three against first three | 1.05 times | pass |
+| 5. occupied cells in free space: at most 0.1 % | 0.037 % (21 of 56,395) | pass |
+| 6. crates gone and passed again: 90 % out of the grid | 16 of 17 | pass |
+| 7. growth, drives 8 to 14 against 1 to 7 | 12 against 20 MB (32 MB at first, 64 MB at the end) | pass |
+
+*Why.* Each time it was a crate that was not there before. Three things came together, none in the map:
+
+- The planner of the simulator setup saw only `/map`, the map as it was at the start. It planned past the crate's corner again and again.
+- Nav2's obstacle layer has a height limit of its own besides the one of its source, and its default of 0 was in effect: everything lower
+  than the sensor (0.5 m) was dropped, in the local costmap as well. With the planner's obstacle layer alone added, a crate of 0.7 m
+  stayed invisible although several hundred points of each scan lay on it.
+- The scan leaves out what is closer than 0.7 m (the odometry's `min_range`). Once the robot stood at the crate and Nav2 had cleared its costmap,
+  nothing was there any more.
+
+*Change.* The planner has an obstacle layer, and both layers have the limit of -0.3 m. The floor of the stored map lies 0.5 m lower at
+one end than at the other, more than the band allows, so the node can publish a scan in the map frame with heights relative to
+the robot (`level_scan_topic`, twice a second, off by default). With crates in the middle of the corridor the old setup
+missed both goals; the new one reached all three without touching anything, one of them where the floor of the map is lowest.
+What the scan leaves out near the robot has not changed.
+
+**Second round** (rule written before the runs): 14 new drives from another random seed (20261225: starts, goals, noise and crates), again from
+the store of the first run, with the new setup and the same seven points.

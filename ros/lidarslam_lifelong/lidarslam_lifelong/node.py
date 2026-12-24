@@ -49,7 +49,7 @@ from lidarslam.io import to_imu_sample, to_packed_cloud
 from lidarslam.live import Session, write_trajectories
 from lidarslam.params import load_parameters
 from lidarslam.store import Store
-from lidarslam_lifelong.transforms import map_to_odom, pose_list, yaw
+from lidarslam_lifelong.transforms import level_scan, map_to_odom, matrix, pose_list, yaw
 from lidarslam_lifelong.worker import Worker
 from nav_msgs.msg import OccupancyGrid, Odometry
 import numpy as np
@@ -66,6 +66,7 @@ from tf2_ros import TransformBroadcaster
 
 STARTS = ('initial_pose', 'first_submap', 'anywhere')
 TRIM_INTERVAL_S = 30.0
+LEVEL_SCAN_NS = 450_000_000  # about twice a second with a 10 Hz sensor
 FINISH_KEYS = ('store_session', 'store_nothing_new', 'store_refused', 'store_cover',
                'store_removed_voxels', 'store_restored_voxels',
                'store_from_session', 'output_dir')
@@ -82,6 +83,18 @@ def transform_message(stamp, parent, child, pose):
     return message
 
 
+def cloud_message(stamp, frame, points):
+    """Return the PointCloud2 of an N x 3 float32 array."""
+    cloud = PointCloud2(height=1, width=len(points), is_bigendian=False, point_step=12,
+                        row_step=12 * len(points), is_dense=True)
+    cloud.header.stamp = stamp
+    cloud.header.frame_id = frame
+    cloud.fields = [PointField(name=name, offset=4 * i, datatype=PointField.FLOAT32, count=1)
+                    for i, name in enumerate('xyz')]
+    cloud.data = points.tobytes()
+    return cloud
+
+
 class LifelongNode(Node):
     """The node; its session runs on a Worker thread."""
 
@@ -93,7 +106,8 @@ class LifelongNode(Node):
             ('lidar_topic', '/livox/lidar'), ('imu_topic', '/livox/imu'),
             ('base_frame', 'base_link'), ('lidar_frame', ''), ('imu_frame', ''),
             ('odom_frame', 'odom'), ('map_frame', 'map'), ('start', 'initial_pose'),
-            ('odometry_topic', '/rko_lio/odometry'), ('scan_topic', '/rko_lio/frame'))}
+            ('odometry_topic', '/rko_lio/odometry'), ('scan_topic', '/rko_lio/frame'),
+            ('level_scan_topic', ''))}
         files = list(self.declare_parameter('backend_params_files', ['']).value)
         commit = self.declare_parameter('commit', True).value
         changes = self.declare_parameter('detect_changes', False).value
@@ -133,6 +147,9 @@ class LifelongNode(Node):
         self._grid = self.create_publisher(OccupancyGrid, '/map', latched)
         self._odometry = self.create_publisher(Odometry, text['odometry_topic'], 50)
         self._scan = self.create_publisher(PointCloud2, text['scan_topic'], 10)
+        self._level_scan = (self.create_publisher(PointCloud2, text['level_scan_topic'], 5)
+                            if text['level_scan_topic'] else None)
+        self._level_scan_ns = -LEVEL_SCAN_NS
         self._tf = TransformBroadcaster(self)
 
         odometry = {'odom_frame': text['odom_frame'], 'lidar_frame': text['lidar_frame'],
@@ -146,6 +163,8 @@ class LifelongNode(Node):
             if name not in odometry and text[f'{sensor}_frame'] != text['base_frame']:
                 raise ValueError(f"{text['odometry_params_file']}: {name} is required (this "
                                  'node does not read the extrinsics from TF)')
+        extrinsic = list(odometry.get('extrinsic_lidar2base_quat_xyzw_xyz', [0, 0, 0, 1, 0, 0, 0]))
+        self._base_from_lidar = matrix(extrinsic[4:] + extrinsic[:4])
         start = {}
         if self._localizes:
             start = {'initial_pose': {'wait_for_initial_pose': True},
@@ -265,17 +284,20 @@ class LifelongNode(Node):
         w.x, w.y, w.z = (float(x) for x in output['angular_velocity'])
         message.twist.covariance = [float(v) for v in output['twist_covariance']]
         self._odometry.publish(message)
-        if self._scan.get_subscription_count() == 0:
-            return
         points = np.asarray(output['deskewed_scan'], dtype='<f4').reshape(-1, 3)
-        cloud = PointCloud2(height=1, width=len(points), is_bigendian=False, point_step=12,
-                            row_step=12 * len(points), is_dense=True)
-        cloud.header.stamp = stamp
-        cloud.header.frame_id = self._lidar_frame
-        cloud.fields = [PointField(name=name, offset=4 * i, datatype=PointField.FLOAT32, count=1)
-                        for i, name in enumerate('xyz')]
-        cloud.data = points.tobytes()
-        self._scan.publish(cloud)
+        if self._scan.get_subscription_count() > 0:
+            self._scan.publish(cloud_message(stamp, self._lidar_frame, points))
+        if self._level_scan is None or self._level_scan.get_subscription_count() == 0:
+            return
+        with self._lock:
+            transform = self._map_from_odom
+        # Nav2's global costmap is updated about once a second.
+        now = int(output['time_ns'])
+        if transform is None or 0 <= now - self._level_scan_ns < LEVEL_SCAN_NS:
+            return
+        self._level_scan_ns = now
+        points = level_scan(points, matrix(transform) @ matrix(pose), self._base_from_lidar)
+        self._level_scan.publish(cloud_message(stamp, text['map_frame'], points))
 
     def _broadcast_map(self):
         with self._lock:

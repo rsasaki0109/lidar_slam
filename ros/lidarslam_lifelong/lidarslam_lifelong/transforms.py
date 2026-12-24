@@ -78,3 +78,16 @@ def map_to_odom(pose, localized):
     if in_map is None:
         return None
     return matrix(in_map) @ np.linalg.inv(matrix(pose['odometry']))
+
+
+def level_scan(points, map_from_base, base_from_lidar):
+    """
+    Return a scan (N x 3, lidar frame) in the map, with heights relative to the base frame.
+
+    The floor of a map is rarely at one height (slopes, and tilt of the map itself), and Nav2's
+    obstacle layers cut at fixed heights of their global frame.
+    """
+    transform = np.asarray(map_from_base) @ np.asarray(base_from_lidar)
+    result = np.asarray(points, dtype=float) @ transform[:3, :3].T + transform[:3, 3]
+    result[:, 2] -= map_from_base[2, 3]
+    return result.astype('<f4')

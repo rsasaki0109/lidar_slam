@@ -13,6 +13,9 @@
 
 ### Added
 
+- `lidarslam_lifelong`: `level_scan_topic` (default empty, off) publishes scans in the map frame with heights relative to the robot, for
+  the obstacle layer of Nav2's global costmap. The README has the costmap settings: without them Nav2 plans through what was
+  put down since the last run.
 - Browser backend: `soften_odometry_to_loops` (default off) lowers the weight of the odometry when
   the robust kernel holds back more than half of the loops, so that loops also correct odometry
   that has drifted far (`docs/browser-demo.md`). In the core it is
