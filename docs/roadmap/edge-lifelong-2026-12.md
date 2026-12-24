@@ -1271,3 +1271,28 @@ People do not disturb the pose, but everything after it. Part of drive 2 ran whi
 **Second round** (written before the runs). The same five points, with `drop_moving` and the new Nav2 settings in both arms, five other
 drives (seed 20261227, none used for tuning), and at real time: at twice the speed, as in the first round, every delay counts double for
 somebody who walks towards the robot. The two arms run side by side on the PC.
+
+**Result, second round: fail on points 1 and 3, pass on the others.** Five drives in a row with 12 people and without:
+
+| | 12 people | nobody | |
+| --- | --- | --- | --- |
+| 1. goals reached | 40 of 40 | 40 of 40 | |
+| 1. collisions with the world | 0 | 0 | |
+| 1. contacts with people | 2 | - | fail |
+| 2. pose rmse (mean), max | 0.117 m, 0.31 m | 0.094 m, 0.28 m | pass |
+| 3. free cells occupied after each drive | 0.16, 0.23, 0.19, 0.17, 0.25 % | 0.09, 0.08, 0.09, 0.11, 0.10 % | fail (0.1 %) |
+| 4. peak of the node (mean) | 335 MiB | 288 MiB | pass (+47) |
+| 4. CPU per simulated second | 0.371 s | 0.366 s | pass (+1 %) |
+| 5. growth of the sessions | 11 MB | 9 MB | pass (1.2 times) |
+
+- *Contacts.* Both happened side by side: in drive 3 a person who walked next to the robot came closer at an angle, in drive 4 the robot itself
+  moved over to somebody next to it. The zone of the collision monitor looks ahead only. In the first round the robot drove into people ahead of it five
+  times per drive; that did not happen any more. A drive with people takes 19 % longer.
+- *Traces.* 0.2 % is 69 to 130 cells of 0.1 m in the whole building, against 7 % before, and they do not pile up over the drives. They are parts of
+  people that only few scans could look through. The limit was too close to what a run without people leaves (0.08 to 0.11 %).
+- *Memory and time.* The peak comes when the run is finished. While driving, people make more submaps look new, which stay in memory until the end. The largest
+  peak was 346 MiB. Finishing took 12 to 17 s with people and 10 to 15 s without.
+
+**Limits.** Simulated people are boxes that walk on straight lines, stop for the robot in front of them and never look aside; there are no legs, groups or people who stand
+still for the whole run (those are stored, and leave the map when a later run looks through them). The first run, which makes the map, is stored as
+it is. A Jetson and a real robot are not measured.

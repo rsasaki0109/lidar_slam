@@ -88,8 +88,8 @@ within one run is not removed by that run, but by a later one, unless `drop_movi
 
 `drop_moving: true` keeps what moves during a run, such as people, out of the stored map. It needs `detect_changes` with
 `drop_covered` or `drop_stored`: when the run finishes, points of its own that its latest scans of each place looked through
-are not stored. Without it, twelve people in a simulated building left traces in 7 % of the free floor, and each run over the
-same corridors added ten times as much to the store. The very first run, which makes the map, is stored as it is: record it
+are not stored. Twelve people in a simulated building left traces in 7 % of the free floor without it and in 0.2 % with it, and
+a run over the same corridors then adds about as much to the store as one without people. The very first run, which makes the map, is stored as it is: record it
 while few people are around, or drive the same places once more.
 
 `/map` is the map as it was when the node started. What has changed since has to come from the scans ("With Nav2").
@@ -136,7 +136,8 @@ global_costmap:
 
 Where people walk, let Nav2's collision monitor limit the speed as well: the controller alone reacts to somebody who
 walks towards the robot too late at 1 m/s (`tools/rne_active_slam_env/ros2/nav2_params.yaml` has the settings of the simulation,
-and longer timeouts for somebody who stands in the way). It is not a safety function.
+and longer timeouts for somebody who stands in the way). It is not a safety function: in the simulation the robot still
+touched people who walked beside it, twice in 40 goals.
 
 Both scan topics leave out points closer than the odometry's `min_range`. A robot that stands right in front of something
 then loses sight of it once Nav2 clears its costmap, and drives into it. `scan_min_range: 0.3` keeps the points from 0.3 m
