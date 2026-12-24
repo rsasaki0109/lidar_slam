@@ -1006,3 +1006,34 @@ the goals. Every second is sampled, and the kernel's own peak of the node is rea
 6. every short run finds its place.
 
 One run each on the PC of the runs above. The simulator shares it, so the CPU times are those of the processes, not a load.
+
+**Result: pass**, with two things to know, below. 7,230 m in 7,344 simulated seconds at twice real time, then the short runs.
+
+| | two hours | short 1 | short 2 | short 3 | 15 sessions |
+|---|---|---|---|---|---|
+| node + Nav2, PSS at most | 459 MiB | 370 | 402 | 352 | 402 |
+| of it Nav2 alone, at most | 143 MiB | 142 | 142 | 141 | 147 |
+| node's own peak (kernel, RSS) | 359 MiB | 265 | 294 | 273 | 296 |
+| node's CPU per simulated second, driving | 0.345 s | 0.323 | 0.323 | 0.327 | 0.326 |
+| finishing: time, CPU | 10 s, 9.7 s | 5 s, 5.0 s | 6 s, 5.7 s | 5 s, 5.0 s | 30 s, 30 s |
+| goals, collisions | 250 of 250, none | 5 of 5, none | 5 of 5, none | 5 of 5, none | 5 of 5, none |
+| pose in TF behind | up to 1.13 m | up to 0.28 m | up to 0.27 m | up to 0.29 m | up to 0.38 m |
+
+1. Pass. The node's own peak and Nav2's, added as if at the same moment, are 502 MiB.
+2. Pass: 287 MiB around half time, 310 MiB in the last ten minutes (+23). It still grows.
+3. Pass: 0.21 m at most, 0.097 m rmse.
+4. Pass. 5. Pass: 0.345 s, by the same script 0.354 s in the earlier run. 6. Pass.
+
+Against the earlier two hours with `drop_covered` alone, the other four options change little here: 459 MiB against 461, since that run
+adds one session to a store of one. They are for stores of many sessions.
+
+- *The pose in TF stood still nine times.* For 0.5 to 1.1 simulated seconds (0.25 to 0.55 s of wall time) in the two hours, so it was
+  up to 1.13 m behind a robot at 1 m/s, against 0.46 m in the earlier run. The pose at its own stamp stayed right. The rule does not
+  cover this. The node's CPU time in those seconds is not unusual, and the cause is not known: the node or the shared PC. In the
+  four runs in real time it was at most 0.38 m behind.
+- *The run on 15 sessions took a detour.* On the way to the last goal the planner found no path west for about 25 s and went round the
+  east side (223 m instead of 143). `/map` had specks of obstacles in the free corridor: 126 of 10,800 cells. That store is 3 sessions
+  copied five times, and the 3 alone give 3 cells. A cell is an obstacle from 2 points on, so copies turn a single stray point into one.
+  The run did not clean them (167 cells after it). The store of the two hours and the short runs has 6 to 13 such cells and no trend over 5
+  sessions. So the memory and time of this run count, its route does not; 15 different sessions have not been driven.
+- Not measured on a Jetson or a robot.
