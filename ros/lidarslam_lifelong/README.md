@@ -84,7 +84,13 @@ later run sees them again. Together with `drop_covered` or `drop_stored` a point
 still shows a surface within 0.15 m of it, and so does what lies flat: a pallet, or the lowest
 20 to 30 cm of what stood on the floor, can stay in the map. The files of the earlier runs do not change. `~/finish` reports
 the numbers (`store_removed_voxels`, `store_restored_voxels`). Something put down and taken away
-within one run is not removed by that run, but by a later one.
+within one run is not removed by that run, but by a later one, unless `drop_moving` is on.
+
+`drop_moving: true` keeps what moves during a run, such as people, out of the stored map. It needs `detect_changes` with
+`drop_covered` or `drop_stored`: when the run finishes, points of its own that its latest scans of each place looked through
+are not stored. Without it, twelve people in a simulated building left traces in 7 % of the free floor, and each run over the
+same corridors added ten times as much to the store. The very first run, which makes the map, is stored as it is: record it
+while few people are around, or drive the same places once more.
 
 `/map` is the map as it was when the node started. What has changed since has to come from the scans ("With Nav2").
 The height bands of the grid (`grid.*` in `config/lifelong.yaml`) are relative to `base_frame`:
@@ -127,6 +133,10 @@ global_costmap:
           obstacle_max_range: 6.0
           raytrace_max_range: 8.0
 ```
+
+Where people walk, let Nav2's collision monitor limit the speed as well: the controller alone reacts to somebody who
+walks towards the robot too late at 1 m/s (`tools/rne_active_slam_env/ros2/nav2_params.yaml` has the settings of the simulation,
+and longer timeouts for somebody who stands in the way). It is not a safety function.
 
 Both scan topics leave out points closer than the odometry's `min_range`. A robot that stands right in front of something
 then loses sight of it once Nav2 clears its costmap, and drives into it. `scan_min_range: 0.3` keeps the points from 0.3 m

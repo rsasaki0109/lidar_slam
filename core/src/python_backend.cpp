@@ -838,6 +838,29 @@ void keepStoredSubmaps(const std::string & directory, const std::vector<std::siz
   }
 }
 
+// rows: submap and submap-local voxel.
+void dropStoredVoxels(
+  const std::string & directory,
+  const Eigen::Ref<const Eigen::Matrix<std::int32_t, Eigen::Dynamic, 4, Eigen::RowMajor>> & rows)
+{
+  std::map<std::size_t, graphslam::map_store::VoxelSet::Changes> changes;
+  for (Eigen::Index i = 0; i < rows.rows(); ++i) {
+    if (rows(i, 0) < 0) {
+      throw std::invalid_argument("a submap index is negative");
+    }
+    changes[static_cast<std::size_t>(rows(i, 0))].push_back(
+      {{rows(i, 1), rows(i, 2), rows(i, 3)}, true});
+  }
+  graphslam::map_store::RemovedVoxels::Submaps voxels;
+  for (auto & [submap, gone] : changes) {
+    voxels[submap].apply(std::move(gone));
+  }
+  std::string error;
+  if (!graphslam::map_store::dropVoxels(directory, voxels, error)) {
+    throw std::runtime_error(error);
+  }
+}
+
 void storePointChunks(
   const std::vector<std::string> & session_dirs, const py::function & visit,
   std::size_t max_points, const std::vector<Eigen::Matrix4d> & transforms,
@@ -1074,6 +1097,13 @@ void bind_backend(py::module_ & m)
     },
     "The evidence rows, sorted, as an int64 N x 9 array (snapshot() without the lists).");
   using Spilled = lidarslam_core::SpilledMapChangeEvidence;
+  const auto rowArray = [](const std::deque<Evidence::ChangedRow> & rows) {
+      py::array_t<std::int32_t> out({static_cast<py::ssize_t>(rows.size()),
+          static_cast<py::ssize_t>(9)});
+      std::copy(rows.begin(), rows.end(),
+        reinterpret_cast<Evidence::ChangedRow *>(out.mutable_data()));
+      return out;
+    };
   py::class_<Spilled>(m, "SpilledMapChangeEvidence",
     "MapChangeEvidence with the stored voxels and the rays in a file, traced tile by tile.")
   .def(py::init<const std::vector<std::string> &, const Spilled::Poses &, const std::string &,
@@ -1081,7 +1111,7 @@ void bind_backend(py::module_ & m)
     py::arg("max_voxels") = 500000, py::call_guard<py::gil_scoped_release>())
   .def("observe", &Spilled::observe)
   .def(
-    "changed_rows", [](Spilled & evidence, const std::string & directory,
+    "changed_rows", [rowArray](Spilled & evidence, const std::string & directory,
     const std::vector<Eigen::Matrix4d> & poses, const RemovedVoxels & removed,
     const std::vector<std::size_t> & sessions) {
       std::deque<Evidence::ChangedRow> rows;
@@ -1089,15 +1119,22 @@ void bind_backend(py::module_ & m)
         py::gil_scoped_release release;
         rows = evidence.changedRows(directory, poses, removed, sessions);
       }
-      py::array_t<std::int32_t> out({static_cast<py::ssize_t>(rows.size()),
-          static_cast<py::ssize_t>(9)});
-      std::copy(rows.begin(), rows.end(),
-        reinterpret_cast<Evidence::ChangedRow *>(out.mutable_data()));
-      return out;
+      return rowArray(rows);
     }, py::arg("directory"), py::arg("poses"), py::arg("removed"),
     py::arg("sessions") = std::vector<std::size_t>{},
     "As MapChangeEvidence.changed_rows, as an int32 N x 9 array. sessions: which of the masks "
-    "are those of the reference sessions (all in order when empty).");
+    "are those of the reference sessions (all in order when empty).")
+  .def(
+    "passed_rows", [rowArray](Spilled & evidence) {
+      std::deque<Evidence::ChangedRow> rows;
+      {
+        py::gil_scoped_release release;
+        rows = evidence.passedRows();
+      }
+      return rowArray(rows);
+    },
+    "The same rows for the voxels that rays passed again and again, whatever else is shown there: "
+    "for a written session and its own scans, what something moving left.");
   using lidarslam_core::GroundPoint;
   using lidarslam_core::GroundPoints;
   using lidarslam_core::LowestPoints;
@@ -1308,6 +1345,11 @@ void bind_backend(py::module_ & m)
   m.def(
     "keep_stored_submaps", &keepStoredSubmaps, py::arg("directory"), py::arg("kept"),
     "Rewrites submaps.bin of a written session with only the submaps at the ascending indices.");
+  m.def(
+    "drop_stored_voxels", &dropStoredVoxels, py::arg("directory"), py::arg("rows"),
+    py::call_guard<py::gil_scoped_release>(),
+    "Rewrites submaps.bin of a written session without the points in the submap-local 0.15 m "
+    "voxels of rows (int32 N x 4: submap, x, y, z).");
   m.def(
     "store_point_chunks", &storePointChunks, py::arg("session_dirs"), py::arg("visit"),
     py::arg("max_points") = 500000, py::arg("transforms") = std::vector<Eigen::Matrix4d>{},

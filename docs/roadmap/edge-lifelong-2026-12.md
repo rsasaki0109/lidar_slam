@@ -1241,3 +1241,33 @@ store of the first run, once with 12 people and once with none, everything else 
    every trace of them counts),
 4. the node's own peak is at most 50 MiB and its CPU time while driving at most 15 % above those without people (mean of the five),
 5. the stored sessions grow by at most 1.5 times as much as without people.
+
+**Result, first round: fail.** The runs were stopped after three of the ten drives, because the verdict could not change any more.
+With people, and in brackets the first drive without:
+
+| | drive 1 | drive 2 |
+| --- | --- | --- |
+| goals reached | 8 of 8 (8 of 8) | 5 of 8 |
+| contacts with people | 5 | 5 |
+| free cells occupied | 6.8 % (0.005 %) | 7.2 % |
+| new submaps | 175 of 186 (20 of 159) | 126 of 168 |
+| growth of the sessions | 21 MB (3 MB) | 36 MB in two drives |
+| pose rmse / max | 0.089 / 0.18 m (0.078 / 0.15 m) | 0.125 / 0.20 m |
+
+People do not disturb the pose, but everything after it. Part of drive 2 ran while a compiler was working on the same PC.
+
+- *Traces.* A run took out of the map what earlier runs had left, and nothing of its own. So a passing person made a submap "new", and the store kept
+  both. New option `drop_moving` (off by default; with `detect_changes` and `drop_covered` or `drop_stored`): before the run is compared with
+  the store, its own latest scans of each place are traced through its own submaps. Points that they looked through at least four times,
+  and four times as often as they hit them, are not stored, nor those within 0.45 m of them that were hit at most
+  twice (few scans can look through a part of somebody). On two recorded drives this took 99.5 and 99.7 % of the people's points and 0.04 and
+  0.02 % of the points of walls above the floor.
+- *Contacts.* The controller kept 1 m/s until a second before a contact. From the scan to the wheels takes about
+  0.35 s, and somebody who walks towards the robot comes closer meanwhile. Nav2's collision monitor now has the last word on the
+  speed (`ros2/nav2_params.yaml`): half speed with something in a zone up to 2.4 m ahead, and never less than 2 s to what lies on the present curve.
+- *Goals.* The controller gave up after 0.5 s with somebody in the way, and then again because the costmap that it had just
+  cleared was not updated within 0.3 s. It now waits 5 s before it plans again, and the costmaps get 1 and 3 s.
+
+**Second round** (written before the runs). The same five points, with `drop_moving` and the new Nav2 settings in both arms, five other
+drives (seed 20261227, none used for tuning), and at real time: at twice the speed, as in the first round, every delay counts double for
+somebody who walks towards the robot. The two arms run side by side on the PC.

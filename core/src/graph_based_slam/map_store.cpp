@@ -599,5 +599,50 @@ bool keepSubmaps(
   return writeSession(session, directory, error);
 }
 
+bool dropVoxels(
+  const std::string & directory, const RemovedVoxels::Submaps & voxels, std::string & error)
+{
+  SessionMap session;
+  if (!readSession(directory, session, error)) {
+    return false;
+  }
+  if (!voxels.empty() && voxels.rbegin()->first >= session.submaps.size()) {
+    error = "voxels of a submap that the session does not have";
+    return false;
+  }
+  for (const auto & [index, gone] : voxels) {
+    auto & submap = session.submaps[index];
+    // Each scan is read, thinned and packed again when it is written, one at a time.
+    submap.load = [submap, &gone = gone]() {
+        const auto stored = storedCloud(submap);
+        msg::PointCloud2 message = cloud_compression::restore(*stored);
+        pcl::PointCloud<pcl::PointXYZI> points;
+        pointcloud2_conversion::fromRosMsgPointXYZI(message, points);
+        std::size_t kept = 0;
+        for (std::size_t i = 0; i < points.size(); ++i) {
+          const map_change::Point xyz{points[i].x, points[i].y, points[i].z};
+          if (map_change::usable(xyz) && gone.count(map_change::voxel(xyz)) > 0) {
+            continue;
+          }
+          if (kept != i) {
+            std::copy_n(
+              message.data.begin() + static_cast<std::ptrdiff_t>(i * message.point_step),
+              message.point_step,
+              message.data.begin() + static_cast<std::ptrdiff_t>(kept * message.point_step));
+          }
+          ++kept;
+        }
+        message.data.resize(kept * message.point_step);
+        message.height = 1U;
+        message.width = static_cast<std::uint32_t>(kept);
+        message.row_step = static_cast<std::uint32_t>(kept * message.point_step);
+        return std::make_shared<const StoredCloud>(cloud_compression::storeAtStep(
+                 std::move(message), stored->quantization_step));
+      };
+    submap.cloud = nullptr;
+  }
+  return writeSession(session, directory, error);
+}
+
 }  // namespace map_store
 }  // namespace graphslam

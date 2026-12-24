@@ -69,7 +69,7 @@ STARTS = ('initial_pose', 'first_submap', 'anywhere')
 TRIM_INTERVAL_S = 30.0
 LEVEL_SCAN_NS = 450_000_000  # about twice a second with a 10 Hz sensor
 FINISH_KEYS = ('store_session', 'store_nothing_new', 'store_refused', 'store_cover',
-               'store_removed_voxels', 'store_restored_voxels',
+               'store_moving_voxels', 'store_removed_voxels', 'store_restored_voxels',
                'store_from_session', 'output_dir')
 
 
@@ -114,6 +114,7 @@ class LifelongNode(Node):
         changes = self.declare_parameter('detect_changes', False).value
         drop_covered = self.declare_parameter('drop_covered', False).value
         drop_stored = self.declare_parameter('drop_stored', False).value
+        drop_moving = self.declare_parameter('drop_moving', False).value
         compact = self.declare_parameter('compact_windows', False).value
         window_sessions = self.declare_parameter('window_sessions', 0).value
         reliable = self.declare_parameter('sensor_qos_reliable', False).value
@@ -183,7 +184,8 @@ class LifelongNode(Node):
             commit='anchored' if commit else 'never', keep_poses=bool(commit),
             spill_clouds=True, detect_changes=changes and self._localizes,
             drop_covered=drop_covered, drop_stored=drop_stored, compact_windows=compact,
-            window_sessions=window_sessions, **start)
+            window_sessions=window_sessions, drop_moving=drop_moving and self._localizes,
+            **start)
         self._worker = Worker(self._on_error)
         self._set_status('waiting_for_initial_pose' if 'wait_for_initial_pose' in start else
                          'searching' if start else 'mapping')

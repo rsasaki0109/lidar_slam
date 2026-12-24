@@ -234,6 +234,12 @@ std::vector<submap_coverage::Coverage> storeCoverage(
 bool keepSubmaps(
   const std::string & directory, const std::vector<std::size_t> & kept, std::string & error);
 
+// Rewrites the submaps.bin of a written session without the points in the given submap-local
+// voxels (map_change::voxel) of its submaps. Returns false and sets error on failure; the file is
+// then as it was.
+bool dropVoxels(
+  const std::string & directory, const RemovedVoxels::Submaps & voxels, std::string & error);
+
 }  // namespace map_store
 }  // namespace graphslam
 

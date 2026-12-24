@@ -311,6 +311,28 @@ private:
     }
   }
 
+  // Adds the voxels that rays passed at least four times, four times as often as they hit them and
+  // from separated places, whatever else the session shows there. Of the others, seldom gets those
+  // hit at most twice.
+  void judgeOwn(LeavingVoxels & leaving, std::vector<LeavingVoxels::Voxel> & seldom) const
+  {
+    for (const auto & state : states_) {
+      const bool gone = state.separated &&
+        state.misses >= 4 * std::max(std::int32_t{1}, state.hits);
+      if (!gone && state.hits > 2) {
+        continue;
+      }
+      const LeavingVoxels::Voxel voxel{state.session, state.submap, state.local, state.hits,
+        state.misses, state.center};
+      if (gone) {
+        leaving.add(state.center);
+        leaving.voxels.push_back(voxel);
+      } else {
+        seldom.push_back(voxel);
+      }
+    }
+  }
+
   // Adds the rows of the voxels that leave the map to those that come back, and sorts all.
   static void addStanding(LeavingVoxels & leaving, std::deque<ChangedRow> & rows)
   {
@@ -872,27 +894,76 @@ public:
       });
     std::deque<ChangedRow> rows;
     MapChangeEvidence::LeavingVoxels leaving;
-    std::vector<Column> columns;
-    for (const auto & column : columns_) {
-      columns.push_back({column.first, column.second.count});
-    }
-    for (const auto & tile : tiles(columns)) {
-      MapChangeEvidence evidence({}, {});
-      load(tile, evidence);
-      for (const auto & scan : scans_) {
-        trace(scan, evidence);
-      }
-      for (const auto & submap : shown) {
-        if (submap.high[0] + 1 >= evidence.low_[0] && submap.low[0] - 1 <= evidence.high_[0] &&
-          submap.high[1] + 1 >= evidence.low_[1] && submap.low[1] - 1 <= evidence.high_[1])
-        {
-          evidence.show(read<changes::Point>(submap.offset, submap.count));
+    forEachTile([&](MapChangeEvidence & evidence) {
+        for (const auto & submap : shown) {
+          if (submap.high[0] + 1 >= evidence.low_[0] && submap.low[0] - 1 <= evidence.high_[0] &&
+            submap.high[1] + 1 >= evidence.low_[1] && submap.low[1] - 1 <= evidence.high_[1])
+          {
+            evidence.show(read<changes::Point>(submap.offset, submap.count));
+          }
+        }
+        evidence.judge(removed, rows, leaving);
+      });
+    MapChangeEvidence::addStanding(leaving, rows);
+    return rows;
+  }
+
+  // For the written session itself in place of stored ones, with its own scans: the voxels that
+  // something moving left. What stood there for only some of the scans was looked through by the
+  // others. Parts of it that few scans could look through go with the rest: voxels within reach_m of
+  // those that were hit at most twice. What lies flat at the bottom stays, as in changedRows().
+  std::deque<ChangedRow> passedRows()
+  {
+    using Voxel = MapChangeEvidence::LeavingVoxels::Voxel;
+    constexpr double reach_m = 0.45;
+    MapChangeEvidence::LeavingVoxels leaving;
+    std::vector<Chunk> chunks;  // the voxels hit seldom wait in the file
+    forEachTile([&](MapChangeEvidence & evidence) {
+        std::vector<Voxel> seldom;
+        evidence.judgeOwn(leaving, seldom);
+        constexpr std::size_t most = 4096;
+        for (std::size_t first = 0; first < seldom.size(); first += most) {
+          const std::size_t count = std::min(most, seldom.size() - first);
+          chunks.push_back({write(seldom.data() + first, count), count});
+        }
+      });
+    std::deque<ChangedRow> rows;
+    std::map<Key, std::vector<changes::Point>> passed;  // by square of reach_m
+    const auto square = [reach_m](const changes::Point & point) {
+        return Key{static_cast<int>(std::floor(point[0] / reach_m)),
+        static_cast<int>(std::floor(point[1] / reach_m))};
+      };
+    MapChangeEvidence::standing(leaving, [&](const Voxel & voxel) {
+        rows.push_back(MapChangeEvidence::changedRow(voxel, true, 2));
+        passed[square(voxel.center)].push_back(voxel.center);
+      });
+    for (const auto & chunk : chunks) {
+      for (const auto & voxel : read<Voxel>(chunk.offset, chunk.count)) {
+        bool near = false;
+        double lowest = std::numeric_limits<double>::infinity();
+        const auto at = square(voxel.center);
+        for (int x = at[0] - 1; x <= at[0] + 1; ++x) {
+          for (int y = at[1] - 1; y <= at[1] + 1; ++y) {
+            const auto found = passed.find({x, y});
+            if (found == passed.end()) {
+              continue;
+            }
+            for (const auto & point : found->second) {
+              const double dx = point[0] - voxel.center[0], dy = point[1] - voxel.center[1];
+              if (dx * dx + dy * dy <= reach_m * reach_m) {
+                lowest = std::min(lowest, point[2]);
+                near = near || changes::squaredDistance(point, voxel.center) <= reach_m * reach_m;
+              }
+            }
+          }
+        }
+        // Not the floor it stood on.
+        if (near && voxel.center[2] >= lowest + changes::voxel_m) {
+          rows.push_back(MapChangeEvidence::changedRow(voxel, false, 2));
         }
       }
-      evidence.judge(removed, rows, leaving);
     }
-    releaseFreeMemory();
-    MapChangeEvidence::addStanding(leaving, rows);
+    std::sort(rows.begin(), rows.end());
     return rows;
   }
 
@@ -936,6 +1007,25 @@ private:
     Key key;
     std::size_t count;
   };
+
+  // Visits the evidence of one tile after the other, with all scans traced.
+  template<typename Visit>
+  void forEachTile(Visit visit)
+  {
+    std::vector<Column> columns;
+    for (const auto & column : columns_) {
+      columns.push_back({column.first, column.second.count});
+    }
+    for (const auto & tile : tiles(columns)) {
+      MapChangeEvidence evidence({}, {});
+      load(tile, evidence);
+      for (const auto & scan : scans_) {
+        trace(scan, evidence);
+      }
+      visit(evidence);
+    }
+    releaseFreeMemory();
+  }
 
   void remove()
   {

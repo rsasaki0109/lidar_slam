@@ -23,7 +23,9 @@ controller_server:
     use_sim_time: true
     controller_frequency: 10.0
     odom_topic: /rko_lio/odometry
-    failure_tolerance: 0.5
+    # Somebody in the way often walks on: wait for them, then plan again.
+    failure_tolerance: 5.0
+    costmap_update_timeout: 1.0  # after clearing it; the costmap updates at 5 Hz
     progress_checker_plugins: ["progress_checker"]
     goal_checker_plugins: ["goal_checker"]
     controller_plugins: ["FollowPath"]
@@ -123,6 +125,7 @@ planner_server:
   ros__parameters:
     use_sim_time: true
     expected_planner_frequency: 1.0
+    costmap_update_timeout: 3.0  # after clearing it; the costmap updates at 1 Hz
     planner_plugins: ["GridBased"]
     GridBased:
       plugin: "nav2_navfn_planner::NavfnPlanner"
@@ -154,8 +157,53 @@ behavior_server:
     min_rotational_vel: 0.4
     rotational_acc_lim: 3.2
 
+# The last word on the speed: the controller alone kept 1 m/s until a second before a contact, too
+# late to stop for somebody who walks towards the robot. Slows down so that what the scan shows
+# ahead is never closer than time_before_collision at the present speed.
+collision_monitor:
+  ros__parameters:
+    use_sim_time: true
+    base_frame_id: livox_frame
+    odom_frame_id: odom
+    cmd_vel_in_topic: cmd_vel_nav
+    cmd_vel_out_topic: cmd_vel
+    state_topic: collision_monitor_state
+    transform_tolerance: 0.3
+    source_timeout: 1.0
+    base_shift_correction: true
+    stop_pub_timeout: 2.0
+    polygons: ["approach", "slow"]
+    # What is ahead may come closer itself: from the scan to the wheels it takes about 0.35 s, in
+    # which the robot and somebody who walks towards it close 0.8 m. Wider farther ahead, for
+    # people who come from the side.
+    slow:
+      type: polygon
+      points: "[[2.4, 0.8], [2.4, -0.8], [0.0, -0.45], [0.0, 0.45]]"
+      action_type: slowdown
+      slowdown_ratio: 0.5
+      min_points: 4
+      visualize: false
+      enabled: true
+    approach:
+      type: circle
+      radius: 0.3  # the robot's 0.25 m and a margin
+      action_type: approach
+      time_before_collision: 2.0
+      simulation_time_step: 0.1
+      min_points: 4
+      visualize: false
+      enabled: true
+    observation_sources: ["cloud"]
+    cloud:
+      type: pointcloud
+      topic: /rko_lio/frame
+      min_height: -0.3  # heights relative to the sensor: the floor is at -0.5 m
+      max_height: 1.0
+      enabled: true
+
 lifecycle_manager_navigation:
   ros__parameters:
     use_sim_time: true
     autostart: true
-    node_names: ["controller_server", "planner_server", "behavior_server", "bt_navigator"]
+    node_names: ["controller_server", "planner_server", "behavior_server", "bt_navigator",
+                 "collision_monitor"]

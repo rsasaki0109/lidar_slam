@@ -106,19 +106,18 @@ BasicStoredCloud<Cloud> store(Cloud message)
   return cloud;
 }
 
-// Keeps the message like store(), but with max_error > 0 its x, y and z within max_error metres
-// (submap_cloud_max_error_m): a much smaller store, no longer lossless. A message that cannot be
-// quantized (a non-finite or very large coordinate) is stored losslessly.
+// Keeps the message like store(), but with step > 0 its x, y and z rounded to multiples of step: a
+// much smaller store, no longer lossless (a cloud restored from the same step stays as it is). A
+// message that cannot be quantized (a non-finite or very large coordinate) is stored losslessly.
 template<typename Cloud>
-BasicStoredCloud<Cloud> store(Cloud message, double max_error)
+BasicStoredCloud<Cloud> storeAtStep(Cloud message, double step)
 {
-  if (!(max_error > 0.0) || message.data.empty() ||
+  if (!(step > 0.0) || message.data.empty() ||
     !pointcloud_conversion::isPackedForPointXYZI(message))
   {
     return store(std::move(message));
   }
   BasicStoredCloud<Cloud> cloud;
-  const double step = detail::quantizationStep(max_error);
   if (!detail::compressQuantized(
       message.data, static_cast<std::size_t>(message.width) * message.height,
       message.fields.size(), step, cloud.compressed))
@@ -129,6 +128,13 @@ BasicStoredCloud<Cloud> store(Cloud message, double max_error)
   std::vector<std::uint8_t>().swap(message.data);
   cloud.message = std::move(message);
   return cloud;
+}
+
+// Keeps x, y and z within max_error metres when it is above 0 (submap_cloud_max_error_m).
+template<typename Cloud>
+BasicStoredCloud<Cloud> store(Cloud message, double max_error)
+{
+  return storeAtStep(std::move(message), detail::quantizationStep(max_error));
 }
 
 // The message as it was stored, its data restored.
