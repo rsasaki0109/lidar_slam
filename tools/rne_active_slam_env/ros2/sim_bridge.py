@@ -85,15 +85,16 @@ class SimBridge(Node):
                                    'max': [x + size / 2, y + size / 2, height]})
         # people: how many walk about (people.py); contacts with them are counted, not simulated.
         count = int(self.declare_parameter('people', 0).value)
+        beside = bool(self.declare_parameter('person_beside', False).value)
         self.people = People(world['free_region']['free_rects'], world['boxes'], world['start'],
-                             self.seed, count) if count > 0 else None
+                             self.seed, count, beside) if count > 0 or beside else None
         if self.people is not None:
             world['movers'] = self.people.movers()
         world_file = self.out / 'world.json'
         world_file.write_text(json.dumps(world, indent=1) + '\n', encoding='utf-8')
         self.env = Env(world_file)
         self.world_start = world['start']
-        self.robot_xy = None
+        self.robot = None
         self.start = reference or world['start']
         self.pose_frames = ('map',) if reference else ('map', 'odom')
         self.coverage = Coverage(world['free_region'])
@@ -222,12 +223,12 @@ class SimBridge(Node):
             self.timer.cancel()
             return
         if self.people is not None:
-            robot = self.robot_xy or tuple(self.world_start[:2])
-            self.env.move(self.people.step(FRAME_S, robot))
+            x, y, yaw = self.robot or self.world_start
+            self.env.move(self.people.step(FRAME_S, (x, y), yaw, self.v))
         header, points, imu = self.env.step(self.v, self.w)
-        self.robot_xy = tuple(header['truth'][:2])
+        self.robot = tuple(header['truth'])
         if self.people is not None:
-            self.people.observe(self.frame * FRAME_S, self.robot_xy, self.v)
+            self.people.observe(self.frame * FRAME_S, self.robot[:2], self.v)
         self.publish_frame(header, points, imu)
         tx, ty, tyaw = header['truth']
         start = self.start

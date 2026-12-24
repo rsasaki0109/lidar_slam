@@ -136,8 +136,9 @@ global_costmap:
 
 Where people walk, let Nav2's collision monitor limit the speed as well: the controller alone reacts to somebody who
 walks towards the robot too late at 1 m/s (`tools/rne_active_slam_env/ros2/nav2_params.yaml` has the settings of the simulation,
-and longer timeouts for somebody who stands in the way). It is not a safety function: in the simulation the robot still
-touched people who walked beside it, twice in 40 goals.
+and longer timeouts for somebody who stands in the way). Let the slow zone
+reach as far beside and behind the robot as there: with `base_shift_correction` somebody who walks along beside the robot is seen farther back than
+they are. It is not a safety function: in the simulation somebody who kept walking into the robot's way from the side still touched it twice in 24 goals.
 
 Both scan topics leave out points closer than the odometry's `min_range`. A robot that stands right in front of something
 then loses sight of it once Nav2 clears its costmap, and drives into it. `scan_min_range: 0.3` keeps the points from 0.3 m

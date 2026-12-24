@@ -1296,3 +1296,39 @@ somebody who walks towards the robot. The two arms run side by side on the PC.
 **Limits.** Simulated people are boxes that walk on straight lines, stop for the robot in front of them and never look aside; there are no legs, groups or people who stand
 still for the whole run (those are stored, and leave the map when a later run looks through them). The first run, which makes the map, is stored as
 it is. A Jetson and a real robot are not measured.
+
+### Somebody who walks beside the robot (2026-12-24)
+
+Both contacts of the second round happened beside the robot. To see them often enough, the simulator can now let somebody appear 1.3 m to the side of the
+driving robot again and again and walk along at 0.85 to 1.15 m/s, on a line that crosses the robot's after 4 to 8 m (`person_beside:=true`).
+With the settings of the second round the robot touched them five and nine times in one drive of eight goals, met about 25 times.
+
+**Causes.** The slow zone of the collision monitor is narrow beside the robot. Widening it was not enough: `base_shift_correction` moves the points of a scan
+back by the way the robot has driven since. That is right for what stands still, but somebody who walks along at 1 m/s is then
+seen about 0.35 m farther back than they are, and outside a zone that ends 0.2 m behind the sensor.
+
+**Change** (`nav2_params.yaml` of the simulation): the slow zone is 0.8 m wide to both sides all along, from 2.4 m ahead to 0.7 m behind.
+In the drive used to find it: 0 contacts (settings before: 9), 452 s instead of 397 s.
+
+**Rule, written before the runs.** New goals (seed 20261228), each drive starting from the same stored map, in real time, the settings
+before and after side by side: three drives with the person beside the robot, five with 12 people walking about, two with nobody.
+
+1. Person beside: no contact with the new settings, and at least three with the old ones in total (otherwise the test shows nothing).
+2. 12 people: no contact with the new settings, and not more than with the old ones.
+3. All goals reached and no collision with the world in every drive with the new settings.
+4. Drives with nobody take at most 10 % longer than with the old settings.
+
+**Result: fail on point 1, pass on points 2 to 4.**
+
+| | settings before | new settings | |
+| --- | --- | --- | --- |
+| 1. contacts, person beside, 3 drives (goals 24 of 24 in both) | 21 (5, 8, 8) | 2 (1, 1, 0) | fail |
+| 2. contacts, 12 people, 5 drives (goals 40 of 40 in both) | 1 | 0 | pass |
+| 3. collisions with the world | 0 | 0 | pass |
+| 4. time, nobody, 2 drives | 738 s | 745 s | pass (+1 %) |
+
+- Both remaining contacts happened in a bend: the robot turned towards the person's line, slowed down and was about to stop or had just stopped when the person,
+  who does not look aside, walked into it at a slant.
+- With 12 people the drives take 2 % longer than with the settings before, with somebody beside the robot all the time 14 %.
+- One contact in five drives against none is too little to tell the settings apart with 12 people; the test with the person beside the robot does.
+- Only the settings of Nav2 changed, so the SLAM node's memory and CPU were not judged again.

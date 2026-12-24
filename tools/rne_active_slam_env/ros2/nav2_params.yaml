@@ -174,11 +174,13 @@ collision_monitor:
     stop_pub_timeout: 2.0
     polygons: ["approach", "slow"]
     # What is ahead may come closer itself: from the scan to the wheels it takes about 0.35 s, in
-    # which the robot and somebody who walks towards it close 0.8 m. Wider farther ahead, for
-    # people who come from the side.
+    # which the robot and somebody who walks towards it close 0.8 m. As wide beside the robot:
+    # somebody who walks next to it and comes closer then gets ahead of it. It reaches behind the
+    # robot, because base_shift_correction takes every point for something that stands still: who
+    # walks along at 1 m/s is seen about 0.35 m farther back than they are.
     slow:
       type: polygon
-      points: "[[2.4, 0.8], [2.4, -0.8], [0.0, -0.45], [0.0, 0.45]]"
+      points: "[[2.4, 0.8], [2.4, -0.8], [-0.7, -0.8], [-0.7, 0.8]]"
       action_type: slowdown
       slowdown_ratio: 0.5
       min_points: 4
