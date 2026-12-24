@@ -254,12 +254,16 @@ too few to trust its interval).
 **A tuned fixed covariance does as well on almost all of these drives.** The gain over all zero
 comes from having a covariance of about the right size, not from its following the scene:
 
-- Whampoa's difference is one minute, 240–300 s. There the ICP's lateral variance rose to 5–12
-  times the median for about 25 s, and the odometry drifted sideways in one direction. In the other
+- Whampoa's difference is one minute, 240–300 s. There the ICP's variance in the direction of
+  travel (the y axis of this car's LiDAR frame) rose to 5–12 times the median for about 25 s, on a
+  road between two long walls, and the odometry fell 2.9 m short of the distance driven. Over 5 s
+  windows the distance error is 0.58 m rms where that variance is more than 5 times the median and
+  0.14 m elsewhere. In the other
   18 minutes the two are equal (mean NLL difference −0.04 at 2.4e-5 and +0.01 at 1e-4, from 2 s
   after a fix on). It is the behaviour one wants, seen once.
 - In the tunnel, where the shape should matter most, it gave no measurable gain in the filter. Each
-  does best at a different scale, with the same NLL (0.71 at 2.4e-5, 0.69 at 1e-4). This is a
+  does best at a different scale, with the same NLL (0.71 at 2.4e-5, 0.69 at 1e-4). That recording's
+  forward axis is x; with the fixed value's axes swapped to match, its NLL is 0.83 and 0.78. This is a
   short recording with a coarse ground truth.
 
 What the ICP's covariance offers in a filter is a shape without tuning per axis, and a warning
