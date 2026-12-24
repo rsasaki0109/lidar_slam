@@ -989,3 +989,20 @@ The steps between the end of a drive and the export, on the store of 17 days wit
 The corrections, the 951 435 decisions and the coverage of every submap are the same values as before, computed from the same state by both
 versions. Change evidence written this way holds 32-bit instead of 64-bit integers; earlier versions read it too. The highest point of the whole
 session, driving included, is now these 394 MiB, on a PC; no Jetson was measured. One run each.
+
+## The whole stack with Nav2 again, all options on (rule written 2026-12-24, before the runs)
+
+The two-hour run of "Keeping a place once" with the same command, world and store (its first session only), now with the code of
+develop (740c534) and `drop_covered`, `drop_stored`, `detect_changes`, `compact_windows` and `window_sessions: 3`. The earlier run
+had `drop_covered` only. Then three short runs of the same five goals in real time, each on the store the one before left, and one
+on a store of 15 sessions. "Together" is the node and Nav2's five processes, as PSS, without the simulator and the script that sends
+the goals. Every second is sampled, and the kernel's own peak of the node is read as well. It passes if
+
+1. node and Nav2 together stay below 1 GiB in every run, finishing included,
+2. the node's mean RSS in the last ten minutes of the two hours is at most 30 MiB above that at half time (earlier: +21),
+3. the pose in the map is within 0.5 m of the truth at its own stamp and at most 0.02 m worse than 0.10 m (rmse) in the two hours,
+4. every goal is reached without a collision, in every run,
+5. the node's CPU time per simulated second while driving is at most 1.05 times the earlier 0.36 s,
+6. every short run finds its place.
+
+One run each on the PC of the runs above. The simulator shares it, so the CPU times are those of the processes, not a load.
