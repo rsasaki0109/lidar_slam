@@ -1203,3 +1203,23 @@ Taking them out of a scan of 20,000 points needs 0.14 ms.
    reached and nothing is touched. What happens with 0 is reported.
 2. drives 2, 8 and 12 of the second round once more each way: with 0.3 all goals are reached without a collision, the node's CPU time while
    driving is on average at most 5 % more, its peak at most 15 MiB more, and the pose's rmse at most 0.02 m worse.
+
+**Result, as it is: pass.**
+
+| crate 0.5 m in front of the robot at the start | `scan_min_range` 0 | 0.3 |
+|---|---|---|
+| three starts, crate 0.7 m high | stood against it until the time was up, goal not reached, all three | reached in 13 to 15 s, nothing touched |
+| two starts, crate 0.9 m high | reached, nothing touched | reached, nothing touched |
+
+| three whole drives, mean | 0 | 0.3 |
+|---|---|---|
+| goals, collisions | 24 of 24, none | 24 of 24, none |
+| node's CPU time per simulated second while driving | 0.390 s | 0.392 s |
+| node's own peak | 298 MiB | 308 MiB |
+| pose error (rmse) | 0.102 m | 0.107 m |
+
+- The 10 MiB come from one drive (304 against 334 MiB), in the moment its end is processed; the other two have the same peak both ways.
+  In the second round above, without the option, the same drives peaked at 306, 315 and 324 MiB, so single runs differ this much anyway.
+- Something lower than the sensor's field of view close to the robot is still not seen.
+
+One run each, in simulation on a PC. On a real robot the distance has to clear the robot's own body, which the simulated one does not have.
