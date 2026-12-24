@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import struct
 import threading
 import time
 import zipfile
@@ -467,12 +468,13 @@ def test_a_session_with_nothing_new_still_takes_things_out_of_the_map(
     traced = []
     real = MapChanges.trace_recent
 
-    def trace_recent(self, anchored, placed):
-        assert len(anchored) == len(placed) > 0
+    def trace_recent(self, anchored, placed, directory=None):
+        assert len(anchored) == len(placed) > 0 and (Path(directory) / 'submaps.bin').is_file()
         self.recent.flush()
         traced.append(len(list(self.recent.directory.glob('*.npy'))))
-        real(self, anchored, placed)
+        moving = real(self, anchored, placed, directory)
         assert not self.recent.directory.exists()
+        return moving
 
     monkeypatch.setattr(MapChanges, 'trace_recent', trace_recent)
 
@@ -488,13 +490,15 @@ def test_a_session_with_nothing_new_still_takes_things_out_of_the_map(
     def update(name):
         session = live.Session(ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / name, store=path,
                                initial_pose=[0.05, 0, 0, 0, 0, 0, 1], drop_stored=True,
-                               drop_covered=True, detect_changes=True)
+                               drop_covered=True, detect_changes=True,
+                               drop_moving=True)
         _feed(session, log)
         return session.finish()
 
     summary = update('first')
     assert traced[0] > 0
     assert summary['store_removed_voxels'] == 1 and summary['store_restored_voxels'] == 0
+    assert summary['store_moving_voxels'] >= 0
     store = Store.open(path)
     entry = store.sessions[1]
     assert entry['map_change_evidence'] and 1 <= entry['submaps'] < entry['driven_submaps']
@@ -656,6 +660,83 @@ def test_evidence_kept_on_disk_decides_as_evidence_in_memory(tmp_path: Path) -> 
         assert not spill.exists()
 
 
+def _hall(person_x: float, sensor: np.ndarray, rng) -> np.ndarray:
+    """What a sensor sees of a wall at y = 4, the floor and a person (a post) at y = 2."""
+    wall = rng.uniform([-16, 4, 0], [16, 4, 2.4], (8000, 3))
+    floor = rng.uniform([-16, -3, 0], [16, 3.9, 0], (20000, 3))
+    points = np.concatenate([wall, floor])
+    person = rng.uniform([person_x - .2, 2, 0], [person_x + .2, 2, 1.7], (300, 3))
+    # What the person hides from the sensor is not seen.
+    ray = points - sensor
+    at = np.divide(2. - sensor[1], ray[:, 1], out=np.full(len(ray), np.inf), where=ray[:, 1] > 0)
+    across = sensor[None] + at[:, None].clip(0, 2) * ray
+    hidden = (at < 1) & (np.abs(across[:, 0] - person_x) < .25) & (across[:, 2] < 1.7)
+    return np.concatenate([points[~hidden], person])
+
+
+def _write_submaps(directory: Path, scans: list[np.ndarray], poses: np.ndarray) -> None:
+    """A stored session's submaps.bin with these scans, uncompressed."""
+    def text(data: bytes) -> bytes:
+        return struct.pack('<Q', len(data)) + data
+
+    out = [b'LSSUBMAP', struct.pack('<IBddQQ', 1, 0, 0., 0., 0, len(scans))]
+    for i, (scan, pose) in enumerate(zip(scans, poses)):
+        row = np.asarray(pose, dtype='<f8')[:3].tobytes()
+        out += [struct.pack('<d', i), row, row, struct.pack('<iI', i, 0), text(b'base_link'),
+                struct.pack('<III', 1, len(scan), 3)]
+        for k, name in enumerate((b'x', b'y', b'z')):
+            out.append(text(name) + struct.pack('<IBI', 4 * k, 7, 1))
+        out += [struct.pack('<BIIBd', 0, 12, 12 * len(scan), 1, 0.), text(b''),
+                text(scan.astype('<f4').tobytes())]
+    directory.mkdir()
+    (directory / 'submaps.bin').write_bytes(b''.join(out))
+
+
+def test_what_moved_leaves_the_written_session(tmp_path: Path) -> None:
+    from lidarslam import _core
+    from lidarslam.map_changes import MapChanges
+    _, path = _store_with_a_session(tmp_path)
+    directory = path / 'sessions' / '0000'
+    count = len(_core.store_submap_poses([str(directory)])[0])
+    before = [_submap_points(str(directory), i) for i in range(count)]
+    # Without rows the points stay as they are, in the same order.
+    _core.drop_stored_voxels(str(directory), np.zeros((0, 4), dtype=np.int32))
+    for i in range(count):
+        np.testing.assert_array_equal(_submap_points(str(directory), i), before[i])
+    # The voxels that are given go, from their own submap only.
+    voxels = np.unique(np.floor(before[1] / .15 + 1e-6).astype(np.int32), axis=0)[::5]
+    _core.drop_stored_voxels(str(directory), np.insert(voxels, 0, 1, axis=1))
+    after = _submap_points(str(directory), 1)
+    assert 0 < len(after) < len(before[1])
+    np.testing.assert_array_equal(_submap_points(str(directory), 0), before[0])
+    left = {tuple(p) for p in after.round(4).tolist()}
+    assert left <= {tuple(p) for p in before[1].round(4).tolist()}
+    with pytest.raises(RuntimeError, match='does not have'):
+        _core.drop_stored_voxels(str(directory), np.array([[count, 0, 0, 0]], dtype=np.int32))
+
+    # A person walks past while the robot drives along the hall; the scans are its submaps.
+    sensors = [np.array([-3. + .8 * i, 0., .5]) for i in range(8)]
+    rng = np.random.default_rng(0)
+    scans = [_hall(-4. + i, sensor, rng) for i, sensor in enumerate(sensors)]
+    changes = MapChanges([str(directory)], [list(np.eye(4)[None].repeat(count, 0))],
+                         np.eye(4), recent_dir=tmp_path / 'recent')
+    from lidarslam.relocalization import pose_matrix
+    placed = np.array([pose_matrix([*s, 0, 0, 0, 1]) for s in sensors])
+    for pose, scan in zip(placed, scans):
+        changes.recent.add(pose, scan - pose[:3, 3])
+    written = tmp_path / 'written'
+    _write_submaps(written, [scan - s for s, scan in zip(sensors, scans)], placed)
+    gone = changes.trace_recent(placed, placed, written)
+    assert not (tmp_path / 'recent').exists() and not (tmp_path / 'recent.own').exists()
+    _core.drop_stored_voxels(str(written), gone)
+    for i, (sensor, scan) in enumerate(zip(sensors, scans)):
+        points = _submap_points(str(written), i) + sensor
+        person = (np.abs(points[:, 1] - 2.) < .05) & (points[:, 2] > .3)
+        assert not person.any()
+        assert (np.abs(points[:, 1] - 4.) < .05).sum() > .98 * (scan[:, 1] == 4.).sum()
+        assert (points[:, 2] < .02).sum() > .9 * (scan[:, 2] == 0.).sum()
+
+
 def test_evidence_does_not_depend_on_how_far_apart_the_sessions_lie(tmp_path: Path) -> None:
     # Cells are looked up in a grid of bits, or in a hash table when the grid would be too large.
     from lidarslam import _core
@@ -718,6 +799,9 @@ def _submap_points(directory: str, index: int) -> np.ndarray:
 def test_drop_stored_needs_a_store_and_every_submap_elsewhere(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match='requires a store'):
         live.Session(ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'live', drop_stored=True)
+    with pytest.raises(ValueError, match='drop_moving requires'):
+        live.Session(ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'live', store=tmp_path / 'store',
+                     drop_stored=True, drop_moving=True)
     with pytest.raises(ValueError, match='drop_stored cannot'):
         live.Session(ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'live', store=tmp_path / 'store',
                      drop_stored=True, assess_update=True)

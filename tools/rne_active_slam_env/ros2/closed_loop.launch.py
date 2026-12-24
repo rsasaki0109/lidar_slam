@@ -76,8 +76,12 @@ def navigation_nodes(parameters, bridge):
     """Return Nav2's servers for a parameter file and their lifecycle manager."""
     servers = [('nav2_controller', 'controller_server'), ('nav2_planner', 'planner_server'),
                ('nav2_behaviors', 'behavior_server'), ('nav2_bt_navigator', 'bt_navigator')]
+    # What they command goes through the collision monitor to the robot.
     nodes = [Node(package=package, executable=name, name=name, parameters=[parameters],
-                  output='log') for package, name in servers]
+                  remappings=[('cmd_vel', 'cmd_vel_nav')], output='log')
+             for package, name in servers]
+    nodes.append(Node(package='nav2_collision_monitor', executable='collision_monitor',
+                      name='collision_monitor', parameters=[parameters], output='log'))
     # After the bridge's first frame, and so its first /clock: a costmap that starts waiting for its
     # transform at time 0 times out when the clock jumps to the simulated stamps, and Nav2 aborts
     # its bringup. The bridge logs its first frame as "t=0s"; a fixed delay was too short once.
@@ -133,6 +137,7 @@ def nodes(context):
              '-p', ['start:=', LaunchConfiguration('robot_start')],
              '-p', ['map_start:=', LaunchConfiguration('map_start')],
              '-p', ['crates:=', LaunchConfiguration('crates')],
+             '-p', ['people:=', LaunchConfiguration('people')],
              '-p', ['pilaster_spacing:=', LaunchConfiguration('pilaster_spacing')],
              '-p', ['max_seconds:=', LaunchConfiguration('max_seconds')],
              '-p', ['real_time_factor:=', LaunchConfiguration('real_time_factor')],
@@ -158,6 +163,8 @@ def nodes(context):
             parameters=[LIFELONG_PARAM, {
                 'drop_covered': LaunchConfiguration('drop_covered').perform(context) == 'true',
                 'drop_stored': LaunchConfiguration('drop_stored').perform(context) == 'true',
+                'drop_moving':
+                    LaunchConfiguration('drop_moving').perform(context) == 'true',
                 'compact_windows':
                     LaunchConfiguration('compact_windows').perform(context) == 'true',
                 'window_sessions':
@@ -223,6 +230,8 @@ def generate_launch_description():
                               description='lifelong: take what is gone out of the stored map'),
         DeclareLaunchArgument('drop_stored', default_value='false',
                               description='lidarslam_lifelong adds only what the store lacks'),
+        DeclareLaunchArgument('drop_moving', default_value='false',
+                              description='lifelong: leave out what moved, such as people'),
         DeclareLaunchArgument('compact_windows', default_value='false',
                               description='lifelong: store the scans it is located with smaller'),
         DeclareLaunchArgument('window_sessions', default_value='0',
@@ -240,6 +249,8 @@ def generate_launch_description():
                               description="[x,y,yaw] where the stored map's first run started"),
         DeclareLaunchArgument('crates', default_value='[0.0]',
                               description='[x,y,size,height,...] in the world: boxes to add'),
+        DeclareLaunchArgument('people', default_value='0',
+                              description='how many people walk about (people.py)'),
         DeclareLaunchArgument('initial_pose', default_value='[0.0,0.0,0.0]',
                               description='with goals: the pose given on /initialpose'),
         DeclareLaunchArgument('out_dir', default_value='/tmp/active_slam_ros2'),

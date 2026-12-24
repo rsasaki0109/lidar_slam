@@ -69,6 +69,12 @@ class Env:
         imu = np.frombuffer(self.proc.stdout.read(header['imu'] * IMU_DTYPE.itemsize), IMU_DTYPE)
         return header, points, imu
 
+    def move(self, offsets: list[tuple[float, float]]) -> None:
+        """Give the world's movers their offsets at the end of the next frame."""
+        assert self.proc.stdin is not None
+        numbers = ' '.join(f'{v:.4f}' for offset in offsets for v in offset)
+        self.proc.stdin.write(f'movers {numbers}\n'.encode())
+
     def close(self) -> None:
         if self.proc.poll() is None:
             assert self.proc.stdin is not None

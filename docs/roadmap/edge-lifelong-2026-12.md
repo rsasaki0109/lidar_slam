@@ -1223,3 +1223,76 @@ Taking them out of a scan of 20,000 points needs 0.14 ms.
 - Something lower than the sensor's field of view close to the robot is still not seen.
 
 One run each, in simulation on a PC. On a real robot the distance has to clear the robot's own body, which the simulated one does not have.
+
+## People walking about (2026-12-24)
+
+So far nothing moved in the simulated runs. Now 12 people (boxes of 0.45 x 0.45 x 1.7 m) walk between random places of the 4 m corridors and rooms at
+0.8 to 1.3 m/s (`tools/rne_active_slam_env/people.py`, launch argument `people`). A person stops while the robot is within 1.2 m in front
+of them and goes elsewhere after 6 s. They do not look sideways or behind, so there the robot has to keep clear. The simulator counts a
+contact but does not stop the robot at a person.
+
+**Rule** (written before the runs). Five different drives of eight goals from a new random seed (20261226), added one after the other to the
+store of the first run, once with 12 people and once with none, everything else equal and with the setup above
+(`scan_min_range` 0.3). It passes if, with people,
+
+1. all 40 goals are reached, without a collision with the world and without a contact with a person,
+2. the pose is never more than 0.5 m off, and its rmse at most 0.05 m above that without people (mean of the five),
+3. after each drive at most 0.1 % of the known free cells more than 0.5 m from walls are occupied in the grid (people walk there, so
+   every trace of them counts),
+4. the node's own peak is at most 50 MiB and its CPU time while driving at most 15 % above those without people (mean of the five),
+5. the stored sessions grow by at most 1.5 times as much as without people.
+
+**Result, first round: fail.** The runs were stopped after three of the ten drives, because the verdict could not change any more.
+With people, and in brackets the first drive without:
+
+| | drive 1 | drive 2 |
+| --- | --- | --- |
+| goals reached | 8 of 8 (8 of 8) | 5 of 8 |
+| contacts with people | 5 | 5 |
+| free cells occupied | 6.8 % (0.005 %) | 7.2 % |
+| new submaps | 175 of 186 (20 of 159) | 126 of 168 |
+| growth of the sessions | 21 MB (3 MB) | 36 MB in two drives |
+| pose rmse / max | 0.089 / 0.18 m (0.078 / 0.15 m) | 0.125 / 0.20 m |
+
+People do not disturb the pose, but everything after it. Part of drive 2 ran while a compiler was working on the same PC.
+
+- *Traces.* A run took out of the map what earlier runs had left, and nothing of its own. So a passing person made a submap "new", and the store kept
+  both. New option `drop_moving` (off by default; with `detect_changes` and `drop_covered` or `drop_stored`): before the run is compared with
+  the store, its own latest scans of each place are traced through its own submaps. Points that they looked through at least four times,
+  and four times as often as they hit them, are not stored, nor those within 0.45 m of them that were hit at most
+  twice (few scans can look through a part of somebody). On two recorded drives this took 99.5 and 99.7 % of the people's points and 0.04 and
+  0.02 % of the points of walls above the floor.
+- *Contacts.* The controller kept 1 m/s until a second before a contact. From the scan to the wheels takes about
+  0.35 s, and somebody who walks towards the robot comes closer meanwhile. Nav2's collision monitor now has the last word on the
+  speed (`ros2/nav2_params.yaml`): half speed with something in a zone up to 2.4 m ahead, and never less than 2 s to what lies on the present curve.
+- *Goals.* The controller gave up after 0.5 s with somebody in the way, and then again because the costmap that it had just
+  cleared was not updated within 0.3 s. It now waits 5 s before it plans again, and the costmaps get 1 and 3 s.
+
+**Second round** (written before the runs). The same five points, with `drop_moving` and the new Nav2 settings in both arms, five other
+drives (seed 20261227, none used for tuning), and at real time: at twice the speed, as in the first round, every delay counts double for
+somebody who walks towards the robot. The two arms run side by side on the PC.
+
+**Result, second round: fail on points 1 and 3, pass on the others.** Five drives in a row with 12 people and without:
+
+| | 12 people | nobody | |
+| --- | --- | --- | --- |
+| 1. goals reached | 40 of 40 | 40 of 40 | |
+| 1. collisions with the world | 0 | 0 | |
+| 1. contacts with people | 2 | - | fail |
+| 2. pose rmse (mean), max | 0.117 m, 0.31 m | 0.094 m, 0.28 m | pass |
+| 3. free cells occupied after each drive | 0.16, 0.23, 0.19, 0.17, 0.25 % | 0.09, 0.08, 0.09, 0.11, 0.10 % | fail (0.1 %) |
+| 4. peak of the node (mean) | 335 MiB | 288 MiB | pass (+47) |
+| 4. CPU per simulated second | 0.371 s | 0.366 s | pass (+1 %) |
+| 5. growth of the sessions | 11 MB | 9 MB | pass (1.2 times) |
+
+- *Contacts.* Both happened side by side: in drive 3 a person who walked next to the robot came closer at an angle, in drive 4 the robot itself
+  moved over to somebody next to it. The zone of the collision monitor looks ahead only. In the first round the robot drove into people ahead of it five
+  times per drive; that did not happen any more. A drive with people takes 19 % longer.
+- *Traces.* 0.2 % is 69 to 130 cells of 0.1 m in the whole building, against 7 % before, and they do not pile up over the drives. They are parts of
+  people that only few scans could look through. The limit was too close to what a run without people leaves (0.08 to 0.11 %).
+- *Memory and time.* The peak comes when the run is finished. While driving, people make more submaps look new, which stay in memory until the end. The largest
+  peak was 346 MiB. Finishing took 12 to 17 s with people and 10 to 15 s without.
+
+**Limits.** Simulated people are boxes that walk on straight lines, stop for the robot in front of them and never look aside; there are no legs, groups or people who stand
+still for the whole run (those are stored, and leave the map when a later run looks through them). The first run, which makes the map, is stored as
+it is. A Jetson and a real robot are not measured.

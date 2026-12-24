@@ -145,6 +145,11 @@ class Session:
     its submaps that show nothing the stored sessions do not show are left out, and a session that
     shows nothing new is not added at all (``store_nothing_new`` in the summary;
     :mod:`lidarslam.stored_cover`). The trajectories keep every pose.
+    ``drop_moving`` leaves out of a located session what moved while it was recorded, such as
+    people: voxels of its submaps that its own latest scans of each place looked through at least
+    four times, and four times as often as they hit them, from places at least 0.5 m apart, and
+    within 0.45 m of those what they hit at most twice. What lies flat stays. It needs
+    ``detect_changes`` with ``drop_covered`` or ``drop_stored``.
     ``compact_windows`` stores the scans that later sessions are located against rounded to a few
     centimetres: about 0.2 times the space, and less time to write them. ``window_sessions``: once
     the session is committed, each place keeps those scans of only this many sessions, the latest
@@ -174,6 +179,7 @@ class Session:
                  commit: str = 'always', spill_clouds: bool = False,
                  drop_covered: bool = False, drop_stored: bool = False,
                  compact_windows: bool = False, window_sessions: int = 0,
+                 drop_moving: bool = False,
                  on_scan: Callable[[dict[str, Any]], None] | None = None):
         if commit not in ('always', 'anchored', 'never'):
             raise ValueError("commit must be 'always', 'anchored' or 'never'")
@@ -201,6 +207,9 @@ class Session:
         if drop_stored and store is None:
             raise ValueError('drop_stored requires a store')
         self._drop_stored = drop_stored
+        if drop_moving and not (detect_changes and (drop_covered or drop_stored)):
+            raise ValueError('drop_moving requires detect_changes with drop_covered or drop_stored')
+        self._drop_moving = drop_moving
         if window_sessions < 0:
             raise ValueError('window_sessions must not be negative')
         self._window_sessions = window_sessions
@@ -557,7 +566,11 @@ class Session:
                         gc.collect()
                         _core.release_free_memory()
                         placed = submap_poses([directory], [transform])[0]
-                        self._changes.trace_recent(anchored, placed)
+                        moving = self._changes.trace_recent(
+                            anchored, placed, directory if self._drop_moving else None)
+                        if moving is not None:
+                            _core.drop_stored_voxels(directory, moving)
+                            summary['store_moving_voxels'] = len(moving)
                         masks = self._save_changes(directory, placed, summary)
                         if not len(self._change_rows):
                             updates = {**(updates or {}), 'map_change_evidence': False}
