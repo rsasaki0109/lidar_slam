@@ -41,6 +41,7 @@ sys.path.insert(0, str(HERE.parent))
 
 from run_closed_loop import (  # noqa: E402  (the harness, one directory up)
     Coverage, Env, FRAME_S, final_map_ate, POINT_DTYPE, wrap, yaw_of)
+from people import People  # noqa: E402
 from worlds import world_for  # noqa: E402
 
 ACCEL_SCALE = 1.0  # the env sends g, as the Mid-360 driver does
@@ -82,9 +83,17 @@ class SimBridge(Node):
         for x, y, size, height in zip(*[iter(crates)] * 4):
             world['boxes'].append({'min': [x - size / 2, y - size / 2, 0.0],
                                    'max': [x + size / 2, y + size / 2, height]})
+        # people: how many walk about (people.py); contacts with them are counted, not simulated.
+        count = int(self.declare_parameter('people', 0).value)
+        self.people = People(world['free_region']['free_rects'], world['boxes'], world['start'],
+                             self.seed, count) if count > 0 else None
+        if self.people is not None:
+            world['movers'] = self.people.movers()
         world_file = self.out / 'world.json'
         world_file.write_text(json.dumps(world, indent=1) + '\n', encoding='utf-8')
         self.env = Env(world_file)
+        self.world_start = world['start']
+        self.robot_xy = None
         self.start = reference or world['start']
         self.pose_frames = ('map',) if reference else ('map', 'odom')
         self.coverage = Coverage(world['free_region'])
@@ -212,7 +221,13 @@ class SimBridge(Node):
             self.end_reason = 'exploration_done' if self.done_seen else 'budget'
             self.timer.cancel()
             return
+        if self.people is not None:
+            robot = self.robot_xy or tuple(self.world_start[:2])
+            self.env.move(self.people.step(FRAME_S, robot))
         header, points, imu = self.env.step(self.v, self.w)
+        self.robot_xy = tuple(header['truth'][:2])
+        if self.people is not None:
+            self.people.observe(self.frame * FRAME_S, self.robot_xy, self.v)
         self.publish_frame(header, points, imu)
         tx, ty, tyaw = header['truth']
         start = self.start
@@ -295,6 +310,9 @@ class SimBridge(Node):
                 if self.odom_errors else None),
             'collisions': self.collisions, 'map_saved': saved,
         }
+        if self.people is not None:
+            metrics['people'] = self.people.summary()
+            self.people.write(self.out / 'people.csv')
         # The live poses in the stored map at their own stamps: unlike live_position_error, which
         # reads the latest TF, this has no error from the pose arriving late.
         stored = self.out / 'session' / 'trajectory_store.tum'

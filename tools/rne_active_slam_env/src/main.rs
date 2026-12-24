@@ -16,6 +16,8 @@
 //!   (`frame`, `stamp_ns`, `points`, `imu`, `truth` = [x, y, yaw] at the frame end,
 //!   `collided`), then `points` x 26 bytes (the driver's point layout, little endian), then
 //!   `imu` x 56 bytes (stamp i64 ns, gyro xyz f64, accel xyz f64).
+//! * `movers <dx> <dy> [<dx> <dy> ...]`: where each mover is at the end of the next frame (its offset),
+//!   for movers that react to the robot; replaces their keyframes. No reply.
 //! * `quit`.
 //!
 //! The world file is JSON in a z-up frame (metres): `{"boxes": [{"min": [x, y, z], "max":
@@ -364,6 +366,24 @@ impl Env {
         })
     }
 
+    /// Moves every mover to its offset at the end of the next frame, from where it is now.
+    fn move_to(&mut self, offsets: &[[f64; 2]]) -> Result<(), String> {
+        if offsets.len() != self.boxes.movers.len() {
+            return Err(format!(
+                "{} offsets for {} movers",
+                offsets.len(),
+                self.boxes.movers.len()
+            ));
+        }
+        let now = self.frame as f64 * LIVOX_MID360_FRAME_PERIOD_S;
+        let end = now + LIVOX_MID360_FRAME_PERIOD_S;
+        for ((mover, _), to) in self.boxes.movers.iter_mut().zip(offsets) {
+            let from = mover.offset(now);
+            mover.keyframes = vec![[now, from[0], from[1]], [end, to[0], to[1]]];
+        }
+        Ok(())
+    }
+
     fn step(&mut self, v_cmd: f64, w_cmd: f64) -> Frame {
         let v_cmd = v_cmd.clamp(-MAX_SPEED_M_S, MAX_SPEED_M_S);
         let w = w_cmd.clamp(-MAX_YAW_RATE_RAD_S, MAX_YAW_RATE_RAD_S);
@@ -529,6 +549,19 @@ fn main() {
                 out.write_all(&frame.imu).expect("stdout");
                 out.flush().expect("stdout");
             }
+            ["movers", numbers @ ..] => {
+                let values: Result<Vec<f64>, _> = numbers.iter().map(|n| n.parse()).collect();
+                let result = match values {
+                    Ok(v) if v.len() % 2 == 0 => {
+                        env.move_to(&v.chunks_exact(2).map(|p| [p[0], p[1]]).collect::<Vec<_>>())
+                    }
+                    _ => Err("not pairs of numbers".to_string()),
+                };
+                if let Err(e) = result {
+                    eprintln!("bad movers: {e}");
+                    std::process::exit(2);
+                }
+            }
             ["quit"] => break,
             [] => {}
             _ => {
@@ -652,6 +685,24 @@ mod tests {
             }
         }
         assert!(checked > 1000, "{checked}");
+    }
+
+    #[test]
+    fn movers_go_where_they_are_told_during_the_next_frame() {
+        let spec = r#"{"boxes": [{"min": [-9, -9, -0.1], "max": [9, 9, 0]}],
+            "movers": [{"min": [2, -1, 0], "max": [3, 1, 2], "keyframes": []}],
+            "start": [0, 0, 0], "seed": 1}"#;
+        let mut env = Env::new(spec).expect("world");
+        env.step(0.0, 0.0);
+        env.move_to(&[[0.1, 0.0]]).expect("one mover");
+        env.step(0.0, 0.0);
+        env.move_to(&[[0.1, 0.4]]).expect("one mover");
+        let mover = &env.boxes.movers[0].0;
+        assert_eq!(mover.keyframes.len(), 2);
+        assert!((mover.offset(0.25)[1] - 0.2).abs() < 1e-9);
+        assert!((mover.offset(0.3)[0] - 0.1).abs() < 1e-9);
+        assert!((mover.offset(0.3)[1] - 0.4).abs() < 1e-9);
+        assert!(env.move_to(&[]).is_err());
     }
 
     #[test]

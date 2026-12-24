@@ -1223,3 +1223,21 @@ Taking them out of a scan of 20,000 points needs 0.14 ms.
 - Something lower than the sensor's field of view close to the robot is still not seen.
 
 One run each, in simulation on a PC. On a real robot the distance has to clear the robot's own body, which the simulated one does not have.
+
+## People walking about (2026-12-24)
+
+So far nothing moved in the simulated runs. Now 12 people (boxes of 0.45 x 0.45 x 1.7 m) walk between random places of the 4 m corridors and rooms at
+0.8 to 1.3 m/s (`tools/rne_active_slam_env/people.py`, launch argument `people`). A person stops while the robot is within 1.2 m in front
+of them and goes elsewhere after 6 s. They do not look sideways or behind, so there the robot has to keep clear. The simulator counts a
+contact but does not stop the robot at a person.
+
+**Rule** (written before the runs). Five different drives of eight goals from a new random seed (20261226), added one after the other to the
+store of the first run, once with 12 people and once with none, everything else equal and with the setup above
+(`scan_min_range` 0.3). It passes if, with people,
+
+1. all 40 goals are reached, without a collision with the world and without a contact with a person,
+2. the pose is never more than 0.5 m off, and its rmse at most 0.05 m above that without people (mean of the five),
+3. after each drive at most 0.1 % of the known free cells more than 0.5 m from walls are occupied in the grid (people walk there, so
+   every trace of them counts),
+4. the node's own peak is at most 50 MiB and its CPU time while driving at most 15 % above those without people (mean of the five),
+5. the stored sessions grow by at most 1.5 times as much as without people.
