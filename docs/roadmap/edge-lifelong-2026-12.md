@@ -1107,3 +1107,30 @@ No watched file call took over 50 ms on any thread, so the disk did not happen t
 the pair with the slow disk shows that they work. The longest messages left are the scans kept for later sessions (`windows.advance`),
 about 70 ms at each new submap. The bridge saw the pose up to 3.5 m behind in the same run, where it was never more than 0.2 s old. One
 run each, in simulation on a PC.
+
+## Fifteen different sessions with Nav2 (2026-12-24)
+
+The store of 15 sessions above was three sessions copied five times. Here 14 more drives, each different, are added one after the other
+to the store of one first run (419 s, 204 submaps). Nav2 drives each of them in simulation (`branches2`, twice real time) on the map
+that the drives before left, with all five memory options as in the runs above. One random seed (20261224) picks for each drive:
+
+- the start (six places are used) and a rough pose for it, up to 0.3 m and 5 degrees off,
+- eight goals of 22 places in a random order, and the sensors' noise,
+- two crates of 0.6 to 0.8 m beside a wall of the loop (new launch argument `crates`): one stays for three drives, one for a single
+  drive. None is where a crate stood before.
+
+**Rule** (written before the runs). One run of each drive, none repeated or left out. It passes if
+
+1. every drive is located, reaches its eight goals without a collision, and is added to the store (or has nothing new),
+2. the pose at its own stamp is never more than 0.5 m off, and the mean rmse of the last three drives is at most 0.05 m above that of the
+   first three,
+3. the node's own peak until the driving ends is, at most in the last three drives, not more than 50 MiB above the most in the first three, and
+   node and Nav2 together stay below 1 GiB,
+4. the node's CPU time per simulated second while driving is, on average in the last three drives, at most 1.1 times that of the first three,
+5. in the grid after the last drive, at most 0.1 % of the known cells that are free in the world and more than 0.5 m from walls, pilasters and
+   any place of a crate are occupied (the copied store had 1.2 % in one corridor),
+6. of the crates that are gone, and whose place a later drive passed within 5 m, at least 90 % have left the grid: at most 10 % of the
+   cells of their footprint are occupied,
+7. the last seven drives add at most as much to the size of the stored sessions as the seven before.
+
+The peak while finishing, the time it takes, the unknown part of the grid and the size after each drive are reported as well.

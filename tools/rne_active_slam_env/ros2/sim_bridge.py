@@ -75,6 +75,13 @@ class SimBridge(Node):
         reference = reference if len(reference) == 3 else None
         if len(start) == 3:
             world['start'] = start
+        # crates: more boxes on the floor for this run, [x, y, size, height, ...] in the world.
+        crates = list(self.declare_parameter('crates', [0.0]).value)  # one value: none
+        if len(crates) > 1 and len(crates) % 4:
+            raise ValueError('crates must be [x, y, size, height, ...]')
+        for x, y, size, height in zip(*[iter(crates)] * 4):
+            world['boxes'].append({'min': [x - size / 2, y - size / 2, 0.0],
+                                   'max': [x + size / 2, y + size / 2, height]})
         world_file = self.out / 'world.json'
         world_file.write_text(json.dumps(world, indent=1) + '\n', encoding='utf-8')
         self.env = Env(world_file)
