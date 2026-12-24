@@ -463,6 +463,7 @@ class Session:
         if self._windows is not None:
             for _ in self._windows.advance(float('inf')):
                 pass
+            self._windows.flush()
         summary = {
             'output_dir': str(self.out),
             'live_poses': self.pose_count,

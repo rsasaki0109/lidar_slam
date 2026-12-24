@@ -66,6 +66,7 @@
 #include "graph_based_slam/active_exploration.hpp"
 #include "graph_based_slam/backend_core.hpp"
 #include "graph_based_slam/backend_registration_preflight.hpp"
+#include "graph_based_slam/background_writer.hpp"
 #include "graph_based_slam/barometric_height.hpp"
 #include "graph_based_slam/cloud_compression_core.hpp"
 #include "graph_based_slam/cloud_message.hpp"
@@ -128,13 +129,15 @@ makeOfflineHostBuiltinNdtRegistration()
 // The backend keeps ROS-free copies of the input messages (graph_based_slam/cloud_message.hpp).
 using StoredCloud = graphslam::cloud_compression::BasicStoredCloud<graphslam::msg::PointCloud2>;
 
-// The compressed submap clouds that left RAM (submap_cloud_spill_path): one append-only file.
-// Reads (pread) may come from the background loop search while the main thread appends.
+// The compressed submap clouds that left RAM (submap_cloud_spill_path): one append-only file,
+// written by a BackgroundWriter. A cloud stays readable from RAM until it is written, and for good
+// when it cannot be written (a full disk).
 class CloudSpillFile
 {
 public:
-  explicit CloudSpillFile(const std::string & path)
-  : path_(path), fd_(::open(path.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600))
+  CloudSpillFile(const std::string & path, std::shared_ptr<graphslam::BackgroundWriter> writer)
+  : path_(path), writer_(std::move(writer)),
+    fd_(::open(path.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600))
   {
     if (fd_ < 0) {
       throw std::runtime_error(
@@ -145,34 +148,36 @@ public:
   }
   ~CloudSpillFile()
   {
+    writer_->flush();
     ::close(fd_);
   }
   CloudSpillFile(const CloudSpillFile &) = delete;
   CloudSpillFile & operator=(const CloudSpillFile &) = delete;
 
-  // Where the bytes went, or -1 when they could not be written (a full disk).
+  // Where the bytes go.
   std::int64_t append(const std::vector<std::uint8_t> & bytes)
   {
-    std::lock_guard<std::mutex> lock(mutex_);
-    const std::int64_t offset = end_;
-    std::size_t done = 0U;
-    while (done < bytes.size()) {
-      const ssize_t n = ::pwrite(fd_, bytes.data() + done, bytes.size() - done, offset + done);
-      if (n < 0 && errno == EINTR) {
-        continue;
-      }
-      if (n <= 0) {
-        ++failed_;
-        return -1;
-      }
-      done += static_cast<std::size_t>(n);
+    const auto data = std::make_shared<const std::vector<std::uint8_t>>(bytes);
+    std::int64_t offset = 0;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      offset = end_;
+      end_ += static_cast<std::int64_t>(bytes.size());
+      in_ram_[offset] = data;
     }
-    end_ += static_cast<std::int64_t>(bytes.size());
+    writer_->post([this, offset, data]() {write(offset, *data);}, bytes.size());
     return offset;
   }
 
   std::vector<std::uint8_t> read(std::int64_t offset, std::size_t size) const
   {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      const auto found = in_ram_.find(offset);
+      if (found != in_ram_.end()) {
+        return *found->second;
+      }
+    }
     std::vector<std::uint8_t> bytes(size);
     std::size_t done = 0U;
     while (done < size) {
@@ -188,35 +193,67 @@ public:
     return bytes;
   }
 
-  // Gives the disk space of bytes nobody reads any more back, where the file system can.
+  // Gives the space of bytes nobody reads any more back, on disk where the file system can.
   void release(std::int64_t offset, std::size_t size)
   {
+    writer_->post(
+      [this, offset, size]() {
+        {
+          std::lock_guard<std::mutex> lock(mutex_);
+          in_ram_.erase(offset);  // what could not be written
+        }
 #if defined(__linux__) && defined(FALLOC_FL_PUNCH_HOLE)
-    ::fallocate(
-      fd_, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, offset, static_cast<off_t>(size));
+        ::fallocate(
+          fd_, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, offset, static_cast<off_t>(size));
 #else
-    (void)offset;
-    (void)size;
+        (void)size;
 #endif
+      }, 0U);
   }
 
+  // What was written, and how many clouds could not be, once nothing waits any more.
   std::int64_t bytes() const
   {
+    writer_->flush();
     std::lock_guard<std::mutex> lock(mutex_);
-    return end_;
+    return written_;
   }
 
   std::size_t failed() const
   {
+    writer_->flush();
     std::lock_guard<std::mutex> lock(mutex_);
     return failed_;
   }
 
 private:
+  void write(std::int64_t offset, const std::vector<std::uint8_t> & bytes)
+  {
+    std::size_t done = 0U;
+    while (done < bytes.size()) {
+      const ssize_t n = ::pwrite(fd_, bytes.data() + done, bytes.size() - done, offset + done);
+      if (n < 0 && errno == EINTR) {
+        continue;
+      }
+      if (n <= 0) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        ++failed_;
+        return;
+      }
+      done += static_cast<std::size_t>(n);
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    in_ram_.erase(offset);
+    written_ += static_cast<std::int64_t>(bytes.size());
+  }
+
   std::string path_;
+  std::shared_ptr<graphslam::BackgroundWriter> writer_;
   int fd_;
   mutable std::mutex mutex_;
+  std::map<std::int64_t, std::shared_ptr<const std::vector<std::uint8_t>>> in_ram_;
   std::int64_t end_ = 0;
+  std::int64_t written_ = 0;
   std::size_t failed_ = 0U;
 };
 
@@ -270,11 +307,7 @@ void spillSubmapCloud(SubmapRecord & record, const std::shared_ptr<CloudSpillFil
   {
     return;
   }
-  const std::int64_t offset = spill->append(record.stored_cloud->compressed);
-  if (offset < 0) {
-    return;  // the cloud stays in RAM
-  }
-  record.spill_offset = offset;
+  record.spill_offset = spill->append(record.stored_cloud->compressed);
   record.spill_bytes = record.stored_cloud->compressed.size();
   auto header = std::make_shared<StoredCloud>();
   header->message = record.stored_cloud->message;
@@ -2081,7 +2114,7 @@ struct BagPass
     degeneracy_sink(diagnostics_sink), logger(runner_logger), bag(result)
   {
     if (!config.submap_cloud_spill_path.empty()) {
-      cloud_spill = std::make_shared<CloudSpillFile>(config.submap_cloud_spill_path);
+      cloud_spill = std::make_shared<CloudSpillFile>(config.submap_cloud_spill_path, disk);
     }
     if (config.drop_covered_submaps &&
       (!config.causal_trajectory_output || config.use_gnss || config.retain_dense_scans ||
@@ -2128,6 +2161,10 @@ struct BagPass
   double causal_max_lag_sec = 0.0;
   std::size_t causal_optimizations = 0U;
   std::ofstream causal_tum;
+  std::string causal_lines;  // not given to `disk` yet
+  // The files written while scans come in. After the streams it writes to: it must go first.
+  std::shared_ptr<graphslam::BackgroundWriter> disk =
+    std::make_shared<graphslam::BackgroundWriter>();
 
   // pose_uncertainty_timeline state: the CSV, the number of graph states written, the submaps
   // since the last one, and whether a loop search changed the loop edges since then.
@@ -2383,6 +2420,8 @@ struct BagPass
         logger, "Pose uncertainty timeline: %zu graph states", uncertainty_timeline_steps);
     }
     if (config.causal_trajectory_output) {
+      writeCausalLines();
+      disk->flush();
       causal_tum.close();
       GRAPHSLAM_LOG_INFO(
         logger,
@@ -2396,6 +2435,21 @@ struct BagPass
       removeDropped();
     }
     return true;
+  }
+
+  // The records outlive this and may hold the writer: nothing may be left that writes to
+  // causal_tum.
+  ~BagPass()
+  {
+    disk->flush();
+  }
+
+  // To the writer, some thousand bytes at a time.
+  void writeCausalLines()
+  {
+    const auto lines = std::make_shared<const std::string>(std::move(causal_lines));
+    causal_lines.clear();
+    disk->post([this, lines]() {causal_tum << *lines;}, lines->size());
   }
 
   // One odometry / cloud pair: a new submap and its loop search when the
@@ -2568,7 +2622,10 @@ struct BagPass
       std::snprintf(
         line, sizeof(line), "%.9f %.9f %.9f %.9f %.9f %.9f %.9f %.9f",
         stamp_sec, t.x(), t.y(), t.z(), q.x(), q.y(), q.z(), q.w());
-      causal_tum << line << "\n";
+      causal_lines.append(line).push_back('\n');
+      if (causal_lines.size() > 8192U) {
+        writeCausalLines();
+      }
     }
 
     // A scan the odometry health gate rejected has a wrong pose: keep it out of the dense map.

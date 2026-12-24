@@ -1,12 +1,14 @@
 """Causal observations and append-only removal decisions for a map store."""
 
 from collections import deque
+import io
 from pathlib import Path
 import shutil
 
 import numpy as np
 
 from lidarslam import _core
+from lidarslam.disk_writer import DiskWriter
 from lidarslam.relocalization import pose_matrix
 
 EVIDENCE_FILE = 'map_change_evidence.npz'
@@ -19,7 +21,7 @@ SCANS_PER_CELL = 4
 
 class RecentScans:
     """The latest scans of every place, on disk: what a long session holds for tracing grows with
-    the site and not with the time driven."""
+    the site and not with the time driven. They are written and deleted on another thread."""
 
     def __init__(self, directory):
         self.directory = Path(directory)
@@ -27,6 +29,7 @@ class RecentScans:
         self.directory.mkdir(parents=True)
         self._cells = {}
         self._count = 0
+        self._writer = DiskWriter()
 
     def add(self, world_from_base, endpoints):
         position = np.floor(world_from_base[:3, 3] / SCAN_CELL_M).astype(int)
@@ -34,14 +37,27 @@ class RecentScans:
         cell = self._cells.setdefault((*position.tolist(), int(np.round(yaw / (np.pi / 2))) % 4),
                                       deque())
         path = self.directory / f'{self._count}.npy'
-        np.save(path, np.asarray(endpoints, dtype='f4'), allow_pickle=False)
+        self._writer.post(self._save, path, np.array(endpoints, dtype='f4'))
         cell.append((self._count, world_from_base, path))
         self._count += 1
         if len(cell) > SCANS_PER_CELL:
-            cell.popleft()[2].unlink()
+            self._writer.post(cell.popleft()[2].unlink)
+
+    @staticmethod
+    def _save(path, endpoints):
+        # numpy closes a file it wrote to while it holds the interpreter's lock, and closing can
+        # wait for the disk as well.
+        data = io.BytesIO()
+        np.save(data, endpoints, allow_pickle=False)
+        path.write_bytes(data.getbuffer())
+
+    def flush(self):
+        """Waits until the files are those of the kept scans."""
+        self._writer.flush()
 
     def take(self):
         """The kept scans in the order they were taken, each read when its turn comes."""
+        self.flush()
         kept = sorted((scan for cell in self._cells.values() for scan in cell),
                       key=lambda scan: scan[0])
         self._cells = {}
@@ -50,7 +66,10 @@ class RecentScans:
 
     def close(self):
         self._cells = {}
-        shutil.rmtree(self.directory, ignore_errors=True)
+        try:
+            self.flush()
+        finally:
+            shutil.rmtree(self.directory, ignore_errors=True)
 
 
 class MapChanges:

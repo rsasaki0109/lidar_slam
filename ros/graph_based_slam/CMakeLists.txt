@@ -524,6 +524,14 @@ if(BUILD_TESTING)
       test_map_export graph_slam_map_export graph_slam_io_adapters ${PCL_LIBRARIES})
   endif()
   ament_add_gtest(
+    test_background_writer
+    ${GBS_CORE_TEST}/test_background_writer.cpp
+  )
+  if(TARGET test_background_writer)
+    target_include_directories(test_background_writer PRIVATE include)
+    target_compile_features(test_background_writer PRIVATE cxx_std_17)
+  endif()
+  ament_add_gtest(
     test_voxel_grid_overflow
     ${GBS_CORE_TEST}/test_voxel_grid_overflow.cpp
   )

@@ -989,3 +989,121 @@ The steps between the end of a drive and the export, on the store of 17 days wit
 The corrections, the 951 435 decisions and the coverage of every submap are the same values as before, computed from the same state by both
 versions. Change evidence written this way holds 32-bit instead of 64-bit integers; earlier versions read it too. The highest point of the whole
 session, driving included, is now these 394 MiB, on a PC; no Jetson was measured. One run each.
+
+## The whole stack with Nav2 again, all options on (rule written 2026-12-24, before the runs)
+
+The two-hour run of "Keeping a place once" with the same command, world and store (its first session only), now with the code of
+develop (740c534) and `drop_covered`, `drop_stored`, `detect_changes`, `compact_windows` and `window_sessions: 3`. The earlier run
+had `drop_covered` only. Then three short runs of the same five goals in real time, each on the store the one before left, and one
+on a store of 15 sessions. "Together" is the node and Nav2's five processes, as PSS, without the simulator and the script that sends
+the goals. Every second is sampled, and the kernel's own peak of the node is read as well. It passes if
+
+1. node and Nav2 together stay below 1 GiB in every run, finishing included,
+2. the node's mean RSS in the last ten minutes of the two hours is at most 30 MiB above that at half time (earlier: +21),
+3. the pose in the map is within 0.5 m of the truth at its own stamp and at most 0.02 m worse than 0.10 m (rmse) in the two hours,
+4. every goal is reached without a collision, in every run,
+5. the node's CPU time per simulated second while driving is at most 1.05 times the earlier 0.36 s,
+6. every short run finds its place.
+
+One run each on the PC of the runs above. The simulator shares it, so the CPU times are those of the processes, not a load.
+
+**Result: pass**, with two things to know, below. 7,230 m in 7,344 simulated seconds at twice real time, then the short runs.
+
+| | two hours | short 1 | short 2 | short 3 | 15 sessions |
+|---|---|---|---|---|---|
+| node + Nav2, PSS at most | 459 MiB | 370 | 402 | 352 | 402 |
+| of it Nav2 alone, at most | 143 MiB | 142 | 142 | 141 | 147 |
+| node's own peak (kernel, RSS) | 359 MiB | 265 | 294 | 273 | 296 |
+| node's CPU per simulated second, driving | 0.345 s | 0.323 | 0.323 | 0.327 | 0.326 |
+| finishing: time, CPU | 10 s, 9.7 s | 5 s, 5.0 s | 6 s, 5.7 s | 5 s, 5.0 s | 30 s, 30 s |
+| goals, collisions | 250 of 250, none | 5 of 5, none | 5 of 5, none | 5 of 5, none | 5 of 5, none |
+| pose in TF behind | up to 1.13 m | up to 0.28 m | up to 0.27 m | up to 0.29 m | up to 0.38 m |
+
+1. Pass. The node's own peak and Nav2's, added as if at the same moment, are 502 MiB.
+2. Pass: 287 MiB around half time, 310 MiB in the last ten minutes (+23). It still grows.
+3. Pass: 0.21 m at most, 0.097 m rmse.
+4. Pass. 5. Pass: 0.345 s, by the same script 0.354 s in the earlier run. 6. Pass.
+
+Against the earlier two hours with `drop_covered` alone, the other four options change little here: 459 MiB against 461, since that run
+adds one session to a store of one. They are for stores of many sessions.
+
+- *The pose in TF stood still nine times.* For 0.5 to 1.1 simulated seconds (0.25 to 0.55 s of wall time) in the two hours, so it was
+  up to 1.13 m behind a robot at 1 m/s, against 0.46 m in the earlier run. The pose at its own stamp stayed right. The rule does not
+  cover this. The node's CPU time in those seconds is not unusual, and the cause is not known: the node or the shared PC. In the
+  four runs in real time it was at most 0.38 m behind.
+- *The run on 15 sessions took a detour.* On the way to the last goal the planner found no path west for about 25 s and went round the
+  east side (223 m instead of 143). `/map` had specks of obstacles in the free corridor: 126 of 10,800 cells. That store is 3 sessions
+  copied five times, and the 3 alone give 3 cells. A cell is an obstacle from 2 points on, so copies turn a single stray point into one.
+  The run did not clean them (167 cells after it). The store of the two hours and the short runs has 6 to 13 such cells and no trend over 5
+  sessions. So the memory and time of this run count, its route does not; 15 different sessions have not been driven.
+- Not measured on a Jetson or a robot.
+
+## Why the pose stood still (2026-12-24)
+
+Another run like the two hours above (twice real time, all five options, the simulator and Nav2 on the same PC), with the wall time,
+CPU time, wait for a CPU and page faults of every message written down. A scan that stopped the node for 412 ms had used 10 ms of CPU
+time and waited 0.1 ms for a CPU; 403 ms were in the change detection's `observe`. That writes the scan of each new submap to disk
+and deletes an older one, on the thread that processes the scans: the pose waited for the disk. The scans that later
+sessions are located against were written on that thread too. `detect_changes` was off in the earlier two hours.
+
+**Change.** Both are written by a thread of their own, at most 32 writes waiting (then the scans wait, so memory stays bounded).
+
+**Rule (written before the runs with the change).**
+
+- *Slow disk on purpose:* 300 simulated seconds, old and new code, where every 20th of these writes takes 0.5 s longer. It passes if the
+  old code shows the stops (the test works) and the new code has no message over 250 ms and the pose in TF at most 0.5 m behind.
+- *As it is:* 5,000 simulated seconds with the new code. It passes if no message waits over 250 ms, the pose in TF is at most
+  0.5 m behind, the node's own peak is at most 20 MiB and its CPU time per simulated second at most 5 % above the timed run with the
+  old code, every goal is reached and nothing is hit.
+
+**Result, slow disk on purpose.** The old code stopped 22 times for 0.56 to 0.57 s, the pose 1.0 to 1.3 m behind. The new code did not
+stop: the 0.5 s went by on the writer's thread. The bridge still saw the pose 0.55 m behind once, so by the letter of the rule (0.5 m) it
+fails.
+
+**Most of the lag is the measurement's.** In the whole timed run with the old code (5,150 simulated seconds) the bridge saw the pose more than 0.5 m behind
+39 times, up to 3.8 m, but the disk stopped the node once. Around the other moments the node finished its scans every 45 ms as usual. So in
+a run of 1,000 simulated seconds with the new code another process, which does nothing else, wrote down every `/tf` message. When the bridge
+saw the pose up to 1.07 m behind, the newest pose had reached that process long before: over the whole run it was never more than 0.3 s old.
+The simulator's bridge does its simulation step and its TF messages on one Python thread, one call at a time, and at twice real time it
+falls behind with the messages. This also holds for the "pose in TF behind" of the runs above: those numbers are upper bounds.
+
+**Rule for the long run, changed before it:** the pose's age is measured by that process, at most 0.5 simulated seconds, instead of by the
+bridge. The rest stays.
+
+**Result, as it is: fail.** 5,012 simulated seconds, no collision, the same memory (peak of the node 340 MiB, before 345) and CPU time (0.404 s per
+simulated second, before 0.403), pose at its own stamp 0.26 m at most. But two messages stopped the node for 534 and 341 ms, in the backend's
+C++ (`add_odometry`), and the pose was up to 1.2 s old. 167 of 170 goals were reached. During the first stop neither `map -> odom` nor
+`odom -> base` came, Nav2 could not transform its goal and gave up two goals. (The third was the planner's: NavFn found no path in the
+0.5 m grid in five tries, with no stop near it.)
+
+**Second change.** The backend writes on the scan thread as well: the submap clouds that leave RAM, the holes for the dropped ones, and
+the causal trajectory. A writer thread of its own does these now, at most 16 MiB waiting. A cloud is read from RAM until it is on
+disk, and stays there when it cannot be written (tried with a 64 KiB disk: same outputs).
+
+**Rule for the runs with both changes** (the short pair had been run when this was committed, the long run not). A shim around the node's
+file calls writes down each one over 50 ms with its thread, and can make every 10th write of a submap cloud take 0.5 s longer.
+
+- *Slow on purpose,* 200 simulated seconds, before and after the second change: before, messages over 250 ms; after, none.
+- *As it is,* 5,000 simulated seconds: the rule above, and no file call over 50 ms on the scan thread. A goal the planner gives up
+  with no message over 250 ms in the 10 s before is counted, but is not the node's.
+
+**Result, slow on purpose: pass.** Before: the 9 slow writes were on the scan thread, messages took up to 538 ms, the pose was up to 1.1 s old,
+and 2 of 5 goals were reached. After: the 11 slow writes were on the writer's thread, no message took over 105 ms, the pose was at most
+0.2 s old, and all 5 goals were reached.
+
+**Result, as it is: pass.** 5,130 simulated seconds, 5,063 m.
+
+| | old code | first change | both changes |
+|---|---|---|---|
+| longest message | 412 ms | 534 ms | 128 ms |
+| pose's age at most (separate process) | not measured | 1.2 s | 0.2 s |
+| goals, collisions | 175 of 175, none | 167 of 170, none | 175 of 175, none |
+| node's own peak (kernel, RSS) | 345 MiB | 340 MiB | 349 MiB |
+| node + Nav2, PSS at most | 444 MiB | 445 MiB | 451 MiB |
+| node's CPU time per simulated second, finishing included | 0.403 s | 0.404 s | 0.397 s |
+| pose error at its own stamp | 0.20 m at most | 0.26 m | 0.20 m |
+
+No watched file call took over 50 ms on any thread, so the disk did not happen to wait in this run: it shows that the changes cost nothing, and
+the pair with the slow disk shows that they work. The longest messages left are the scans kept for later sessions (`windows.advance`),
+about 70 ms at each new submap. The bridge saw the pose up to 3.5 m behind in the same run, where it was never more than 0.2 s old. One
+run each, in simulation on a PC.

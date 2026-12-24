@@ -148,6 +148,10 @@ def nodes(context):
             parameters=[LIFELONG_PARAM, {
                 'drop_covered': LaunchConfiguration('drop_covered').perform(context) == 'true',
                 'drop_stored': LaunchConfiguration('drop_stored').perform(context) == 'true',
+                'compact_windows':
+                    LaunchConfiguration('compact_windows').perform(context) == 'true',
+                'window_sessions':
+                    int(LaunchConfiguration('window_sessions').perform(context)),
                 'detect_changes':
                     LaunchConfiguration('detect_changes').perform(context) == 'true',
                 'use_sim_time': True, 'store': store, 'out_dir': os.path.join(out_dir, 'session'),
@@ -206,6 +210,10 @@ def generate_launch_description():
                               description='lifelong: take what is gone out of the stored map'),
         DeclareLaunchArgument('drop_stored', default_value='false',
                               description='lidarslam_lifelong adds only what the store lacks'),
+        DeclareLaunchArgument('compact_windows', default_value='false',
+                              description='lifelong: store the scans it is located with smaller'),
+        DeclareLaunchArgument('window_sessions', default_value='0',
+                              description='lifelong: keep those scans of the latest runs only'),
         DeclareLaunchArgument('goals', default_value='',
                               description='drive to these map-frame goals ([x,y,x,y,...]) on the '
                                           'stored map instead of exploring; needs nav2'),

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import threading
 import time
 import zipfile
 import zlib
@@ -468,6 +469,7 @@ def test_a_session_with_nothing_new_still_takes_things_out_of_the_map(
 
     def trace_recent(self, anchored, placed):
         assert len(anchored) == len(placed) > 0
+        self.recent.flush()
         traced.append(len(list(self.recent.directory.glob('*.npy'))))
         real(self, anchored, placed)
         assert not self.recent.directory.exists()
@@ -518,10 +520,61 @@ def test_a_session_with_nothing_new_still_takes_things_out_of_the_map(
         pose = np.eye(4)
         pose[0, 3] = 5. * (i % 2)
         scans.add(pose, np.full((3, 3), float(i)))
+    scans.flush()
     assert len(list((tmp_path / 'scans').iterdir())) == 8
     assert [points[0, 0] for _, points in scans.take()] == list(range(12, 20))
     scans.close()
     assert not (tmp_path / 'scans').exists()
+
+
+def test_a_disk_that_waits_does_not_stop_the_scans(tmp_path: Path, monkeypatch) -> None:
+    from lidarslam.disk_writer import DiskWriter
+    from lidarslam.map_changes import RecentScans
+    from lidarslam.relocalization import KeyframeWindows
+    disk = threading.Event()
+    real_run = DiskWriter._run
+
+    def run(self):
+        assert disk.wait(60)
+        real_run(self)
+
+    monkeypatch.setattr(DiskWriter, '_run', run)
+    # Both return although nothing can be written yet: on one thread this test would not end.
+    scans = RecentScans(tmp_path / 'scans')
+    points = np.zeros((3, 3))
+    for i in range(6):
+        points[:] = i  # the caller may reuse its array
+        scans.add(np.eye(4), points)
+    windows = KeyframeWindows([0, 0, 0, 0, 0, 0, 1], tmp_path, compact=True)
+    identity = [0, 0, 0, 0, 0, 0, 1]
+    for i in range(4):
+        windows.add_scan({'deskewed_scan': np.eye(3) + i, 'time_ns': i * 10**9, 'pose': identity})
+        windows.add_keyframe({'odometry': identity, 'map': identity, 'submaps': i + 1,
+                              'stamp_sec': float(i)})
+    assert [window[0] for window in windows.advance(float('inf'))] == [0, 1, 2, 3]
+    assert not list((tmp_path / 'scans').iterdir())
+    disk.set()
+    assert [kept[0, 0] for _, kept in scans.take()] == [2, 3, 4, 5]
+    scans.close()
+    windows.write(tmp_path)
+    with zipfile.ZipFile(tmp_path / 'keyframe_windows.npz') as archive:
+        assert archive.namelist() == ['0.npy', '1.npy', '2.npy', '3.npy']
+
+
+def test_a_failed_disk_write_is_reported(tmp_path: Path) -> None:
+    from lidarslam.disk_writer import DiskWriter
+
+    def full():
+        raise OSError('disk full')
+
+    writer = DiskWriter()
+    done = []
+    writer.post(full)
+    with pytest.raises(OSError, match='disk full'):
+        writer.flush()
+    writer.post(done.append, 1)
+    writer.flush()
+    assert done == [1]
 
 
 def test_what_a_session_shows_again_decides_what_leaves_the_map(tmp_path: Path) -> None:

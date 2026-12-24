@@ -272,7 +272,8 @@ if(LIDARSLAM_CORE_BUILD_TESTS AND LIDARSLAM_CORE_BUILD_BACKEND)
     test_degeneracy_diagnostics_csv test_degeneracy_report_summary test_map_refiner
     test_hba_pyramid test_plane_feature_association test_adaptive_voxel_plane_extractor
     test_map_quality_metrics test_registration_determinism test_dynamic_object_filter
-    test_planar_map_filter test_multisession_join test_map_export test_map_file_formats test_active_exploration
+    test_planar_map_filter test_background_writer test_multisession_join test_map_export
+    test_map_file_formats test_active_exploration
     test_pose_graph_uncertainty test_pose_graph_uncertainty_g2o
     test_odometry_health_gate test_slam_health_monitor test_floor_segmentation
     test_multi_floor_scenario test_barometric_height test_floor_height_correction)
