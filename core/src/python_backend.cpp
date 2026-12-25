@@ -36,6 +36,7 @@
 #include "lidarslam_core/sensor_messages.hpp"
 #include "python_ground.hpp"
 #include "python_map_changes.hpp"
+#include "python_walking.hpp"
 
 namespace py = pybind11;
 
@@ -1096,6 +1097,35 @@ void bind_backend(py::module_ & m)
       return rows;
     },
     "The evidence rows, sorted, as an int64 N x 9 array (snapshot() without the lists).");
+  using Walking = lidarslam_core::WalkingFilter;
+  py::class_<Walking>(m, "WalkingFilter",
+    "Takes the points of walking things (people) out of scans before the odometry sees them.")
+  .def(py::init([](
+      const Walking::Pose & base_from_sensor, double min_z, double max_z, double min_range) {
+      graphslam::walking_objects::Config config;
+      config.min_z = min_z;
+      config.max_z = max_z;
+      return Walking(base_from_sensor, config, min_range);
+    }), py::arg("base_from_sensor"), py::arg("min_z") = -0.45, py::arg("max_z") = 1.3,
+    py::arg("odometry_min_range") = 0.0,
+    "base_from_sensor: x y z qx qy qz qw. min_z, max_z: heights relative to the sensor [m], "
+    "above the floor and below the ceiling. Points closer than odometry_min_range are kept.")
+  .def("add_pose", &Walking::addPose, py::arg("time_ns"), py::arg("pose"),
+    "The odometry's pose of its base frame (x y z qx qy qz qw).")
+  .def("remove", [](Walking & self, const lidarslam_core::PackedCloud & cloud) {
+      auto [rest, removed] = self.remove(cloud);
+      py::array_t<float> points({static_cast<py::ssize_t>(removed.size()),
+          static_cast<py::ssize_t>(3)});
+      auto view = points.mutable_unchecked<2>();
+      for (std::size_t i = 0; i < removed.size(); ++i) {
+        for (int k = 0; k < 3; ++k) {
+          view(i, k) = removed[i][k];
+        }
+      }
+      return py::make_tuple(std::move(rest), std::move(points));
+    }, py::arg("cloud"),
+    "The scan with the points of walking things made NaN, and those points (N x 3, sensor "
+    "frame).");
   using Spilled = lidarslam_core::SpilledMapChangeEvidence;
   const auto rowArray = [](const std::deque<Evidence::ChangedRow> & rows) {
       py::array_t<std::int32_t> out({static_cast<py::ssize_t>(rows.size()),

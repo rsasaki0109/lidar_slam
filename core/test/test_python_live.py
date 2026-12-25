@@ -846,3 +846,61 @@ def test_drop_stored_needs_a_store_and_every_submap_elsewhere(tmp_path: Path) ->
     with pytest.raises(ValueError, match='drop_stored cannot'):
         live.Session(ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'live', store=tmp_path / 'store',
                      drop_stored=True, assess_update=True)
+
+
+def _cloud(stamp: float, points: np.ndarray, wide: bool = False):
+    real, code = ('f8', 8) if wide else ('f4', 7)
+    record = np.zeros(len(points), dtype=[('x', real), ('y', real), ('z', real), ('id', 'u4')])
+    record['x'], record['y'], record['z'] = points.T
+    record['id'] = np.arange(len(points))
+    cloud = core.PackedCloud()
+    cloud.header.stamp.sec = int(stamp)
+    cloud.header.stamp.nanosec = round((stamp - int(stamp)) * 1e9)
+    cloud.height, cloud.width = 1, len(points)
+    cloud.fields = [core.PointField(name, record.dtype.fields[name][1], kind, 1)
+                    for name, kind in (('x', code), ('y', code), ('z', code), ('id', 6))]
+    cloud.point_step = record.dtype.itemsize
+    cloud.row_step = cloud.point_step * len(points)
+    cloud.data = record.tobytes()
+    return cloud
+
+
+@pytest.mark.parametrize('wide', [False, True])
+def test_walking_filter_takes_somebody_out_of_the_scans(wide: bool) -> None:
+    """A robot at 1 m/s, somebody 1.2 m behind it who keeps its pace, and a wall."""
+    side = np.linspace(-.2, .2, 5)
+    person = np.array([[x - 1.2, y, z] for x in side for y in side for z in (-.2, .2, .6, 1.)])
+    # The LiDAR is mounted turned by 90 degrees, 0.1 m ahead of the base.
+    turned = np.array([[0., 1., 0.], [-1., 0., 0.], [0., 0., 1.]])
+    half = np.sqrt(.5)
+    walking = core.WalkingFilter([.1, 0, 0, 0, 0, half, half], odometry_min_range=.7)
+    for i in range(30):
+        t = 100. + i / 10
+        wall = np.array([[x - i / 10, 2., z] for x in np.arange(-10., 10., .1) for z in (0., .5)])
+        cloud = _cloud(t, np.concatenate([wall, person]) @ turned.T, wide)
+        rest, removed = walking.remove(cloud)
+        walking.add_pose(round((t + .1) * 1e9), [(i + 1) / 10, 0, 0, 0, 0, 0, 1])
+        assert len(rest) == len(cloud)  # and so the times of the first and the last point
+        kept = np.isfinite(rest.field('x'))
+        assert kept.sum() + len(removed) == len(cloud)
+        if i > 15:
+            np.testing.assert_allclose(removed, person @ turned.T, atol=1e-6)
+            np.testing.assert_array_equal(rest.field('id')[kept], np.arange(len(wall)))
+            assert rest.header.stamp.nanosec == cloud.header.stamp.nanosec
+    assert len(walking.remove(_cloud(103., wall[:0], wide))[1]) == 0  # an empty scan
+
+
+def test_ignore_walking_keeps_a_room_without_people(tmp_path: Path) -> None:
+    log = tmp_path / 'log'
+    _write_log(log)
+    poses, removed = [], []
+    for ignore in (False, True):
+        session = live.Session(ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / str(ignore),
+                               ignore_walking=ignore,
+                               on_scan=lambda _: removed.append(len(session.walking_points)))
+        _feed(session, log)
+        session.finish()
+        poses.append(np.array([pose['odometry'] for pose in session.poses]))
+    # This room's walls are a few scattered points a scan, new ones each time: some may seem to walk.
+    assert max(removed) <= 12
+    np.testing.assert_allclose(*poses, atol=.01)

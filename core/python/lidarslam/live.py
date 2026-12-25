@@ -151,6 +151,11 @@ class Session:
     within 0.45 m of those what they hit at most twice. What lies flat stays. It needs
     ``detect_changes`` with ``drop_covered`` or ``drop_stored``. It works for the session that
     starts a store too, but not for a later one that never found its place in the store.
+    ``ignore_walking`` takes the points of people, and of whatever else of their size walks, out of
+    each scan before the odometry sees it (``walking_heights``: what is looked at, relative to the
+    LiDAR [m], above the floor and below the ceiling). In a long corridor people who keep the
+    robot's pace make the odometry slip. The map does not get these points either;
+    ``walking_points`` has those of the latest scan (LiDAR frame), which an obstacle layer needs.
     ``compact_windows`` stores the scans that later sessions are located against rounded to a few
     centimetres: about 0.2 times the space, and less time to write them. ``window_sessions``: once
     the session is committed, each place keeps those scans of only this many sessions, the latest
@@ -180,7 +185,8 @@ class Session:
                  commit: str = 'always', spill_clouds: bool = False,
                  drop_covered: bool = False, drop_stored: bool = False,
                  compact_windows: bool = False, window_sessions: int = 0,
-                 drop_moving: bool = False,
+                 drop_moving: bool = False, ignore_walking: bool = False,
+                 walking_heights: tuple[float, float] = (-0.45, 1.3),
                  on_scan: Callable[[dict[str, Any]], None] | None = None):
         if commit not in ('always', 'anchored', 'never'):
             raise ValueError("commit must be 'always', 'anchored' or 'never'")
@@ -231,6 +237,13 @@ class Session:
         extrinsic = odometry_params.get('extrinsic_lidar2base_quat_xyzw_xyz')
         if extrinsic is not None:
             backend_params['extrinsic_lidar2base_quat_xyzw_xyz'] = [float(v) for v in extrinsic]
+        self.walking_points = np.zeros((0, 3), dtype=np.float32)
+        self._walking = None
+        if ignore_walking:
+            lidar = [float(v) for v in extrinsic or (0., 0., 0., 1., 0., 0., 0.)]
+            self._walking = _core.WalkingFilter(
+                lidar[4:] + lidar[:4], *map(float, walking_heights),
+                float(odometry_params.get('min_range', 1.0)))
         self._startup = None
         self._windows = None
         self._changes = None
@@ -404,6 +417,8 @@ class Session:
 
     def _forward(self) -> None:
         for output in self._driver.take_outputs():
+            if self._walking is not None:
+                self._walking.add_pose(output['time_ns'], output['pose'])
             if self._windows is not None:
                 self._windows.add_scan(output)
             lidar_frame = self._lidar_frame.lstrip('/')
@@ -440,6 +455,8 @@ class Session:
             self._startup.receive(cloud.header)
         if not self._lidar_frame:
             self._lidar_frame = cloud.header.frame_id
+        if self._walking is not None:
+            cloud, self.walking_points = self._walking.remove(cloud)
         self._driver.add_lidar(cloud)
         self.lidar_messages += 1
         self._forward()

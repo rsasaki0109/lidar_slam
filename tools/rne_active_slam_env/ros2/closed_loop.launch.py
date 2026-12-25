@@ -169,6 +169,8 @@ def nodes(context):
                 'drop_stored': LaunchConfiguration('drop_stored').perform(context) == 'true',
                 'drop_moving':
                     LaunchConfiguration('drop_moving').perform(context) == 'true',
+                'ignore_walking':
+                    LaunchConfiguration('ignore_walking').perform(context) == 'true',
                 'compact_windows':
                     LaunchConfiguration('compact_windows').perform(context) == 'true',
                 'window_sessions':
@@ -257,6 +259,8 @@ def generate_launch_description():
                               description='[x,y,size,height,...] in the world: boxes to add'),
         DeclareLaunchArgument('people', default_value='0',
                               description='how many people walk about (people.py)'),
+        DeclareLaunchArgument('ignore_walking', default_value='false',
+                              description='lifelong: the odometry does not align to people'),
         DeclareLaunchArgument('persistent', default_value='false',
                               description='the explorer copes with people and missed goals'),
         DeclareLaunchArgument('person_beside', default_value='false',
