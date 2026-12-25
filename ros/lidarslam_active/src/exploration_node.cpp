@@ -177,6 +177,9 @@ private:
       RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "no robot pose: %s", e.what());
       return;
     }
+    if (now().nanoseconds() == 0) {
+      return;  // use_sim_time and no /clock yet: a goal sent now would time out at once
+    }
     const PlanResult result = planner_->plan(robot_xy, now().seconds());
     if (!result.rejected.empty()) {
       RCLCPP_INFO(get_logger(), "goal rejected (%s)", result.rejected.c_str());
@@ -262,6 +265,12 @@ private:
         const ae::Cell cell = grid.state(x, y, occupied_ratio);
         msg.data[static_cast<std::size_t>(grid.index(x, y))] =
           cell == ae::Cell::UNKNOWN ? -1 : cell == ae::Cell::OCCUPIED ? 100 : 0;
+      }
+    }
+    // Outvoted or not, whoever stands there now is in the way of a path (scan_votes).
+    for (const Eigen::Vector2i & c : grid.latestObstacles()) {
+      if (grid.inside(c.x(), c.y())) {
+        msg.data[static_cast<std::size_t>(grid.index(c.x(), c.y()))] = 100;
       }
     }
     grid_pub_->publish(msg);

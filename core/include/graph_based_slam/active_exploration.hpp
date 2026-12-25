@@ -265,6 +265,7 @@ public:
       known_ = known;
       hits.swap(hits_);
       passes.swap(passes_);
+      latest_obstacles_.clear();
       for (std::size_t i = 0; i < hits.size(); ++i) {
         const double rays_here = static_cast<double>(hits[i]) + passes[i];
         if (rays_here > 0.0) {
@@ -273,6 +274,10 @@ public:
           constexpr std::uint32_t kVote = 100U;
           const std::uint32_t hit = static_cast<std::uint32_t>(
             std::ceil(kVote * (hits[i] / rays_here)));
+          if (hit >= config.occupied_ratio * kVote) {
+            latest_obstacles_.emplace_back(
+              x0_ + static_cast<int>(i % width_), y0_ + static_cast<int>(i / width_));
+          }
           hits_[i] += hit;
           passes_[i] += kVote - hit;
         }
@@ -282,6 +287,10 @@ public:
 
   // Cells any ray has reached (free or occupied), over all scans so far.
   std::size_t knownCells() const {return known_;}
+
+  // With scan_votes: the cells where the last scan alone saw an obstacle, outvoted or not. A
+  // path has to go around somebody who stands there now.
+  const std::vector<Eigen::Vector2i> & latestObstacles() const {return latest_obstacles_;}
 
 private:
   std::size_t cell(int x, int y) const {return static_cast<std::size_t>(index(x, y));}
@@ -341,6 +350,7 @@ private:
   int height_ {0};
   std::vector<std::uint32_t> hits_;
   std::vector<std::uint32_t> passes_;
+  std::vector<Eigen::Vector2i> latest_obstacles_;
   std::size_t known_ {0U};
 };
 

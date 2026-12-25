@@ -492,6 +492,10 @@ TEST(ActiveExploration, LaterScansOutvoteSomebodyWhoStoodCloseBy)
     grid.addScan(scan(0.25, 3.25, 1000), config);
     EXPECT_EQ(grid.state(6, 0, config.occupied_ratio), ae::Cell::OCCUPIED);
     const std::size_t known = grid.knownCells();
+    EXPECT_EQ(grid.latestObstacles().size(), votes ? 1U : 0U);
+    if (votes) {
+      EXPECT_EQ(grid.latestObstacles().front(), Eigen::Vector2i(6, 0));
+    }
     for (int i = 0; i < 10; ++i) {
       grid.addScan(scan(0.25, 8.25, 10), config);
     }
@@ -499,6 +503,10 @@ TEST(ActiveExploration, LaterScansOutvoteSomebodyWhoStoodCloseBy)
       grid.state(6, 0, config.occupied_ratio), votes ? ae::Cell::FREE : ae::Cell::OCCUPIED);
     EXPECT_EQ(grid.state(16, 0, config.occupied_ratio), ae::Cell::OCCUPIED);
     EXPECT_EQ(grid.knownCells(), known + 10U);
+    if (votes) {  // the one who left is not in the way any more; the wall is
+      ASSERT_EQ(grid.latestObstacles().size(), 1U);
+      EXPECT_EQ(grid.latestObstacles().front(), Eigen::Vector2i(16, 0));
+    }
   }
 }
 

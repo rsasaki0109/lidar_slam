@@ -31,7 +31,7 @@ all off by default, keep the exploration going:
 
 | parameter | e.g. | what it does |
 |---|---|---|
-| `scan_votes` | true | every scan has one vote on a cell, not every ray: later scans outvote somebody who stood close by |
+| `scan_votes` | true | every scan has one vote on a cell, not every ray: later scans outvote somebody who stood close by. `exploration_grid` also shows what the last scan saw, so that paths go around people |
 | `keyframe_period` | 2.0 | maps while the robot stands too, so that a person who left is seen to have left |
 | `goal_resend_timeout` | 3.0 | sends the goal again when the robot has not moved |
 | `rejected_retries` | 1 | tries dropped goals again before the exploration is over |

@@ -1406,3 +1406,35 @@ settings side by side: seeds 821–824 with 12 people, 825–826 with nobody.
 4. No collision, and not more contacts with people in total.
 5. The explorer: CPU time at most 20 % more, peak memory at most 10 MB more. SLAM below 1 GiB.
 6. Final map error (ATE) at most 0.1 m in every new run.
+
+**First confirmation: failed (points 1 and 6).** No collisions or contacts in any run.
+
+| seed | people | old: coverage | new: coverage | new: map error |
+|---|---|---|---|---|
+| 821 | 12 | 88.4 % | 83.8 % | 0.03 m |
+| 822 | 12 | 93.6 % | 87.3 % | 0.03 m |
+| 823 | 12 | 11.8 % (ended after 51 s) | 90.7 % | 0.04 m |
+| 824 | 12 | 10.9 % (ended after 36 s) | 83.2 % | **0.82 m** |
+| 825 | 0 | 93.0 % | 95.2 % | 0.03 m |
+| 826 | 0 | 92.6 % | 94.0 % | 0.03 m |
+
+1. Mean +35 points, all of it from the two old runs that gave up at once; 821 and 822 were 4.7
+   and 6.3 points lower: **fail**.
+2. No new run ended by itself below 85 %: pass.
+3. Nobody: +2.2 and +1.5 points: pass.
+4. Pass.
+5. In the four pairs of equal length the explorer used −5 to +2 % CPU (about 5 s in 420 s) and
+   37 MB either way; SLAM at most 364 MB: pass.
+6. Seed 824: **fail**. The odometry slipped by 2 m between 85 and 95 s, in a long straight corridor
+   with somebody about 1 m away. The explorer does not touch the odometry; whether the old settings
+   would have slipped there too is unknown, as that run had already ended.
+
+Why 821 and 822 got worse: with one vote per scan, somebody standing in the way *now* was outvoted
+too and missing from `exploration_grid`, so Nav2 planned straight at people and waited in front of
+them. A meeting lasted 6.1 s (median over 7 runs) against 2.8 s with the old settings. Now
+`exploration_grid` also shows the obstacles of the last scan, at most 2 s old; the explorer's own
+decisions do not use them. The same two seeds, driven again: 92.6 % and 95.7 %, which is a trial, not
+a confirmation. Also fixed: a goal chosen before the first `/clock` message timed out at once.
+
+**Second rule, written before the runs:** the same six points, on seeds 831–834 with 12 people and
+835–836 with nobody.
