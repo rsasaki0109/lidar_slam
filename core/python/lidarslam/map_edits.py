@@ -115,6 +115,12 @@ def _summary(kind: str, keys: np.ndarray, xyz: np.ndarray, sessions: np.ndarray,
     }
 
 
+def latest_session(store: Any) -> int:
+    """The index in ``store.sessions`` of the latest session of the map (one that never
+    anchored is not part of it)."""
+    return [entry['id'] for entry in store.sessions].index(store.map_sessions[-1]['id'])
+
+
 def candidates(store: Any, min_voxels: int = 5, points: dict[str, np.ndarray] | None = None,
                max_extent_m: float = 3.0, tile_m: float = 2.0) -> list[dict[str, Any]]:
     """Clusters of what to review, largest first within each kind; each with its ``id``, ``kind``,
@@ -126,7 +132,7 @@ def candidates(store: Any, min_voxels: int = 5, points: dict[str, np.ndarray] | 
         return []
     points = points if points is not None else store.points()
     session_ids = [entry['id'] for entry in sessions]
-    latest = len(sessions) - 1
+    latest = latest_session(store)
     keys = _keys(points['voxel'])
     state, session = points['state'], points['session']
     groups: list[tuple[str, np.ndarray]] = []
@@ -282,7 +288,7 @@ def review_pack(store: Any, path: str | Path, min_voxels: int = 5) -> dict[str, 
     row_voxel_keys = unique[:, 0]
     state = unique[:, 1].astype(np.uint8)
     session = unique[:, 2].astype(np.uint8)
-    latest = len(sessions) - 1
+    latest = latest_session(store)
     kind_of_row = np.full(len(unique), '', dtype=object)
     kind_of_row[(state == REMOVED_BY_EVIDENCE) & (session < latest)] = 'removed_old'
     kind_of_row[(state == REMOVED_BY_EVIDENCE) & (session == latest)] = 'suppressed_new'

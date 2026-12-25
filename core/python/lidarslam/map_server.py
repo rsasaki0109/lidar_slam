@@ -103,8 +103,8 @@ class MapServer:
         with self._export_lock:  # one rebuild at a time; each reads the latest list
             try:
                 store = Store.open(self.path)
-                store.export_if_aligned()
-                self.log(f'exported {len(store.sessions)} sessions')
+                store.export()
+                self.log(f'exported {len(store.map_sessions)} sessions')
             except Exception as error:  # keep serving; the next push rebuilds again
                 self.log(f'export failed: {error}')
 

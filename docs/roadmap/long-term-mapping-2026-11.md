@@ -1653,7 +1653,7 @@ that store (19 sessions, 7191 stored keyframes):
 Two changes, neither of which changes an output:
 
 1. `live` commits the session, then releases the relocalizer's stored keyframes, the change
-   evidence and the backend, and only then exports the store (`Store.export_if_aligned`).
+   evidence and the backend, and only then exports the store (`Store.export`).
 2. Change evidence loads the stored sessions when the session is anchored (its first traced
    scan), after the relocalizer has released its copy; a session that does not track the store
    (no `--track-store` or shared surfaces) has no use for it once anchored.
@@ -3822,6 +3822,10 @@ one with 10-19, but its tilt fit had already run (on exactly 20 submaps before i
 so it is not in the band as defined. Keble 04 never anchored; it was kept in its own frame (21.98 m
 horizontal RMSE against the site's truth), and `store export` then stops ("sessions mapped in their
 own frames; pass stack_sessions=True").
+
+(Since 2026-12-25 such a session no longer stops the map: it stays committed, and the export leaves
+it out with a warning, `Store.map_sessions`. Before, `live` also stopped rebuilding the export,
+without an error, from the first session that did not anchor.)
 
 | Update | compared | horizontal | vertical |
 |---|---|---|---|
