@@ -220,7 +220,7 @@ manifest digest, and (when available) GitHub attestation before use. The source
 rows instead use this reviewed public identity:
 
 ~~~bash
-SOURCE_COMMIT='810bcca1bae3222d696b943cd8559f005c0d41dc'
+SOURCE_COMMIT='141caaea00f54e14641f3f5f2dea5323a5fb2db9'
 SOURCE_VERSION='0.14.0'
 export SOURCE_COMMIT SOURCE_VERSION
 ~~~
