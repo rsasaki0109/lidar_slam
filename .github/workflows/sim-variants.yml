@@ -58,6 +58,30 @@ jobs:
           "${RUNNER_TEMP}/venv/bin/python" scripts/sim_variants/check_variants.py "${CONTRACT}" \
             output/sim-variants --fail-on-change --markdown output/sim-variants/summary.md
 
+      - name: TEMPORARY injected faults (removed before the PR)
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os
+          c = json.load(open(os.environ['CONTRACT']))
+          c['variants'] = c['variants'][:1]
+          base = open(c['odometry_params']).read()
+          ext = '-0.007412088, 0.001015086, 0.000385188, 0.999971941'
+          yaw = '-0.00742867479428919, 0.0008855726248926301, 0.01783704606881561, 0.9998129176698338'
+          for n, a, b in (('yaw2deg', ext, yaw), ('voxel1', 'voxel_size: 0.25', 'voxel_size: 1.0'),
+                          ('iter2', 'max_iterations: 50', 'max_iterations: 2')):
+              assert base.count(a) == 1, n
+              open(f'fault_{n}.yaml', 'w').write(base.replace(a, b))
+              json.dump({**c, 'name': n, 'odometry_params': f'fault_{n}.yaml'}, open(f'fault_{n}.json', 'w'))
+          PY
+          for n in yaw2deg voxel1 iter2; do
+            rc=0
+            "${RUNNER_TEMP}/venv/bin/python" scripts/sim_variants/check_variants.py "fault_$n.json" "output/fault_$n" \
+              --fail-on-change || rc=$?
+            echo "FAULT $n exit $rc"
+          done
+
       - name: Publish summary
         if: always()
         shell: bash
