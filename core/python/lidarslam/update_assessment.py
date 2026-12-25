@@ -517,17 +517,17 @@ def assess(store: Any, session_id: str | None = None,
            params: dict[str, Any] | None = None) -> dict[str, Any]:
     """Assess a committed session (the latest by default) against the sessions before it."""
     params = {**DEFAULTS, **(params or {})}
-    sessions = store.sessions
-    ids = [entry['id'] for entry in sessions]
-    session_id = session_id or (ids[-1] if ids else None)
-    if session_id not in ids:
+    committed = [entry['id'] for entry in store.sessions]
+    session_id = session_id or (committed[-1] if committed else None)
+    if session_id not in committed:
         raise ValueError(f'session {session_id} is not committed in the store')
+    sessions = store.map_sessions  # those that never anchored are not part of the map
+    ids = [entry['id'] for entry in sessions]
+    if session_id not in ids:
+        raise ValueError(f'session {session_id} is not in the store frame (not anchored)')
     target = ids.index(session_id)
     if target == 0:
         raise ValueError('the first session of a store has nothing to update')
-    if len(store._aligned_sessions()) < target + 1 or any(
-            'store_from_session' not in sessions[i] for i in range(1, target + 1)):
-        raise ValueError('the session or one before it is not in the store frame (not anchored)')
     before = _store_points(store, sessions[:target])
     after = _store_points(store, sessions[:target + 1])
     seen_free = (seen_free_by(store, sessions, target, before)

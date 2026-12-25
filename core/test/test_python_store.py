@@ -32,7 +32,9 @@ BACKEND_PARAMS = {'registration_method': 'SMALL_GICP', 'ndt_num_threads': 1,
 
 def _bundle_files(directory: Path) -> dict[str, bytes]:
     names = ['map.pcd', 'map_projector_info.yaml', 'map_bundle.yaml', 'pose_graph.g2o']
-    files = {name: (directory / name).read_bytes() for name in names}
+    # A map of several sessions has no pose_graph.g2o.
+    files = {name: (directory / name).read_bytes() for name in names
+             if (directory / name).is_file()}
     for path in sorted((directory / 'pointcloud_map').iterdir()):
         files[f'pointcloud_map/{path.name}'] = path.read_bytes()
     return files
@@ -74,9 +76,9 @@ def test_store_rollback_and_refusals(tmp_path: Path) -> None:
     live.replay(log, ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'b', store=tmp_path / 'store')
     store = Store.open(tmp_path / 'store')
     assert [entry['id'] for entry in store.sessions] == ['0000', '0001']
-    # Two sessions are not in one frame before relocalization (L3).
-    with pytest.raises(ValueError):
-        store.export(tmp_path / 'stacked')
+    # The second session never looked for the store: it is committed, but not in the map.
+    assert [entry['id'] for entry in store.map_sessions] == ['0000']
+    assert _bundle_files(store.export(tmp_path / 'map')) == _bundle_files(tmp_path / 'a')
     store.export(tmp_path / 'stacked', stack_sessions=True)
     manifest = (tmp_path / 'stacked' / 'map_bundle.yaml').read_text()
     assert f"submap_count: {2 * store.sessions[0]['submaps']}" in manifest
@@ -159,8 +161,67 @@ def test_store_startup_registration_and_island(tmp_path: Path, track_store: bool
     assert not (store.session_dir('0002') / 'store_submap_poses.npy').exists()
     assert not (tmp_path / 'refused' / 'trajectory_store.tum').exists()
     assert not (tmp_path / 'refused' / 'trajectory_committed.tum').exists()
-    with pytest.raises(ValueError, match='own frames'):
-        store.export()
+    assert [entry['id'] for entry in store.map_sessions] == ['0000', '0001']
+
+
+def test_a_session_that_never_anchors_does_not_stop_the_map(tmp_path: Path, capsys) -> None:
+    from lidarslam import map_edits, update_assessment
+    from lidarslam.displacement import session_points
+    log, path = tmp_path / 'log', tmp_path / 'store'
+    _write_log(log)
+
+    def drive(name, x=None):
+        return live.replay(log, ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / name, store=path,
+                           initial_pose=None if x is None else [x, 0, 0, 0, 0, 0, 1],
+                           height_profile=False)
+
+    drive('base')
+    before = _bundle_files(path / 'export')
+    assert drive('lost', 50)['store_anchor_stamp_sec'] is None
+    store = Store.open(path)
+    assert [e['id'] for e in store.sessions] == ['0000', '0001']  # committed, not in the map
+    assert [e['id'] for e in store.map_sessions] == ['0000']
+    assert _bundle_files(path / 'export') == before
+
+    # A later session that anchors still joins the map.
+    assert drive('later', 0.05)['store_anchor_stamp_sec'] is not None
+    store = Store.open(path)
+    assert [e['id'] for e in store.map_sessions] == ['0000', '0002']
+    manifest = (path / 'export' / 'map_bundle.yaml').read_text()
+    assert f"submap_count: {sum(e['submaps'] for e in store.map_sessions)}" in manifest
+    exported = _bundle_files(path / 'export')
+    capsys.readouterr()
+    assert _bundle_files(store.export(tmp_path / 'again')) == exported
+    assert 'leaves out 0001' in capsys.readouterr().err
+    messages = []
+    store.export(tmp_path / 'logged', log=lambda level, text: messages.append((level, text)))
+    assert any(level == 'WARN' and '0001' in text for level, text in messages)
+    assert _bundle_files(store.export(tmp_path / 'first', before='0002')) == before
+
+    # Points name their session by its place in all the committed sessions.
+    points = store.points()
+    assert set(np.unique(points['session'])) == {0, 2}
+    pieces = []
+    store.visit_points(pieces.append, max_points=1000)
+    assert {piece['session'] for piece in pieces} == {0, 2}
+    assert map_edits.latest_session(store) == 2
+    header = map_edits.review_pack(store, tmp_path / 'pack', min_voxels=1)
+    assert header['sessions'] == ['0000', '0001', '0002']
+    assert all('0001' not in c['sessions'] for c in header['candidates'])
+    assert all(len(p) for p in session_points(store, ['0000', '0002']).values())
+    assert update_assessment.assess(store, '0002')['session'] == '0002'
+    for refused in (lambda: session_points(store, ['0001']),
+                    lambda: update_assessment.assess(store, '0001')):
+        with pytest.raises(ValueError, match='not in the store frame'):
+            refused()
+
+    # An edit rebuilds the map too, and so does taking it back.
+    voxel = points['voxel'][0].tolist()
+    store.add_edit(map_edits.make_edit('human:test', 'a test',
+                                       [{'op': 'remove', 'voxels': [voxel]}]))
+    assert _bundle_files(path / 'export') != exported
+    store.rollback_edit()
+    assert _bundle_files(path / 'export') == exported
 
 
 def test_live_poses_follow_the_optimized_keyframes(tmp_path: Path) -> None:

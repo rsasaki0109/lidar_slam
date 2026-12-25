@@ -35,8 +35,10 @@ python -m lidarslam live later.bag --out run2 --store STORE \
   it sees through. `--refine-visibility` also holds back new points seen only briefly and is the
   recommended change mode ([Review Map Updates](map-review.md)).
 
-A session that never anchors is still written, in its own frame, but the export of a store needs
-one common frame.
+A session that never anchors is still committed, in its own frame, but it is not part of the map:
+the export leaves it out and says so, and the review, displacement and navigation grid tools do
+not see it.
+Later sessions are added as usual. To drop it, `store rollback` while it is the latest.
 
 ## Heights are fitted to the store
 

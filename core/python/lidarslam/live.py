@@ -636,7 +636,7 @@ class Session:
                 from lidarslam.relocalization import thin_windows
                 summary['store_dropped_windows'] = thin_windows(
                     self._store._aligned_sessions(), self._window_sessions)
-            self._store.export_if_aligned(log=self._log)
+            self._store.export(log=self._log)
         return summary
 
     def _drop_what_moved(self, directory: str, summary: dict[str, Any]) -> None:

@@ -304,6 +304,10 @@ def summarize(result: dict[str, Any]) -> dict[str, Any]:
 
 def session_points(store, session_ids: list[str]) -> dict[str, np.ndarray]:
     """Each named session's points in the store frame (all its points, removed or not)."""
+    in_map = {entry['id'] for entry in store.map_sessions}
+    for sid in session_ids:
+        if sid not in in_map:
+            raise ValueError(f'session {sid} is not in the store frame (missing or not anchored)')
     points = store.points()
     index = {entry['id']: i for i, entry in enumerate(store.sessions)}
     return {sid: points['xyz'][points['session'] == index[sid]].astype(np.float64)
