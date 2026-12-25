@@ -31,7 +31,8 @@ from launch.actions import (DeclareLaunchArgument, EmitEvent, ExecuteProcess, Op
 from launch.event_handlers import OnProcessExit, OnProcessIO
 from launch.events import Shutdown
 from launch.substitutions import LaunchConfiguration
-from launch_ros.actions import Node
+from launch_ros.actions import LoadComposableNodes, Node
+from launch_ros.descriptions import ComposableNode
 import yaml
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -85,21 +86,52 @@ def stored_map_parameters(out_dir):
     return path
 
 
-def navigation_nodes(parameters, bridge):
+def slower_tree(parameters, out_dir, loop_ms):
+    """Write the parameter file with another period of the BT navigator's loop."""
+    with open(parameters, encoding='utf-8') as stream:
+        nav2 = yaml.safe_load(stream)
+    nav2['bt_navigator']['ros__parameters']['bt_loop_duration'] = loop_ms
+    path = os.path.join(out_dir, 'nav2_params.yaml')
+    with open(path, 'w', encoding='utf-8') as stream:
+        yaml.safe_dump(nav2, stream)
+    return path
+
+
+def navigation_nodes(parameters, bridge, composed):
     """Return Nav2's servers for a parameter file and their lifecycle manager."""
-    servers = [('nav2_controller', 'controller_server'), ('nav2_planner', 'planner_server'),
-               ('nav2_behaviors', 'behavior_server'), ('nav2_bt_navigator', 'bt_navigator')]
     # What they command goes through the collision monitor to the robot.
-    nodes = [Node(package=package, executable=name, name=name, parameters=[parameters],
-                  remappings=[('cmd_vel', 'cmd_vel_nav')], output='log')
-             for package, name in servers]
-    nodes.append(Node(package='nav2_collision_monitor', executable='collision_monitor',
-                      name='collision_monitor', parameters=[parameters], output='log'))
+    remap = [('cmd_vel', 'cmd_vel_nav')]
+    servers = [('nav2_controller', 'controller_server',
+                'nav2_controller::ControllerServer', remap),
+               ('nav2_planner', 'planner_server', 'nav2_planner::PlannerServer', remap),
+               ('nav2_behaviors', 'behavior_server', 'behavior_server::BehaviorServer', remap),
+               ('nav2_bt_navigator', 'bt_navigator', 'nav2_bt_navigator::BtNavigator', remap),
+               ('nav2_collision_monitor', 'collision_monitor',
+                'nav2_collision_monitor::CollisionMonitor', [])]
+    if composed:
+        # All in one process. It gets the parameters too: the costmaps read them from there.
+        nodes = [Node(package='rclcpp_components', executable='component_container_isolated',
+                      name='nav2_container', parameters=[parameters], output='log'),
+                 LoadComposableNodes(
+                     target_container='nav2_container', composable_node_descriptions=[
+                         ComposableNode(package=package, plugin=plugin, name=name,
+                                        parameters=[parameters], remappings=remappings)
+                         for package, name, plugin, remappings in servers])]
+    else:
+        nodes = [Node(package=package, executable=name, name=name, parameters=[parameters],
+                      remappings=remappings, output='log')
+                 for package, name, _, remappings in servers]
     # After the bridge's first frame, and so its first /clock: a costmap that starts waiting for its
     # transform at time 0 times out when the clock jumps to the simulated stamps, and Nav2 aborts
     # its bringup. The bridge logs its first frame as "t=0s"; a fixed delay was too short once.
     manager = Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
                    name='lifecycle_manager_navigation', parameters=[parameters], output='log')
+    if composed:
+        manager = LoadComposableNodes(
+            target_container='nav2_container', composable_node_descriptions=[
+                ComposableNode(package='nav2_lifecycle_manager',
+                               plugin='nav2_lifecycle_manager::LifecycleManager',
+                               name='lifecycle_manager_navigation', parameters=[parameters])])
     started = []
 
     def on_output(event):
@@ -216,11 +248,16 @@ def nodes(context):
                 'inflation_radius': 0.8,
                 **(PERSISTENT if persistent else {})}],
             remappings=[('cloud', '/rko_lio/frame')], output='screen')
+    loop_ms = int(LaunchConfiguration('bt_loop_ms').perform(context))
+    if loop_ms != 10:
+        nav2_parameters = slower_tree(nav2_parameters, out_dir, loop_ms)
+    composed = LaunchConfiguration('nav2_composed').perform(context) == 'true'
     return [
         bridge,
         *slam,
         goals,
-        *(navigation_nodes(nav2_parameters, bridge) if navigator == 'nav2' else [ExecuteProcess(
+        *(navigation_nodes(nav2_parameters, bridge, composed) if navigator == 'nav2'
+          else [ExecuteProcess(
             cmd=[PYTHON, os.path.join(HERE, 'path_follower.py'), '--ros-args',
                  '-p', 'use_sim_time:=true', '-p', ['speed:=', LaunchConfiguration('speed')]],
             output='log')]),
@@ -240,6 +277,10 @@ def generate_launch_description():
         DeclareLaunchArgument('speed', default_value='1.0'),
         DeclareLaunchArgument('navigator', default_value='follower',
                               description="'follower' (pure pursuit) or 'nav2'"),
+        DeclareLaunchArgument('nav2_composed', default_value='false',
+                              description='nav2: all its servers in one process'),
+        DeclareLaunchArgument('bt_loop_ms', default_value='10',
+                              description="nav2: period of the BT navigator's loop [ms]"),
         DeclareLaunchArgument('long_running', default_value='false',
                               description='load lidarslam_long_running.yaml after the preset'),
         DeclareLaunchArgument('store', default_value='',
