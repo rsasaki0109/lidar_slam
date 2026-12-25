@@ -107,6 +107,12 @@ public:
       declare_parameter<double>("goal_change_distance", p.goal_change_distance);
     p.done_confirmations = static_cast<int>(
       declare_parameter<int64_t>("done_confirmations", p.done_confirmations));
+    p.grid.scan_votes = declare_parameter<bool>("scan_votes", p.grid.scan_votes);
+    p.keyframe_period = declare_parameter<double>("keyframe_period", p.keyframe_period);
+    p.goal_resend_timeout =
+      declare_parameter<double>("goal_resend_timeout", p.goal_resend_timeout);
+    p.rejected_retries =
+      static_cast<int>(declare_parameter<int64_t>("rejected_retries", p.rejected_retries));
     planner_ = std::make_unique<ExplorationPlanner>(p);
 
     tf_buffer_ = std::make_unique<tf2_ros::Buffer>(get_clock());
@@ -153,7 +159,8 @@ private:
       }
       points.emplace_back(*x, *y, *z);
     }
-    if (planner_->addScan(sensor_pose, std::move(points))) {
+    const double stamp = rclcpp::Time(msg.header.stamp).seconds();
+    if (planner_->addScan(sensor_pose, std::move(points), stamp)) {
       grid_dirty_ = true;
     }
   }
@@ -169,6 +176,9 @@ private:
       publishStatus("waiting_for_data");
       RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "no robot pose: %s", e.what());
       return;
+    }
+    if (now().nanoseconds() == 0) {
+      return;  // use_sim_time and no /clock yet: a goal sent now would time out at once
     }
     const PlanResult result = planner_->plan(robot_xy, now().seconds());
     if (!result.rejected.empty()) {
@@ -202,7 +212,7 @@ private:
       path.poses.push_back(pose);
     }
     path_pub_->publish(path);
-    if (!result.new_goal) {
+    if (!result.new_goal && !result.resend) {
       return;
     }
     // Face along the last stretch of the planned path (towards the unknown).
@@ -220,8 +230,9 @@ private:
     goal.pose.orientation.w = std::cos(0.5 * yaw);
     goal_pub_->publish(goal);
     RCLCPP_INFO(
-      get_logger(), "goal (%.2f, %.2f)%s, %zu frontiers", result.goal.x(), result.goal.y(),
-      result.through_unknown ? " through unknown cells" : "", result.frontiers);
+      get_logger(), "goal (%.2f, %.2f)%s%s, %zu frontiers", result.goal.x(), result.goal.y(),
+      result.resend ? " again" : "", result.through_unknown ? " through unknown cells" : "",
+      result.frontiers);
   }
 
   void publishStatus(const std::string & status)
@@ -254,6 +265,12 @@ private:
         const ae::Cell cell = grid.state(x, y, occupied_ratio);
         msg.data[static_cast<std::size_t>(grid.index(x, y))] =
           cell == ae::Cell::UNKNOWN ? -1 : cell == ae::Cell::OCCUPIED ? 100 : 0;
+      }
+    }
+    // Outvoted or not, whoever stands there now is in the way of a path (scan_votes).
+    for (const Eigen::Vector2i & c : grid.latestObstacles()) {
+      if (grid.inside(c.x(), c.y())) {
+        msg.data[static_cast<std::size_t>(grid.index(c.x(), c.y()))] = 100;
       }
     }
     grid_pub_->publish(msg);

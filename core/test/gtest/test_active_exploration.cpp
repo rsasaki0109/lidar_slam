@@ -474,6 +474,42 @@ TEST(ActiveExploration, MapObjectiveCountsOnlyNovelAreaAndPredictsTheChainDrop)
   EXPECT_EQ(ae::predictedMapSigmaDrop(graph, 0, after), 0.0);
 }
 
+TEST(ActiveExploration, LaterScansOutvoteSomebodyWhoStoodCloseBy)
+{
+  const auto scan = [](double x, double hit_at, int rays) {
+      ae::SubmapScan s;
+      s.pose.translation() = Eigen::Vector3d(x, 0.25, 0.0);
+      for (int i = 0; i < rays; ++i) {
+        s.points.emplace_back(hit_at - x, 0.0, 0.0);
+      }
+      return s;
+    };
+  for (const bool votes : {false, true}) {
+    ae::CoverageGridConfig config;
+    config.scan_votes = votes;
+    ae::CoverageGrid grid(config.resolution);
+    // Somebody at 3 m seen with 1000 rays; then ten times the wall behind, with 10 rays each.
+    grid.addScan(scan(0.25, 3.25, 1000), config);
+    EXPECT_EQ(grid.state(6, 0, config.occupied_ratio), ae::Cell::OCCUPIED);
+    const std::size_t known = grid.knownCells();
+    EXPECT_EQ(grid.latestObstacles().size(), votes ? 1U : 0U);
+    if (votes) {
+      EXPECT_EQ(grid.latestObstacles().front(), Eigen::Vector2i(6, 0));
+    }
+    for (int i = 0; i < 10; ++i) {
+      grid.addScan(scan(0.25, 8.25, 10), config);
+    }
+    EXPECT_EQ(
+      grid.state(6, 0, config.occupied_ratio), votes ? ae::Cell::FREE : ae::Cell::OCCUPIED);
+    EXPECT_EQ(grid.state(16, 0, config.occupied_ratio), ae::Cell::OCCUPIED);
+    EXPECT_EQ(grid.knownCells(), known + 10U);
+    if (votes) {  // the one who left is not in the way any more; the wall is
+      ASSERT_EQ(grid.latestObstacles().size(), 1U);
+      EXPECT_EQ(grid.latestObstacles().front(), Eigen::Vector2i(16, 0));
+    }
+  }
+}
+
 TEST(ActiveExploration, GridCountsKnownCellsOnce)
 {
   const auto walls = room(false);

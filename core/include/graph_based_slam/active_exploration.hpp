@@ -96,6 +96,10 @@ struct CoverageGridConfig
   // [m] cells this close to the sensor are free (the robot stands there): a LiDAR does not see
   // the floor right below it, which would leave unknown cells (a frontier) under the robot.
   double clear_radius {0.5};
+  // true: every scan has one vote on a cell (the share of its rays there that hit something),
+  // however many rays it sent. false: every ray has one, so a person who stood close by, where
+  // rays are dense, outweighs many later scans that see through the place from farther away.
+  bool scan_votes {false};
 };
 
 struct SubmapScan
@@ -232,6 +236,15 @@ public:
     lo = lo.cwiseMin(a - Eigen::Vector2i::Constant(clear));
     hi = hi.cwiseMax(a + Eigen::Vector2i::Constant(clear));
     reserve(lo, hi);
+    std::vector<std::uint32_t> hits;
+    std::vector<std::uint32_t> passes;
+    const std::size_t known = known_;
+    if (config.scan_votes) {  // count this scan alone
+      hits.assign(hits_.size(), 0U);
+      passes.assign(passes_.size(), 0U);
+      hits.swap(hits_);
+      passes.swap(passes_);
+    }
     const double clear2 = std::pow(config.clear_radius / resolution_, 2);
     for (int oy = -clear; oy <= clear; ++oy) {
       for (int ox = -clear; ox <= clear; ++ox) {
@@ -248,10 +261,36 @@ public:
         pass(cell(ray.end.x(), ray.end.y()));
       }
     }
+    if (config.scan_votes) {
+      known_ = known;
+      hits.swap(hits_);
+      passes.swap(passes_);
+      latest_obstacles_.clear();
+      for (std::size_t i = 0; i < hits.size(); ++i) {
+        const double rays_here = static_cast<double>(hits[i]) + passes[i];
+        if (rays_here > 0.0) {
+          known_ += (hits_[i] == 0U && passes_[i] == 0U) ? 1U : 0U;
+          // A vote is kVote counts; a single hit among many rays still counts as one.
+          constexpr std::uint32_t kVote = 100U;
+          const std::uint32_t hit = static_cast<std::uint32_t>(
+            std::ceil(kVote * (hits[i] / rays_here)));
+          if (hit >= config.occupied_ratio * kVote) {
+            latest_obstacles_.emplace_back(
+              x0_ + static_cast<int>(i % width_), y0_ + static_cast<int>(i / width_));
+          }
+          hits_[i] += hit;
+          passes_[i] += kVote - hit;
+        }
+      }
+    }
   }
 
   // Cells any ray has reached (free or occupied), over all scans so far.
   std::size_t knownCells() const {return known_;}
+
+  // With scan_votes: the cells where the last scan alone saw an obstacle, outvoted or not. A
+  // path has to go around somebody who stands there now.
+  const std::vector<Eigen::Vector2i> & latestObstacles() const {return latest_obstacles_;}
 
 private:
   std::size_t cell(int x, int y) const {return static_cast<std::size_t>(index(x, y));}
@@ -311,6 +350,7 @@ private:
   int height_ {0};
   std::vector<std::uint32_t> hits_;
   std::vector<std::uint32_t> passes_;
+  std::vector<Eigen::Vector2i> latest_obstacles_;
   std::size_t known_ {0U};
 };
 

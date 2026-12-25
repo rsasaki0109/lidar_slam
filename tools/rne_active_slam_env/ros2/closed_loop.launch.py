@@ -45,6 +45,9 @@ LIFELONG_PARAM = os.path.join(ROOT, 'ros', 'lidarslam_lifelong', 'config', 'life
 NAV2_PARAM = os.path.join(HERE, 'nav2_params.yaml')
 LEVEL_SCAN = '/level_scan'
 EXPLORATION_PARAM = os.path.join(ROOT, 'ros', 'lidarslam_active', 'config', 'exploration.yaml')
+# The explorer among people, and with a navigation that may miss a goal.
+PERSISTENT = {'scan_votes': True, 'keyframe_period': 2.0, 'goal_resend_timeout': 3.0,
+              'rejected_retries': 1}
 
 
 def stored_map_parameters(out_dir):
@@ -188,11 +191,13 @@ def nodes(context):
                  '-p', ['repeat_seconds:=', LaunchConfiguration('repeat_seconds')],
                  '-p', f'out_dir:={out_dir}'], output='screen')
     else:
+        persistent = LaunchConfiguration('persistent').perform(context) == 'true'
         goals = Node(
             package='lidarslam_active', executable='exploration_node', name='lidarslam_active',
             parameters=[EXPLORATION_PARAM, {
                 'use_sim_time': True, 'global_frame': 'odom', 'robot_frame': 'livox_frame',
-                'inflation_radius': 0.8}],
+                'inflation_radius': 0.8,
+                **(PERSISTENT if persistent else {})}],
             remappings=[('cloud', '/rko_lio/frame')], output='screen')
     return [
         bridge,
@@ -252,6 +257,8 @@ def generate_launch_description():
                               description='[x,y,size,height,...] in the world: boxes to add'),
         DeclareLaunchArgument('people', default_value='0',
                               description='how many people walk about (people.py)'),
+        DeclareLaunchArgument('persistent', default_value='false',
+                              description='the explorer copes with people and missed goals'),
         DeclareLaunchArgument('person_beside', default_value='false',
                               description='somebody walks beside the robot and comes closer'),
         DeclareLaunchArgument('initial_pose', default_value='[0.0,0.0,0.0]',
