@@ -1673,3 +1673,73 @@ failed run (0.209 s per second, 176 MB) is not counted, the repeated one is.
 
 The options stay off by default: `events_executor` rests on a part of rclpy that is called experimental, and one odometry thread has
 only been tried with scans of about 12,000 points. Nothing here was measured on an edge device.
+
+**The scan that took 408 ms** (2026-12-25, looked into afterwards). The likely cause is the test computer, not the new options. Two
+runs shared its four cores, and 25 s into that run the next one started beside it. Only totals had been kept, so
+the scan itself cannot be placed in time. Repeated with a time stamp at every step:
+
+| runs | settings | slowest scan |
+|---|---|---|
+| four of 420 s, started together in pairs | three *low*, one with `events_executor` only | 138–162 ms |
+| 420 s, seven others starting and ending beside it | *low* | 234 ms |
+| 140 s, six others starting and ending beside it | *low* | 180 ms |
+| 140 s, the same | *new* | 263 ms |
+| 140 s, the same | *before* | 203 ms |
+
+- In the three short runs the slowest scan always came about a second after another run had started, also with the old node. The
+  simulator then sent its next scan up to 0.2 s late (0.34 s in the longer run).
+- About one scan in ten ends after the last IMU message that came with it and waits for the next burst of the simulator. When
+  the simulator is late, so is that scan. A real IMU sends every 5 ms, so there this wait is short.
+- In the 234 ms scan, 178 ms were this wait. The rest was the node not getting a core: 54 ms for a step that took 16 ms of CPU time.
+- IMU messages were not held back in any of the slow scans looked at: they passed at once while a scan waited.
+
+408 ms was not reached again. Nothing in the node was changed. A robot whose computer is loaded by other programs will see such
+delays too.
+
+## CPU time on a stored map, and Nav2's share (rule written 2026-12-25, before the runs)
+
+The measurements above are of first runs. The first of the fifteen drives above (eight goals, 331 s, nobody about), on the stored map, all store options and
+`ignore_walking` on, one run each:
+
+| | SLAM, CPU per second | Nav2, CPU per second | Nav2, highest PSS (sum of the processes) |
+|---|---|---|---|
+| defaults | 0.336 s | 0.239 s | 181 MB |
+| `odometry_threads: 1`, `events_executor` | 0.239 s | 0.243 s | 166 MB |
+| the same, Nav2 in one process | 0.231 s | 0.169 s | 138 MB |
+| the same, and the BT navigator's loop at 100 instead of 10 ms | 0.229 s | 0.129 s | 142 MB |
+
+A run on a stored map costs SLAM about as much as a first run (0.22 s with both options), and the profile shows nothing large that belongs
+to the stored map. So Nav2, with six processes, is now as large as SLAM. Two launch arguments of `closed_loop.launch.py`, off by default:
+
+- `nav2_composed:=true` loads all of Nav2 into one process (`component_container_isolated`). A crash of one part then takes the others,
+  the collision monitor included, with it.
+- `bt_loop_ms:=100` runs the behaviour tree 10 instead of 100 times a second. It decides when to plan again and what to do when
+  something fails. The controller and the collision monitor keep their own rates.
+
+**Rule.** Drives 2, 3 and 4 of the fifteen with 12 people and drive 5 with nobody, each on a fresh copy of the store of the first run, with
+both SLAM options. A: Nav2 as before, B: `nav2_composed:=true bt_loop_ms:=100`; A and B of a drive side by side. It passes if
+
+1. B reaches at least as many of the goals as A, without a collision with the world, and with no more contacts with people, over the four drives,
+2. Nav2's CPU time per second driven is in B on average at most 0.6 times A's,
+3. the highest PSS of Nav2 is in B on average not above A's,
+4. the drives take in B on average at most 5 % longer,
+5. in B the pose is never more than 0.5 m off, its rmse on average at most 0.05 m above A's, and SLAM's CPU time per second at most 5 % above A's.
+
+**Confirmation: passed.** A / B:
+
+| drive | people | goals reached | time | Nav2, CPU per second | Nav2, highest PSS | pose rmse | SLAM, CPU per second |
+|---|---|---|---|---|---|---|---|
+| 2 | 12 | 8 / 8 | 477 / 453 s | 0.236 / 0.127 s | 169 / 150 MB | 0.179 / 0.183 m | 0.218 / 0.218 s |
+| 3 | 12 | 8 / 8 | 392 / 412 s | 0.245 / 0.131 s | 155 / 166 MB | 0.134 / 0.124 m | 0.217 / 0.220 s |
+| 4 | 12 | 8 / 8 | 462 / 475 s | 0.261 / 0.141 s | 156 / 149 MB | 0.170 / 0.172 m | 0.250 / 0.234 s |
+| 5 | 0 | 8 / 8 | 348 / 350 s | 0.247 / 0.131 s | 155 / 149 MB | 0.174 / 0.182 m | 0.221 / 0.222 s |
+
+1. All goals, no collision, no contact, in A and B: pass.
+2. 0.54 times A (0.6 allowed): pass.
+3. 153 against 159 MB, −3 %: pass. It is higher in one of the four drives, so one process saves CPU time, not much memory. (The table before the
+   rule adds up each process's own peak, this one takes the highest sum at one time.)
+4. +0.6 % on average (−5 to +5 %): pass.
+5. At most 0.44 m off, rmse the same within 1 mm on average, SLAM's CPU time −1 %: pass.
+
+Together SLAM and Nav2 take about 0.36 s of CPU time per second here, against 0.58 s in the one run with none of the four settings. Both on a desktop
+CPU; nothing was measured on an edge device.

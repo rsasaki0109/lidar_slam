@@ -124,6 +124,11 @@ Two settings in `config/lifelong.yaml` lower the node's CPU time on small comput
 In the simulation (10 scans and 200 IMU messages a second, on a desktop CPU) the node takes about 0.22 instead of 0.31 s of CPU time
 per second with both. Not measured on a Jetson or a robot.
 
+Nav2 then takes as much as this node. Two settings of Nav2 halve that (0.25 to 0.13 s per second in the simulation, with the same goals
+reached among people): load its servers into one `component_container_isolated`, and raise the BT navigator's `bt_loop_duration`
+from 10 to 100 ms. In one process a crash of any server also stops the collision monitor.
+`tools/rne_active_slam_env/ros2/closed_loop.launch.py` shows how (`nav2_composed:=true bt_loop_ms:=100`).
+
 ## With Nav2
 
 Use `map` as the global frame of the BT navigator, the behaviour server and the global costmap,
