@@ -1802,3 +1802,20 @@ down, in `rclcpp_lifecycle`'s destructor. That is in the installed ROS packages,
 above) and the four settings off. If the node's own peak is at least 374 MiB, the settings are not what adds the memory; if it is at most 366 MiB, they
 probably are; between the two it stays open. One run cannot tell a difference from the spread between runs, so a second
 pair would be needed before anything is changed for it. The failed result above stands either way.
+
+**Result: the settings are not what adds the memory.** 245 of 245 goals, no collision, 7,216 simulated seconds.
+
+| | earlier code, settings off | this code, off | this code, on |
+|---|---|---|---|
+| node's own peak (kernel, RSS) | 359 MiB | 387 MiB | 384 MiB |
+| node, last ten simulated minutes against half time | +23 MiB | +37 MiB | +32 MiB |
+| Nav2, PSS at most | 143 MiB | 169 MiB | 163 MiB |
+| node + Nav2, PSS at most | 459 MiB | 519 MiB | 490 MiB |
+| CPU per simulated second, node driving + Nav2 | not compared | 0.356 + 0.164 s | 0.228 + 0.085 s |
+| pose in the map: at most, rmse | 0.19, 0.116 m | 0.29, 0.131 m | 0.23, 0.117 m |
+
+- With the same code the settings save CPU time (40 % for the node and Nav2 together) and 29 MiB of the two together; the node alone needs the same.
+- So the 25 to 28 MiB more of the node most likely come from what changed in the code between the runs. The node needs about the same in the first
+  quarter hour, then grows faster. Which change it is has not been looked for. Nav2's collision monitor was added since then too, which counts for Nav2's share.
+- One run each. The pose's rmse with the settings off is above the 0.12 m of the rule for the run with them on; whether that is more than spread is open.
+- With the shutdown change all of Nav2's processes ended by themselves, after two hours as well.
