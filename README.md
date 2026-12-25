@@ -34,7 +34,7 @@
 | See a verified map, no build | **Default if unsure:** [Docker demo](#try-it-with-docker-one-command-no-build) | Stable `v0.12.0-humble`; needs Docker; host writes stay in `./lidarslam_output`. |
 | Map my own rosbag | [Own-bag route](#map-your-own-bag-one-command-after-install): `lidarslam-map doctor /path/to/rosbag2` | Read-only diagnosis first; then `lidarslam-map start /path/to/rosbag2` writes a new output. |
 | Build from source or contribute | [Source quickstart](#build--verified-demo-from-source-one-helper): `bash scripts/source_quickstart.sh --dry-run` | Release `v0.12.0`; needs ROS 2, 8 GiB, and roughly 30 minutes. |
-| Map a bag without ROS 2 (preview) | [pip install](#without-ros-2-pip-preview): `pip install lidarslam-*.whl` (prebuilt) or `pip install ./core`, then `lidarslam-map start /path/to/rosbag2` | No ROS 2; the prebuilt wheel needs no apt packages (Linux x86_64/aarch64, Python 3.10-3.13). RKO-LIO profiles; with `--lidarslam-param lidarslam_rtk_gnss.yaml` the map is anchored to the bag's RTK GNSS (`/gnss/fix`); Velodyne packet bags (VelodyneScan + Imu) with `--engine core`. The classic GNSS and packet profiles need ROS 2. |
+| Map a bag without ROS 2 (preview) | [pip install](#without-ros-2-pip-preview): `pip install lidarslam`, then `lidarslam-map start /path/to/rosbag2` | No ROS 2; the prebuilt wheel needs no apt packages (Linux x86_64/aarch64, Python 3.10-3.13). RKO-LIO profiles; with `--lidarslam-param lidarslam_rtk_gnss.yaml` the map is anchored to the bag's RTK GNSS (`/gnss/fix`); Velodyne packet bags (VelodyneScan + Imu) with `--engine core`. The classic GNSS and packet profiles need ROS 2. |
 
 ### Try it with Docker (one command, no build)
 
@@ -72,14 +72,16 @@ The helper detects Humble/Jazzy, installs the dependencies, builds the six maint
 
 ROS 2 is becoming one option rather than a requirement. The pip package installs the `lidarslam-map` command with the RKO-LIO odometry and the graph_based_slam backend (loop closure, pose graph, refinement, Autoware map bundle) inside, and reads rosbag2 (MCAP, SQLite3) and ROS 1 bags without ROS 2 ([roadmap](docs/roadmap/ros-free-core-2026-11.md)).
 
-**Prebuilt wheel (no apt packages, no compiler).** The [wheels workflow](https://github.com/rsasaki0109/lidar_slam/actions/workflows/wheels.yml) builds manylinux wheels (glibc 2.28+, x86_64 and aarch64, Python 3.10-3.13) that bundle PCL, g2o and the other C++ libraries. From the first release published to PyPI on, `pip install lidarslam` installs them. Until then, open the latest successful run on `develop`, download `lidarslam-wheels-x86_64` (or `-aarch64`; GitHub sign-in needed), unzip it and install the wheel for your Python:
+**From PyPI (no apt packages, no compiler):**
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
-pip install lidarslam-*-cp312-cp312-manylinux_2_28_x86_64.whl   # your cpXY and arch
+pip install lidarslam
 lidarslam-map doctor                             # ready: map engine core, no ROS 2 needed
 lidarslam-map start /path/to/rosbag2             # verified Autoware map bundle, lanelet2, 3D preview
 ```
+
+The wheels (Linux with glibc 2.28+, x86_64 and aarch64, Python 3.10-3.13) bundle PCL, g2o and the other C++ libraries. For the current `develop`, take the `lidarslam-wheels-x86_64` (or `-aarch64`) artifact of the latest [wheels workflow](https://github.com/rsasaki0109/lidar_slam/actions/workflows/wheels.yml) run (GitHub sign-in needed) and install the wheel for your Python.
 
 On HILTI exp14 the x86_64 wheel writes the same map bytes as the source install below.
 
