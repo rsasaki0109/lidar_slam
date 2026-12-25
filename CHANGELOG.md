@@ -13,6 +13,8 @@
 
 ### Added
 
+- RKO-LIO fork: `inertial_window` (default off) solves about 15 times faster, with the same results. Together with `ignore_walking` it stops
+  the odometry from sliding on along a corridor while the robot turns on the spot (simulated only; see the lifelong node's README).
 - `ignore_walking` (lifelong node, `lidarslam.live.Session`; off by default) keeps the points of people, and of whatever else of their
   size walks, from the odometry, which can slip by metres in a long corridor when people keep the robot's pace. Nav2 still gets them.
 - `lidarslam_active`: options for exploring among people, all off by default: `scan_votes` (one vote per scan on a grid cell, so that

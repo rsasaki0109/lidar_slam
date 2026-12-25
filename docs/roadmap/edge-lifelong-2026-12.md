@@ -1552,7 +1552,7 @@ enough: 1.7 to 2.3 m. On six other drives (150 s) the largest error changes by a
 
 It took 4 ms per scan, half as much again as the odometry, because it solved about 300 unknowns as a
 dense system. Block elimination gives the same numbers (differences below 1e-15) in 0.15 instead of
-2.2 ms per solve. That change is in the RKO-LIO fork and not yet part of this repository.
+2.2 ms per solve. That change is rsasaki0109/rko_lio#63.
 
 **Rule, written before the runs**, `ignore_walking` on in every run, `inertial_window` off and on, with
 the faster solver:
