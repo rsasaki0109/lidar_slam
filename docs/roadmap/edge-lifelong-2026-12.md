@@ -1743,3 +1743,20 @@ both SLAM options. A: Nav2 as before, B: `nav2_composed:=true bt_loop_ms:=100`; 
 
 Together SLAM and Nav2 take about 0.36 s of CPU time per second here, against 0.58 s in the one run with none of the four settings. Both on a desktop
 CPU; nothing was measured on an edge device.
+
+## Two hours with the four settings (rule written 2026-12-25, before the run)
+
+So far `events_executor` and `odometry_threads: 1` of the node and `nav2_composed` and `bt_loop_ms:=100` of Nav2 ran for eight minutes at most. Now
+the two-hour run of "The whole stack with Nav2 again" with the same command, world, store and five store options, and the four settings
+on: laps of five goals for 7,200 simulated seconds at twice real time, nobody about, then the session is added. One run, alone on the PC. *Earlier* is
+that section's run, on another version of the code. It passes if
+
+1. nothing ends early: the node, the process with Nav2 and the drive run to the end, no message is reported as an error by the node, and the session
+   is added to the store,
+2. every goal is reached without a collision, no scan is refused or dropped,
+3. the pose in the map is within 0.5 m of the truth at its own stamp, its rmse at most 0.12 m, and the newest pose that a separate process has
+   received is never more than 0.5 simulated seconds old,
+4. node and Nav2 together stay below 459 MiB (PSS, earlier) and the node's own peak at most 20 MiB above 359 MiB,
+5. the mean RSS of the node in the last ten minutes is at most 30 MiB above that around half time, and that of the process with Nav2 at most 10 MiB,
+6. the CPU time per simulated second is at most 0.75 times the earlier 0.345 s for the node while driving. That of Nav2 in the last quarter is
+   at most 1.1 times that in the second quarter, and the node's too.
