@@ -181,6 +181,10 @@ def nodes(context):
                     LaunchConfiguration('drop_moving').perform(context) == 'true',
                 'ignore_walking':
                     LaunchConfiguration('ignore_walking').perform(context) == 'true',
+                'odometry_threads':
+                    int(LaunchConfiguration('odometry_threads').perform(context)),
+                'events_executor':
+                    LaunchConfiguration('events_executor').perform(context) == 'true',
                 'compact_windows':
                     LaunchConfiguration('compact_windows').perform(context) == 'true',
                 'window_sessions':
@@ -272,6 +276,10 @@ def generate_launch_description():
                               description='how many people walk about (people.py)'),
         DeclareLaunchArgument('ignore_walking', default_value='false',
                               description='lifelong: the odometry does not align to people'),
+        DeclareLaunchArgument('odometry_threads', default_value='0',
+                              description='lifelong: threads of the odometry (0: all cores)'),
+        DeclareLaunchArgument('events_executor', default_value='false',
+                              description='lifelong: receive with the executor in C++'),
         DeclareLaunchArgument('inertial_window', default_value='false',
                               description='lifelong: the odometry fits its speed to 10 s of IMU'),
         DeclareLaunchArgument('persistent', default_value='false',

@@ -1607,3 +1607,69 @@ whether the window has a part in it.
 What this supports: over all 18 replays with `ignore_walking`, three exceed 0.6 m without the
 window and none with it (0.17 to 0.48 m). It removes the rare large slide, not the small ones, and
 nothing here shows a better whole run. It stays off by default.
+
+## Where the node's CPU time goes (2026-12-25)
+
+An exploring run of 200 s among 12 people (seed 841) took 63.9 s of CPU time in the node, on a desktop CPU with 4 cores. By thread:
+
+| thread | before | new defaults | with both options |
+|---|---|---|---|
+| receiving messages (rclpy) | 22.6 s | 16.9 s | 4.8 s |
+| the session (odometry, map, publishing) | 20.6 s | 22.1 s | 26.2 s |
+| the odometry's three helper threads | 15.6 s | 10.2 s | – |
+| whole process | 63.9 s | 52.4 s | 34.4 s |
+
+One run each, on different routes. Which thread is which was read from a profile.
+
+- *Receiving.* 200 IMU messages a second woke rclpy's executor and then the session's thread, one by one. rclpy
+  rebuilds its list of everything it waits for each time. The IMU messages are now read in C++ (1.3 µs each) and
+  held until a scan needs them; while a scan waits they still pass at once. `events_executor` uses rclpy's
+  executor in C++.
+- *Odometry.* It shares each scan of about 12,000 points among all cores, in pieces so small that sharing costs
+  more than it saves: 12 ms of CPU time per scan with four threads, 6.4 ms with one (`odometry_threads: 1`).
+
+What is left is half registration, a fifth the scans kept for later runs to find their place, and many small parts.
+
+**Rule, written before the runs.** *Before* is the node of develop (0a05d4ac), *new* this version with its defaults, *low* with
+`odometry_threads: 1` and `events_executor: true`. `ignore_walking` on in all.
+
+- (a) Five whole drives (841–845 without `ignore_walking`), replayed with sensor seeds 61–65, odometry with one thread and
+  with all.
+- (b) First runs that explore, 420 s: 12 people, seeds 861–863, and nobody, seed 864, each with *before*, *new* and *low*.
+
+It passes if all of these hold:
+
+1. (a) The poses are identical to the last bit.
+2. (b) CPU time per second driven, averaged over the four: *new* at most 0.95 times *before*, *low* at most 0.65 times.
+3. (b) From a scan's arrival to its odometry at a listener: the median of *new* and of *low* at most 5 ms above *before*, the 99th
+   percentile at most 20 ms above.
+4. (b) No collisions; final map's trajectory error at most 0.10 m; no scan refused or dropped, in *new* and *low*.
+5. (b) Mean memory peak of *new* and *low* at most 5 % above *before*.
+
+**Confirmation: passed.** One of the twelve runs had to be repeated: in seed 861, *new*, Nav2 did not start and the robot never
+moved. Its local costmap began to wait for a transform before the first `/clock` message, and the jump of
+the clock used up the waiting time. The SLAM node was not involved; one of about 170 earlier runs had failed in the same way. The
+failed run (0.209 s per second, 176 MB) is not counted, the repeated one is.
+
+(a) 20,310 scans in five drives: the poses are identical to the last bit. The odometry's CPU time fell by 24 to 45 %.
+
+(b) *before* / *new* / *low*, finishing included in the CPU time:
+
+| seed | people | CPU per second | memory peak | scan to odometry, median | 99th percentile | trajectory error |
+|---|---|---|---|---|---|---|
+| 861 | 12 | 0.351 / 0.309 / 0.222 s | 290 / 317 / 306 MB | 17.7 / 16.1 / 12.5 ms | 128 / 130 / 124 ms | 0.029 / 0.026 / 0.027 m |
+| 862 | 12 | 0.353 / 0.296 / 0.219 s | 286 / 325 / 326 MB | 17.6 / 14.5 / 12.6 ms | 129 / 125 / 127 ms | 0.029 / 0.026 / 0.026 m |
+| 863 | 12 | 0.308 / 0.310 / 0.198 s | 334 / 304 / 289 MB | 17.3 / 18.0 / 11.2 ms | 127 / 128 / 122 ms | 0.026 / 0.027 / 0.030 m |
+| 864 | 0 | 0.343 / 0.338 / 0.228 s | 334 / 322 / 319 MB | 17.5 / 19.1 / 13.4 ms | 129 / 132 / 123 ms | 0.024 / 0.025 / 0.025 m |
+
+1. Pass.
+2. *New* 0.92 times *before* (0.95 allowed), *low* 0.64 times (0.65 allowed): pass, both by little. For *new* the saving is not
+   steady: within 2 % either way in seeds 863 and 864, 12 to 16 % in the other two.
+3. Median −0.6 and −5.1 ms, 99th percentile +0.6 and −4.4 ms on average: pass. The slowest single scan took 408 ms with *low* (seed 861)
+   and at most 162 ms otherwise. The high percentiles come from the simulator, which sends IMU messages in bursts of 100 ms: a scan
+   whose last points need the next sample waits for the next burst.
+4. No collisions, at most 0.030 m, no scan refused and none reported as dropped: pass.
+5. Memory +1.9 and −0.4 %: pass.
+
+The options stay off by default: `events_executor` rests on a part of rclpy that is called experimental, and one odometry thread has
+only been tried with scans of about 12,000 points. Nothing here was measured on an edge device.

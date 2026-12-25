@@ -27,7 +27,7 @@ if not hasattr(core.BackendPipeline, 'set_live_pose_listener'):
     pytest.skip('lidarslam built without live poses', allow_module_level=True)
 
 from lidarslam import height_check, live, mapping, relocalization  # noqa: E402
-from lidarslam.io import SensorLog  # noqa: E402
+from lidarslam.io import SensorLog, to_imu_sample  # noqa: E402
 from test_python_mapping import ODOMETRY_PARAMS  # noqa: E402
 from test_python_odometry import _write_log  # noqa: E402
 
@@ -904,3 +904,27 @@ def test_ignore_walking_keeps_a_room_without_people(tmp_path: Path) -> None:
     # This room's walls are a few scattered points a scan, new ones each time: some seem to walk.
     assert max(removed) <= 12
     np.testing.assert_allclose(*poses, atol=.01)
+
+
+@pytest.mark.parametrize('frame', ['', 'a', 'imu_link', 'livox_frame'])
+def test_imu_sample_from_a_serialized_message(frame: str) -> None:
+    from test_python_odometry import M, TS
+    header = M['std_msgs/msg/Header'](
+        stamp=M['builtin_interfaces/msg/Time'](sec=1_700_000_000, nanosec=5), frame_id=frame)
+    v3, q = M['geometry_msgs/msg/Vector3'], M['geometry_msgs/msg/Quaternion']
+    message = M['sensor_msgs/msg/Imu'](
+        header=header, orientation=q(x=.1, y=.2, z=.3, w=.4),
+        orientation_covariance=np.arange(9.), angular_velocity=v3(x=1., y=2., z=3.),
+        angular_velocity_covariance=np.arange(9., 18.), linear_acceleration=v3(x=4., y=5., z=6.),
+        linear_acceleration_covariance=np.arange(18., 27.))
+    data = bytes(TS.serialize_cdr(message, 'sensor_msgs/msg/Imu'))
+    sample, expected = core.ImuSample.from_cdr(data), to_imu_sample(message)
+    assert sample.header.stamp.sec == 1_700_000_000 and sample.header.stamp.nanosec == 5
+    assert sample.header.frame_id == frame
+    for name in ('orientation', 'orientation_covariance', 'angular_velocity',
+                 'angular_velocity_covariance', 'linear_acceleration',
+                 'linear_acceleration_covariance'):
+        assert list(getattr(sample, name)) == list(getattr(expected, name)), name
+    for broken in (b'', data[:4], data[:-1], b'\0\0' + data[2:]):  # the last says big-endian
+        with pytest.raises(ValueError):
+            core.ImuSample.from_cdr(broken)

@@ -27,11 +27,49 @@
 # ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
-"""One thread that owns the mapping session: sensor data and requests in their order."""
+"""One thread that owns the mapping session, and what it gets: all in their order."""
 
 from concurrent.futures import Future
 import queue
 import threading
+
+
+class ImuBatches:
+    """
+    Hold IMU messages until the session needs them, and send them on together.
+
+    The session needs them for the next scan only. Waking its thread for each of 200 messages a
+    second costs more CPU time than using them. While a scan waits to be registered, messages
+    pass at once: they may be the ones it waits for.
+    """
+
+    def __init__(self, send, limit=100):
+        """``send(messages)`` gets them in their order; at most ``limit`` are held."""
+        self._send = send
+        self._limit = limit
+        self._held = []
+        self._received = self._registered = 0
+
+    def add(self, message):
+        """Take one message."""
+        self._held.append(message)
+        if self._received > self._registered or len(self._held) >= self._limit:
+            self.send()
+
+    def scan(self, time_ns):
+        """Send what is held: a scan with this header time follows."""
+        self.send()
+        self._received = time_ns
+
+    def registered(self, time_ns):
+        """Note the time of the odometry's last output (from any thread)."""
+        self._registered = time_ns
+
+    def send(self):
+        """Send what is held."""
+        if self._held:
+            held, self._held = self._held, []
+            self._send(held)
 
 
 class Worker:

@@ -45,13 +45,13 @@ import time
 from geometry_msgs.msg import PoseWithCovarianceStamped, TransformStamped
 from lidarslam import _core
 from lidarslam.backend import load_parameters as load_backend_parameters
-from lidarslam.io import to_imu_sample, to_packed_cloud
+from lidarslam.io import to_packed_cloud
 from lidarslam.live import Session, write_trajectories
 from lidarslam.params import load_parameters
 from lidarslam.store import Store
 from lidarslam_lifelong.transforms import (level_scan, map_to_odom, matrix, near_points,
                                            pose_list, yaw)
-from lidarslam_lifelong.worker import Worker
+from lidarslam_lifelong.worker import ImuBatches, Worker
 from nav_msgs.msg import OccupancyGrid, Odometry
 import numpy as np
 import rclpy
@@ -122,6 +122,8 @@ class LifelongNode(Node):
         window_sessions = self.declare_parameter('window_sessions', 0).value
         reliable = self.declare_parameter('sensor_qos_reliable', False).value
         rate = self.declare_parameter('map_to_odom_tf_rate', 20.0).value
+        threads = self.declare_parameter('odometry_threads', 0).value
+        self.events_executor = self.declare_parameter('events_executor', False).value
         self._closest = float(self.declare_parameter('scan_min_range', 0.0).value)
         self._grid_options = {name: self.declare_parameter(f'grid.{name}', default).value
                               for name, default in (
@@ -164,6 +166,8 @@ class LifelongNode(Node):
                     **load_parameters(text['odometry_params_file']),
                     'base_frame': text['base_frame'], 'lidar_topic': text['lidar_topic'],
                     'imu_topic': text['imu_topic']}
+        if threads > 0:
+            odometry['max_num_threads'] = threads
         for sensor in ('lidar', 'imu'):
             name = f'extrinsic_{sensor}2base_quat_xyzw_xyz'
             if name not in odometry and text[f'{sensor}_frame'] != text['base_frame']:
@@ -196,7 +200,8 @@ class LifelongNode(Node):
 
         sensor = QoSProfile(depth=400, reliability=ReliabilityPolicy.RELIABLE if reliable
                             else ReliabilityPolicy.BEST_EFFORT)
-        self.create_subscription(Imu, text['imu_topic'], self._on_imu, sensor)
+        self._imu = ImuBatches(lambda batch: self._worker.post(self._add_imu, batch))
+        self.create_subscription(Imu, text['imu_topic'], self._imu.add, sensor, raw=True)
         self.create_subscription(PointCloud2, text['lidar_topic'], self._on_lidar, sensor)
         self.create_subscription(PoseWithCovarianceStamped, '/initialpose',
                                  self._on_initial_pose, 5)
@@ -210,12 +215,14 @@ class LifelongNode(Node):
 
     # ------------------------------------------------------------------ sensors in
 
-    def _on_imu(self, message):
-        self._worker.post(self._add, 'add_imu', to_imu_sample(message))
+    def _add_imu(self, messages):
+        for data in messages:
+            self._add('add_imu', _core.ImuSample.from_cdr(data))
 
     def _on_lidar(self, message):
         if not self._lidar_frame:
             self._lidar_frame = message.header.frame_id
+        self._imu.scan(message.header.stamp.sec * 10**9 + message.header.stamp.nanosec)
         near = (near_points(message, self._closest, self._farthest)
                 if 0.0 < self._closest < self._farthest else None)
         self._worker.scan(self._add, 'add_lidar', to_packed_cloud(message), near)
@@ -279,6 +286,7 @@ class LifelongNode(Node):
                 self._map_from_odom = pose_list(transform)
 
     def _on_scan(self, output):
+        self._imu.registered(int(output['time_ns']))
         if not rclpy.ok():
             return
         stamp = rclpy.time.Time(nanoseconds=int(output['time_ns'])).to_msg()
@@ -354,6 +362,7 @@ class LifelongNode(Node):
     def finish(self):
         """Finish the session once, adding it to the store; returns the future of its summary."""
         if self._finishing is None:
+            self._imu.send()
             self._finishing = self._worker.request(self._finish_session)
         return self._finishing
 
@@ -403,6 +412,17 @@ class LifelongNode(Node):
             print(f'{type(error).__name__}: {error}', file=sys.stderr)
 
 
+def make_executor(events):
+    """Return rclpy's C++ executor if asked for (rclpy calls it experimental), else the usual."""
+    if events:
+        try:
+            from rclpy.experimental import EventsExecutor
+            return EventsExecutor()
+        except ImportError:
+            print('this rclpy has no EventsExecutor: the usual executor is used', file=sys.stderr)
+    return SingleThreadedExecutor()
+
+
 def main(args=None):
     """
     Spin the node; on Ctrl-C (or SIGTERM) finish the session, then leave.
@@ -415,7 +435,7 @@ def main(args=None):
     for number in (signal.SIGINT, signal.SIGTERM):
         signal.signal(number, lambda *_: stop.set())
     node = LifelongNode()
-    executor = SingleThreadedExecutor()
+    executor = make_executor(node.events_executor)
     executor.add_node(node)
     while not stop.is_set():
         executor.spin_once(timeout_sec=0.2)

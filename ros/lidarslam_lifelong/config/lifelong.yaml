@@ -45,6 +45,11 @@ lidarslam_lifelong:
     # the robot that the sensor sees, or Nav2 takes the robot for an obstacle. 0: off.
     scan_min_range: 0.0
     sensor_qos_reliable: false
+    # Less CPU time (README.md, "CPU time"). odometry_threads: threads of the odometry (0: as its
+    # parameter file says, or all cores). events_executor: receive messages with rclpy's executor
+    # written in C++, which rclpy still calls experimental.
+    odometry_threads: 0
+    events_executor: false
     grid:
       resolution: 0.1
       ground_max_z: -0.4
