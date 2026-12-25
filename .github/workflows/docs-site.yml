@@ -32,7 +32,9 @@ permissions:
 
 concurrency:
   group: docs-site
-  cancel-in-progress: true
+  # A deployment that has started finishes: with runners scarce, a merge every hour or two would
+  # otherwise cancel each one before it goes live. Only the newest of those waiting is kept.
+  cancel-in-progress: false
 
 jobs:
   build:
