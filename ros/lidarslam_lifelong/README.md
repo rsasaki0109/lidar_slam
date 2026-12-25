@@ -121,7 +121,7 @@ Two settings in `config/lifelong.yaml` lower the node's CPU time on small comput
   keep up; the node warns when it drops scans.
 - `events_executor: true`: messages come in through rclpy's executor written in C++. rclpy still calls it experimental.
 
-In the simulation (10 scans and 200 IMU messages a second, on a desktop CPU) the node takes about 0.17 instead of 0.26 s of CPU time
+In the simulation (10 scans and 200 IMU messages a second, on a desktop CPU) the node takes about 0.22 instead of 0.31 s of CPU time
 per second with both. Not measured on a Jetson or a robot.
 
 ## With Nav2

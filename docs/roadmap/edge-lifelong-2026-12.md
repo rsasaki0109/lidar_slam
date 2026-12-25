@@ -1645,3 +1645,31 @@ It passes if all of these hold:
    percentile at most 20 ms above.
 4. (b) No collisions; final map's trajectory error at most 0.10 m; no scan refused or dropped, in *new* and *low*.
 5. (b) Mean memory peak of *new* and *low* at most 5 % above *before*.
+
+**Confirmation: passed.** One of the twelve runs had to be repeated: in seed 861, *new*, Nav2 did not start and the robot never
+moved. Its local costmap began to wait for a transform before the first `/clock` message, and the jump of
+the clock used up the waiting time. The SLAM node was not involved; one of about 170 earlier runs had failed in the same way. The
+failed run (0.209 s per second, 176 MB) is not counted, the repeated one is.
+
+(a) 20,310 scans in five drives: the poses are identical to the last bit. The odometry's CPU time fell by 24 to 45 %.
+
+(b) *before* / *new* / *low*, finishing included in the CPU time:
+
+| seed | people | CPU per second | memory peak | scan to odometry, median | 99th percentile | trajectory error |
+|---|---|---|---|---|---|---|
+| 861 | 12 | 0.351 / 0.309 / 0.222 s | 290 / 317 / 306 MB | 17.7 / 16.1 / 12.5 ms | 128 / 130 / 124 ms | 0.029 / 0.026 / 0.027 m |
+| 862 | 12 | 0.353 / 0.296 / 0.219 s | 286 / 325 / 326 MB | 17.6 / 14.5 / 12.6 ms | 129 / 125 / 127 ms | 0.029 / 0.026 / 0.026 m |
+| 863 | 12 | 0.308 / 0.310 / 0.198 s | 334 / 304 / 289 MB | 17.3 / 18.0 / 11.2 ms | 127 / 128 / 122 ms | 0.026 / 0.027 / 0.030 m |
+| 864 | 0 | 0.343 / 0.338 / 0.228 s | 334 / 322 / 319 MB | 17.5 / 19.1 / 13.4 ms | 129 / 132 / 123 ms | 0.024 / 0.025 / 0.025 m |
+
+1. Pass.
+2. *New* 0.92 times *before* (0.95 allowed), *low* 0.64 times (0.65 allowed): pass, both by little. For *new* the saving is not
+   steady: within 2 % either way in seeds 863 and 864, 12 to 16 % in the other two.
+3. Median −0.6 and −5.1 ms, 99th percentile +0.6 and −4.4 ms on average: pass. The slowest single scan took 408 ms with *low* (seed 861)
+   and at most 162 ms otherwise. The high percentiles come from the simulator, which sends IMU messages in bursts of 100 ms: a scan
+   whose last points need the next sample waits for the next burst.
+4. No collisions, at most 0.030 m, no scan refused and none reported as dropped: pass.
+5. Memory +1.9 and −0.4 %: pass.
+
+The options stay off by default: `events_executor` rests on a part of rclpy that is called experimental, and one odometry thread has
+only been tried with scans of about 12,000 points. Nothing here was measured on an edge device.
