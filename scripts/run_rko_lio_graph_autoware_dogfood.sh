@@ -40,7 +40,7 @@ Options:
                                  for a subscriber of it (the recorder, or the graph with use_gnss)
   --output-dir <dir>             Directory for SLAM outputs and logs
   --run-name <name>              RKO-LIO run_name
-  --save-timeout-secs <sec>      Timeout waiting for saved map files (default: 60)
+  --save-timeout-secs <sec>      Timeout waiting for saved map files (default: 300)
   --startup-timeout-secs <sec>   Timeout waiting for SLAM node startup (default: 30)
   --offline-quiet-log-secs <sec> Treat an unchanged launch log after first odom/cloud
                                  as offline completion after N seconds (default: 0, disabled)
@@ -131,7 +131,7 @@ LIDARSLAM_PARAM="$DEFAULT_LIDARSLAM_PARAM"
 RKO_PARAM="$DEFAULT_RKO_PARAM"
 OUTPUT_DIR=""
 RUN_NAME=""
-SAVE_TIMEOUT_SECS=60
+SAVE_TIMEOUT_SECS=300
 STARTUP_TIMEOUT_SECS=30
 OFFLINE_QUIET_LOG_SECS=0
 GRAPH_DRAIN_SECS=0
@@ -527,10 +527,13 @@ wait_for_log_pattern() {
   return 1
 }
 
+# One request may wait for all the time left: a backend still busy with loop closures answers late,
+# and giving up early only queues another save behind the one it has yet to start.
 call_map_save_with_retry() {
   local deadline=$((SECONDS + SAVE_TIMEOUT_SECS))
   while (( SECONDS < deadline )); do
-    if timeout 15 ros2 service call /map_save std_srvs/srv/Empty "{}" >"${MAP_SAVE_LOG}" 2>&1; then
+    local remaining_secs=$((deadline - SECONDS))
+    if timeout "${remaining_secs}" ros2 service call /map_save std_srvs/srv/Empty "{}" >"${MAP_SAVE_LOG}" 2>&1; then
       return 0
     fi
     sleep 2
