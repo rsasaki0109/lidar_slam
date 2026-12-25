@@ -99,6 +99,11 @@ slip by metres (simulated: 2.5 to 4 m without it, 0.2 to 0.9 m with it). It take
 that stood still so far, is wider than 1.3 m or touches a wall is not taken out. `walking.min_z` and `walking.max_z` are heights
 relative to the LiDAR: keep them above the floor and below the ceiling.
 
+Together with it, try `inertial_window: true` in the odometry's parameter file: the odometry then fits its speed to the last 10 s of
+IMU data. Without it noise in the speed carries on along a corridor, also while the robot turns on the spot. On its own it does
+not stop the slips that people cause. It was tested here in simulation only; on some tunnel recordings of other sensors it made
+the odometry worse (`docs/research/geode-hard-evaluation-2026-10.md`).
+
 `/map` is the map as it was when the node started. What has changed since has to come from the scans ("With Nav2").
 The height bands of the grid (`grid.*` in `config/lifelong.yaml`) are relative to `base_frame`:
 adjust them when that frame is not at the sensor. The same grid as files for `map_server`:

@@ -1536,3 +1536,36 @@ It passes if all of these hold:
 What this supports: the option turns slips of 2.5 to 4 m into 0.2 to 0.9 m and did no harm in five
 runs. None of the four runs with people slipped without it, so (b) does not show that it helps a whole
 run. All replays are of one stretch of one drive. The option stays off by default.
+
+## What is left in the corridor (2026-12-25)
+
+The 0.91 m of replay 25 build up while the robot stands and turns: it stops at x = 19.4 m and the
+estimate slides on by 0.6 m. The odometry predicts each scan with the speed between the last two
+registered poses. Noise along the corridor becomes a speed of 0.2 to 0.4 m/s, the corridor hardly
+corrects it, and the next prediction carries it on, although the accelerometer shows no such change.
+Changing the registration's settings (14 tried) makes some replays better and others worse.
+
+RKO-LIO's existing `inertial_window` (off by default) fits the speed to the last 10 s of registered
+poses and IMU data. With its default values and `ignore_walking`, ten replays (three seen before, seven new)
+stay within 0.17 to 0.23 m; without it, within 0.17 to 0.97 m. Without `ignore_walking` it is not
+enough: 1.7 to 2.3 m. On six other drives (150 s) the largest error changes by at most 0.01 m.
+
+It took 4 ms per scan, half as much again as the odometry, because it solved about 300 unknowns as a
+dense system. Block elimination gives the same numbers (differences below 1e-15) in 0.15 instead of
+2.2 ms per solve. That change is in the RKO-LIO fork and not yet part of this repository.
+
+**Rule, written before the runs**, `ignore_walking` on in every run, `inertial_window` off and on, with
+the faster solver:
+
+- (a) Eight new replays of the stretch, sensor seeds 41–48, paths shifted by up to 0.3 m.
+- (b) Five whole drives (841–845 without `ignore_walking`), replayed with sensor seeds 51–55.
+- (c) First runs that explore, 420 s, as before: 12 people, seeds 851–854, and nobody, seed 855.
+
+It passes if all of these hold:
+
+1. (a) With the window the largest error is at most 0.4 m in each replay.
+2. (b) With the window the largest error of each drive is at most 0.05 m higher than without.
+3. (c) With the window the final map's trajectory error is at most 0.10 m in each run, and there are no
+   collisions and no more contacts in total than without.
+4. (c) SLAM's CPU time per second driven, averaged over the five runs, is at most 3 % higher, and the
+   mean memory peak at most 5 % higher.
