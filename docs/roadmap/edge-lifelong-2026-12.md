@@ -1569,3 +1569,41 @@ It passes if all of these hold:
    collisions and no more contacts in total than without.
 4. (c) SLAM's CPU time per second driven, averaged over the five runs, is at most 3 % higher, and the
    mean memory peak at most 5 % higher.
+
+**Confirmation: failed (point 1 by one replay, and the CPU part of point 4).**
+
+(a) Largest error in each replay:
+
+| seed | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 |
+|---|---|---|---|---|---|---|---|---|
+| window off | 0.20 m | 0.21 m | 0.23 m | 0.19 m | 0.20 m | 0.37 m | 0.26 m | 1.52 m |
+| window on | 0.17 m | 0.22 m | **0.48 m** | 0.19 m | 0.32 m | 0.36 m | 0.26 m | 0.20 m |
+
+(b) Largest error of the whole drives, seeds 51–55: off 0.12, 0.14, 0.18, 0.16, 0.18 m; on 0.12, 0.14,
+0.16, 0.15, 0.17 m.
+
+(c) First runs, off / on:
+
+| seed | people | coverage | trajectory error | SLAM CPU per second | SLAM memory peak |
+|---|---|---|---|---|---|
+| 851 | 12 | 95.1 / 84.7 % | 0.029 / 0.026 m | 0.345 / 0.358 s | 298 / 323 MB |
+| 852 | 12 | 91.6 / 92.3 % | 0.029 / 0.032 m | 0.370 / 0.398 s | 337 / 327 MB |
+| 853 | 12 | 91.4 / 93.3 % | 0.032 / 0.032 m | 0.352 / 0.348 s | 289 / 317 MB |
+| 854 | 12 | 93.7 / 88.0 % | 0.029 / 0.033 m | 0.337 / 0.312 s | 347 / 349 MB |
+| 855 | 0 | 94.2 / 95.0 % | 0.029 / 0.024 m | 0.334 / 0.398 s | 319 / 320 MB |
+
+1. Seed 43 reaches 0.48 m where 0.4 m was the limit: **fail**. The worst error falls from 1.52 to
+   0.48 m, but seeds 43 and 45 are worse with the window.
+2. At most 0.01 m higher: pass.
+3. At most 0.033 m, no collisions and no contacts: pass.
+4. CPU per second +4.3 % where 3 % was the limit: **fail**. Two runs with the window explored
+   everything early and spread the work at the end over fewer seconds; the CPU time in total is 1.3 %
+   higher. Memory +2.9 %: pass.
+
+Coverage was not part of the rule: it is 2.7 points lower on average with the window, and 10 points
+lower on seed 851. The same settings differ by that much from run to run, so five pairs do not tell
+whether the window has a part in it.
+
+What this supports: over all 18 replays with `ignore_walking`, three exceed 0.6 m without the
+window and none with it (0.17 to 0.48 m). It removes the rare large slide, not the small ones, and
+nothing here shows a better whole run. It stays off by default.
