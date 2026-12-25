@@ -413,7 +413,7 @@ class LifelongNode(Node):
 
 
 def make_executor(events):
-    """Return rclpy's executor in C++ if asked for (rclpy calls it experimental), else the usual."""
+    """Return rclpy's C++ executor if asked for (rclpy calls it experimental), else the usual."""
     if events:
         try:
             from rclpy.experimental import EventsExecutor
