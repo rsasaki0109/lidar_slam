@@ -1438,3 +1438,27 @@ a confirmation. Also fixed: a goal chosen before the first `/clock` message time
 
 **Second rule, written before the runs:** the same six points, on seeds 831–834 with 12 people and
 835–836 with nobody.
+
+**Second confirmation: failed (point 1).** Again no collisions or contacts.
+
+| seed | people | old: coverage | new: coverage | old / new: standing still |
+|---|---|---|---|---|
+| 831 | 12 | 94.0 % | 90.3 % | 42 / 22 s |
+| 832 | 12 | 94.0 % | 92.6 % | 56 / 24 s |
+| 833 | 12 | 82.2 % | 89.5 % | 64 / 24 s |
+| 834 | 12 | 80.7 % | 81.8 % | 66 / 44 s |
+| 835 | 0 | 87.2 % | 93.8 % (done after 382 s) | 72 / 5 s |
+| 836 | 0 | 97.5 % | 95.1 % (done after 359 s) | 23 / 4 s |
+
+1. Mean 88.6 % against 87.7 %, +0.8 points where 5 were asked for, and seed 831 3.6 points lower:
+   **fail**.
+2. Pass. 3. +6.6 and −2.4 points: pass. 4. Pass.
+5. Explorer CPU −14 to +4 %, 37 MB either way; SLAM at most 356 MB: pass.
+6. At most 0.031 m: pass. The slip of seed 824 did not come back in these six runs; it is not fixed.
+
+What this supports: when neither run gives up, 420 s cover about as much with either setting, and the
+order in which places are visited changes a run by several points. The robot stands still half as
+long with people (28 s against 57 s on average), but that did not turn into clearly more floor. What
+the new settings do prevent is giving up early: with 12 people 2 of the 8 old confirmation runs ended
+by themselves within a minute at 11–12 %, none of the 8 new ones did (the first 4 of those without the
+last scan in the grid); the lowest new result was 81.8 %. The options stay off by default.
