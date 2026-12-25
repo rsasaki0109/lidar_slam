@@ -19,12 +19,9 @@ turns about one axis only, which leaves the mounting's heading open. The positio
 
 from __future__ import annotations
 
-import argparse
-from dataclasses import dataclass
-import json
 import math
+from dataclasses import dataclass
 from pathlib import Path
-import sys
 from typing import Any
 
 import numpy as np
@@ -39,6 +36,8 @@ MAX_CLOCK_ERROR_DEG = 1.5  # what the offset turns the scan by in the recording'
 MAX_ROTATION_DEG = 5.0
 # A direction of the mounting rotation with a larger standard error than this is undetermined.
 MAX_ROTATION_SIGMA_DEG = 1.0
+# Below this it is still good enough to tell a mounting turned by four times as much.
+USABLE_ROTATION_SIGMA_DEG = 5.0
 MAX_CLOCK_SIGMA_S = 0.010
 SEARCH_S = 0.5
 JACKKNIFE_BLOCKS = 8
@@ -424,7 +423,7 @@ def rotation_difference(measured: np.ndarray, configured: np.ndarray, result: di
     directions only."""
     error = np.degrees(Rotation.from_matrix(np.asarray(configured) @ np.asarray(measured).T).as_rotvec())
     axes, sigma = np.asarray(result['rotation_axes_lidar']), np.asarray(result['rotation_sigma_deg'])
-    known = sigma < MAX_ROTATION_SIGMA_DEG
+    known = sigma < USABLE_ROTATION_SIGMA_DEG
     if known.all():
         return {'difference_deg': float(np.linalg.norm(error)), 'determined_axes': 3}
     if not known.any():
@@ -489,25 +488,37 @@ def _quaternion(rotation: np.ndarray) -> str:
     return '[' + ', '.join(f'{v + 0.0:.4f}' for v in quaternion * (1.0 if quaternion[3] >= 0 else -1.0)) + ']'
 
 
-def findings(result: dict[str, Any], configured: np.ndarray | None = None) -> list[dict[str, str]]:
+def findings(result: dict[str, Any], configured: np.ndarray | None = None,
+             params: dict[str, Any] | None = None) -> list[dict[str, str]]:
     """What in the setup would break the map, most basic first, each with its fix.
 
     ``configured``: the IMU-to-LiDAR rotation the run would use (identity when not given, as
-    without extrinsics).
+    without extrinsics). ``params``: the run's odometry parameters; what they already correct is
+    no finding.
     """
+    params = params or {}
     found: list[dict[str, str]] = []
 
     def add(code: str, message: str, fix: str) -> None:
         found.append({'code': code, 'message': message, 'fix': fix})
 
-    if result['accel_unit'] == 'g':
+    accel_set = params.get('imu_acceleration_unit', 'mps2')
+    if result['accel_unit'] == 'g' and accel_set == 'mps2':
         add('ACCEL_IN_G', f'The IMU gives acceleration in g (gravity reads {result["accel_median"]:.2f}), not m/s^2.',
-            'Multiply linear_acceleration by 9.80665.')
+            'Set imu_acceleration_unit: g')
+    elif result['accel_unit'] == 'm/s^2' and accel_set == 'g':
+        add('ACCEL_NOT_IN_G', 'imu_acceleration_unit is g, but the IMU gives m/s^2.', 'Set imu_acceleration_unit: mps2')
     elif result['accel_unit'] == 'unknown':
         add('ACCEL_SCALE', f'Gravity reads {result["accel_median"]:.2f}, neither 9.81 m/s^2 nor 1 g.',
             'Check the unit and scale of linear_acceleration.')
     points = result.get('point_times', {})
-    if points.get('status') == 'misread':
+    multiplier = float(params.get('lidar_timestamps.multiplier_to_seconds', 0) or 0)
+    if multiplier and 'seconds' in points:
+        if not 0.5 < multiplier / points['seconds'] < 2:
+            add('POINT_TIME_UNIT', f'The point times are in {points["unit"]}, but '
+                f'lidar_timestamps.multiplier_to_seconds is {multiplier:g}.',
+                f'Set lidar_timestamps.multiplier_to_seconds: {points["seconds"]:g}')
+    elif points.get('status') == 'misread':
         add('POINT_TIME_UNIT', f'The point times are in {points["unit"]}; a scan of {points["span_s"] * 1e3:.0f} ms would be '
             f'taken as {points["read_as_s"] * 1e3:.3g} ms, so its points are placed as if at other times.',
             f'Set lidar_timestamps.multiplier_to_seconds: {points["seconds"]:g}')
@@ -534,23 +545,26 @@ def findings(result: dict[str, Any], configured: np.ndarray | None = None) -> li
             'Check that both topics are from the same rig and that their stamps overlap.')
         return found
     shift, sigma = result['clock_offset_s'], result['clock_sigma_s']
-    turned = math.degrees(abs(shift) * result['fast_turn_rad_s'])
-    if sigma < MAX_CLOCK_SIGMA_S and abs(shift) > 3 * sigma and (
-            abs(shift) > MAX_CLOCK_OFFSET_S or turned > MAX_CLOCK_ERROR_DEG):
+    already = float(params.get('lidar_timestamps.offset_seconds', 0) or 0)
+    left = shift - already
+    turned = math.degrees(abs(left) * result['fast_turn_rad_s'])
+    if sigma < MAX_CLOCK_SIGMA_S and abs(left) > 3 * sigma and (
+            abs(left) > MAX_CLOCK_OFFSET_S or turned > MAX_CLOCK_ERROR_DEG):
         add('CLOCK_OFFSET', f'The LiDAR stamps are {abs(shift) * 1e3:.0f} ms {"behind" if shift > 0 else "ahead of"} the IMU\'s '
-            f'(+-{sigma * 1e3:.0f} ms), {turned:.1f} deg in this recording\'s fast turns.',
+            f'(+-{sigma * 1e3:.0f} ms){f", {already * 1e3:.0f} ms of it corrected" if already else ""}, {turned:.1f} deg in this recording\'s fast turns.',
             f'Set lidar_timestamps.offset_seconds: {shift:.3f}')
     measured = np.asarray(result['rotation_imu_to_lidar'])
     reference = np.eye(3) if configured is None else np.asarray(configured)
     difference = rotation_difference(measured, reference, result)
-    known = [s for s in result['rotation_sigma_deg'] if s < MAX_ROTATION_SIGMA_DEG]
+    known = [s for s in result['rotation_sigma_deg'] if s < USABLE_ROTATION_SIGMA_DEG]
     if known and difference['difference_deg'] > max(MAX_ROTATION_DEG, 4 * max(known)):
-        said = 'the configured mounting' if configured is not None else 'no rotation between LiDAR and IMU'
-        message = f'The IMU is turned {difference["difference_deg"]:.0f} deg against {said}.'
+        angle = f'{difference["difference_deg"]:.0f} deg'
+        message = (f'The IMU is turned {angle} from what the extrinsics say.' if configured is not None else
+                   f'The IMU is turned {angle} to the LiDAR; no extrinsics were given (--params) that say so.')
         if len(known) == 3:
             square = _axis_aligned(measured, MAX_ROTATION_DEG)
             use = measured if square is None else square
-            add('IMU_ROTATION', message, f'IMU-to-LiDAR rotation (quaternion x y z w): {_quaternion(use)}')
+            add('IMU_ROTATION', message, f'With the LiDAR as base, start extrinsic_imu2base_quat_xyzw_xyz with {_quaternion(use)}')
         else:
             add('IMU_ROTATION', message + ' The platform turned about one axis only, so the full rotation is open.',
                 'Check the mounting, or record a few seconds with the rig tilted by hand in every direction.')
@@ -570,17 +584,58 @@ def undetermined(result: dict[str, Any]) -> list[str]:
     return left
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('log')
-    parser.add_argument('--lidar-topic', required=True)
-    parser.add_argument('--imu-topic', required=True)
-    parser.add_argument('--seconds', type=float, default=40.0)
-    args = parser.parse_args(argv)
-    json.dump(measure(args.log, args.lidar_topic, args.imu_topic, args.seconds), sys.stdout, indent=2)
-    print()
-    return 0
+def choose_topics(log: Any, lidar_topic: str | None, imu_topic: str | None) -> tuple[str, str]:
+    """The given topics, else the LiDAR and IMU topics with the most messages."""
+    from lidarslam.io import IMU, LIDAR_TYPES
+
+    topics = {t.name: t for t in log.topics()}
+    chosen = []
+    for given, types, what in ((lidar_topic, LIDAR_TYPES, 'LiDAR'), (imu_topic, (IMU,), 'IMU')):
+        fitting = [t for t in topics.values() if t.msgtype in types]
+        if given is not None:
+            if given not in {t.name for t in fitting}:
+                raise ValueError(f'{given}: not a {what} topic of this recording')
+            chosen.append(given)
+        elif fitting:
+            # A PointCloud2 before a Livox CustomMsg of the same scans, which reads far slower.
+            chosen.append(max(fitting, key=lambda t: (types.index(t.msgtype) == 0, t.count)).name)
+        else:
+            raise ValueError(f'no {what} topic in this recording')
+    return chosen[0], chosen[1]
 
 
-if __name__ == '__main__':
-    raise SystemExit(main())
+def configured_rotation(params: dict[str, Any]) -> np.ndarray | None:
+    """IMU-to-LiDAR rotation of a parameter file's extrinsics; None when it has none."""
+    turns = []
+    for sensor in ('imu', 'lidar'):
+        values = params.get(f'extrinsic_{sensor}2base_quat_xyzw_xyz')
+        if not values:
+            return None
+        turns.append(Rotation.from_quat([float(v) for v in values[:4]]))
+    return (turns[1].inv() * turns[0]).as_matrix()
+
+
+def describe(result: dict[str, Any], found: list[dict[str, str]]) -> str:
+    lines = [f'Setup check: {len(found)} problem{"" if len(found) == 1 else "s"} found' if found
+             else 'Setup check: no problem found']
+    for item in found:
+        lines += [f'  [{item["code"]}] {item["message"]}', f'    Fix: {item["fix"]}']
+    if 'clock_offset_s' in result:
+        lines.append(f'  Clock offset {result["clock_offset_s"] * 1e3:+.0f} ms (+-{result["clock_sigma_s"] * 1e3:.0f}), '
+                     f'mounting rotation known to {max(result["rotation_sigma_deg"]):.1f} deg.')
+    left = undetermined(result)
+    if left:
+        lines.append(f'  Not determined, for lack of rotation in the recording: {"; ".join(left)}.')
+    lines.append('  Not checked: where the IMU sits relative to the LiDAR (the translation).')
+    return '\n'.join(lines)
+
+
+def run(log_path: str | Path, lidar_topic: str | None = None, imu_topic: str | None = None,
+        params: dict[str, Any] | None = None, seconds: float = 40.0) -> tuple[dict[str, Any], list[dict[str, str]]]:
+    from lidarslam.io import SensorLog
+
+    params = params or {}
+    with SensorLog(log_path) as log:
+        lidar, imu = choose_topics(log, lidar_topic or params.get('lidar_topic'), imu_topic or params.get('imu_topic'))
+    result = measure(log_path, lidar, imu, seconds)
+    return {'lidar_topic': lidar, 'imu_topic': imu, **result}, findings(result, configured_rotation(params), params)

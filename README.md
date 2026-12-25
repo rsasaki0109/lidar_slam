@@ -73,11 +73,9 @@ The helper detects Humble/Jazzy, installs the dependencies, builds the six maint
 ROS 2 is becoming one option rather than a requirement. The pip package installs the `lidarslam-map` command with the RKO-LIO odometry and the graph_based_slam backend (loop closure, pose graph, refinement, Autoware map bundle) inside, and reads rosbag2 (MCAP, SQLite3) and ROS 1 bags without ROS 2 ([roadmap](docs/roadmap/ros-free-core-2026-11.md)).
 
 **From PyPI (no apt packages, no compiler):**
-
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
-pip install lidarslam
-lidarslam-map doctor                             # ready: map engine core, no ROS 2 needed
+pip install lidarslam && lidarslam-map doctor    # ready: map engine core, no ROS 2 needed
 lidarslam-map start /path/to/rosbag2             # verified Autoware map bundle, lanelet2, 3D preview
 ```
 
@@ -195,7 +193,7 @@ Release-gate thresholds ([Benchmarking](docs/benchmarking.md#release-gate-accura
 ## Docs
 
 - **Getting started**: [Getting Started](docs/getting-started.md) · [Distribution](docs/distribution.md) · [Autoware quickstart](docs/autoware-quickstart.md) · [Operator workflows](docs/workflows.md) · [Autoware Foxglove](docs/autoware-foxglove.md)
-- **Pipelines**: [Autoware-compatible map authoring](docs/autoware-map-authoring.md) · [Keep one map over time](docs/long-term-maps.md) · [Review map updates](docs/map-review.md)
+- **Pipelines**: [Autoware-compatible map authoring](docs/autoware-map-authoring.md) · [Keep one map over time](docs/long-term-maps.md) · [Review map updates](docs/map-review.md) · [Check the sensor setup](docs/setup-check.md)
 - **Benchmarking**: [Benchmarking and release gate](docs/benchmarking.md) · [Comparison](docs/comparison.md)
 - **Project**: [Product contract](docs/product-contract.md) · [v1.0 readiness](docs/v1-readiness.md) · [Independent first-map validation](docs/external-first-map-validation.md) · [v0.11.0 notes](docs/releases/v0.11.0.md) · [v0.12.0 notes](docs/releases/v0.12.0.md) · [v0.13.0 notes](docs/releases/v0.13.0.md) · [v0.9 roadmap](docs/roadmap/v0.9.md) · [Contributing](CONTRIBUTING.md) · [Support](SUPPORT.md) · [Security](SECURITY.md) · [Governance](GOVERNANCE.md) · [Changelog](CHANGELOG.md) · [Releasing](RELEASING.md)
 

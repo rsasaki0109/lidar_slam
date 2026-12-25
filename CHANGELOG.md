@@ -13,6 +13,9 @@
 
 ### Added
 
+- `lidarslam-map doctor <bag> --check-setup` and `python -m lidarslam check-setup <bag>`: finds setup mistakes from the sensor data
+  (IMU and point-time units, LiDAR-IMU clock offset, mounting rotation, flipped IMU axis) and names the parameter to set
+  (`docs/setup-check.md`).
 - `lidarslam_lifelong`: `level_scan_topic` (default empty, off) publishes scans in the map frame with heights relative to the robot, for
   the obstacle layer of Nav2's global costmap. The README has the costmap settings: without them Nav2 plans through what was
   put down since the last run.
