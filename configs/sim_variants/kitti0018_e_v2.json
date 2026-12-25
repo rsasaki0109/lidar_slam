@@ -10,5 +10,5 @@
     {"name": "d+1", "packed": "configs/sim_variants/kitti0018_e/d+1.npz.xz", "truth": "configs/sim_variants/kitti0018_e/truth_d+1.tum", "baseline_odometry_ate_m": 0.328},
     {"name": "d-1", "packed": "configs/sim_variants/kitti0018_e/d-1.npz.xz", "truth": "configs/sim_variants/kitti0018_e/truth_d-1.tum", "baseline_odometry_ate_m": 0.372}
   ],
-  "tolerance": {"ratio": 1.25, "note": "a variant fails when its odometry ATE exceeds baseline x ratio; the baselines are the CI runner's (ubuntu-24.04, the same on two runs; another machine can differ by about 1 cm), and any change from them is reported"}
+  "tolerance": {"ratio": 1.25, "change_m": 0.01, "note": "a variant fails when its odometry ATE exceeds baseline x ratio; the baselines are the CI runner's (ubuntu-24.04, the same on two runs; another machine can differ by about 1 cm), and any change from them is reported; with --fail-on-change one of change_m or more, either way, fails"}
 }

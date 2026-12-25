@@ -3,7 +3,8 @@ name: sim-variants
 # LiDAR scans simulated from a Gaussian splat of a real drive, on the recorded path and 1 m to either side, with an
 # exactly known ground truth (scripts/sim_variants/README.md). The variants are packed in this repository
 # (configs/sim_variants/kitti0018_e/, 25 MB); each goes through the ROS-free `python3 -m lidarslam map`, and its
-# odometry ATE against the truth must stay within the contract's tolerance.
+# odometry ATE against the truth must stay within the contract's tolerance and within 1 cm of the baseline, better or
+# worse. After an intended SLAM change, update the baselines from this job's summary.
 
 on:
   schedule:
@@ -55,7 +56,7 @@ jobs:
         shell: bash
         run: |
           "${RUNNER_TEMP}/venv/bin/python" scripts/sim_variants/check_variants.py "${CONTRACT}" \
-            output/sim-variants --markdown output/sim-variants/summary.md
+            output/sim-variants --fail-on-change --markdown output/sim-variants/summary.md
 
       - name: Publish summary
         if: always()

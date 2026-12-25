@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Run `python3 -m lidarslam map` on every simulated variant of a contract and judge it against the exact truth.
 
-    python3 check_variants.py CONTRACT.json OUT_DIR [--bags BAG_ROOT] [--markdown SUMMARY.md]
+    python3 check_variants.py CONTRACT.json OUT_DIR [--bags BAG_ROOT] [--fail-on-change]
+        [--markdown SUMMARY.md]
 
 A variant's data is either `packed` (a compact_variant.py file in this repository, unpacked into OUT_DIR/bags) or a
 `bag` under BAG_ROOT. For each variant: the odometry ATE against its truth (ate_exact.py) must not exceed baseline x
 tolerance ratio; a result that differs from the baseline at all is flagged as changed (the runs are deterministic).
+With --fail-on-change (the CI job, whose runner the baselines are from) a change of the contract's `change_m` or more,
+better or worse, fails too: some faults lower the ATE. After an intended change, update the baselines.
 Exit status 1 if any variant fails or does not run."""
 import argparse
 import json
@@ -23,12 +26,15 @@ def main():
     ap.add_argument('contract')
     ap.add_argument('out_dir')
     ap.add_argument('--bags', help='directory of the variant bags named by `bag`')
+    ap.add_argument('--fail-on-change', action='store_true',
+                    help='also fail when the ATE moves by the contract\'s change_m or more, in either direction')
     ap.add_argument('--markdown')
     a = ap.parse_args()
     c = json.loads(Path(a.contract).read_text())
     repo = Path(__file__).resolve().parents[2]
     ext = c['extrinsic_lidar2base_quat_xyzw_xyz']
     ratio = c['tolerance']['ratio']
+    change = c['tolerance']['change_m'] if a.fail_on_change else None
     out = Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     rows, ok_all = [], True
@@ -59,13 +65,18 @@ def main():
         if rmse > base * ratio:
             verdict = 'FAIL'
             ok_all = False
+        elif change is not None and abs(round(rmse, 3) - base) >= change - 1e-9:
+            verdict = f'FAIL (changed by {rmse - base:+.3f} m)'
+            ok_all = False
         elif round(rmse, 3) != base:
             verdict = 'pass (changed)'
         else:
             verdict = 'pass'
         rows.append((v['name'], rmse, base, verdict))
     md = [f"## Simulated variants: {c['name']}", '',
-          f"Odometry ATE against the exact truth; fails above baseline x {ratio}.", '',
+          f"Odometry ATE against the exact truth; fails above baseline x {ratio}"
+          + (f', or when it moves by {change} m or more either way (if intended, update the baselines in the contract).'
+             if change is not None else '.'), '',
           '| variant | odometry ATE | baseline | verdict |', '|---|---:|---:|---|']
     for name, rmse, base, verdict in rows:
         md.append(f"| {name} | {'-' if rmse is None else f'{rmse:.3f} m'} | {base:.3f} m | {verdict} |")
