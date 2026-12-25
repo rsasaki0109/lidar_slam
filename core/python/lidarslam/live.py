@@ -145,11 +145,12 @@ class Session:
     its submaps that show nothing the stored sessions do not show are left out, and a session that
     shows nothing new is not added at all (``store_nothing_new`` in the summary;
     :mod:`lidarslam.stored_cover`). The trajectories keep every pose.
-    ``drop_moving`` leaves out of a located session what moved while it was recorded, such as
+    ``drop_moving`` leaves out of a session what moved while it was recorded, such as
     people: voxels of its submaps that its own latest scans of each place looked through at least
     four times, and four times as often as they hit them, from places at least 0.5 m apart, and
     within 0.45 m of those what they hit at most twice. What lies flat stays. It needs
-    ``detect_changes`` with ``drop_covered`` or ``drop_stored``.
+    ``detect_changes`` with ``drop_covered`` or ``drop_stored``. It works for the session that
+    starts a store too, but not for a later one that never found its place in the store.
     ``compact_windows`` stores the scans that later sessions are located against rounded to a few
     centimetres: about 0.2 times the space, and less time to write them. ``window_sessions``: once
     the session is committed, each place keeps those scans of only this many sessions, the latest
@@ -234,6 +235,7 @@ class Session:
         self._windows = None
         self._changes = None
         self._change_rows = None
+        self._first_scans = None
         if self._store is not None and hasattr(_core, 'StoreRelocalizer'):
             from lidarslam.relocalization import KeyframeWindows
             lidar_pose = (list(extrinsic[4:]) + list(extrinsic[:4]) if extrinsic is not None
@@ -258,6 +260,10 @@ class Session:
                                            refine_visibility,
                                            self.out / 'change_scans'
                                            if drop_covered or drop_stored else None)
+        elif drop_moving:
+            from lidarslam.map_changes import FirstSessionScans
+            self._first_scans = FirstSessionScans(self._windows.extrinsic,
+                                                  self.out / 'change_scans')
         self._track_shared_surfaces = track_shared_surfaces
         self._max_height_drift = max_height_drift
         # After the commit: whether the session should update the map
@@ -413,9 +419,12 @@ class Session:
                 for window in self._windows.advance(stamp):
                     if self._startup is not None:
                         self._startup.observe(stamp, *window)
-            if self._changes is not None:
+            if self._changes is not None or self._first_scans is not None:
                 pose = self.poses[-1] if self.pose_count > previous_count else None
-                self._changes.observe(pose, output['deskewed_scan'], self._startup)
+                if self._changes is not None:
+                    self._changes.observe(pose, output['deskewed_scan'], self._startup)
+                else:
+                    self._first_scans.observe(pose, output['deskewed_scan'])
 
     def add_imu(self, imu: Any) -> None:
         """An IMU message (``lidarslam._core.Imu``, as :class:`lidarslam.io.SensorLog` reads)."""
@@ -486,8 +495,9 @@ class Session:
         elif self._store is not None and self._commit == 'anchored' and not self.anchored:
             skipped = 'the session was never anchored in the store'
         if skipped is not None:
-            if self._changes is not None:
-                self._changes.close()
+            for scans in (self._changes, self._first_scans):
+                if scans is not None:
+                    scans.close()
             summary['store_refused'] = skipped
             if self._log is not None:
                 self._log('WARN', f'store: session not added: {skipped}')
@@ -517,7 +527,10 @@ class Session:
                             summary['store_removed_voxels'] = int(
                                 (self._change_rows[:, 8] == 2).sum())
             before_commit = None
-            if ((self._correct_tilt or self._height_profile or self._max_height_drift or
+            if self._first_scans is not None:
+                def before_commit(directory: str) -> None:
+                    self._drop_what_moved(directory, summary)
+            elif ((self._correct_tilt or self._height_profile or self._max_height_drift or
                  self._drop_stored or (self._changes is not None and self._changes.defer)) and
                     info.get('store_from_session') is not None):
                 aligned = self._store._aligned_sessions()
@@ -625,6 +638,20 @@ class Session:
                     self._store._aligned_sessions(), self._window_sessions)
             self._store.export_if_aligned(log=self._log)
         return summary
+
+    def _drop_what_moved(self, directory: str, summary: dict[str, Any]) -> None:
+        """Takes what moved out of the written session that starts the store."""
+        from lidarslam.height_check import submap_poses
+        # The session is written: what the backend holds is no longer needed.
+        self._pipeline = None
+        gc.collect()
+        _core.release_free_memory()
+        optimized = self.out / 'trajectory_optimized.tum'
+        moving = self._first_scans.trace(
+            directory, submap_poses([directory], [np.eye(4).tolist()])[0],
+            lambda stamps, poses: optimized_poses(stamps, poses, optimized))
+        _core.drop_stored_voxels(directory, moving)
+        summary['store_moving_voxels'] = len(moving)
 
     def _save_changes(self, directory: str, placed: np.ndarray,
                       summary: dict[str, Any]):

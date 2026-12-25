@@ -182,9 +182,9 @@ class LifelongNode(Node):
             odometry, backend, self._out, on_pose=self._on_pose,
             on_scan=self._on_scan, log=self._on_log, store=store, background_search=True,
             commit='anchored' if commit else 'never', keep_poses=bool(commit),
-            spill_clouds=True, detect_changes=changes and self._localizes,
+            spill_clouds=True, detect_changes=changes,
             drop_covered=drop_covered, drop_stored=drop_stored, compact_windows=compact,
-            window_sessions=window_sessions, drop_moving=drop_moving and self._localizes,
+            window_sessions=window_sessions, drop_moving=drop_moving,
             **start)
         self._worker = Worker(self._on_error)
         self._set_status('waiting_for_initial_pose' if 'wait_for_initial_pose' in start else
