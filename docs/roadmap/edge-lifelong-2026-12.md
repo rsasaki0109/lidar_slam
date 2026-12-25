@@ -1724,3 +1724,22 @@ both SLAM options. A: Nav2 as before, B: `nav2_composed:=true bt_loop_ms:=100`; 
 3. the highest PSS of Nav2 is in B on average not above A's,
 4. the drives take in B on average at most 5 % longer,
 5. in B the pose is never more than 0.5 m off, its rmse on average at most 0.05 m above A's, and SLAM's CPU time per second at most 5 % above A's.
+
+**Confirmation: passed.** A / B:
+
+| drive | people | goals reached | time | Nav2, CPU per second | Nav2, highest PSS | pose rmse | SLAM, CPU per second |
+|---|---|---|---|---|---|---|---|
+| 2 | 12 | 8 / 8 | 477 / 453 s | 0.236 / 0.127 s | 169 / 150 MB | 0.179 / 0.183 m | 0.218 / 0.218 s |
+| 3 | 12 | 8 / 8 | 392 / 412 s | 0.245 / 0.131 s | 155 / 166 MB | 0.134 / 0.124 m | 0.217 / 0.220 s |
+| 4 | 12 | 8 / 8 | 462 / 475 s | 0.261 / 0.141 s | 156 / 149 MB | 0.170 / 0.172 m | 0.250 / 0.234 s |
+| 5 | 0 | 8 / 8 | 348 / 350 s | 0.247 / 0.131 s | 155 / 149 MB | 0.174 / 0.182 m | 0.221 / 0.222 s |
+
+1. All goals, no collision, no contact, in A and B: pass.
+2. 0.54 times A (0.6 allowed): pass.
+3. 153 against 159 MB, −3 %: pass. It is higher in one of the four drives, so one process saves CPU time, not much memory. (The table before the
+   rule adds up each process's own peak, this one takes the highest sum at one time.)
+4. +0.6 % on average (−5 to +5 %): pass.
+5. At most 0.44 m off, rmse the same within 1 mm on average, SLAM's CPU time −1 %: pass.
+
+Together SLAM and Nav2 take about 0.36 s of CPU time per second here, against 0.58 s in the one run with none of the four settings. Both on a desktop
+CPU; nothing was measured on an edge device.

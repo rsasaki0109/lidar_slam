@@ -13,6 +13,8 @@
 
 ### Added
 
+- The simulated closed loop can run Nav2 in one process and its behaviour tree less often (`nav2_composed`, `bt_loop_ms`, off by default):
+  about half of Nav2's CPU time. `lidarslam_lifelong`'s README describes both settings.
 - `lidarslam_lifelong` uses less CPU time: IMU messages go to the session together with the scan that needs them. Two new options, off by
   default, save more: `odometry_threads` (1: about half the odometry's CPU time with a small sensor, the same poses) and
   `events_executor` (rclpy's executor in C++).
