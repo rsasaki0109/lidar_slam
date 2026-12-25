@@ -1695,3 +1695,32 @@ the scan itself cannot be placed in time. Repeated with a time stamp at every st
 
 408 ms was not reached again. Nothing in the node was changed. A robot whose computer is loaded by other programs will see such
 delays too.
+
+## CPU time on a stored map, and Nav2's share (rule written 2026-12-25, before the runs)
+
+The measurements above are of first runs. The first of the fifteen drives above (eight goals, 331 s, nobody about), on the stored map, all store options and
+`ignore_walking` on, one run each:
+
+| | SLAM, CPU per second | Nav2, CPU per second | Nav2, highest PSS (sum of the processes) |
+|---|---|---|---|
+| defaults | 0.336 s | 0.239 s | 181 MB |
+| `odometry_threads: 1`, `events_executor` | 0.239 s | 0.243 s | 166 MB |
+| the same, Nav2 in one process | 0.231 s | 0.169 s | 138 MB |
+| the same, and the BT navigator's loop at 100 instead of 10 ms | 0.229 s | 0.129 s | 142 MB |
+
+A run on a stored map costs SLAM about as much as a first run (0.22 s with both options), and the profile shows nothing large that belongs
+to the stored map. So Nav2, with six processes, is now as large as SLAM. Two launch arguments of `closed_loop.launch.py`, off by default:
+
+- `nav2_composed:=true` loads all of Nav2 into one process (`component_container_isolated`). A crash of one part then takes the others,
+  the collision monitor included, with it.
+- `bt_loop_ms:=100` runs the behaviour tree 10 instead of 100 times a second. It decides when to plan again and what to do when
+  something fails. The controller and the collision monitor keep their own rates.
+
+**Rule.** Drives 2, 3 and 4 of the fifteen with 12 people and drive 5 with nobody, each on a fresh copy of the store of the first run, with
+both SLAM options. A: Nav2 as before, B: `nav2_composed:=true bt_loop_ms:=100`; A and B of a drive side by side. It passes if
+
+1. B reaches at least as many of the goals as A, without a collision with the world, and with no more contacts with people, over the four drives,
+2. Nav2's CPU time per second driven is in B on average at most 0.6 times A's,
+3. the highest PSS of Nav2 is in B on average not above A's,
+4. the drives take in B on average at most 5 % longer,
+5. in B the pose is never more than 0.5 m off, its rmse on average at most 0.05 m above A's, and SLAM's CPU time per second at most 5 % above A's.
