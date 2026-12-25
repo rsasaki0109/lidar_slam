@@ -75,6 +75,12 @@ struct PlannerParams
   double goal_change_distance {0.5};  // [m] a chosen goal closer than this keeps the old one
   // Consecutive decisions without a goal before the exploration is declared over.
   int done_confirmations {3};
+  // For places where people walk about, and navigation that may miss or give up a goal. All off
+  // by default.
+  double keyframe_period {0.0};  // [s] a scan also becomes a keyframe after this long (0: never)
+  double goal_resend_timeout {0.0};  // [s] a goal is sent again each time the robot has moved
+  // less than stall_distance for this long (0: never)
+  int rejected_retries {0};  // so many times rejected goals are tried again before it is over
 };
 
 enum class PlanStatus
@@ -106,6 +112,7 @@ struct PlanResult
   bool through_unknown {false};  // the path crosses unknown cells
   std::size_t frontiers {0U};
   std::string rejected;  // "", "timeout" or "stalled": the previous goal was rejected now
+  bool resend {false};  // the goal is the one from before, but the robot does not move: send it
 };
 
 class ExplorationPlanner
@@ -120,14 +127,19 @@ public:
 
   // A scan (points in the sensor frame) and the sensor pose in the planning frame. It goes into
   // the grid when it is the first one or the sensor moved keyframe_distance or turned
-  // keyframe_angle since the last keyframe; returns whether it did.
-  bool addScan(const Eigen::Isometry3d & sensor_pose, std::vector<Eigen::Vector3d> points)
+  // keyframe_angle since the last keyframe, or keyframe_period has passed since its stamp [s];
+  // returns whether it did.
+  bool addScan(
+    const Eigen::Isometry3d & sensor_pose, std::vector<Eigen::Vector3d> points,
+    double stamp = 0.0)
   {
     if (keyframes_ > 0U) {
       const double moved = (sensor_pose.translation() - last_keyframe_.translation()).norm();
       const double turned =
         Eigen::AngleAxisd(last_keyframe_.linear().transpose() * sensor_pose.linear()).angle();
-      if (moved < params_.keyframe_distance && turned < params_.keyframe_angle) {
+      const bool due = params_.keyframe_period > 0.0 &&
+        stamp - last_stamp_ >= params_.keyframe_period;
+      if (moved < params_.keyframe_distance && turned < params_.keyframe_angle && !due) {
         return false;
       }
     }
@@ -136,6 +148,7 @@ public:
     scan.points = std::move(points);
     grid_.addScan(scan, params_.grid);
     last_keyframe_ = sensor_pose;
+    last_stamp_ = stamp;
     ++keyframes_;
     return true;
   }
@@ -160,6 +173,7 @@ public:
     if (!has_progress_ref_ || (robot_xy - progress_xy_).norm() >= params_.stall_distance) {
       progress_xy_ = robot_xy;
       progress_time_ = now;
+      sent_time_ = now;
       has_progress_ref_ = true;
     }
     if (has_goal_) {
@@ -169,6 +183,7 @@ public:
         out.rejected = "stalled";
       }
       if (!out.rejected.empty()) {
+        rejected_.push_back(goal_);
         rejectGoal(goal_);
         progress_time_ = now;
       }
@@ -209,6 +224,12 @@ public:
         out.new_goal = true;
         progress_xy_ = robot_xy;
         progress_time_ = now;
+        sent_time_ = now;
+      } else if (params_.goal_resend_timeout > 0.0 &&  // NOLINT(readability/braces)
+        now - sent_time_ >= params_.goal_resend_timeout)
+      {
+        sent_time_ = now;
+        out.resend = true;
       }
       out.status = PlanStatus::EXPLORING;
       out.has_goal = true;
@@ -227,6 +248,18 @@ public:
       return out;
     }
     if (done_count_ < params_.done_confirmations) {
+      out.status = PlanStatus::EXPLORING;
+      return out;
+    }
+    if (retries_ < params_.rejected_retries && !rejected_.empty()) {
+      ++retries_;
+      auto & visited = state_.visited_frontiers;
+      for (const Eigen::Vector2d & goal : rejected_) {
+        visited.erase(std::remove(visited.begin(), visited.end(), goal), visited.end());
+      }
+      rejected_.clear();
+      done_count_ = 0;
+      has_goal_ = false;
       out.status = PlanStatus::EXPLORING;
       return out;
     }
@@ -249,6 +282,10 @@ private:
   Eigen::Vector2d progress_xy_ {Eigen::Vector2d::Zero()};
   double progress_time_ {0.0};
   int done_count_ {0};
+  double last_stamp_ {0.0};  // of the last keyframe
+  double sent_time_ {0.0};  // the goal was sent, or the robot moved
+  std::vector<Eigen::Vector2d> rejected_;  // since the last retry
+  int retries_ {0};
 };
 
 }  // namespace lidarslam_active

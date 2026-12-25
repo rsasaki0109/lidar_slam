@@ -22,6 +22,22 @@ whole map at every loop closure.
 | `exploration_grid` (out) | `nav_msgs/OccupancyGrid` | the coverage grid (latched) |
 | `exploration_status` (out) | `std_msgs/String` | `waiting_for_data`, `exploring`, `exploration_done`, `no_reachable_goal` |
 
+### People
+
+Where people walk about, a person who stood close by leaves a trace in the grid that can close a
+passage for the rest of the run; and a navigation stack may miss a goal while it starts, or give
+one up. These options,
+all off by default, keep the exploration going:
+
+| parameter | e.g. | what it does |
+|---|---|---|
+| `scan_votes` | true | every scan has one vote on a cell, not every ray: later scans outvote somebody who stood close by. `exploration_grid` also shows what the last scan saw, so that paths go around people |
+| `keyframe_period` | 2.0 | maps while the robot stands too, so that a person who left is seen to have left |
+| `goal_resend_timeout` | 3.0 | sends the goal again when the robot has not moved |
+| `rejected_retries` | 1 | tries dropped goals again before the exploration is over |
+
+### Goals
+
 Goals are chosen by frontier information per path length (`policy: frontier_info`), the
 decision of graph_based_slam's offline explorer (`active_exploration.hpp`). A goal not reached
 within `goal_timeout`, or one the robot stops making progress towards (`stall_timeout`,
