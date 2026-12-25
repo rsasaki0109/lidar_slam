@@ -10,7 +10,7 @@
 // (too close to a floor: storeys at least `minStorey` apart). A storey holds the points from just
 // under its floor (`below`) to just under the next floor's.
 
-import { sitePlan, planSvg, planDxf } from './site_plan.js';
+import { SITE_PLAN_DEFAULTS, groundModel, sitePlan, planSvg, planDxf } from './site_plan.js';
 import { findRooms, nameRooms } from './rooms.js';
 import { findOpenings, editOpenings } from './openings.js';
 
@@ -153,12 +153,18 @@ export function wallBands(height) {
 // A storey's walls: shorter ones than a street's (a room's, a corridor's end), and only where its
 // floor is (or `inside` from it): not the trees and houses seen through its windows.
 // A wall off the building's two directions (by more than `squareDeg`) is kept only from
-// `slantedLength` (a short one is mostly a stair's flight, a cupboard or a desk). Its plan gives the
+// `slantedLength` (a short one is mostly a stair's flight, a cupboard or a desk) and seen along
+// `slantedCover` of it (not a line through two things apart). Its plan gives the
 // walls from `dimensions` m long a dimension line.
+// Where the floor was mostly hidden (behind furniture, far from the scanner), the lowest points near by
+// are furniture or the ceiling, and walls were lost by them. So when the ground they give is within
+// `seenTolerance` of the floor over less than `seenShare` of the storey, heights are measured from the
+// floor itself, and a wall square to the building, at least `meetingLength`, that meets (`meeting`) one
+// kept is kept too.
 // A map with one floor is a building of one storey (not a street) when that floor, under its ceiling,
 // is at least `buildingShare` of the map's columns.
-export const STOREY_DEFAULTS = { minLength: 2.0, inside: 1.0, insideShare: 0.5, squareDeg: 8, slantedLength: 4.0, buildingShare: 0.1,
-  dimensions: 1.0 };
+export const STOREY_DEFAULTS = { minLength: 2.0, inside: 1.0, insideShare: 0.5, squareDeg: 8, slantedLength: 4.0, slantedCover: 0.6,
+  buildingShare: 0.1, seenShare: 0.5, seenTolerance: 0.3, meeting: 0.3, meetingLength: 2.5, dimensions: 1.0 };
 
 // The cells of a floor (keys of `cell` squares) and those within `reach` of them.
 function grownCells(cells, cell, reach) {
@@ -173,6 +179,27 @@ function square(s, main, deg) {
   const a = Math.atan2(s.y1 - s.y0, s.x1 - s.x0) - main;
   const q = Math.PI / 2, off = Math.abs(((a % q) + q + q / 2) % q - q / 2);
   return off <= deg * Math.PI / 180;
+}
+// The share of a storey's columns where the ground model is at its floor.
+function floorSeen(points, count, model, z, o) {
+  const columns = new Set();
+  let seen = 0;
+  for (let p = 0; p < count; p++) {
+    const i = Math.floor(points[3 * p] / o.cell), j = Math.floor(points[3 * p + 1] / o.cell), k = key(i, j);
+    if (columns.has(k)) continue;
+    columns.add(k);
+    if (Math.abs(model((i + 0.5) * o.cell, (j + 0.5) * o.cell) - z) <= o.seenTolerance) seen++;
+  }
+  return columns.size ? seen / columns.size : 0;
+}
+// Two walls that meet: an end of one within `reach` of the other.
+function meet(a, b, reach) {
+  const near = (x, y, s) => {
+    const dx = s.x1 - s.x0, dy = s.y1 - s.y0, l2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((x - s.x0) * dx + (y - s.y0) * dy) / l2));
+    return Math.hypot(x - s.x0 - t * dx, y - s.y0 - t * dy) <= reach;
+  };
+  return near(a.x0, a.y0, b) || near(a.x1, a.y1, b) || near(b.x0, b.y0, a) || near(b.x1, b.y1, a);
 }
 function onFloor(s, area, cell, share) {
   const length = Math.hypot(s.x1 - s.x0, s.y1 - s.y0), n = Math.max(2, Math.ceil(length / 0.25));
@@ -221,11 +248,21 @@ function storeyPlans(points, floors, o, options) {
       walls = (options.walls[k] || []).map((s) => ({ ...s, x0: s.x0 - ox, x1: s.x1 - ox, y0: s.y0 - oy, y1: s.y1 - oy,
         length: Math.hypot(s.x1 - s.x0, s.y1 - s.y0) }));
     } else {
-      const plan = sitePlan(slice, { minLength: o.minLength, ...wallBands(f.ceiling - f.z), ...(options.sitePlan || {}) });
+      const model = groundModel(slice, n, SITE_PLAN_DEFAULTS), seen = floorSeen(slice, n, model, f.z, o) >= o.seenShare;
+      const plan = sitePlan(slice, { minLength: o.minLength, ground: seen ? model : () => f.z, ...wallBands(f.ceiling - f.z), ...(options.sitePlan || {}) });
       const area = grownCells(f.cells, o.cell, o.inside);
       // Each wall stands on this floor (moved by `offset`, the points' local origin).
-      walls = plan.segments.filter((s) => onFloor(s, area, o.cell, o.insideShare) &&
-        (Math.hypot(s.x1 - s.x0, s.y1 - s.y0) >= o.slantedLength || square(s, plan.mainDirection, o.squareDeg)));
+      const length = (s) => Math.hypot(s.x1 - s.x0, s.y1 - s.y0), straight = (s) => square(s, plan.mainDirection, o.squareDeg);
+      const kept = plan.segments.map((s) => onFloor(s, area, o.cell, o.insideShare) && (straight(s) || (length(s) >= o.slantedLength && s.covered >= o.slantedCover * length(s))));
+      // And the long walls that meet one kept, over and over: round a room whose floor was seen in part.
+      for (let more = !seen; more;) {
+        more = false;
+        plan.segments.forEach((s, a) => {
+          if (kept[a] || length(s) < o.meetingLength || !straight(s)) return;
+          if (plan.segments.some((r, b) => kept[b] && meet(s, r, o.meeting))) kept[a] = more = true;
+        });
+      }
+      walls = plan.segments.filter((s, a) => kept[a]);
     }
     const segments = walls.map((s) => ({ ...s, x0: s.x0 + ox, x1: s.x1 + ox, y0: s.y0 + oy, y1: s.y1 + oy, z: f.z, storey: k }));
     // Its rooms: the floor split by these walls (rooms.js), named 1, 2, ... from the largest.

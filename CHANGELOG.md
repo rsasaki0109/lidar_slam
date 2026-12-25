@@ -13,9 +13,10 @@
 
 ### Added
 
-- `lidarslam-map doctor <bag> --check-setup` and `python -m lidarslam check-setup <bag>`: finds setup mistakes from the sensor data
-  (IMU and point-time units, LiDAR-IMU clock offset, mounting rotation, flipped IMU axis) and names the parameter to set
-  (`docs/setup-check.md`).
+- RKO-LIO fork: `inertial_window` (default off) solves about 15 times faster, with the same results. Together with `ignore_walking` it stops
+  the odometry from sliding on along a corridor while the robot turns on the spot (simulated only; see the lifelong node's README).
+- `ignore_walking` (lifelong node, `lidarslam.live.Session`; off by default) keeps the points of people, and of whatever else of their
+  size walks, from the odometry, which can slip by metres in a long corridor when people keep the robot's pace. Nav2 still gets them.
 - `lidarslam_active`: options for exploring among people, all off by default: `scan_votes` (one vote per scan on a grid cell, so that
   people who left do not close passages), `keyframe_period`, `goal_resend_timeout` and `rejected_retries`. With `use_sim_time` no goal is
   sent before the first `/clock`.
@@ -26,6 +27,9 @@
   Nav2, which otherwise loses sight of what is right in front of the robot. The odometry and the map do not get them.
 - `drop_moving` (lifelong node, `lidarslam.live.Session`; off by default) keeps what moved during a run, such as people, out of the
   stored map, that of the first run included. It needs `detect_changes` with `drop_covered` or `drop_stored`.
+- `lidarslam-map doctor <bag> --check-setup` and `python -m lidarslam check-setup <bag>`: finds setup mistakes from the sensor data
+  (IMU and point-time units, LiDAR-IMU clock offset, mounting rotation, flipped IMU axis) and names the parameter to set
+  (`docs/setup-check.md`).
 - Browser backend: `soften_odometry_to_loops` (default off) lowers the weight of the odometry when
   the robust kernel holds back more than half of the loops, so that loops also correct odometry
   that has drifted far (`docs/browser-demo.md`). In the core it is

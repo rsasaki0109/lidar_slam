@@ -93,6 +93,17 @@ a run over the same corridors then adds about as much to the store as one withou
 very first run too, which makes the map: traces in 6 to 9 % of the free floor fell to 0.3 to 0.7 %. Few people are still better then: an exploring
 robot covered less of the building among them. A run that never finds its place in the store is not cleaned.
 
+`ignore_walking: true` takes people, and whatever else of their size walks, out of each scan before the odometry sees it. Turn it on
+where people walk in long corridors: when several keep the robot's pace there, little tells the odometry that it moves, and it can
+slip by metres (simulated: 2.5 to 4 m without it, 0.2 to 0.9 m with it). It takes about a second to tell that something walks. Nav2 still gets these points in the published scans. Something
+that stood still so far, is wider than 1.3 m or touches a wall is not taken out. `walking.min_z` and `walking.max_z` are heights
+relative to the LiDAR: keep them above the floor and below the ceiling.
+
+Together with it, try `inertial_window: true` in the odometry's parameter file: the odometry then fits its speed to the last 10 s of
+IMU data. Without it noise in the speed carries on along a corridor, also while the robot turns on the spot. On its own it does
+not stop the slips that people cause. It was tested here in simulation only; on some tunnel recordings of other sensors it made
+the odometry worse (`docs/research/geode-hard-evaluation-2026-10.md`).
+
 `/map` is the map as it was when the node started. What has changed since has to come from the scans ("With Nav2").
 The height bands of the grid (`grid.*` in `config/lifelong.yaml`) are relative to `base_frame`:
 adjust them when that frame is not at the sensor. The same grid as files for `map_server`:

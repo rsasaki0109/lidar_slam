@@ -120,6 +120,31 @@ assert.ok(hall.building.segments.filter(outer).length >= 2 && has(hall.building.
 assert.ok(Math.abs(hall.building.z) < 0.03, `its floor at ${hall.building.z.toFixed(3)} m`);
 const street = buildingPlans(scene({ building: false }));
 assert.ok(!street.building && street.floors.length === 0, 'a street is no building');
+// A room whose floor was seen only near the scanner (the far half hidden), with four thick cabinets
+// apart in it, in a slanted line: its four walls all the same, and none through the cabinets.
+{
+  const pts = [], add = (x, y, z) => pts.push(x + 0.01 * (random() - 0.5), y + 0.01 * (random() - 0.5), z + 0.01 * (random() - 0.5));
+  const W = 18, D = 10, H = 2.7;
+  for (let x = 0.05; x < W; x += 0.1) for (let y = 0.05; y < D; y += 0.1) { if (x < 7) add(x, y, 0); add(x, y, H); }
+  for (let z = 0; z < H; z += 0.05) {
+    if (z < 1) continue; // (hidden low down by furniture)
+    for (let x = 0; x <= W; x += 0.05) { add(x, 0, z); add(x, D, z); }
+    for (let y = 0; y <= D; y += 0.05) { add(0, y, z); add(W, y, z); }
+  }
+  for (const [cx, cy] of [[2.0, 3.0], [3.1, 4.1], [4.2, 5.2], [5.3, 6.3]]) {
+    for (let z = 0; z < 2.4; z += 0.05) for (let t = -0.25; t <= 0.25; t += 0.05) for (const w of [-0.12, 0.12]) add(cx + t - w, cy + t + w, z);
+  }
+  const room = buildingPlans(Float32Array.from(pts)).building;
+  assert.ok(room, 'a room seen in part is a building');
+  const lies = (s, axis, at) => Math.abs(s[`${axis}0`] - at) < 0.3 && Math.abs(s[`${axis}1`] - at) < 0.3;
+  const sides = [['y', 0, W], ['y', D, W], ['x', 0, D], ['x', W, D]];
+  for (const [axis, at, length] of sides) {
+    const on = room.segments.filter((s) => lies(s, axis, at));
+    assert.ok(on.length === 1 && Math.abs(on[0].length - length) < 0.5, `the room's side ${axis} = ${at}: ${on.map((s) => s.length.toFixed(1))} m of ${length}`);
+  }
+  assert.equal(room.segments.length, 4, `nothing but its sides (${room.segments.length} walls)`);
+}
+
 // Rooms: the inner wall parts each storey in two (through the door downstairs), each named with
 // its area (to the walls' faces, a little less than between their lines).
 const areas = (plan) => plan.rooms.map((r) => r.area);
