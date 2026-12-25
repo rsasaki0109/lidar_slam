@@ -84,12 +84,15 @@ VLS-128, told apart by the packets, decoded as `velodyne_pointcloud` does).
    floor, so a few reflections under the ground do not pull it down; points
    more than 0.5 m under it are noise; building points lie within 0.3 m of a
    wall of the site plan, up to its height (the lowest few decimetres of a
-   wall go with the ground). High vegetation is the trees found as in **Poles
+   wall go with the ground), or on a flat upright face
+   (`docs/demo/facades.js`) of at least 16 m² that reaches 3.5 m above the
+   ground: a facade's upper floors, or its part seen only above a hedge, which
+   no wall of the plan covers. High vegetation is the trees found as in **Poles
    and trees** (`classTrees` in `docs/demo/poles.js`, checked by
    `node web/poles_check.mjs`): each tree's stem and column, grown through the
    unclassified points touching them above 40 % of its height and out to half
    its height from the stem, so a wide crown is taken whole but not a fence or a
-   low roof beside the trunk. Poles stay unclassified (LAS 1.2 has no class for
+   low roof beside the trunk, nor any flat upright face. Poles stay unclassified (LAS 1.2 has no class for
    them), and a hedge or a bush not found as a tree stays unclassified too. The
    classes are found in the map's own frame, so
    they are the same whatever frame the file is saved in (GNSS or ground
