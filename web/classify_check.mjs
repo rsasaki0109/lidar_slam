@@ -3,10 +3,12 @@
 // turned 20 degrees, a tree, a parked car, points under the ground (reflections) and, far off, a
 // tall facade whose foot was seen sparsely. The ground (the far one too) must be ground, the walls
 // building (from 0.6 m up: their base goes with the ground), the points under the ground noise, and
-// the tree and the car neither ground nor building; the LAS file must carry each point's class.
+// the tree and the car neither ground nor building; a facade seen only high up must be building
+// too, a tree in front of it a tree and a lorry neither; the LAS file must carry each point's class.
 //
 //   node web/classify_check.mjs
 import { LAS_CLASS, classifyPoints } from '../docs/demo/classify.js';
+import { classTrees } from '../docs/demo/poles.js';
 import { encodeLas } from '../docs/demo/map_export.js';
 
 const failures = [];
@@ -54,9 +56,24 @@ for (let k = 0; k < 300; k++) {
   add('under', x, y, groundZ(x, y) - 1 - 2 * random());
 }
 
+// A facade seen only above a hedge (from 4 m up to 14 m, in scan lines 0.5 m apart), a tree 3 m in front of
+// it and a parked lorry (its side 9 m long, 2.3 m high): the facade is a building although it is on no wall of the
+// plan, the tree is a tree, the lorry no building.
+for (let x = -35; x <= -20; x += 0.06) for (let z = 4; z <= 14; z += 0.5) add('high', x, 34, groundZ(x, 34) + z);
+const front = [-27, 31];
+for (let k = 0; k < 400; k++) {
+  const a = random() * 2 * Math.PI;
+  add('frontTree', front[0] + 0.15 * Math.cos(a), front[1] + 0.15 * Math.sin(a), groundZ(...front) + 0.3 + random() * 4);
+}
+for (let k = 0; k < 6000; k++) {
+  const u = random() * 2 - 1, a = random() * 2 * Math.PI, r = 2.7 * Math.cbrt(random()), h = Math.sqrt(1 - u * u);
+  add('frontTree', front[0] + r * h * Math.cos(a), front[1] + r * h * Math.sin(a), groundZ(...front) + 6 + r * u);
+}
+for (let u = 0; u <= 9; u += 0.06) for (let z = 0.4; z <= 2.3; z += 0.1) add('lorry', 20 + u, -30, groundZ(20 + u, -30) + z);
+
 const cloud = Float32Array.from(points);
 const t0 = performance.now();
-const { classes, counts } = classifyPoints(cloud);
+const classified = classifyPoints(cloud), { classes, counts } = classified;
 const ms = performance.now() - t0;
 const share = (kind, cls) => {
   let n = 0, m = 0;
@@ -75,7 +92,25 @@ check(share('farGround', LAS_CLASS.noise) < 0.02 && share('farGround', LAS_CLASS
 check(rate.under > 0.98, `points under the ground as noise: ${rate.under.toFixed(3)}`);
 check(rate.treeBuilding < 0.02 && rate.carBuilding < 0.02, `tree/car as building: ${rate.treeBuilding.toFixed(3)}/${rate.carBuilding.toFixed(3)}`);
 check(rate.treeGround < 0.05 && rate.carGround < 0.02, `tree/car as ground: ${rate.treeGround.toFixed(3)}/${rate.carGround.toFixed(3)}`);
+check(share('high', LAS_CLASS.building) > 0.97, `a facade seen above a hedge as building: ${share('high', LAS_CLASS.building).toFixed(3)}`);
+check(share('lorry', LAS_CLASS.building) < 0.02, `a lorry as building: ${share('lorry', LAS_CLASS.building).toFixed(3)}`);
+check(share('frontTree', LAS_CLASS.building) < 0.02, `a tree before a facade as building: ${share('frontTree', LAS_CLASS.building).toFixed(3)}`);
+const again = classifyPoints(cloud).classes.every((v, p) => v === classes[p]);
+check(again, 'the same classes again');
 check(counts.ground + counts.building + counts.noise + counts.unclassified === truth.length, 'the counts add up');
+
+// The trees grown (poles.js): up to the facade, not into it.
+{
+  const own = { ...classified, classes: classes.slice(), counts: { ...counts } };
+  classTrees(cloud, own);
+  let inTree = 0, treeAll = 0, walls = 0;
+  truth.forEach((k, p) => {
+    if (k === 'frontTree') { treeAll++; if (own.classes[p] === LAS_CLASS.highVegetation) inTree++; }
+    if (k === 'high' && own.classes[p] === LAS_CLASS.highVegetation) walls++;
+  });
+  check(inTree / treeAll > 0.9, `the tree before the facade as a tree: ${(inTree / treeAll).toFixed(3)}`);
+  check(walls === 0, `${walls} points of the facade in a tree`);
+}
 
 // The LAS file: point format 0, the class in each record's byte 15; none given: unclassified (0).
 const las = encodeLas(cloud, 0.001, classes);

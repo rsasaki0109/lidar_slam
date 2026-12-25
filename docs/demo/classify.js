@@ -12,6 +12,7 @@
 //   standing 1.5 m to 3.5 m above the ground and long and straight enough), from above the ground
 //   band up to the wall's height plus `wallTop`.
 
+import { findFacades } from './facades.js';
 import { SITE_PLAN_DEFAULTS, groundModel, sitePlan } from './site_plan.js';
 import { terrainGrid } from './terrain.js';
 
@@ -25,6 +26,7 @@ export const CLASSIFY_DEFAULTS = {
   below: 0.5,       // m, points this far under the terrain are noise
   wallBand: 0.3,    // m, building points lie this close to a wall (from above)
   wallTop: 0.5,     // m, and up to this much above its height
+  faceTop: 3.5,     // m above the ground, a flat upright face (facades.js) reaching this high is a building's
 };
 
 // points: Float32Array xyz (z up). segments: the site plan's walls, made here when not given.
@@ -67,7 +69,23 @@ export function classifyPoints(points, options = {}) {
     counts.unclassified--;
     counts[c === LAS_CLASS.ground ? 'ground' : c === LAS_CLASS.noise ? 'noise' : 'building']++;
   }
-  return { classes, counts, ground };
+  // And the flat upright faces the plan's walls do not reach: a facade's upper floors, its parts behind
+  // something. `flat` marks the points of all of them, also the low ones (a garden wall, a lorry's side):
+  // no tree grows into them (poles.js).
+  const { face, faces } = findFacades(points, (p) => classes[p] === LAS_CLASS.ground || classes[p] === LAS_CLASS.noise, o.facades);
+  const flat = new Uint8Array(count), high = new Uint8Array(faces.length);
+  for (let p = 0; p < count; p++) {
+    if (face[p] < 0) continue;
+    flat[p] = 1;
+    if (!high[face[p]] && points[3 * p + 2] - ground(points[3 * p], points[3 * p + 1]) >= o.faceTop) high[face[p]] = 1;
+  }
+  for (let p = 0; p < count; p++) {
+    if (!flat[p] || !high[face[p]] || classes[p] !== LAS_CLASS.unclassified) continue;
+    classes[p] = LAS_CLASS.building;
+    counts.unclassified--;
+    counts.building++;
+  }
+  return { classes, counts, ground, flat };
 }
 
 // The points above the floor of their `SQUARE` column: the floor is the lowest point unless at most
