@@ -2,6 +2,21 @@
 Changelog for package graph_based_slam
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.14.0 (2026-12-26)
+-------------------
+* Add ``slam_health_monitor_node``, which watches the LiDAR, IMU and odometry
+  topics of a running system and publishes ``/diagnostics``.
+* Add opt-in handling of failed odometry: ``odometry_health_gate_enable``,
+  ``relocalization_enable`` and ``loop_prune_inconsistent``.
+* Add opt-in multi-floor mapping (``multi_floor_loop_gate``,
+  ``save_floor_maps``) and barometer heights (``barometer_topic``,
+  ``barometer_height_correction``).
+* Add ``map_export_formats`` (LAS, LAZ, PLY) and the
+  ``NDT_SMALL_GICP`` loop registration, both off by default.
+* Add ``submap_cloud_spill_path`` and ``heap_trim_interval_submaps`` for long
+  runs in the offline runner.
+* Contributors: Ryohei Sasaki
+
 0.13.0 (2026-11-17)
 -------------------
 * GNSS anchors in graph_slam_offline_runner (``use_gnss``); the live node

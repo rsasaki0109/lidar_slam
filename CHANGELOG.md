@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+To be released as 0.14.0. 0.13.0 below was prepared but never tagged or published.
+
 ### Security
 
 - pip package: the `gsplat` extra (images for `python -m lidarslam colmap`) now needs Pillow 13 or
