@@ -21,6 +21,7 @@ import io
 import struct
 import subprocess
 import sys
+import time
 import zlib
 from pathlib import Path
 
@@ -33,11 +34,13 @@ URL = ''
 
 
 def fetch(start, end):
-    for _ in range(5):
+    for attempt in range(8):
         r = subprocess.run(['curl', '-sS', '-L', '--fail', '-m', '300', '-r', f'{start}-{end}', URL],
                            capture_output=True)
         if r.returncode == 0 and len(r.stdout) == end - start + 1:
             return r.stdout
+        # Too many requests: wait for the host's limit (a few minutes) to pass.
+        time.sleep(min(20 * 2 ** attempt, 300) if b' 429' in r.stderr else 1)
     raise RuntimeError(f'range {start}-{end} failed: {r.stderr[-300:]}')
 
 
