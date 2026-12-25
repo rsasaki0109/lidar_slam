@@ -1673,3 +1673,25 @@ failed run (0.209 s per second, 176 MB) is not counted, the repeated one is.
 
 The options stay off by default: `events_executor` rests on a part of rclpy that is called experimental, and one odometry thread has
 only been tried with scans of about 12,000 points. Nothing here was measured on an edge device.
+
+**The scan that took 408 ms** (2026-12-25, looked into afterwards). The likely cause is the test computer, not the new options. Two
+runs shared its four cores, and 25 s into that run the next one started beside it. Only totals had been kept, so
+the scan itself cannot be placed in time. Repeated with a time stamp at every step:
+
+| runs | settings | slowest scan |
+|---|---|---|
+| four of 420 s, started together in pairs | three *low*, one with `events_executor` only | 138–162 ms |
+| 420 s, seven others starting and ending beside it | *low* | 234 ms |
+| 140 s, six others starting and ending beside it | *low* | 180 ms |
+| 140 s, the same | *new* | 263 ms |
+| 140 s, the same | *before* | 203 ms |
+
+- In the three short runs the slowest scan always came about a second after another run had started, also with the old node. The
+  simulator then sent its next scan up to 0.2 s late (0.34 s in the longer run).
+- About one scan in ten ends after the last IMU message that came with it and waits for the next burst of the simulator. When
+  the simulator is late, so is that scan. A real IMU sends every 5 ms, so there this wait is short.
+- In the 234 ms scan, 178 ms were this wait. The rest was the node not getting a core: 54 ms for a step that took 16 ms of CPU time.
+- IMU messages were not held back in any of the slow scans looked at: they passed at once while a scan waited.
+
+408 ms was not reached again. Nothing in the node was changed. A robot whose computer is loaded by other programs will see such
+delays too.
