@@ -1760,3 +1760,33 @@ that section's run, on another version of the code. It passes if
 5. the mean RSS of the node in the last ten minutes is at most 30 MiB above that around half time, and that of the process with Nav2 at most 10 MiB,
 6. the CPU time per simulated second is at most 0.75 times the earlier 0.345 s for the node while driving. That of Nav2 in the last quarter is
    at most 1.1 times that in the second quarter, and the node's too.
+
+**Result: fail, on memory.** 6,862 m in 7,224 simulated seconds, one run.
+
+| | earlier | with the four settings |
+|---|---|---|
+| node + Nav2, PSS at most | 459 MiB | **490 MiB** |
+| of it the node, at most | 316 MiB | 348 MiB |
+| node's own peak (kernel, RSS) | 359 MiB | **384 MiB** |
+| node, mean RSS of the last ten simulated minutes against half time | +23 MiB | **+32 MiB** |
+| Nav2, the same (PSS earlier, RSS now) | +3 MiB | -6 MiB |
+| node's CPU per simulated second, driving | 0.345 s | 0.228 s |
+| Nav2's CPU per simulated second | not compared | 0.085 s |
+| goals, collisions | 250 of 250, none | 240 of 240, none |
+| pose in the map, at its own stamp | 0.19 m at most, 0.116 m rmse | 0.23 m at most, 0.117 m rmse |
+| pose's age at most (separate process) | not measured | 0.3 s |
+
+1. Pass: the drive and both processes ran to the end, the node reported no error, the session was added. But the process with Nav2 did not stop
+   when told to, see below.
+2. Pass. 3. Pass. (The earlier pose errors are those of this run's script; that section gives 0.21 and 0.097 m.)
+4. **Fail**, both parts: 490 MiB against 459, and 25 MiB above the earlier peak where 20 were allowed.
+5. **Fail** for the node: +32 MiB where 30 were allowed (+30 with ten minutes of wall time; simulated minutes are what the rule means). Pass for Nav2.
+6. Pass: 0.66 times the earlier CPU time, last quarter against second 1.04 (node) and 1.05 (Nav2).
+
+- *The cause of the extra memory is not known.* The two runs differ in the four settings and in the version of the code, so it can be either, or the
+  spread between runs: the node's highest PSS in runs of seven minutes with equal settings differed by up to 60 MiB. The executor alone does
+  not leak: 290,000 IMU messages, 2,900 clouds and as many timer calls left its RSS where it was. The run is still far below 1 GiB.
+- *Nav2 at shutdown.* In all eight runs with Nav2 in one process looked at (this one included), it ignored SIGINT and SIGTERM and launch killed it
+  after 15 s. That is after the drive, and the SLAM node ends cleanly. With separate processes the lifecycle manager was killed in the same
+  way in the four runs looked at, and the collision monitor crashed (segmentation fault).
+- Not measured on a Jetson or a robot.
