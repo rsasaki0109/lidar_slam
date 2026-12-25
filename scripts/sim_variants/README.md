@@ -20,10 +20,16 @@ odometry `bench_report/data/long_term_2026-11/rko_lio_kitti_raw.yaml`:
 Runs are deterministic on one machine (a repeat gives the same ATE to the millimetre; two CI runs agree), so any
 change shows; another machine can differ by about 1 cm, so the baselines are the CI runner's. Injected regressions
 on d0 at stride 2 (the other machine): ICP `max_iterations` 50 -> 2 gives 1.585 m (caught); a 2-degree yaw error in
-the LiDAR extrinsic gives 0.325 m and `voxel_size` 1.0 gives 0.269 m (flagged as changed, not failed). The splat's
+the LiDAR extrinsic gives 0.325 m and `voxel_size` 1.0 gives 0.269 m. These two lower the ATE, so an upper
+limit cannot catch them; CI therefore passes `--fail-on-change`, which fails a variant whose ATE is 1 cm or more
+(contract `tolerance.change_m`) away from its baseline in either direction. The splat's
 own geometry error (scans land 0.13 m off the real place; `bench_report/data/kitti_splat_lidar_2026-12/`) sets a
-floor of about 0.3 m: the variants catch gross regressions and show every change, but a small one needs a human to
-judge.
+floor of about 0.3 m, so a lower ATE is not proof of a better SLAM: a failure says that the behaviour changed, and a
+human judges whether for the better.
+
+When a change is intended, update the baselines in the same pull request: run the `sim-variants` workflow on the
+branch, copy the ATEs it prints into the contract's `baseline_odometry_ate_m` values and the table above, and say why they moved. Take
+them from CI, not from your machine; without `--fail-on-change` (the default, for local use) only the upper limit fails.
 
 ## Files
 
@@ -33,7 +39,7 @@ judge.
 - `ate_exact.py TRUTH_LIDAR.tum EST_BASE.tum [extrinsic]`: SE(3)-aligned ATE against the truth.
 - `compact_variant.py pack BAG OUT.npz.xz [--stride S]` / `unpack IN.npz.xz OUT_BAG`: a variant bag as one small file
   (each scan a 64-ring range image in 2 mm units, every S-th 0.2-degree column; the IMU as raw messages) and back.
-- `check_variants.py CONTRACT.json OUT_DIR [--bags BAG_ROOT]`: the test; it unpacks the contract's packed variants
+- `check_variants.py CONTRACT.json OUT_DIR [--bags BAG_ROOT] [--fail-on-change]`: the test; it unpacks the contract's packed variants
   (contract `configs/sim_variants/kitti0018_e_v2.json`).
 - `make_variants.sh SPLAT GROUND POSES SOURCE_BAG OUT_DIR [D ...]`: builds the variants (needs RobotNativeEngine example
   165, visloc-rs `gsplat_render_server` and a Vulkan device; lavapipe on a CPU takes about 2.5 min per variant).
