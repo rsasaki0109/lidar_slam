@@ -3899,3 +3899,20 @@ only (minus their median height difference; `store_tilt_correction.offset_only`)
 with 50 or more compared submaps are corrected as before; in NCLT store E every update with a
 recorded tilt fit compared 177-393 submaps (0001 has no record), so it would not change there; it
 was not re-run.
+
+### The map with a session that never anchored, on Keble College (preregistered 2026-12-25, before the run)
+
+The fix that keeps such a session from stopping the map (`Store.map_sessions`, #849) was only
+checked on the synthetic test log. Keble College, where the problem was found, is run again with
+the current code and the same script: `short_overlap_chain.sh keble` (2024-03-12-keble-college-02
+starts the store, then 03, 04, 05). Then 04 had not anchored and `store export` stopped.
+
+- **Rule:** the fix **holds on Keble** when (a) all four runs finish; (b) at least one session
+  does not anchor and a later one does; (c) `store export` succeeds and its warning names exactly
+  the sessions that did not anchor; (d) the `submap_count` of the bundle `live` left in `export/`
+  after the last run is the sum over the sessions in the store frame, the last one included;
+  (e) each anchored update is within 0.10 m horizontal RMSE of the ground truth
+  (`short_overlap_eval.py`, transform fitted on the first session). If every session anchors now,
+  (b) fails for want of the case and the check does not decide.
+- **Context, not judged:** how near 04 passes to 02 and 03 by the ground truth, that is, whether
+  there was an overlap to anchor on.
