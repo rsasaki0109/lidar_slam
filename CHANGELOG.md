@@ -13,6 +13,9 @@
 
 ### Added
 
+- `lidarslam_lifelong` uses less CPU time: IMU messages go to the session together with the scan that needs them. Two new options, off by
+  default, save more: `odometry_threads` (1: about half the odometry's CPU time with a small sensor, the same poses) and
+  `events_executor` (rclpy's executor in C++).
 - RKO-LIO fork: `inertial_window` (default off) solves about 15 times faster, with the same results. Together with `ignore_walking` it stops
   the odometry from sliding on along a corridor while the robot turns on the spot (simulated only; see the lifelong node's README).
 - `ignore_walking` (lifelong node, `lidarslam.live.Session`; off by default) keeps the points of people, and of whatever else of their

@@ -34,7 +34,7 @@ from types import SimpleNamespace
 
 from lidarslam_lifelong.transforms import (level_scan, map_to_odom, matrix, near_points,
                                            pose_list, yaw)
-from lidarslam_lifelong.worker import Worker
+from lidarslam_lifelong.worker import ImuBatches, Worker
 import numpy as np
 import pytest
 
@@ -99,6 +99,29 @@ def test_worker_keeps_the_order_and_drops_old_scans():
     assert [s for s in result if isinstance(s, int)] == [3, 4]
     assert [s for s in result if isinstance(s, str)] == [f'imu{i}' for i in range(5)]
     assert worker.dropped_scans == 3 and not errors
+
+
+def test_imu_is_held_until_a_scan_needs_it():
+    sent = []
+    imu = ImuBatches(sent.append, limit=4)
+    for i in range(3):
+        imu.add(i)
+    assert sent == []
+    imu.scan(1000)  # sends what is held; the scan covers 1000 to 1100
+    assert sent == [[0, 1, 2]]
+    imu.add(3)  # the scan waits: at once
+    imu.add(4)
+    assert sent[1:] == [[3], [4]]
+    imu.registered(1099)
+    imu.add(5)
+    assert len(sent) == 3
+    for i in range(6, 9):  # no scan for long: never more than the limit
+        imu.add(i)
+    assert sent[3:] == [[5, 6, 7, 8]]
+    imu.add(9)
+    imu.send()
+    imu.send()
+    assert sent[4:] == [[9]]
 
 
 def test_worker_reports_errors_and_goes_on():

@@ -10,6 +10,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "lidarslam_core/sensor_messages.hpp"
@@ -101,6 +102,73 @@ py::array_t<double> fieldValues(const PackedCloud & cloud, const std::string & n
   return out;
 }
 
+// Reads a serialized ROS 2 message (CDR, little-endian).
+class CdrReader
+{
+public:
+  explicit CdrReader(std::string_view data)
+  : data_(data)
+  {
+    if (data.size() < 4 || data[0] != 0 || data[1] != 1) {
+      throw std::invalid_argument("not a little-endian CDR message");
+    }
+  }
+
+  template<typename T>
+  T read()
+  {
+    at_ += (sizeof(T) - at_ % sizeof(T)) % sizeof(T);  // aligned from the end of the 4-byte header
+    T value;
+    std::memcpy(&value, take(sizeof(T)), sizeof(T));
+    return value;
+  }
+
+  std::string readString()
+  {
+    const auto size = read<uint32_t>();  // with the closing zero
+    const char * p = take(size);
+    return std::string(p, size > 0 ? size - 1 : 0);
+  }
+
+  template<size_t N>
+  void read(std::array<double, N> & out)
+  {
+    for (double & value : out) {
+      value = read<double>();
+    }
+  }
+
+private:
+  const char * take(size_t size)
+  {
+    if (size > data_.size() - 4 || at_ > data_.size() - 4 - size) {
+      throw std::invalid_argument("the message ends early");
+    }
+    const char * p = data_.data() + 4 + at_;
+    at_ += size;
+    return p;
+  }
+
+  std::string_view data_;
+  size_t at_ {0};
+};
+
+ImuSample imuFromCdr(const py::bytes & bytes)
+{
+  CdrReader cdr{std::string_view(bytes)};
+  ImuSample out;
+  out.header.stamp.sec = cdr.read<int32_t>();
+  out.header.stamp.nanosec = cdr.read<uint32_t>();
+  out.header.frame_id = cdr.readString();
+  cdr.read(out.orientation);
+  cdr.read(out.orientation_covariance);
+  cdr.read(out.angular_velocity);
+  cdr.read(out.angular_velocity_covariance);
+  cdr.read(out.linear_acceleration);
+  cdr.read(out.linear_acceleration_covariance);
+  return out;
+}
+
 py::bytes dataBytes(const PackedCloud & cloud)
 {
   return py::bytes(reinterpret_cast<const char *>(cloud.data.data()), cloud.data.size());
@@ -156,6 +224,8 @@ PYBIND11_MODULE(_core, m)
 
   py::class_<ImuSample>(m, "ImuSample")
   .def(py::init<>())
+  .def_static("from_cdr", &imuFromCdr, py::arg("data"),
+    "From the bytes of a serialized sensor_msgs/Imu (a raw ROS 2 subscription).")
   .def_readwrite("header", &ImuSample::header)
   .def_readwrite("orientation", &ImuSample::orientation)
   .def_readwrite("orientation_covariance", &ImuSample::orientation_covariance)

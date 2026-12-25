@@ -112,6 +112,18 @@ adjust them when that frame is not at the sensor. The same grid as files for `ma
 python3 -m lidarslam.nav_grid $HOME/maps/site --out /tmp/grid
 ```
 
+## CPU time
+
+Two settings in `config/lifelong.yaml` lower the node's CPU time on small computers. Both are off by default:
+
+- `odometry_threads: 1`: the odometry spends more on sharing a small scan among cores than it gains. With a Livox Mid-360 one thread
+  needs about half the CPU time and gives exactly the same poses. A sensor with many more points may need more threads to
+  keep up; the node warns when it drops scans.
+- `events_executor: true`: messages come in through rclpy's executor written in C++. rclpy still calls it experimental.
+
+In the simulation (10 scans and 200 IMU messages a second, on a desktop CPU) the node takes about 0.17 instead of 0.26 s of CPU time
+per second with both. Not measured on a Jetson or a robot.
+
 ## With Nav2
 
 Use `map` as the global frame of the BT navigator, the behaviour server and the global costmap,
