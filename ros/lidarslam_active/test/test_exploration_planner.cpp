@@ -154,6 +154,74 @@ TEST(ExplorationPlanner, RejectsAGoalNotReachedInTime)
   EXPECT_EQ(late.rejected, "timeout");
 }
 
+TEST(ExplorationPlanner, SendsAGoalAgainWhenTheRobotDoesNotMove)
+{
+  PlannerParams params = shortRange();
+  params.goal_resend_timeout = 3.0;
+  ExplorationPlanner planner(params);
+  const Eigen::Vector2d at(2.0, 3.0);
+  planner.addScan(poseAt(at), scanInBox(at, 30.0, 6.0, 6.0));
+  EXPECT_TRUE(planner.plan(at, 0.0).new_goal);
+  EXPECT_FALSE(planner.plan(at, 2.0).resend);
+  const auto again = planner.plan(at, 3.0);
+  EXPECT_TRUE(again.resend);
+  EXPECT_FALSE(again.new_goal);
+  EXPECT_FALSE(planner.plan(at, 4.0).resend);
+  // It moves now.
+  EXPECT_FALSE(planner.plan(at + Eigen::Vector2d(0.6, 0.0), 6.0).resend);
+  EXPECT_FALSE(planner.plan(at + Eigen::Vector2d(0.6, 0.0), 8.0).resend);
+}
+
+TEST(ExplorationPlanner, TriesRejectedGoalsAgainBeforeItIsOver)
+{
+  PlannerParams params = shortRange();
+  params.stall_timeout = 10.0;
+  for (const int retries : {0, 1}) {
+    params.rejected_retries = retries;
+    ExplorationPlanner planner(params);
+    const Eigen::Vector2d at(2.0, 3.0);
+    planner.addScan(poseAt(at), scanInBox(at, 30.0, 6.0, 6.0));
+    const auto first = planner.plan(at, 0.0);
+    int rejected = 0;
+    PlanStatus status = PlanStatus::EXPLORING;
+    bool same = false;
+    for (double t = 1.0; t < 200.0 && status == PlanStatus::EXPLORING; t += 1.0) {
+      const auto result = planner.plan(at, t);
+      rejected += result.rejected.empty() ? 0 : 1;
+      same = same || (rejected > 0 && result.new_goal && (result.goal - first.goal).norm() < 1e-9);
+      status = result.status;
+    }
+    EXPECT_NE(status, PlanStatus::EXPLORING);
+    EXPECT_EQ(same, retries > 0);
+  }
+}
+
+TEST(ExplorationPlanner, MapsWhileStandingAndSeesThatSomebodyLeft)
+{
+  // A corridor with somebody close to the robot across all of it, who then leaves.
+  for (const bool votes : {false, true}) {
+    PlannerParams params = shortRange();
+    params.keyframe_period = 1.0;
+    params.grid.scan_votes = votes;
+    ExplorationPlanner planner(params);
+    const Eigen::Vector2d at(2.0, 3.0);
+    const auto free = scanInBox(at, 30.0, 6.0, 6.0);
+    std::vector<Eigen::Vector3d> people = free;
+    for (int k = 0; k < 2000; ++k) {
+      for (double y = -3.0; y <= 3.0; y += 0.25) {
+        people.emplace_back(1.8, y, 0.0);
+      }
+    }
+    EXPECT_TRUE(planner.addScan(poseAt(at), people, 0.0));
+    EXPECT_FALSE(planner.addScan(poseAt(at), free, 0.5));
+    for (double t = 1.0; t < 6.0; t += 1.0) {
+      EXPECT_TRUE(planner.addScan(poseAt(at), free, t));
+    }
+    const auto result = planner.plan(at, 6.0);
+    EXPECT_EQ(result.has_goal && !result.through_unknown, votes);
+  }
+}
+
 TEST(ExplorationPlanner, DeclaresTheExplorationDoneInASeenRoom)
 {
   PlannerParams params;

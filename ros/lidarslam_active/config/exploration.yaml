@@ -32,3 +32,8 @@ lidarslam_active:
     stall_distance: 0.5
     goal_change_distance: 0.5
     done_confirmations: 3
+    # Where people walk about, or when navigation can miss a goal (0, false: off). README, "People".
+    scan_votes: false         # one vote per scan on a cell, not one per ray
+    keyframe_period: 0.0      # [s] map while standing too, e.g. 2.0
+    goal_resend_timeout: 0.0  # [s] send the goal again when the robot does not move, e.g. 3.0
+    rejected_retries: 0       # try rejected goals again before it is over, e.g. 1

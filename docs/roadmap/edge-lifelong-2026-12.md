@@ -1369,3 +1369,40 @@ Then one drive of eight goals with 12 people on each of the three maps made with
   place above or below. Looser conditions would take them, but also thin things that stand still, so they were left as they are.
 - *Exploration.* With people around the robot covered 74 to 83 % of the building instead of 92 to 95 %; run 813 ended by itself after 372 s with 74 %. That is
   the explorer, not the map: `drop_moving` acts only once the run is over.
+
+## Exploring among people (2026-12-25)
+
+With 12 people walking about, the first run saw 74–83 % of the building in 420 s, against 92–95 %
+with nobody; one run ended by itself at 74 %. Replaying the recorded drives through the explorer
+showed why:
+
+- **People stay in the explorer's grid.** Its cells count rays. Somebody close by takes hundreds
+  of them, more than all the later rays that see through the place from farther away. At the end
+  16–71 free cells of 0.5 m were still "occupied" (none without people); they closed passages, and
+  once shut the robot off from three quarters of the known floor: "exploration done".
+- **Navigation missed the first goal** when it was sent before Nav2 was ready, and the explorer
+  waited 20 s, then dropped that goal for good. The same happened when Nav2 gave a goal up.
+- **The slow zone also slowed the turn on the spot**, where the robot moves nowhere.
+
+What changed (all off by default; `persistent:=true` in the simulation's launch file):
+
+- `scan_votes`: every scan has one vote on a cell. In the replays (8 drives) the average number of
+  people's cells fell from 11–41 to about 2, no passage stayed shut, and walls held within 1.5 %.
+- `keyframe_period` 2 s (map while standing), `goal_resend_timeout` 3 s, `rejected_retries` 1.
+- Nav2's slow zone is a small square while the robot does not drive (`velocity_polygon`).
+
+Tried and dropped: letting old rays fade (better in some drives, worse in others); planning with
+less clearance and waiting for a way out (not needed once the traces are gone).
+
+In trials (seeds 811 and 813, used while developing) coverage went from 83 % and 74–81 % to 84 % and
+87 %.
+
+**Rule, written before the confirmation runs.** First runs of 420 s in `branches2`, old and new
+settings side by side: seeds 821–824 with 12 people, 825–826 with nobody.
+
+1. With people: mean coverage at least 5 points higher; no pair more than 2 points lower.
+2. With people: no new run ends by itself below 85 %.
+3. With nobody: no pair more than 3 points lower.
+4. No collision, and not more contacts with people in total.
+5. The explorer: CPU time at most 20 % more, peak memory at most 10 MB more. SLAM below 1 GiB.
+6. Final map error (ATE) at most 0.1 m in every new run.
