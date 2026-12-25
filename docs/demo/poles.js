@@ -223,7 +223,7 @@ export function classTrees(points, classified, options = {}) {
 // items: findPoles' with members. A Map item -> point indices, in the items' order.
 export function growCrowns(points, classified, items, options = {}) {
   const o = { ...POLE_DEFAULTS, ...TREE_CLASS_DEFAULTS, ...options };
-  const { classes, ground } = classified;
+  const { classes, ground, flat } = classified;
   const count = Math.floor(points.length / 3);
   const key = (i, j, k) => (i * 4096 + j) * 4096 + k;
   const cubeOf = (p) => key(Math.floor(points[3 * p] / o.crownCell) + 2048, Math.floor(points[3 * p + 1] / o.crownCell) + 2048,
@@ -231,7 +231,7 @@ export function growCrowns(points, classified, items, options = {}) {
   // The unclassified points above the stem band, by cube, with the lowest height of each cube.
   const cubes = new Map(), low = new Map();
   for (let p = 0; p < count; p++) {
-    if (classes[p] !== LAS_CLASS.unclassified) continue;
+    if (classes[p] !== LAS_CLASS.unclassified || (flat && flat[p])) continue;
     const x = points[3 * p], y = points[3 * p + 1];
     const h = points[3 * p + 2] - ground(x, y);
     if (!(h > o.stemHigh)) continue;

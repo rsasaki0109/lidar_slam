@@ -228,9 +228,10 @@ function linearCells(xy, o) {
   return Float64Array.from(keep);
 }
 
-// Wall segments [{x0, y0, x1, y1, length}] from wall cells: the strongest straight line of the
-// remaining cells (Hough transform, 1 degree x one cell), refined by a fit to the cells near it and
-// cut where it has gaps; its walls take their cells away, and the next line follows.
+// Wall segments [{x0, y0, x1, y1, length, support (cells), covered (m of it with cells)}]
+// from wall cells: the strongest straight line of the remaining cells (Hough transform, 1 degree x
+// one cell), refined by a fit to the cells near it and cut where it has gaps; its walls take their
+// cells away, and the next line follows.
 export function wallSegments(xyAll, o, stats = {}) {
   const xy = linearCells(xyAll, o);
   stats.linearCells = xy.length / 2;
@@ -340,6 +341,7 @@ export function wallSegments(xyAll, o, stats = {}) {
         x0: ox + ux * piece[0].t, y0: oy + uy * piece[0].t,
         x1: ox + ux * piece[piece.length - 1].t, y1: oy + uy * piece[piece.length - 1].t,
         length, support: piece.length,
+        covered: new Set(piece.map((p) => Math.floor((p.t - piece[0].t) / o.cell))).size * o.cell,
       });
       for (const p of piece) { alive[p.n] = 0; vote(p.n, -1); }
       found++;
@@ -383,7 +385,7 @@ function mergeSegments(segments, o) {
         const a0 = Math.min(0, lo), a1 = Math.max(s.length, hi);
         const merged = {
           x0: s.x0 + ux * a0, y0: s.y0 + uy * a0, x1: s.x0 + ux * a1, y1: s.y0 + uy * a1,
-          length: a1 - a0, support: s.support + t.support,
+          length: a1 - a0, support: s.support + t.support, covered: s.covered + t.covered,
         };
         list.splice(b, 1);
         list[a] = merged;
@@ -512,11 +514,12 @@ export function wallHeights(points, count, ground, segments, o) {
   });
 }
 
-// The whole pipeline. points: Float32Array xyz (world frame, z up).
+// The whole pipeline. points: Float32Array xyz (world frame, z up). options.ground: z(x, y) of the
+// ground, in place of groundModel's.
 export function sitePlan(points, options = {}) {
   const o = { ...SITE_PLAN_DEFAULTS, ...options };
   const count = Math.floor(points.length / 3);
-  const ground = groundModel(points, count, o);
+  const ground = o.ground || groundModel(points, count, o);
   const cells = wallCells(points, count, ground, o);
   const stats = {};
   const raw = wallSegments(cells, o, stats);
