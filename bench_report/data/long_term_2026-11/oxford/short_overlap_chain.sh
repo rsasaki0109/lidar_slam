@@ -58,6 +58,9 @@ case "${1:-all}" in
     2024-03-12-keble-college-05 ;;&
   blenheim2|all2) run_site blenheim2 2024-03-14-blenheim-palace-05 2024-03-14-blenheim-palace-01 \
     2024-03-14-blenheim-palace-02 ;;&
+  # The profile step check (roadmap, "A bound on how fast the height profile changes").
+  christ_church3) run_site christ_church3 2024-03-20-christ-church-05 \
+    2024-03-18-christ-church-02 2024-03-18-christ-church-03 ;;&
   observatory2|all2) run_site observatory2 2024-03-13-observatory-quarter-02 \
     2024-03-13-observatory-quarter-01 ;;
 esac

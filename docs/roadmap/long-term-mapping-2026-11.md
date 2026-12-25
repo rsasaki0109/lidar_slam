@@ -3998,3 +3998,32 @@ a candidate, which needs its own preregistration and data not used here.
 
 The rule and its test were in commits 1312e87c to 4cc05783; `ground_share_eval.py` and the two
 diagnostics (`ground_share_submaps.py`, `ground_share_where.py`) need `height_check.py` from there.
+
+### A bound on how fast the height profile changes (preregistered 2026-12-25, before any run)
+
+**Candidate.** Between two knots the profile changes by at most 0.4 m per 30 submaps
+(`PROFILE_MAX_STEP_M`), unless both knots have 10 submaps, up to halfway to their neighbours,
+compared by path or over at least 10% of their ground (`GROUND_SEEN_SHARE`). Hardly seen ground
+keeps its say but cannot pull the profile a metre in half a minute; drift that is seen well is
+followed at any rate, as before (2012-03-31 climbs 5 m in 100 s, the case the profile was made for).
+
+**Chosen on known data** (`oxford/profile_step/`, the eleven updates of the section above): Keble
+05 0.334 -> 0.148 m, Christ Church 05 0.149 -> 0.146 m, the other nine unchanged. Bounds of 0.6 and
+0.2 for all steps gave Keble 05 0.190 and 0.108 m, the latter with up to 0.03 m more on NCLT; a
+penalty on the steps instead made NCLT up to 0.07 m worse. Keble 05 without any height correction
+is 0.040 m, so this limits the error and does not remove it.
+
+**Check**, stores built with the code without the bound, both fits scored offline by
+`oxford/profile_step_eval.py`:
+
+- **NCLT, a new base and new days** (`profile_step_nclt.sh`, windows from positions only): the first
+  900 s of 2012-01-22 as the store; on its own copy each, 300 s of 2012-02-19, 03-17, 05-26, 08-04,
+  09-28, 12-01, 2013-01-10 and 04-05 (`other_street_windows.py`) and the last 300 s of 2012-03-31.
+- **Oxford Spires, other orders** (`short_overlap_chain.sh`): Blenheim 05 -> 01 -> 02, Observatory
+  02 -> 01, Christ Church 05 -> 02 -> 03, Keble 03 -> 02 -> 05. The recordings are known, the
+  edges of the stored maps are other ones; Keble 05 is the recording the cause was found on, and
+  does not count as new for a gain.
+- **Rule:** the bound is **adopted** when (a) at least 10 of the 16 updates are scored, at least 5 of
+  them on NCLT, and (b) no update's vertical RMSE rises by more than 0.02 m. A gain on new data
+  is claimed only for updates other than Keble 05 that fall by more than 0.02 m; if there are none, it
+  is adopted as a safeguard and said so. Nothing is varied after the runs.
