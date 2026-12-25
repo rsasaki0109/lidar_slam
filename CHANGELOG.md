@@ -13,6 +13,265 @@
 
 ### Added
 
+- `lidarslam_active`: options for exploring among people, all off by default: `scan_votes` (one vote per scan on a grid cell, so that
+  people who left do not close passages), `keyframe_period`, `goal_resend_timeout` and `rejected_retries`. With `use_sim_time` no goal is
+  sent before the first `/clock`.
+- `lidarslam_lifelong`: `level_scan_topic` (default empty, off) publishes scans in the map frame with heights relative to the robot, for
+  the obstacle layer of Nav2's global costmap. The README has the costmap settings: without them Nav2 plans through what was
+  put down since the last run.
+- `lidarslam_lifelong`: `scan_min_range` (default 0, off) keeps points closer than the odometry's `min_range` in the scans published for
+  Nav2, which otherwise loses sight of what is right in front of the robot. The odometry and the map do not get them.
+- `drop_moving` (lifelong node, `lidarslam.live.Session`; off by default) keeps what moved during a run, such as people, out of the
+  stored map, that of the first run included. It needs `detect_changes` with `drop_covered` or `drop_stored`.
+- Browser backend: `soften_odometry_to_loops` (default off) lowers the weight of the odometry when
+  the robust kernel holds back more than half of the loops, so that loops also correct odometry
+  that has drifted far (`docs/browser-demo.md`). In the core it is
+  `optimizePoseGraphSofteningOdometry`; the ROS 2 node does not use it yet.
+- RKO-LIO fork: `interval_twist_topic` (default empty, off) publishes each scan's twist and its
+  covariance stamped with the previous scan's time, the start of the interval it describes, for
+  filters that apply a velocity from its stamp onwards. In `robot_localization` on UrbanNav-HK the
+  error 30 s after the last simulated position fix is 0.99 m with it, 1.85 m with the twist of
+  `/rko_lio/odometry` (`docs/research/odometry-covariance-scale-2026-12.md`).
+- `ros/lidarslam/param/ekf_rko_lio.yaml` and `scripts/evaluate_ekf_covariance.py`: settings for
+  fusing RKO-LIO's twist in `robot_localization`, and the check behind them. On UrbanNav-HK, 30 s
+  after the last simulated position fix the ground truth is in the filter's 95 % ellipse 85 % of
+  the time with the measured covariance, 35 % with the all-zero one. The scale does not carry over
+  between drives, even with the same car and LiDAR; the file now suggests 1e-4, which covers
+  two other UrbanNav drives (81 and 97 %) and a GEODE tunnel (99 %)
+  (`docs/research/odometry-covariance-scale-2026-12.md`).
+- `ros/lidarslam/param/rko_lio_summit_xl.yaml` and `lidarslam_summit_xl_multi_floor.yaml`: the
+  settings of `docs/multi-floor.md` for a building with an elevator or ramps and a robot with a
+  barometer.
+- RKO-LIO fork: `twist_covariance_scale` (default 0, off) fills the twist covariance of
+  `/rko_lio/odometry` in m²/s² and rad²/s², for filters such as an EKF. It needs
+  `point_to_plane_diagnostics` and a scale measured with
+  `scripts/evaluate_covariance_consistency.py` (1e-5 on UrbanNav-HK). Poses and the pose
+  covariance do not change (`docs/research/odometry-covariance-scale-2026-12.md`).
+- `scripts/calibrate_lidar_elevation.py`: finds RKO-LIO's `lidar_elevation_offset_deg` without a
+  ground truth, from a drive that returns to places it has been. On UrbanNav-HK it gives 0.77°
+  (0.64–0.83° over quarters of the revisits; the shipped value is 0.7°).
+- `ros/lidarslam/param/lidarslam_urbannav_hk.yaml`: `graph_based_slam` settings for UrbanNav-HK TST,
+  for `python3 -m lidarslam map` with `rko_lio_urbannav_hk.yaml` (which now sets the `base_frame`
+  that command needs). Loop closure over the second lap takes the 3D APE RMSE from 4.27 to 2.44 m
+  and the 2D from 2.50 to 0.58 m (`docs/research/urbannav-height-drift-2026-12.md`).
+- `registration_method: NDT_SMALL_GICP` for loop closures (live node, offline runner, browser
+  backend): NDT finds the place from a poor initial guess, then small_gicp's GICP places it to
+  about two centimetres in simulation. With 5 m NDT cells alone, loops were several centimetres off where the
+  odometry was within one, and closing them made the trajectory worse. The defaults are unchanged.
+- `detect_changes` can be combined with `drop_covered` and `drop_stored`: what a run looked through and no
+  longer shows leaves the stored map when it finishes, and comes back when it is seen again
+  (`docs/roadmap/edge-lifelong-2026-12.md`).
+  Finishing such a run traces the stored map tile by tile from a file: on eight days of NCLT recordings the peak
+  memory is 637 MiB, where it had grown to 2.6 GiB, with the same decisions.
+- Adding a session to a store takes less CPU time: the search of the tilt, the change evidence and the renumbering
+  of the keyframe windows give the same results several times faster (`docs/roadmap/edge-lifelong-2026-12.md`).
+- A live session writes its files on threads of its own while scans come in: the scans it keeps for `detect_changes` and for later
+  runs, the submap clouds that leave RAM and the causal trajectory. The pose no longer waits for the disk, which had
+  stopped it for up to 0.5 s in simulation and cost Nav2 two goals (`docs/roadmap/edge-lifelong-2026-12.md`).
+- `compact_windows` (lifelong node, `lidarslam.live.Session`) stores the scans later runs are located with rounded to
+  5 cm, in a fifth of the space and of the CPU time to write them. Off by default; earlier versions cannot read such a store.
+- `window_sessions` (same places) keeps those scans at each place of only the latest so many runs. The map keeps
+  everything. Off by default (`docs/roadmap/edge-lifelong-2026-12.md`).
+- `drop_stored` (lifelong node, `lidarslam.live.Session`): a finished session adds only the submaps that
+  show something the store does not show yet, and nothing when there is none. Six simulated days added
+  12 MB instead of 120 MB. Off by default (`docs/roadmap/edge-lifelong-2026-12.md`).
+- The browser backend (`web/slam_backend_web.cpp`) takes `multi_floor_loop_gate` and the `floor_*`
+  parameters. In RobotNativeEngine's simulated three-storey parking garage (a cart, 493 m, no
+  detailed model) the gate drops the two loops between storeys, which passed every other check
+  0.2 m off in height: ATE 0.156 -> 0.127 m, against 0.125 m for the odometry.
+- `lidarslam_lifelong`, an opt-in ROS 2 node that maps on top of an earlier run's map next to Nav2:
+  it publishes the stored map on `/map`, locates the robot from `/initialpose` or a known start area,
+  broadcasts `map -> odom` only once located, and adds the run to the store. Tested in simulation
+  with Nav2 (`docs/roadmap/edge-lifelong-2026-12.md`).
+- Adding a session to a store needs less memory: the height correction reads the stored points in
+  pieces (`Store.visit_points`) instead of all at once, with identical results (peak 569 -> 260 MiB
+  on a store of 4 million points).
+- `drop_covered_submaps` (backend), `Session(drop_covered=True)`, `drop_covered` (lifelong node), off by
+  default: a place driven again in a session is kept once, unless something new stands there. Two
+  simulated hours of laps with Nav2 took 354 instead of 719 MiB, finished in 12 s instead of 9 minutes
+  and stored 25 instead of 720 MB (`docs/roadmap/edge-lifelong-2026-12.md`).
+- Long-term store: the scans of a stored session stay on disk until each is used, so adding a long
+  session, the export and the height check need far less memory (export of a 745 MB store:
+  1094 -> 294 MiB), with identical results.
+- `python -m lidarslam.nav_grid STORE --out DIR`: a store as an occupancy grid for Nav2.
+- `lidarslam.live.Session`: `wait_for_initial_pose` with `set_initial_pose()` while running,
+  `commit` (`always`, `anchored`, `never`), `spill_clouds`, `on_scan`; `write_trajectories()`.
+- `ros/lidarslam/param/lidarslam_long_running.yaml`, loaded after a preset, for long live runs next
+  to Nav2: submap clouds on disk (`use_pcd_cache`) and no whole-map rewrite at every loop closure
+  (`use_save_map_in_loop: false`). In a 20-minute simulated recording the live node used 98 MiB
+  instead of 219 MiB before `/map_save`, with byte-identical outputs
+  (`docs/roadmap/edge-lifelong-2026-12.md`).
+- `use_pcd_cache` no longer reads a cloud an earlier run left in the directory when writing the
+  current one failed; the copy in RAM is used.
+- Bounded memory for long runs (`docs/roadmap/edge-lifelong-2026-12.md`), off by default, in the
+  offline runner and the Python `Session` (not yet the live ROS 2 node). `submap_cloud_spill_path`
+  moves old submaps' compressed clouds to a file; `heap_trim_interval_submaps` returns freed heap
+  to the OS; `Session(keep_poses=False)` drops the pose history. In simulation, 40 minutes of laps
+  took 208 MiB instead of 506 MiB, with byte-identical trajectory, loop edges and map.
+- UrbanNav height drift video (`ros/lidarslam/images/urbannav_height_drift.mp4`, 32 s;
+  `docs/assets/images/urbannav_height_drift.gif`): the odometry climbing 70 m over the flat
+  3.5 km loop, why (beams 0.7° high make the road a shallow cone), and the corrected run
+  (3D APE 20.0 → 4.3 m). `tools/readme_media/height_drift_demo/render_height_drift_demo.py`;
+  shown in the height-drift note.
+- `scripts/evaluate_covariance_consistency.py`: checks an odometry's per-scan covariance
+  against ground truth with frame-free errors (travelled 3D distance and yaw change): the scale
+  that makes `s · H⁻¹` consistent per horizon, the error growth, and whether the covariance's
+  size ranks the errors. On UrbanNav-HK, `s ≈ 1e-5` (translation and rotation) over 1–2 s,
+  the translation's doubling by 10 s; the size does not rank the errors on the street
+  ([note](docs/research/odometry-covariance-scale-2026-12.md)). `download_urbannav_hk.py` now
+  writes SPAN's heading as the yaw of `gt_enu_tum.txt` (was identity).
+- `barometer_height_correction` (off by default; live node, `graph_slam_offline_runner` and
+  `python -m lidarslam`): floor changes the odometry missed, such as elevator rides, are added to
+  the pose graph from the barometric heights (`floor_height_correction.hpp`), so floors are no
+  longer stacked in `map.pcd`. On the StrataSLAM Summit XL recordings, neighbouring floors 3.92 m
+  apart come out 3.5 to 4.3 m apart instead of about 0 (`docs/multi-floor.md`).
+- `barometer_climb_correction` (off by default, needs `barometer_height_correction`): also takes
+  out the height the odometry gains per metre travelled within a stay on a floor, from the places
+  the stay comes back to. On two levelled Summit XL recordings the floors come out 3.8 to 4.0 m
+  apart instead of 3.5 and 4.8 to 5.1 m (true 3.92 m). On two recordings not used to work it out,
+  with the same settings, the gaps go from 4.0 to 6.9 m to 4.0 to 4.4 m. It does nothing on ramps
+  between floors (`docs/multi-floor.md`).
+- Barometer floor evidence without the live node: `python -m lidarslam map|backend|live` and
+  `graph_slam_offline_runner` read `barometer_topic` and `barometer_reference_topic` from the log,
+  with the live node's parameters, for `multi_floor_loop_gate`, relocalization and
+  `save_floor_maps`. `map --backend-input` records the pressures.
+- `multi_floor_loop_gate` lets submaps on different floors close a loop when their current
+  heights are within the level tolerance. On HILTI 2022 exp03, odometry height drift on the
+  flat bottom floor was segmented as a ramp, and the label-only gate dropped the run's one true
+  loop. With the change, gate on and gate off give the same trajectory (APE 0.784 m) and the
+  gate drops 76 candidates; see `docs/multi-floor.md`.
+- Multi-floor mapping after StrataSLAM's floor manager (`docs/multi-floor.md`): the ROS-free
+  `floor_segmentation.hpp` splits the submap trajectory into floors by height (plateau rule for
+  stair landings, drift re-anchoring, re-joining known floors) and classifies each floor change
+  as stairs, ramp or elevator. `multi_floor_loop_gate` refuses loop candidates on another floor
+  before registration; `save_floor_maps` writes `floors/floor_NNN.pcd` and `floors.yaml` with
+  the map. Both off by default; live node and `graph_slam_offline_runner`. Relocalization after
+  an odometry failure takes its targets from the query's floor only.
+- Barometer floor evidence (`barometer_topic`, `sensor_msgs/FluidPressure`; live node): the
+  ROS-free `barometric_height.hpp` (hypsometric height, optional reference station, spike
+  rejection, pressure-step absorption, low-pass) gives each submap a height that the multi-floor
+  gate and `save_floor_maps` segment floors on when every submap has one.
+- `test_multi_floor_scenario`: a synthetic building with identical storeys through the backend;
+  without the gate 2 cross-storey loops pull part of the upper floor down by 3.25 m, with it none
+  are accepted (RMSE 1.50 m → 0.48 m).
+- Covariance estimation video on real rosbags (`ros/lidarslam/images/covariance_estimation_real.mp4`,
+  38 s; `docs/assets/images/covariance_estimation_real.gif`): each scan's point-to-plane pose
+  covariance as a 1σ ellipse, on a Hong Kong street (UrbanNav-HK: median 1.2 : 1 in the video's
+  minute and over the drive, 0 of 7,847 scans flagged) and then in a metro tunnel (GEODE `tunnel4_beta`: 2.7 : 1 along the tunnel, 4°
+  off the motion). `render_covariance_contrast.py`; `render_covariance_real_demo.py` renders one
+  recording. Shown in the degeneracy guide.
+- Real-rosbag failure detection promo (`ros/lidarslam/images/real_data_failure_detection.mp4`,
+  41 s; its opening as `docs/assets/images/real_data_failure_detection_open.gif`): it opens on
+  the translation observability check firing as the HILTI 2022 exp07 walk enters the corridor,
+  then the whole walk (700 of 1,321 scans flagged), the 13 min UrbanNav-HK drive with the
+  moving-object check at 0 warnings, the sector check quiet at a Hong Kong junction, and the numbers, including that no real recording here shows a vehicle drag.
+  Rendered in one dark style by `tools/readme_media/real_data_reel/render_real_data_promo.py`;
+  shown in `docs/failure-detection.md`.
+- Real-rosbag sector check video (`docs/assets/images/urbannav_sector_check_demo.gif`,
+  `ros/lidarslam/images/urbannav_sector_check_demo.mp4`) on UrbanNav-HK TST (Hong Kong traffic,
+  Velodyne HDL-32E, 13 min): the check stays under 0.12 m (peak 1 s median 0.117 m), no
+  warning, and `sector_reject_disagreement: 0.12` changes no pose; the odometry moved at most
+  5.7 cm over the drive's stops. The recording holds no drag, so this shows no false alarm, not
+  a caught failure. New: `scripts/download_urbannav_hk.py` (streams LiDAR and IMU out of the
+  35 GB ROS 1 bag into a ROS 2 bag, with ENU ground truth),
+  `ros/lidarslam/param/rko_lio_urbannav_hk.yaml`,
+  `tools/readme_media/urbannav_demo/run_urbannav_odometry.py` and
+  `render_urbannav_sector_demo.py`.
+- `tools/readme_media/urbannav_demo/inject_truck.py`: ray casts a box truck into the real
+  UrbanNav scans (points added, real points behind it removed; `alongside` / `crawl` / `none`,
+  bag cut with `--from`/`--to`). Alongside a driving car it costs RKO-LIO up to 1.7 m, from the
+  hidden view rather than drag (hiding alone: 2.3 m), and the sector check does not rise
+  (0.113 m); crawling past a stopped car, 1 cm. `rko_lio_urbannav_hk.yaml` now sets
+  `lidar_timestamps.force_relative` (a scan's first points can be hidden; clean-run poses
+  unchanged).
+- Failure detection demo video (`docs/assets/images/truck_failure_demo.gif`,
+  `ros/lidarslam/images/truck_failure_demo.mp4`): the simulated truck alongside, plain RKO-LIO
+  (3.54 m) against `sector_reject_disagreement: 0.12` (0.52 m), with the health check's warning.
+  Rendered by `tools/readme_media/truck_demo/render_truck_failure_demo.py` from two
+  `run_truck_scenario.py` runs; shown in `docs/failure-detection.md`.
+- RKO-LIO fork `sector_reject_disagreement` (default off; rko_lio PR #58, pinned in
+  `Thirdparty/rko_lio`): while the 1 s median of the sector consistency check reaches the
+  value, the sector it names is left out of registration and of the map update. At 0.12 m the
+  simulated truck alongside loses 0.52 m instead of 3.54 m and the overtaking one 0.11 m instead
+  of 2.13 m; HILTI exp01/exp07 and GEODE `tunnel4_gamma` are byte-identical. Odometry outputs
+  gain `rejected_sectors`, and `run_truck_scenario.py` gains `--sector-reject`.
+- Runtime failure detection: `slam_health_monitor_node` (`graph_based_slam`) watches the LiDAR,
+  IMU and odometry topics of a running system and publishes `/diagnostics`
+  ([docs/failure-detection.md](docs/failure-detection.md)). It only observes.
+  - Stream timeout, low rate, stamp going back, duplicate stamps and stamp gaps (Autoware
+    `topic_state_monitor`).
+  - LiDAR too few points, sudden point drop and near-return blockage (Autoware `blockage_diag`).
+  - IMU non-finite, frozen (stuck driver) and saturated readings.
+  - Odometry non-finite pose, speed above 30 m/s (LIO-SAM `failureDetection()`), acceleration
+    and angular-rate jumps, covariance error ellipse (Autoware `localization_error_monitor`), and
+    odometry rotation against the integrated gyro (after Autoware `pose_instability_detector`;
+    angles only, so no extrinsic is needed).
+  - Every anomaly has a `HEALTH_*` reason code and a run total; level changes are logged once.
+  - `ros2 launch graph_based_slam slam_health_monitor.launch.py`, or
+    `use_health_monitor:=true` on `rko_lio_slam.launch.py` (off by default).
+  `ros/graph_based_slam/test/test_slam_health_monitor.cpp` covers every check.
+- Odometry health gate (`odometry_health_gate_enable`, off by default; live node and offline
+  runner): while the odometry fails a kinematic check (speed, acceleration, angular rate,
+  non-finite pose) and for `odometry_health_gate_recovery_sec` after, no submap is created, so
+  scans with a wrong pose stay out of the map. The first submap after the failure is a break:
+  adjacent edges spanning it keep `odometry_break_info_scale` (1e-5) of their information, so a
+  loop closure or GNSS can move the segment after the failure back. On a synthetic out-and-back
+  run with a 3 m jump the loop then closes to within 5 cm, where the stiff chain keeps over 1 m.
+  End to end (`scripts/generate_odometry_jump_bag.py`: a 20 x 12 m loop whose odometry jumps
+  2.5 m / 14°; offline runner, NDT) the optimized trajectory error drops from RMSE 0.574 m /
+  max 1.046 m to 0.035 m / 0.066 m. A graph with a break runs at least 50 LM iterations.
+  `test_odometry_health_gate` and `test_pose_graph_optimization` cover it.
+- Odometry health gate gyro check (`odometry_health_gate_use_imu`, off by default;
+  `odometry_health_gate_imu_mismatch_rad` 0.35): the gate also compares the odometry rotation over
+  1 s with the integrated gyro (live `/imu`, offline `offline_imu_topic`), so a heading failure that
+  keeps the position continuous and stays under the angular rate limit stops submaps too.
+  `scripts/generate_odometry_jump_bag.py` gained a 100 Hz `/imu` and `--ramp-sec` / `--pivot robot`
+  for such a failure; there only the gyro check fires.
+- Loop pruning (`loop_prune_inconsistent`, off by default; live node and offline runner): after
+  each optimization the loop edge furthest from the optimized poses (beyond
+  `loop_prune_max_translation` 0.5 m / `loop_prune_max_rotation_deg` 5°) is dropped and the graph
+  optimized again, if without it the other loops fit better and at least one fits; up to
+  `loop_prune_max_rounds` (3) per optimization, never a lone loop. Logged as `[loop_prune]`.
+  `test_pose_graph_optimization` covers one and two wrong loops among right ones.
+- Relocalization after an odometry failure (`relocalization_enable`, off by default; needs the
+  odometry health gate; live node and offline runner): the first `relocalization_max_attempts`
+  submaps after a break are searched for in the map before it with 3D-BBS (whole heading range,
+  ±`relocalization_search_margin_m`), refined with the loop registration, and, when fitness,
+  overlap and refinement shift pass, linked to it as a loop edge that moves the weakly linked
+  segment into place. On the synthetic jump bag the error drops from RMSE 0.035 m to 0.010 m; on a
+  23° heading failure, with loop pruning dropping the two wrong loops the drift produced, from
+  2.181 m to 0.009 m. `test_backend_core` covers it.
+- Backend: a rotation-aware loop drift gate. `loop_max_drift_rotation_lever` lets the drift
+  check's cap grow by the travel between the two submaps times the correction's rotation (what
+  heading drift of that size can have displaced the revisit by), so `loop_max_drift_ratio` need
+  only cover the drift along the path; `loop_max_drift_rotation_deg_per_m` (with
+  `loop_max_drift_rotation_offset_deg`, 5°) caps the rotation itself. A match between look-alike
+  places, one aisle over (a large shift, no rotation) or the same aisle driven the other way (a
+  half turn), is rejected. All off by default; `graph_slam_offline_runner` and the browser demo
+  read them too, and the browser backend now also takes `loop_max_drift_offset_m` by that name.
+- pip package: `python -m lidarslam check-mesh` and `check-bim` check what a map was made into. A
+  mesh: on its own (holes, non-manifold and inconsistently oriented edges, pieces, degenerate and
+  sliver triangles, watertight, volume), against the map's points (accuracy, completeness,
+  precision, recall and F-score at 2, 5 and 10 cm, the surface no point supports) and against a
+  reference mesh or cloud (Tanks and Temples). An IFC: on its own (GlobalIds, storeys, openings
+  and their doors and windows, clashes, closed bodies, spaces and their areas), against the map's
+  points (distances per element; each element's coverage within 5 cm, is it where the map has it,
+  and presence within 20 cm, is it there at all; elements no point supports) and against
+  a reference model (the ISPRS indoor benchmark's wall measures, walls found and missed, storey
+  elevations, surface F-score). Reports as JSON and Markdown; `--profile` gates them (exit 1) in
+  the format of `scripts/evaluate_bim_regression_gate.py`. The IFC is read without IfcOpenShell by
+  `lidarslam.ifc_read`, a port of the browser app's reader that the tests compare with it. See
+  docs/model-quality-checks.md.
+- Odometry (RKO-LIO fork): `lidar_timestamps.azimuth_spin` (`none` | `clockwise` |
+  `counterclockwise`, with `lidar_timestamps.scan_period_seconds` and
+  `lidar_timestamps.azimuth_at_header_deg`) gives each point of a spinning LiDAR's cloud a time
+  from its azimuth when the cloud has no time field, so it can be deskewed. On KITTI raw drives
+  0018 (sequence 05) and 0027 (07), LiDAR + IMU against OXTS, `deskew: true` with `clockwise`
+  lowered the KITTI drift from 0.85 % to 0.71 % and from 0.66 % to 0.47 % (APE 2.52 → 2.36 m and
+  0.48 → 0.47 m); upstream RKO-LIO 0.4.3 on the same recordings: 0.80 % and 0.62 %. The default
+  (`none`) changes nothing. With the per-point times, the first-point voxel sampler
+  (`centered_voxel_downsample: false`) did better: 1.80 m / 0.74 % and 0.37 m / 0.49 %, and each
+  of five runs (voxel 0.9–1.1 m) beat each of upstream's five on APE and drift.
 - pip package: `store assess` also checks where the session's structure settles on the map's
   across: per 20 m cell a translation-only ICP from where the session was placed; a cell more
   than 0.5 m off is `horizontal_off`, and a quarter of them makes the session `inspect`
@@ -463,6 +722,38 @@
 
 ### Changed
 
+- Saving a map downsampled in passes (more than `map_save_points_per_pass` points) and exporting a map store take less
+  memory and CPU time: on a store of 17 NCLT days (36 million points, 11 million saved) the export peaks at 264 instead of
+  834 MiB and takes 15 instead of 55 s of CPU time. The points are the same. They go through temporary files in the
+  output directory (16 bytes per point before and after downsampling), or as before when there is no room for them; a `map.pcd`
+  above 32 MB is compressed in pieces, so its bytes, not its points, differ slightly from before.
+- Committing a session that updates a map store (`drop_stored`, `detect_changes`, height corrections) takes less memory and CPU
+  time: on the same store the peak is 394 instead of 768 MiB, and finishing the session, export included, takes 78 instead of
+  111 s of CPU time. The corrections and decisions are the same. The change evidence of such a session holds 32-bit
+  instead of 64-bit integers.
+- `rko_lio_urbannav_hk.yaml` turns on `gravity_window_alignment` and
+  `gravity_alignment_relevel_map`. Without them the odometry frame tilted by up to 17° (roll
+  and pitch, 95th percentile) while the car stayed level; with them 4.7° / 2.9°, and the 2D
+  APE of the 13 min drive goes from 5.18 m to 2.34 m.
+- `rko_lio_urbannav_hk.yaml` sets `lidar_elevation_offset_deg: 0.7` (RKO-LIO fork, pinned):
+  the HDL-32E's beams read about 0.7° high, so the odometry climbed 70 m over the 3.5 km loop.
+  0.7° makes the loop end at its starting height (chosen without the ground truth); the 3D APE
+  goes from 20.0 m to 4.3 m, the 2D APE from 2.34 m to 2.50 m
+  ([note](docs/research/urbannav-height-drift-2026-12.md)). With both changes the published
+  UrbanNav numbers and videos are measured again: sector check peak 0.117 m (was 0.110 m), at
+  most 5.7 cm of movement over the stops (was 6.4 cm), the truck ray cast alongside 1.7 m (was
+  1.8 m), and the covariance scale (see the note).
+- The truck simulation and the sector consistency check are re-measured with RKO-LIO's centred
+  voxel sampler (rko_lio #52, now pinned with #53). The sampler alone makes the simulated truck
+  alongside cost 3.5 m instead of 2.6 m, and the overtaking truck 2.1 m instead of 0.14 m; the
+  check's 0.12 m warnings cover both slips, and the real runs stay at most 0.083 m. Numbers in
+  `docs/research/truck-alongside-simulation-2026-12.md` and `docs/failure-detection.md`.
+- Browser demo: the place-recognition drift gate is 2% of the travel plus the rotation lever,
+  with the rotation at most 5° + 0.1°/m, instead of 25% of the travel. In the warehouse of
+  RobotNativeEngine's LiDAR SLAM simulator the old gate let ScanContext close a 37 m, 167° loop
+  between mirrored aisles (SLAM error 0.71 m, odometry 0.03 m); now all look-alikes are rejected
+  and the six true loops kept (0.076 m). On the loop clip the results with 0, 2 and 6°/100 m of
+  heading drift added are unchanged, and at 8°/100 m the loop now closes (it stayed open).
 - `python -m lidarslam backend|map|live -p NAME:=VALUE` warns about a name the backend never
   reads instead of ignoring it without a word, with the closest parameter names. A node-qualified
   name (`graph_based_slam:threshold_loop_closure_score`) is the common case: `-p` takes the bare
@@ -508,9 +799,39 @@
 
 ### Fixed
 
+- `scan_context_yaw_for_distance_candidates` (browser backend): a loop candidate found by distance
+  registered only from its ScanContext heading, which starts with one submap on top of the other.
+  Between submaps metres apart (parallel aisles) NDT could settle 2.6 to 3.9 m off and still pass
+  every gate. Such a candidate now registers from the stored poses first, and from the heading only
+  if that fails a gate. In RobotNativeEngine's simulated parking garage a quadruped's
+  final error goes from 0.376 to 0.003 m (0.312 to 0.002 m with a second seed).
+- `multi_floor_loop_gate` with a barometer that stalls or stops: a submap without a height made the
+  gate fall back to pose heights for all submaps, so loops between floors could pass (E3 of the
+  StrataSLAM recordings, 5.8 s stall). Such a submap now closes no loop,
+  and `barometer_height_correction` keeps the last height for it.
+- Barometer floors on real recordings (StrataSLAM's Summit XL E1, E3, E4; `docs/multi-floor.md`):
+  a sensor stall during an elevator ride is no longer absorbed as a pressure step, which had
+  turned a return to floor 1 into a third floor on E3; and floors are matched on the height
+  change across a transition first, so slow pressure drift does not open a new floor. With
+  `floor_height_prior: 3.0` the gate removes all 10, 15 and 14 cross-floor loops of E1, E3 and E4.
+- `tools/colored_map/bim_export.py --indoor` (and `bim_pipeline.py`): on a scanned office
+  (CRAS) its walls were RANSAC slices through furniture stood upright by regularization, 0.5 to
+  6 m thick, and four of its six slabs were desk tops. The preset now hypothesizes only level
+  slabs and plumb walls (`--max-tilt 5`; the map must be gravity-aligned) and drops patches that
+  fill less than 40 % of their rectangle (`--min-fill 0.4`); regularization leaves a wall more
+  than 15° off the grid as observed. Against the as-built model: clashes 154 → 22, wall
+  distance median 14.7 → 4.9 cm, surface F-score at 20 cm 69 → 84 %. Each solid was also
+  centred on its scanned surface, half a wall off it; `--faces` (on in `--indoor`) puts the
+  surface on a face of the solid, extruded away from the room, or meeting the wall's other face
+  in its middle. Then: wall F-score 58 → 70 %, wall distance 3.1 cm, surface F-score at 5 cm
+  15 → 55 %, points median 10 → 2.4 cm from the model. `--max-tilt 0 --min-fill 0 --no-faces`
+  turns the new steps off; not yet checked on the HILTI regression maps.
 - `lidarslam-map doctor|run|start`: a bag whose LiDAR is a Livox `CustomMsg` (`xfer_format` 1)
   was reported as having no range input, although the core engine reads that message. It now gets
   the MID360/Livox preset on the core engine (`--engine core`), as a Livox PointCloud2 does.
+- Browser app, IFC reader (`docs/demo/ifc_read.js`, and `lidarslam.ifc_read`): an element with no
+  `ObjectPlacement`, which IFC allows and `tools/colored_map/bim_export.py` writes, was dropped, so
+  a model made by `bim_export.py` read as having no elements. Its body is now in the world frame.
 
 ## 0.13.0 - 2026-11-18
 

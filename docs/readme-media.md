@@ -1,6 +1,6 @@
 # README media
 
-## Live map building (`lidarslam/images/slam_koide_outdoor_hard_02a.gif`)
+## Live map building (`ros/lidarslam/images/slam_koide_outdoor_hard_02a.gif`)
 
 **Data:** [Hard Point Cloud Localization Dataset](https://zenodo.org/records/10122133) (Koide et al., CC BY 4.0), sequence `outdoor_hard_02a`.
 - Handheld Livox MID-360, 363 s.
@@ -15,15 +15,15 @@ python3 tools/readme_media/scale_imu_bag.py <dataset>/sequences/outdoor_hard_02a
 bash scripts/run_rko_lio_graph_benchmark.sh \
   --bag outdoor_hard_02a_scaled --lidar-topic /livox/points --imu-topic /livox/imu \
   --base-frame livox_frame \
-  --rko-param lidarslam/param/rko_lio_mid360_handheld_outdoor.yaml \
-  --lidarslam-param lidarslam/param/lidarslam.yaml \
+  --rko-param ros/lidarslam/param/rko_lio_mid360_handheld_outdoor.yaml \
+  --lidarslam-param ros/lidarslam/param/lidarslam.yaml \
   --reference-tum gt_02a.tum --reference-meta ref_meta.json --skip-reference-gen \
   --publish-static-tf false --quiescence-secs 60 --save-timeout-secs 420 \
   --output-dir run_02a
 ```
 
 - `gt_02a.tum` is the dataset ground truth for this sequence in TUM format. `ref_meta.json` is `{}`.
-- RKO-LIO uses `lidarslam/param/rko_lio_mid360_handheld_outdoor.yaml`. Its two changes from the earlier outdoor settings (`voxel_size` 0.5, gravity alignment over a 40 s window) were **selected on this sequence**. They were then checked unchanged on `outdoor_hard_02b` and `01b`. Three later changes were checked on all sequences: `max_scan_delta_sec` of 3 s fixes a heading failure on `01b` and leaves this sequence unchanged, re-levelling the local map lowers vertical error on all three, and `min_icp_keypoints: 100` skips occluded scans (held-out `01a` 1.56 → 0.72 m, this sequence 0.53 → 0.55 m). See [the profile study](research/koide-handheld-outdoor-profile-2026-10.md).
+- RKO-LIO uses `ros/lidarslam/param/rko_lio_mid360_handheld_outdoor.yaml`. Its two changes from the earlier outdoor settings (`voxel_size` 0.5, gravity alignment over a 40 s window) were **selected on this sequence**. They were then checked unchanged on `outdoor_hard_02b` and `01b`. Three later changes were checked on all sequences: `max_scan_delta_sec` of 3 s fixes a heading failure on `01b` and leaves this sequence unchanged, re-levelling the local map lowers vertical error on all three, and `min_icp_keypoints: 100` skips occluded scans (held-out `01a` 1.56 → 0.72 m, this sequence 0.53 → 0.55 m). See [the profile study](research/koide-handheld-outdoor-profile-2026-10.md).
 - `scanmatcher` and `graph_based_slam` were built from `acffebf`. Its C++ sources, launch files and parameters are identical to `develop` at `1c1bc322`; only two Python tests differ.
 - RKO-LIO was built from the pinned `e5f731f`.
 
@@ -55,7 +55,7 @@ ffmpeg -framerate 15 -i frames/frame_%04d.png \
 
 ## Stairs and a metro tunnel (GEODE)
 
-Files: `lidarslam/images/slam_geode_stairs_beta.gif` and `lidarslam/images/slam_geode_tunnel4_beta.gif`.
+Files: `ros/lidarslam/images/slam_geode_stairs_beta.gif` and `ros/lidarslam/images/slam_geode_tunnel4_beta.gif`.
 
 **Data:** [GEODE](https://github.com/PengYu-Team/GEODE_dataset) (Chen et al., "Heterogeneous LiDAR Dataset for Benchmarking Robust Localization in Diverse Degenerate Scenarios", IJRR 2025, [arXiv:2409.04961](https://arxiv.org/abs/2409.04961)), device β: Ouster OS1-64 and Xsens MTi-30. The dataset pages state no licence.
 - `stairs_beta`: handheld, 331 s, 300 m. The walk goes down one stairwell (21 m), along the lower level and up a second stairwell.
@@ -128,7 +128,7 @@ cd /home/user/bench/spires_ms
 bash /home/user/lidar_slam_ros2/bench_report/scripts/p3_spires_join.sh join_nc03_nc04_nc01 nc03 nc04 nc01
 ```
 
-- `p3_spires_session.sh` converts the sequence to a ROS 2 bag (`bench_report/scripts/oxford_to_ros2.py`). It then runs the RKO-LIO frontend with the Phase 1 configuration and records its odometry and deskewed scans (thinned to 0.1 m) as the backend input. Last, it runs `graph_slam_offline_runner` with `lidarslam/param/lidarslam_mid360_rko_graph_walking.yaml`.
+- `p3_spires_session.sh` converts the sequence to a ROS 2 bag (`bench_report/scripts/oxford_to_ros2.py`). It then runs the RKO-LIO frontend with the Phase 1 configuration and records its odometry and deskewed scans (thinned to 0.1 m) as the backend input. Last, it runs `graph_slam_offline_runner` with `ros/lidarslam/param/lidarslam_mid360_rko_graph_walking.yaml`.
 - `p3_spires_join.sh` runs [`graph_slam_multisession_join`](architecture/multisession-join.md) with the same parameter file. Walk 03 is the reference, and each walk joins the map built so far. The tool is given nothing about where the walks start relative to each other.
 
 **Result** (`bench_report/data/oxford/multisession_gif_2026-10-31/new_college_join_report.yaml`):
@@ -176,16 +176,16 @@ python3 bench_report/scripts/p3_multisession_glow_gif.py join_nc03_nc04_nc01/joi
 - Each session's path is drawn in its season's colour, placed by the transform it committed. Cells it added light up in that colour; cells change detection removed light up in red.
 - The bars are the seconds to relocalize, on a log scale. The GIF is 672×378, 10 fps (4.2 MB).
 
-## Pose uncertainty while mapping (`lidarslam/images/pose_uncertainty_mid360_drive.gif`)
+## Pose uncertainty while mapping (`ros/lidarslam/images/pose_uncertainty_mid360_drive.gif`)
 
 **Data:** [Driving SLAM Test with Livox MID360](https://zenodo.org/records/14841855) (Koide, CC BY 4.0), `rosbag2_2024_04_16-14_17_01` (277 s, the Docker first-map demo bag), `/livox/lidar` and `/livox/imu`.
 
-**Run** (the `rko_lio_graph_mid360_preset` inputs, ROS-free core engine; `uncertainty.yaml` is `lidarslam/param/lidarslam_mid360_rko_graph.yaml` plus `pose_uncertainty_output: true` and `pose_uncertainty_timeline: true`):
+**Run** (the `rko_lio_graph_mid360_preset` inputs, ROS-free core engine; `uncertainty.yaml` is `ros/lidarslam/param/lidarslam_mid360_rko_graph.yaml` plus `pose_uncertainty_output: true` and `pose_uncertainty_timeline: true`):
 
 ```bash
 python3 scripts/run_rko_lio_graph_core.py --bag rosbag2_2024_04_16-14_17_01 \
   --lidar-topic /livox/lidar --imu-topic /livox/imu \
-  --lidarslam-param uncertainty.yaml --rko-param lidarslam/param/rko_lio_mid360.yaml \
+  --lidarslam-param uncertainty.yaml --rko-param ros/lidarslam/param/rko_lio_mid360.yaml \
   --output-dir run --generate-lanelet2 false
 ```
 
@@ -222,7 +222,7 @@ python3 tools/readme_media/render_pose_uncertainty.py \
 - 157 of the 636 states (evenly spaced, plus every loop closure and the state before it), 960×540, 1.6 MB; the same timeline gives the same GIF bytes.
 - Left: the submaps of each state as estimated then, coloured by σ (one-hue scale, the same in every frame); the grey map is the final one, so it does not move with the estimate. Right: the newest submap's σ, dashed lines at new loop edges.
 
-## KITTI street as a 3DGS driving simulator (`lidarslam/images/kitti_3dgs_drive_sim.gif`)
+## KITTI street as a 3DGS driving simulator (`ros/lidarslam/images/kitti_3dgs_drive_sim.gif`)
 
 **Data:** [KITTI raw](https://www.cvlibs.net/datasets/kitti/raw_data.php) drive `2011_09_30_drive_0018` (CC BY-NC-SA 3.0, non-commercial), Velodyne HDL-64 + OXTS IMU + left colour camera, about 2.2 km.
 
@@ -234,7 +234,7 @@ python3 tools/readme_media/render_pose_uncertainty.py \
 
 **Result:** in the closed loop the car steers on visual localization of its own rendered camera and finishes the whole drive: 580 / 633 visual fixes, position error mean 0.25 m / max 2.54 m, cross-track max 0.84 m. With wheel odometry alone the error reaches 389 m.
 
-## 3DGS from LiDAR SLAM poses vs SfM poses (`lidarslam/images/slam_vs_sfm_3dgs.gif`)
+## 3DGS from LiDAR SLAM poses vs SfM poses (`ros/lidarslam/images/slam_vs_sfm_3dgs.gif`)
 
 **Data:** the same KITTI 0018 drive as above.
 - Segment a: 199 left colour images (frames 2-398, every 2nd, 613 x 185), about 291 m.
@@ -320,3 +320,215 @@ The comparison above measured SfM against the SLAM path and scored each splat at
 
 <p align="center"><img src="assets/images/pose_sources_renders_kitti0018.jpg" alt="One held-out view: the photo, the GPS/INS-trained splat, and the LiDAR + IMU and SfM splats rendered at their own pose and at the GPS/INS pose; the SfM render at the GPS/INS pose is a blur" width="98%"></p>
 
+## Eigenvalue-based degeneracy detection (`docs/assets/images/degeneracy_eigen_demo.gif`)
+
+**Data:** simulated. A 32-beam LiDAR (±25°, 30 m) drives through a room, a 70 m x 2.4 m corridor
+and a second room, one scan every 0.6 m. Each scan has 2500 point-to-plane correspondences, with
+1 cm range noise and a 0.3° normal error.
+
+**Analysis:** `localizability_frames.cpp` links only the backend's headers:
+`synthetic_degeneracy_fixtures.hpp` (Hessian), `localizability_analysis.hpp` (eigenvalues,
+classes) and `persistent_weak_direction.hpp` (3-scan confirmation). Of the 144 scans, 57 are
+degenerate along `tx` and 55 are confirmed. The run is deterministic: the CSV and the GIF are
+byte-identical across runs.
+
+**Render** (needs matplotlib and ffmpeg):
+
+```bash
+g++ -std=c++14 -O2 -Iros/graph_based_slam/include -I/usr/include/eigen3 \
+  tools/readme_media/degeneracy_demo/localizability_frames.cpp -o /tmp/localizability_frames
+python3 tools/readme_media/degeneracy_demo/render_degeneracy_eigen_demo.py \
+  --tool /tmp/localizability_frames --out /tmp/degeneracy_demo
+```
+
+Writes `degeneracy_eigen_demo.mp4` (also `ros/lidarslam/images/degeneracy_eigen_demo.mp4`), the GIF,
+`localizability.csv` and the frames.
+
+## A truck beside the robot (`docs/assets/images/truck_failure_demo.gif`)
+
+**Data:** simulated. Two runs of the `alongside` scenario of
+`tools/rne_active_slam_env/run_truck_scenario.py` (RobotNativeEngine's Livox Mid-360 model, RKO-LIO
+walking preset): plain, and with `--sector-reject 0.12`. The first 20 s of 90 are shown; the closing
+card gives the error at the end of the drive.
+
+**Shown:** per run, the points of the last 2.5 s of scans placed with that run's own odometry (a
+left-out sector's points dropped, as RKO-LIO drops them from its map), the current scan by azimuth
+sector, the street and the truck where they really are, and the true and estimated positions.
+The graphs are the along-track error of both runs and the plain run's sector check with the
+warning `slam_health_monitor` raises from it (1 s median at least 0.12 m, held 5 s). See
+[the simulation note](research/truck-alongside-simulation-2026-12.md).
+
+**Render** (needs matplotlib and ffmpeg; the core built with the RKO-LIO fork pinned in
+`Thirdparty/rko_lio`):
+
+```bash
+python3 tools/rne_active_slam_env/run_truck_scenario.py --scenario alongside --sector-check \
+  --out /tmp/truck_off
+python3 tools/rne_active_slam_env/run_truck_scenario.py --scenario alongside --sector-check \
+  --sector-reject 0.12 --out /tmp/truck_on
+python3 tools/readme_media/truck_demo/render_truck_failure_demo.py \
+  --off /tmp/truck_off --on /tmp/truck_on --out /tmp/truck_demo
+```
+
+Writes `truck_failure_demo.mp4` (also `ros/lidarslam/images/truck_failure_demo.mp4`), the GIF and
+the frames. From the same two runs the render is byte-identical.
+
+## Real traffic, UrbanNav-HK (`docs/assets/images/urbannav_sector_check_demo.gif`)
+
+**Data:** real. [UrbanNav-HK](https://github.com/IPNL-POLYU/UrbanNavDataset) Medium-Urban-1
+(TST, MIT License): a car in Hong Kong traffic with a Velodyne HDL-32E and an Xsens MTi-10.
+`scripts/download_urbannav_hk.py` streams the 35 GB ROS 1 bag once and keeps the LiDAR (thinned
+to one point per 0.2 m voxel) and the IMU as a 2.2 GB ROS 2 bag, plus the SPAN-CPT ground truth
+as local ENU positions. Nothing of it is in the repository.
+
+**Shown:** two clips. A 20 s stop at a junction (drive time 686–712 s) with traffic moving
+beside the car, and the scans around the highest 1 s median of the drive (466–478 s). Centred on
+the car, driving to the right: the last 3 s of scans placed with the odometry (grey), the current
+scan by azimuth sector, and, while the car stands, the 0.5 m cells the current scan hits and no
+scan 1 s earlier did (something moved there). The graphs are the sector check (per scan, 1 s
+median, the 0.12 m warning level) and the ground-truth speed with how far the odometry moved
+since the car stopped. The closing card gives the whole drive: no warning, and with
+`sector_reject_disagreement: 0.12` no scan has a sector left out (identical poses).
+
+**Render** (needs rosbags, matplotlib, ffmpeg and the `lidarslam` Python package built with the
+RKO-LIO fork pinned in `Thirdparty/rko_lio`):
+
+```bash
+python3 scripts/download_urbannav_hk.py ~/urbannav_dl
+python3 tools/readme_media/urbannav_demo/run_urbannav_odometry.py \
+  ~/urbannav_dl/bag /tmp/urbannav_off.csv
+python3 tools/readme_media/urbannav_demo/render_urbannav_sector_demo.py \
+  --bag ~/urbannav_dl/bag --gt ~/urbannav_dl/gt_enu_tum.txt \
+  --odometry /tmp/urbannav_off.csv --out /tmp/urbannav_demo
+```
+
+Writes `urbannav_sector_check_demo.mp4` (also `ros/lidarslam/images/urbannav_sector_check_demo.mp4`),
+the GIF and the frames. Two odometry runs over the bag gave byte-identical CSVs.
+
+## Failure detection on real rosbags (`ros/lidarslam/images/real_data_failure_detection.mp4`)
+
+**Data:** real. HILTI 2022 `exp07_long_corridor` (Hesai PandarXT-32, handheld) and UrbanNav-HK
+TST (see above). The MP4 is 41 s at 1280x720; `docs/assets/images/real_data_failure_detection_open.gif`
+is its first 7.6 s.
+
+**Shown,** all in one dark style by `tools/readme_media/real_data_reel/render_real_data_promo.py`:
+
+1. Cold open: exp07 from above with the camera on the sensor, every 2nd scan up to the first
+   confirmed weak translation axis (6.3 s into the walk), then every scan. The health panel
+   switches from OK to DEGENERATE there, the frame glows red, "Degeneracy detected" shows, then
+   the title.
+2. The whole exp07 walk, every 12th scan: the path green while every translation is observed and
+   red while a weak translation axis is confirmed (3 scans in a row under
+   `translation_weak_ratio` 0.06), the weak axis as red arrows when it is horizontal, and the
+   weakest direction's information share. 700 of 1,321 scans are confirmed; exp01 flags none
+   ([the degeneracy guide](degeneracy-guide.md)).
+3. The whole 13 min UrbanNav drive placed by RKO-LIO (points above the road, no loop closure),
+   building up, with the sector check's warning count (0) and running peak.
+4. UrbanNav, the junction stop at 686–710 s, every 2nd scan: the sector check's 1 s median, the
+   cells where something moved, and how far the odometry moved while the car stood.
+5. The numbers, including that no real recording here shows a vehicle dragging the odometry (the
+   simulated truck demo does).
+
+**Render** (after the UrbanNav commands above):
+
+```bash
+g++ -std=c++14 -O2 -Iros/graph_based_slam/include -I/usr/include/eigen3 \
+  tools/readme_media/degeneracy_demo/localizability_frames.cpp -o /tmp/localizability_frames
+python3 tools/readme_media/degeneracy_demo/render_degeneracy_real_demo.py \
+  --bag exp07_long_corridor.bag --tool /tmp/localizability_frames --out /tmp/exp07_demo \
+  --rko-param point_to_plane_diagnostics=true --source covariance
+python3 tools/readme_media/real_data_reel/render_real_data_promo.py \
+  --exp07 /tmp/exp07_demo --bag ~/urbannav_dl/bag --gt ~/urbannav_dl/gt_enu_tum.txt \
+  --odometry /tmp/urbannav_off.csv --out /tmp/promo
+```
+
+## Covariance estimation on real rosbags (`ros/lidarslam/images/covariance_estimation_real.mp4`)
+
+**Data:** real. UrbanNav-HK TST (see above; scans 7150–7750, 60 s of driving) and GEODE Metro
+Tunneling `tunnel4_beta` (Ouster OS1-64, handheld; scans 0–1300), both run through the RKO-LIO
+fork with `point_to_plane_diagnostics=true`. The MP4 is 38 s at 1280x720;
+`docs/assets/images/covariance_estimation_real.gif` is 50 frames of the tunnel part.
+
+**Shown** by `tools/readme_media/covariance_demo/render_covariance_contrast.py`: each
+scan's pose covariance (`Σ = H⁻¹` of the final point-to-plane ICP, world-aligned axes),
+translation block, top view, as a 1σ ellipse at the sensor, some left on the map. One colour
+scale for both parts: green at 1.2 : 1, red at 3 : 1. The right panel enlarges the current
+ellipse with the direction of motion, and plots the axis ratio over time with the scans the
+translation-observability check confirmed shaded red. The closing card: city 1.2 : 1 and
+0 / 600 scans confirmed; tunnel 2.7 : 1 and 849 / 1,300, long axis 4° from the motion. The
+scale is relative (`H` is not divided by a noise variance).
+`render_covariance_real_demo.py` renders one recording the same way (HILTI exp07 by default).
+
+**Render** (the UrbanNav bag from `download_urbannav_hk.py`; the GEODE run is the command in
+[the RKO-LIO covariance note](research/rko-lio-covariance-degeneracy-confound-2026-12.md), which
+writes `/tmp/t4b`):
+
+```bash
+python3 tools/readme_media/degeneracy_demo/render_degeneracy_real_demo.py \
+  --bag ~/urbannav_dl/bag --tool /tmp/localizability_frames --out /tmp/urbannav_cov \
+  --params ros/lidarslam/param/rko_lio_urbannav_hk.yaml \
+  --lidar-topic /velodyne_points --imu-topic /imu/data --voxel 0.4 \
+  --rko-param point_to_plane_diagnostics=true --source covariance --summary-only
+python3 tools/readme_media/covariance_demo/render_covariance_contrast.py \
+  --city /tmp/urbannav_cov --tunnel /tmp/t4b --out /tmp/covariance_contrast
+```
+
+## UrbanNav height drift (`ros/lidarslam/images/urbannav_height_drift.mp4`)
+
+**Data:** real. Two RKO-LIO runs over the UrbanNav-HK TST bag (see above), with
+`lidar_elevation_offset_deg` 0 and 0.7 (the shipped `rko_lio_urbannav_hk.yaml`), and the
+SPAN-CPT ground truth. The MP4 is 32 s at 1280x720; `docs/assets/images/urbannav_height_drift.gif`
+is the same at 720 px wide, 8 fps.
+
+**Shown** by `tools/readme_media/height_drift_demo/render_height_drift_demo.py`: the height
+along the 3.5 km loop against the distance driven, odometry against the ground truth, with the
+route from above (the uncorrected run ends 70 m above its start); a side-view sketch of one
+scan, the angle drawn ×4, in which beams that read high turn the flat road into a shallow cone
+and the correction lays it flat again; the corrected run on the same axes; the closing card
+(3D APE 20.0 → 4.3 m, loop end +70 → −1.1 m). Numbers are computed from the CSVs. Details in
+[the height-drift note](research/urbannav-height-drift-2026-12.md).
+
+**Render:**
+
+```bash
+python3 tools/readme_media/urbannav_demo/run_urbannav_odometry.py \
+  ~/urbannav_dl/bag /tmp/urbannav_off.csv
+python3 tools/readme_media/urbannav_demo/run_urbannav_odometry.py \
+  ~/urbannav_dl/bag /tmp/urbannav_no_offset.csv --set lidar_elevation_offset_deg=0
+python3 tools/readme_media/height_drift_demo/render_height_drift_demo.py \
+  --before /tmp/urbannav_no_offset.csv --after /tmp/urbannav_off.csv \
+  --gt ~/urbannav_dl/gt_enu_tum.txt --out /tmp/height_drift
+```
+
+## An EKF through a position outage (`ros/lidarslam/images/ekf_position_outage.mp4`)
+
+**Data:** real LiDAR and IMU, simulated position fixes. UrbanNav-HK Whampoa
+(`UrbanNav-HK-Deep-Urban-1`), one 30 s outage from 224 s into the drive, at 3x speed; its last
+seconds are shown first. The MP4 is 19 s at 1280x720.
+
+**Shown** by `tools/readme_media/ekf_demo/render_ekf_outage_demo.py`: the same drive through
+`robot_localization` with three twist covariances: all zero (the odometry's default), one fixed
+value taken from another drive (TST), and RKO-LIO's own from the ICP, the last two at
+`twist_covariance_scale: 1.0e-4`. White is the ground truth, the ellipse the filter's 95 % region
+to scale. The box in the ICP's panel is the odometry's own output: the standard deviation of its
+velocity forward and sideways, which grows forward between the two long walls. The outage is from the minute in which the ICP's did best against the fixed one, and
+the video says so; the closing card is the whole 20 min: 58 %, 95 % and 97 % of the ground truth
+inside, 28–31 s after the last fix. A fixed covariance of the right size does almost as well
+([comparison](research/odometry-covariance-scale-2026-12.md#against-one-fixed-covariance)).
+
+**Render** (`--lang ja` for Japanese captions):
+
+```bash
+P="--params ros/lidarslam/param/rko_lio_urbannav_hk.yaml"
+export ROS_DOMAIN_ID=77
+python3 scripts/evaluate_ekf_covariance.py --bag ~/urbannav_dl/bag $P \
+  --gt ~/urbannav_dl/gt_enu_tum.txt --scale 1e-4 --out /tmp/ekf_tst
+python3 scripts/evaluate_ekf_covariance.py --bag ~/urbannav_wp/bag $P \
+  --gt ~/urbannav_wp/gt_enu_tum.txt --scale 0 1e-4 --out /tmp/ekf_whampoa
+python3 scripts/evaluate_ekf_covariance.py --bag ~/urbannav_wp/bag $P \
+  --gt ~/urbannav_wp/gt_enu_tum.txt --scale 1e-4 --out /tmp/ekf_whampoa_fixed \
+  --constant-from /tmp/ekf_tst/odometry_twist.npz
+python3 tools/readme_media/ekf_demo/render_ekf_outage_demo.py --run /tmp/ekf_whampoa \
+  --fixed-run /tmp/ekf_whampoa_fixed --bag ~/urbannav_wp/bag --gt ~/urbannav_wp/gt_enu_tum.txt \
+  --out /tmp/ekf_outage.mp4
+```

@@ -1,0 +1,58 @@
+# graph_based_slam settings for a building with an elevator and a barometer on the robot: the
+# StrataSLAM Summit XL recordings. Use with rko_lio_summit_xl.yaml:
+#   python3 -m lidarslam map BAG --odometry-params rko_lio_summit_xl.yaml \
+#     --backend-params lidarslam_summit_xl_multi_floor.yaml --out OUT
+# Measured in docs/multi-floor.md: floors 3.92 m apart come out 3.8 to 4.2 m apart, no loop joins
+# two floors. A drive down a ramp and back up ends at its starting height, with the lower floor
+# 0.7 m too low.
+# For another robot set barometer_topic, and level its odometry first: gravity_prior_info holds
+# the odometry's roll and pitch, so it would also hold a tilt.
+# Every key not listed keeps the graph_based_slam default.
+graph_based_slam:
+  ros__parameters:
+    # Floors: found on the barometer, so an elevator ride counts although the LiDAR sees no motion.
+    multi_floor_loop_gate: true
+    floor_height_prior: 3.0
+    barometer_topic: "/zed2/zed_node/atm_press"
+    save_floor_maps: true
+    # Heights: the rides the odometry missed, and its climb per metre travelled within a floor.
+    barometer_height_correction: true
+    barometer_climb_correction: true
+
+    # Limits that grow with the travel between the two submaps let the visits to a floor close
+    # loops. Only together with gravity_prior_info and barometer_climb_correction: without the
+    # prior the graph tilts, by 13 deg on one recording.
+    loop_max_translation_delta: 15.0
+    loop_max_rotation_delta_deg: 15.0
+    # 0.005 rejects the right loops of a drive over ramps, whose height drifts by 0.7 to 1 %.
+    loop_max_drift_ratio: 0.01
+    loop_max_drift_offset_m: 0.5
+    loop_max_drift_rotation_deg_per_m: 0.02
+    loop_max_drift_rotation_offset_deg: 2.0
+    gravity_prior_info: 10000.0
+
+    # From lidarslam.yaml, not tuned here.
+    registration_method: "NDT"
+    ndt_resolution: 1.0
+    ndt_num_threads: 2
+    voxel_leaf_size: 0.1
+    threshold_loop_closure_score: 0.7
+    distance_loop_closure: 100.0
+    range_of_searching_loop_closure: 20.0
+    search_submap_num: 2
+    loop_search_query_stride: 1
+    max_loop_candidate_count: 3
+    loop_edge_dedup_index_window: 8
+    loop_min_overlap_ratio: 0.76
+    loop_min_overlap_ratio_large_correction: 0.0
+    loop_overlap_large_correction_translation_m: 0.0
+    loop_overlap_max_distance_m: 0.5
+    adjacent_edge_info_weight: 1000.0
+    use_save_map_in_loop: true
+    map_leaf_size: 0.1
+    use_planar_map_filter: true
+    planar_map_filter_voxel_size: 0.1
+    planar_map_filter_min_neighbors: 3
+    planar_map_filter_max_small_eigenvalue_ratio: 0.24
+    planar_map_filter_min_middle_eigenvalue_ratio: 0.0
+    planar_map_filter_min_retained_ratio: 0.90

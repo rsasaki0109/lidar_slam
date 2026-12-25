@@ -1,0 +1,47 @@
+# lidarslam_lifelong (README.md). Heights are relative to base_frame along the robot's path:
+# these are for a base frame at the sensor, 0.5 m above the floor. For a base frame on the
+# floor use about ground_max_z 0.1, obstacle_min_z 0.2, obstacle_max_z 1.5.
+lidarslam_lifelong:
+  ros__parameters:
+    lidar_topic: /livox/lidar
+    imu_topic: /livox/imu
+    base_frame: livox_frame
+    odom_frame: odom
+    map_frame: map
+    # Where the robot is in the stored map: initial_pose (wait for /initialpose), first_submap
+    # (it starts within 5 m of where the first run started) or anywhere (search the whole map).
+    start: initial_pose
+    commit: true
+    # Take what a run no longer sees (it looked through it) out of the map when the run finishes.
+    detect_changes: false
+    # Keep a place driven again and again once: memory, the finishing time and the store then grow
+    # with what is new, not with the time driven.
+    drop_covered: false
+    # Add only what the store does not show yet: runs over the same site then no longer add a lap
+    # each. A run that shows nothing new is not added.
+    drop_stored: false
+    # With detect_changes and one of the two above: leave out of the map what moved during the run,
+    # such as people.
+    drop_moving: false
+    # Store the scans a later run is located with rounded to 5 cm: about a fifth of their space,
+    # and less CPU time to write them. Older versions cannot read such a store.
+    compact_windows: false
+    # Keep those scans of only the latest so many runs at each place (0: of all). The map itself
+    # keeps everything.
+    window_sessions: 0
+    # For the obstacle layer of Nav2's global costmap (README.md, "With Nav2"): two scans a second in
+    # the map frame, with heights relative to base_frame. Empty: not published.
+    level_scan_topic: ''
+    # The scans published for Nav2 leave out what is closer than the odometry's min_range. With a value
+    # above 0 they keep points from this distance [m] on. It must be more than the farthest part of
+    # the robot that the sensor sees, or Nav2 takes the robot for an obstacle. 0: off.
+    scan_min_range: 0.0
+    sensor_qos_reliable: false
+    grid:
+      resolution: 0.1
+      ground_max_z: -0.4
+      obstacle_min_z: -0.3
+      obstacle_max_z: 1.0
+      max_range: 20.0
+      robot_radius: 0.25
+      gap: 0.8

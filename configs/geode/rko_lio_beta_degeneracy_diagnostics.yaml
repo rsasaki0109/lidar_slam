@@ -1,0 +1,20 @@
+# GEODE device beta (Ouster OS1-64) for the translation-observability check only
+# (docs/research/rko-lio-covariance-degeneracy-confound-2026-12.md, "Check on a tunnel").
+# The base is the Xsens IMU on /imu/data; extrinsic_lidar2base is the dataset's T_IMU_LiDAR,
+# as in rko_lio_beta_v8.yaml. Everything else is the plain RKO-LIO setup of
+# configs/hilti2022/rko_lio_hilti2022_pandar.yaml: no photometric, gait or vehicle options,
+# so the covariance comes from geometry alone. Run with point_to_plane_diagnostics=true.
+extrinsic_imu2base_quat_xyzw_xyz: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
+extrinsic_lidar2base_quat_xyzw_xyz: [-0.006892256666756416, -0.002318844449334277, -0.025993963174297075, 0.9996356504431766, -0.027172, -0.034873, 0.062643]
+lidar_timestamps.offset_seconds: 0.0
+lidar_timestamps.force_absolute: false
+lidar_timestamps.force_relative: true
+initialization_phase: true
+deskew: true
+voxel_size: 0.25
+min_range: 0.7
+max_range: 100.0
+double_downsample: true
+enable_kidnap_relocalization: false
+reset_on_registration_failure: false
+relocalize_after_scan_gap: false

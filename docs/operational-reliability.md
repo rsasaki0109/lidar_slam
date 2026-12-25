@@ -24,6 +24,10 @@ only marked covered when an automated test exercises the public behavior.
 | Classic scanmatcher VoxelGrid layout or absolute index exceeds PCL's signed 32-bit contract; leaf size is invalid; or a cloud marked dense contains non-finite XYZ | Reject before calling PCL; emit a throttled `VOXEL_GRID_*` reason; skip only the affected input scan, initial map, map update, or registration-target refresh | Process stays active; an existing map and registration target are not replaced; rejected filter output is empty rather than an unfiltered copy | Check coordinate units and outliers first; then adjust `vg_size_for_input` or `vg_size_for_map` only if the intended resolution allows it | Automated boundary, issue-fixture, valid-output parity, and real-component unsafe-then-safe tests |
 | Pinned public MID-360 bag → verified map | Nightly Jazzy workflow runs the installed CLI with exact archive/bag identity and bounded output thresholds | Non-geometry evidence report, manifests, diagnosis, verification, and logs | Inspect the failed assertion and retained evidence; do not move the contract without review | Automated real-data E2E |
 
+Failures while SLAM is running (a sensor stops, a blocked LiDAR, a frozen
+IMU, diverging odometry) are reported on `/diagnostics` by the
+[runtime failure detection](failure-detection.md) monitor.
+
 `run_manifest.json` is authoritative for terminal workflow status. Diagnosis
 uses its `failed` or `interrupted` state even when the workflow stopped before
 writing a recognizable ROS log signature.

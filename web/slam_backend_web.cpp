@@ -109,20 +109,44 @@ struct BackendParams {
     gates.max_rotation_descriptor_deg = value(j, "loop_max_rotation_delta_deg_descriptor", -1.0);
     gates.min_overlap_ratio = value(j, "loop_min_overlap_ratio", 0.0);
     // The correction a loop may apply: at most offset + ratio x the travel between the two submaps,
-    // the most an odometry can drift; a descriptor match that would need more is aliasing.
+    // the most an odometry can drift; a descriptor match that would need more is aliasing. The
+    // lever adds the displacement the correction's rotation can explain (travel x angle), and the
+    // rotation has its own cap, in degrees per metre. loop_max_drift_offset is this page's older
+    // name of loop_max_drift_offset_m.
     gates.max_drift_ratio = value(j, "loop_max_drift_ratio", 0.0);
-    gates.max_drift_offset_m = value(j, "loop_max_drift_offset", 0.5);
+    gates.max_drift_offset_m = value(j, "loop_max_drift_offset_m", value(j, "loop_max_drift_offset", 0.5));
+    gates.max_drift_rotation_lever = value(j, "loop_max_drift_rotation_lever", 0.0);
+    gates.max_drift_rotation_deg_per_m = value(j, "loop_max_drift_rotation_deg_per_m", 0.0);
+    gates.max_drift_rotation_offset_deg = value(j, "loop_max_drift_rotation_offset_deg", 5.0);
+    // Buildings with look-alike storeys: no loop between two floors of the trajectory
+    // (docs/multi-floor.md).
+    search.multi_floor_loop_gate = value(j, "multi_floor_loop_gate", false);
+    auto& floors = search.floor_segmentation;
+    floors.min_vertical_change = value(j, "floor_min_vertical_change", 1.5);
+    floors.floor_height_prior = value(j, "floor_height_prior", 0.0);
+    floors.plateau_travel_m = value(j, "floor_plateau_travel_m", 10.0);
+    floors.min_transition_slope = value(j, "floor_min_transition_slope", 0.02);
     search.prefer_scan_context_candidates = value(j, "prefer_scan_context_candidates", false);
     search.scan_context_yaw_for_distance_candidates = value(j, "scan_context_yaw_for_distance_candidates", false);
     adjacent.num_adjacent_pose_constraints = value(j, "num_adjacent_pose_constraints", 5);
     adjacent.info_weight = value(j, "adjacent_edge_info_weight", 1000.0);
+    // Separate translation and rotation weights of the odometry edges, as the walking preset has.
+    adjacent.split_trans_rot = value(j, "adjacent_edge_info_auto_scale_split_trans_rot", false);
+    adjacent.info_weight_trans = value(j, "adjacent_edge_info_weight_trans", adjacent.info_weight);
+    adjacent.info_weight_rot = value(j, "adjacent_edge_info_weight_rot", adjacent.info_weight);
     loop.info_weight = value(j, "loop_edge_info_weight", 100.0);
+    // Both positive: every loop edge gets this information instead of loop_edge_info_weight / fitness.
+    loop.constant_info_trans = value(j, "loop_edge_info_constant_trans", 0.0);
+    loop.constant_info_rot = value(j, "loop_edge_info_constant_rot", 0.0);
     loop.robust_kernel_type = value<std::string>(j, "loop_edge_robust_kernel_type", "huber");
     loop.robust_kernel_delta = value(j, "loop_edge_robust_kernel_delta", 1.0);
+    // Loosen the odometry edges when the loops disagree with them by more than the robust kernel allows.
+    soften_odometry_to_loops = value(j, "soften_odometry_to_loops", false);
     iterations = value(j, "pose_graph_iterations", iterations);
     debug = value(j, "debug", false);
     aggregator.debug = debug;
   }
+  bool soften_odometry_to_loops = false;
   bool debug = false;
 };
 
@@ -327,9 +351,14 @@ private:
       c.registration_information = edge.registration_information;
       constraints.push_back(c);
     }
-    const auto result = graphslam::pose_graph::optimizePoseGraph(
-        nodes, constraints, {}, {}, params_.adjacent, params_.loop, graphslam::pose_graph::ImuEdgeConfig(),
-        graphslam::pose_graph::Chi2Collection::NONE, true, params_.iterations);
+    const graphslam::pose_graph::ImuEdgeConfig imu;
+    const auto result =
+        params_.soften_odometry_to_loops
+            ? graphslam::pose_graph::optimizePoseGraphSofteningOdometry(
+                  nodes, constraints, {}, {}, params_.adjacent, params_.loop, imu, true, params_.iterations)
+            : graphslam::pose_graph::optimizePoseGraph(nodes, constraints, {}, {}, params_.adjacent, params_.loop, imu,
+                                                       graphslam::pose_graph::Chi2Collection::NONE, true,
+                                                       params_.iterations);
     if (result.poses.size() == submaps_.size()) {
       optimized_ = result.poses;
       ++optimizations_;

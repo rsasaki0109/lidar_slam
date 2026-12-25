@@ -1,0 +1,154 @@
+<?xml version="1.0"?>
+<!-- Clearpath Jackal (values from jackal_description/urdf/jackal.urdf.xacro, BSD-3-Clause)
+     with a Livox Mid-360 on a post from the mid mount, its centre 0.5 m above the floor. -->
+<robot name="jackal_mid360">
+  <material name="dark_grey"><color rgba="0.2 0.2 0.2 1.0"/></material>
+  <material name="black"><color rgba="0.15 0.15 0.15 1.0"/></material>
+  <material name="yellow"><color rgba="0.8 0.8 0.0 1.0"/></material>
+  <material name="aluminium"><color rgba="0.62 0.63 0.66 1.0"/></material>
+  <material name="livox_body"><color rgba="0.16 0.16 0.18 1.0"/></material>
+  <material name="livox_window"><color rgba="0.08 0.22 0.28 1.0"/></material>
+
+  <link name="base_link"/>
+  <joint name="base_link_joint" type="fixed">
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <parent link="base_link"/>
+    <child link="chassis_link"/>
+  </joint>
+  <link name="chassis_link">
+    <visual>
+      <origin xyz="0 0 -0.0655" rpy="1.5707963267948966 0 1.5707963267948966"/>
+      <geometry><mesh filename="package://jackal_description/meshes/jackal-base.stl"/></geometry>
+      <material name="dark_grey"/>
+    </visual>
+  </link>
+
+  <link name="front_fender_link">
+    <visual>
+      <geometry><mesh filename="package://jackal_description/meshes/jackal-fender.stl"/></geometry>
+      <material name="yellow"/>
+    </visual>
+  </link>
+  <joint name="front_fender_joint" type="fixed">
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <parent link="chassis_link"/>
+    <child link="front_fender_link"/>
+  </joint>
+  <link name="rear_fender_link">
+    <visual>
+      <geometry><mesh filename="package://jackal_description/meshes/jackal-fender.stl"/></geometry>
+      <material name="yellow"/>
+    </visual>
+  </link>
+  <joint name="rear_fender_joint" type="fixed">
+    <origin xyz="0 0 0" rpy="0 0 3.1415926535897931"/>
+    <parent link="chassis_link"/>
+    <child link="rear_fender_link"/>
+  </joint>
+
+  <link name="front_left_wheel_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5707963267948966 0 0"/>
+      <geometry><mesh filename="package://jackal_description/meshes/jackal-wheel.stl"/></geometry>
+      <material name="black"/>
+    </visual>
+  </link>
+  <joint name="front_left_wheel" type="continuous">
+    <origin xyz="0.131 0.187795 0.0345" rpy="0 0 0"/>
+    <parent link="chassis_link"/>
+    <child link="front_left_wheel_link"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+  <link name="front_right_wheel_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5707963267948966 0 0"/>
+      <geometry><mesh filename="package://jackal_description/meshes/jackal-wheel.stl"/></geometry>
+      <material name="black"/>
+    </visual>
+  </link>
+  <joint name="front_right_wheel" type="continuous">
+    <origin xyz="0.131 -0.187795 0.0345" rpy="0 0 0"/>
+    <parent link="chassis_link"/>
+    <child link="front_right_wheel_link"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+  <link name="rear_left_wheel_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5707963267948966 0 0"/>
+      <geometry><mesh filename="package://jackal_description/meshes/jackal-wheel.stl"/></geometry>
+      <material name="black"/>
+    </visual>
+  </link>
+  <joint name="rear_left_wheel" type="continuous">
+    <origin xyz="-0.131 0.187795 0.0345" rpy="0 0 0"/>
+    <parent link="chassis_link"/>
+    <child link="rear_left_wheel_link"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+  <link name="rear_right_wheel_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5707963267948966 0 0"/>
+      <geometry><mesh filename="package://jackal_description/meshes/jackal-wheel.stl"/></geometry>
+      <material name="black"/>
+    </visual>
+  </link>
+  <joint name="rear_right_wheel" type="continuous">
+    <origin xyz="-0.131 -0.187795 0.0345" rpy="0 0 0"/>
+    <parent link="chassis_link"/>
+    <child link="rear_right_wheel_link"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+
+  <!-- Sensor tower: a plate on the mid mount (z = chassis height 0.184), a post, the Mid-360. -->
+  <link name="mid_mount"/>
+  <joint name="mid_mount_joint" type="fixed">
+    <origin xyz="0 0 0.184" rpy="0 0 0"/>
+    <parent link="chassis_link"/>
+    <child link="mid_mount"/>
+  </joint>
+  <link name="tower_link">
+    <visual>
+      <origin xyz="0 0 0.004" rpy="0 0 0"/>
+      <geometry><box size="0.16 0.12 0.008"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.1153" rpy="0 0 0"/>
+      <geometry><box size="0.025 0.025 0.2225"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.2245" rpy="0 0 0"/>
+      <geometry><box size="0.08 0.08 0.004"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+  </link>
+  <joint name="tower_joint" type="fixed">
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <parent link="mid_mount"/>
+    <child link="tower_link"/>
+  </joint>
+  <link name="livox_frame">
+    <visual>
+      <origin xyz="0 0 -0.012" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0325" length="0.036"/></geometry>
+      <material name="livox_body"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.0135" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0328" length="0.015"/></geometry>
+      <material name="livox_window"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.0255" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0325" length="0.009"/></geometry>
+      <material name="livox_body"/>
+    </visual>
+  </link>
+  <!-- 0.5 m above the floor: base_link is 0.0635 m up (wheel radius 0.098 - offset 0.0345). -->
+  <joint name="livox_joint" type="fixed">
+    <origin xyz="0 0 0.4365" rpy="0 0 0"/>
+    <parent link="base_link"/>
+    <child link="livox_frame"/>
+  </joint>
+</robot>

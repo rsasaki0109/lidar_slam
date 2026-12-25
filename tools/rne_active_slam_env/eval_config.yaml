@@ -5,7 +5,7 @@
 # The walking preset plus the translation-only degeneracy compensation (roadmap
 # "Translation-only compensation: result").
 rko_param: tools/rne_active_slam_env/rko_lio_mid360_walking_translation_prior.yaml
-lidarslam_param: lidarslam/param/lidarslam_mid360_rko_graph_walking.yaml
+lidarslam_param: ros/lidarslam/param/lidarslam_mid360_rko_graph_walking.yaml
 max_seconds: 600
 divergence_m: 2.0
 inflation_radius: 0.8
@@ -43,6 +43,10 @@ sets:
     # the fourth holdout's world, spent (roadmap "Fourth holdout: result"); development now
     worlds: [ladder_tunnels]
     seeds: [101, 102, 103, 104, 105, 106, 107, 108, 109, 110]
+  ladder2:
+    # the same world and starts with new noise seeds (seed % 10 picks the start), for power
+    worlds: [ladder_tunnels]
+    seeds: [111, 112, 113, 114, 115, 116, 117, 118, 119, 120]
   holdout:
     # none yet: the fourth was run once; a fifth needs new worlds, built and approved first
     worlds: []

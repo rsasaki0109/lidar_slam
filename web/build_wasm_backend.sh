@@ -41,7 +41,7 @@ mkdir -p "${OUT_DIR}"
 G2O="${INCLUDE_DIR}/.g2o-20230806"
 PCL="${INCLUDE_DIR}/.pcl-1.14.0"
 LZ4="${INCLUDE_DIR}/.lz4-1.9.4"
-GBS="${REPO_ROOT}/graph_based_slam"
+CORE="${REPO_ROOT}/core"
 NDT="${REPO_ROOT}/Thirdparty/ndt_omp_ros2"
 OBJ_DIR="$(mktemp -d)"
 trap 'rm -rf "${OBJ_DIR}"' EXIT
@@ -55,6 +55,11 @@ if [[ "${THREADS}" == 1 ]]; then
   THREAD_FLAGS=(-pthread -I"${REPO_ROOT}/web/threads")
   SUFFIX="_mt"
 fi
+# small_gicp packs two indices into a size_t and requires 64 bits of it; wasm32 has 32.
+mkdir -p "${OBJ_DIR}/small_gicp"
+cp -r "${CORE}/third_party/small_gicp/include" "${OBJ_DIR}/small_gicp/"
+patch -s -d "${OBJ_DIR}/small_gicp" -p1 < "${REPO_ROOT}/web/patches/small_gicp_wasm32.patch"
+SMALL_GICP="${OBJ_DIR}/small_gicp"
 for dir in "${G2O}" "${PCL}" "${LZ4}"; do
   [[ -d "${dir}" ]] || { echo "${dir} missing: run web/install_wasm_toolchain.sh" >&2; exit 2; }
 done
@@ -69,14 +74,14 @@ done
 COMMON=(-O3 -fexceptions "${THREAD_FLAGS[@]}" -DNDEBUG -I"${REPO_ROOT}/web/wasm_config" -I"${G2O}" "${PCL_INCLUDES[@]}"
         -I"${INCLUDE_DIR}")
 BACKEND_FLAGS=(-std=c++17 "${COMMON[@]}" -include "${REPO_ROOT}/web/omp_shim/omp.h"
-               -I"${REPO_ROOT}/web/omp_shim" -DG2O_USE_VENDORED_CERES
-               -I"${GBS}/include" -I"${GBS}/third_party/small_gicp/include"
-               -I"${REPO_ROOT}/lidarslam_plugin_interfaces/include" -I"${NDT}/include")
+               -I"${REPO_ROOT}/web/omp_shim" -DG2O_USE_VENDORED_CERES -DGRAPH_BASED_SLAM_HAVE_SMALL_GICP
+               -I"${CORE}/include" -I"${SMALL_GICP}/include"
+               -I"${REPO_ROOT}/ros/lidarslam_plugin_interfaces/include" -I"${NDT}/include")
 
 BACKEND_SOURCES=(
-  "${GBS}/src/graph_slam_application.cpp"
-  "${GBS}/src/three_d_bbs_loop_verifier.cpp"
-  "${GBS}/third_party/small_gicp/src/small_gicp/registration/registration.cpp"
+  "${CORE}/src/graph_based_slam/graph_slam_application.cpp"
+  "${CORE}/src/graph_based_slam/three_d_bbs_loop_verifier.cpp"
+  "${CORE}/third_party/small_gicp/src/small_gicp/registration/registration.cpp"
   "${NDT}/src/pclomp/ndt_omp.cpp"
   "${NDT}/src/pclomp/gicp_omp.cpp"
   "${NDT}/src/pclomp/voxel_grid_covariance_omp.cpp"

@@ -17,6 +17,9 @@ device, in a worker thread. Nothing is uploaded.
   back to its start. The backend closes the loop there (green marker), the pose
   graph is optimized, and the map and trajectory move to the optimized poses.
 
+To see how scan matching, drift, loop closure and pose-graph optimization interact,
+without a recording, try the [interactive SLAM simulators](slam-simulator.md) (3D and 2D).
+
 ## Your own rosbag2
 
 Under **Your rosbag2**, choose a ROS 2 bag: its `.zip`, its folder, or its
@@ -40,7 +43,7 @@ VLS-128, told apart by the packets, decoded as `velodyne_pointcloud` does).
 2. **SLAM.** The same odometry and backend as the demo, on the chosen topics.
    Pick the **LiDAR model** (Livox MID-360, Ouster, Velodyne, Hesai, the NTU
    VIRAL rig, or *Other*) instead of writing parameters: each preset is the
-   RKO-LIO settings of a `lidarslam/param/rko_lio_*.yaml` file, and the page
+   RKO-LIO settings of a `ros/lidarslam/param/rko_lio_*.yaml` file, and the page
    preselects it from the bag's frame ids and point fields. For an Ouster bag
    recorded with ouster-ros, the sensor's own calibration (`/ouster/metadata`)
    fills in where the LiDAR and the IMU sit, so nothing needs to be typed. Use fewer points
@@ -602,9 +605,60 @@ no diameter. On the demo map (the MID-360 clip from a car), 13 of the 114 found
 get a diameter, 5 a lean (1.8–3.2°) and 72 a crown: the sensor seldom sees a
 trunk a quarter of the way round from the road. There is no tape-measured
 truth for these trees, so these numbers are not checked against one. Trees
-whose crowns touch share them (a crown grows to the tallest tree first), and a
-crown seen from one side is cut short there. The logic is in
+whose crowns touch share them (all the crowns grow at once, so a shared crown
+is split about halfway between the stems), and a crown seen from one side is
+cut short there. The logic is in
 `docs/demo/tree_structure.js`; it takes about a second for 1.5 million points.
+
+## Objects by kind
+
+**Objects by kind** (in **Measure**) tells the map's objects apart: cars,
+trees, poles, people, bushes, signs, fences, parts of buildings, or anything
+else. Nothing is built in: you name a few of each kind and the page learns
+from them.
+
+1. **Find objects** cuts the map into pieces. Ground, walls and noise (as for
+   the LAS classes) are left out. The trees and poles found as in **Poles and
+   trees** each become one piece, so trees whose crowns touch, or a tree over
+   a parked car, are not one piece. The other points are joined into pieces
+   by touching 0.3 m cubes. The map shows each piece in grey.
+2. Pick a kind, press **Name by clicking**, and click objects of that kind on
+   the map. Clicking one again takes its name off. Name at least two kinds,
+   a few of each.
+3. **Learn and name the rest** trains a model on the named pieces and lets it
+   name the rest. The model is gradient-boosted decision trees: each round
+   adds, for each kind, a shallow tree fitted to how far the current guesses
+   are from the names, as XGBoost and LightGBM do. It reads 20 numbers about
+   each piece: its height above the ground, its length and width along its
+   own axis, whether its points lie along a line, on a plane or all round,
+   whether that line stands up, how its points are spread up its height, and
+   how full its box is.
+
+Named pieces show in their kind's colour. Guessed ones are fainter, the more
+so the less sure the model is. A wrong one can be named by hand and the model
+learnt again. **CSV** saves every piece: where it stands (in the saved frame
+when the map is georeferenced), its top, its points, its kind, whether that was
+named by hand, and the model's chance. **Save model** saves the model as JSON;
+**Open model** uses a saved model on another map, without naming anything
+there.
+
+On a made-up street (`node web/segments_check.mjs`) of 144 things of six kinds,
+of many sizes, turned every way, some seen from one side only, each thing is
+one piece. A model learnt from half of them names 70 of the other 71 right;
+one pole is taken for a sign. On a real map, how well it does depends on how
+many objects are named and how alike the kinds are. Objects that touch
+something not found as a tree or pole (a car under a hedge, people in a
+crowd) come out as one piece, and so do large stretches of vegetation. There
+is no labelled real map here to measure this against. The logic is in
+`docs/demo/segments.js` and `docs/demo/boosting.js`, both pure JavaScript and
+BSD-2-Clause.
+
+A project file (and the work kept in the browser) holds the names, each by
+where its object stands, and a model opened. When the project is opened again,
+the objects are found again, each name goes back on the object standing within
+0.5 m of where it was, and the rest are named again by the model learnt from
+them. If the map was edited, an object may have been cut differently, so a few
+names may not come back; the note says how many did.
 
 ## Ground and contours
 
@@ -823,24 +877,39 @@ the technical text (topic, field and type names) is under *Technical details*.
   made every 1.5 m of travel, each new submap runs the loop search, and the
   graph is optimized when a loop edge is added. The parameters
   (`backend_params.json`) are those of the MID-360 profile
-  `lidarslam/param/lidarslam_mid360_rko_graph.yaml`, plus place recognition.
+  `ros/lidarslam/param/lidarslam_mid360_rko_graph.yaml`, plus place recognition.
 - Place recognition (on by default, a switch in the loop search settings):
   besides the submaps within the search radius of where the odometry puts the
   new one, ScanContext looks up every earlier submap by its descriptor and
-  registers from the descriptor's heading. A drift gate (the correction may
-  be at most 25% of the distance travelled between the two, and at most
-  300 m) keeps descriptor look-alikes out, and the pose graph runs to 100 iterations so a large
+  registers from the descriptor's heading. A drift gate keeps descriptor
+  look-alikes out: the correction may be at most what heading drift can
+  explain, 0.5 m + 2% of the distance travelled between the two submaps + that
+  distance times the correction's rotation (`loop_max_drift_rotation_lever`),
+  and at most 300 m; its rotation at most 5° + 0.1° per metre travelled
+  (`loop_max_drift_rotation_deg_per_m`). The pose graph runs to 100 iterations so a large
   correction is applied in full. On the loop clip with a heading drift added
   to the odometry (`web/replay_node.js --drift-yaw`), the distance search no
   longer closes the loop; with place recognition the trajectory error against
   the undrifted result is 0.65 m instead of 7.63 m at 1°/100 m, 2.68 m
   instead of 16.75 m at 2°/100 m (the revisit 64 m away), 3.18 m at
   4°/100 m and 5.75 m instead of 53.96 m at 6°/100 m (a 214 m correction,
-  21% of the 1029 m travelled; at 8°/100 m it would be 28%, and the loop
-  stays open). The look-alikes this clip offers (submaps 139 -> 199 and
-  149 -> 209, fitness within the threshold at 8°/100 m) would need
-  corrections of over 400% of their travel. Without drift the
-  same loop closes as before. The submaps found by distance also register
+  21% of the 1029 m travelled). At 8°/100 m the loop closes too (a 279 m,
+  81° correction); at 10°/100 m it stays open. The look-alikes this clip
+  offers (submaps 139 -> 199 and 149 -> 209, fitness within the threshold at
+  8°/100 m) would need corrections of over 400% of their travel. Without drift
+  the same loop closes as before.
+- Until December 2026 the drift gate was 25% of the travel, whatever the
+  rotation. In the warehouse of RobotNativeEngine's LiDAR SLAM simulator
+  (a Livox MID-360 on a wheeled robot, two laps of rack aisles) that let
+  ScanContext match an aisle with the one mirrored across the warehouse,
+  driven the other way (a 37 m, 167° correction after 150 m), and the SLAM's
+  error went from 0.08 m to 0.71 m while the odometry's was 0.03 m. A
+  rotation cap alone rejects that loop, but then two distance candidates
+  register one aisle over (19 and 22 m, under 0.5°) and the error is 1.38 m:
+  hence the lever, which allows a large correction only with the rotation
+  that explains it. With both, all three are rejected, the six true loops
+  stay (corrections of 2 to 4 cm), and the error is 0.076 m; on the loop clip
+  the results at 0, 2 and 6°/100 m are unchanged. The submaps found by distance also register
   from their ScanContext heading in the submaps' own frames rather than from
   the drifted poses (`scan_context_yaw_for_distance_candidates`), which takes
   the 1°/100 m case from 1.95 m to 0.72 m (0.65 m with the larger NDT
@@ -849,7 +918,20 @@ the technical text (topic, field and type names) is under *Technical details*.
   their descriptors (until December 2026 the loop search took it with the
   opposite sign: near a 180° revisit that is off by only twice the distance
   from 180°, so loops still closed, but the 2°/100 m loop's registration
-  turned 38.9° where the drift is 20.6°; it now turns 17.7°).
+  turned 38.9° where the drift is 20.6°; it now turns 17.7°). The heading comes
+  without a translation, so that start puts one submap on top of the other;
+  between two parallel aisles 8 m apart the registration then settled 3.9 m
+  off and passed the gates. These candidates therefore register from the
+  stored poses first, and from the heading only if that fails a gate; on the
+  loop clip the results at 0, 1, 2, 6 and 8°/100 m are unchanged.
+- `soften_odometry_to_loops` (off by default, not used by this page) is for weights that trust
+  accurate odometry. Once such odometry has drifted, a true loop looks like an outlier and the
+  Huber kernel takes most of its pull. While more than half of the loops are held back that way,
+  the odometry's information is divided by ten, at most twice; if the loops still do not fit, the
+  given weights stay. With RobotNativeEngine's simulator weights and 2°/100 m of heading drift
+  added to 17 simulated runs, the final error (geometric mean) goes from 1.99 m to 0.10 m, at
+  8°/100 m from 11.7 m to 1.1 m (the 14 runs with loops), and without added drift nothing
+  changes. A lone wrong loop within that range is still followed.
 - On the 60 s clip the backend's submap trajectory equals the native build's
   (`web/demo_backend_reference.tum`). On the loop clip the WebAssembly odometry
   is not bit-identical to the native one (the math libraries round differently

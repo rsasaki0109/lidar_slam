@@ -19,7 +19,9 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-EXPECTED_COLUMNS = 54
+# 54 columns before translation observability was added; 60 since.
+LEGACY_COLUMNS = 54
+EXPECTED_COLUMNS = 60
 
 
 @dataclass
@@ -42,6 +44,8 @@ class Summary:
     well_conditioned_scans: int = 0
     degenerate_scans: int = 0
     non_observable_scans: int = 0
+    translation_valid_scans: int = 0
+    translation_weak_scans: int = 0
     worst_interval: WorstInterval = field(default_factory=WorstInterval)
 
     def ratios(self) -> dict:
@@ -56,6 +60,10 @@ class Summary:
             ),
             'degenerate_ratio': self.degenerate_scans / available if available else 0.0,
             'non_observable_ratio': self.non_observable_scans / available if available else 0.0,
+            'translation_weak_ratio': (
+                self.translation_weak_scans / self.translation_valid_scans
+                if self.translation_valid_scans else 0.0
+            ),
         }
 
 
@@ -99,6 +107,10 @@ def summarize_rows(rows: list[dict]) -> Summary:
             close_run()
             continue
         summary.diagnostics_available_scans += 1
+        if row.get('translation_valid') == '1':
+            summary.translation_valid_scans += 1
+            if row.get('translation_weak') == '1':
+                summary.translation_weak_scans += 1
         worst = worst_category(row)
         stamp = float(row['stamp_sec'])
         if worst == 'WELL_CONDITIONED':
@@ -127,10 +139,10 @@ def load_rows(csv_path: Path) -> list[dict]:
     with csv_path.open('r', encoding='utf-8', newline='') as handle:
         reader = csv.DictReader(handle)
         column_count = 0 if reader.fieldnames is None else len(reader.fieldnames)
-        if column_count != EXPECTED_COLUMNS:
+        if column_count not in (EXPECTED_COLUMNS, LEGACY_COLUMNS):
             raise ValueError(
                 f'unexpected CSV header ({column_count} columns,'
-                f' expected {EXPECTED_COLUMNS}): {csv_path}')
+                f' expected {EXPECTED_COLUMNS} or {LEGACY_COLUMNS}): {csv_path}')
         return list(reader)
 
 
@@ -143,6 +155,8 @@ def summary_as_dict(summary: Summary) -> dict:
         'well_conditioned_scans': summary.well_conditioned_scans,
         'degenerate_scans': summary.degenerate_scans,
         'non_observable_scans': summary.non_observable_scans,
+        'translation_valid_scans': summary.translation_valid_scans,
+        'translation_weak_scans': summary.translation_weak_scans,
     }
     data.update({key: round(value, 6) for key, value in ratios.items()})
     interval = {'valid': summary.worst_interval.valid}
@@ -176,6 +190,11 @@ def render_markdown(data: dict, csv_path: Path) -> str:
             ('NON_OBSERVABLE', 'non_observable_scans', 'non_observable_ratio')):
         lines.append(f'| {name} | {data[count_key]} | {100.0 * data[ratio_key]:.1f}% |')
     lines.append('')
+    if data['translation_valid_scans']:
+        lines.append(
+            f'- translation weak: {data["translation_weak_scans"]} of'
+            f' {data["translation_valid_scans"]} scans'
+            f' ({100.0 * data["translation_weak_ratio"]:.1f}%)')
     interval = data['worst_interval']
     if interval['valid']:
         lines.append(
