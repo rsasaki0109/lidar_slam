@@ -3916,3 +3916,19 @@ starts the store, then 03, 04, 05). Then 04 had not anchored and `store export` 
   (b) fails for want of the case and the check does not decide.
 - **Context, not judged:** how near 04 passes to 02 and 03 by the ground truth, that is, whether
   there was an overlap to anchor on.
+
+**Result (2026-12-25): holds.** `oxford/keble_export/`. (a) All four runs finish. (b) 04 did not
+anchor again; 05, after it, did. (c) `store export` succeeds and its warning names 0002 (04) only.
+(d) The bundle `live` left has 809 submaps: 186 (02) + 179 (03) + 444 (05). (e) Horizontal RMSE
+0.049 m (03) and 0.043 m (05).
+
+**Context: 04 had enough to anchor on.** By the ground truth, 218 of its 493 submaps pass within
+3 m of a submap of 02 or 03, the first after 10 s, and its own trajectory is good (0.046 m
+horizontal after a fit of its own). So `--relocalize-anywhere` missed it; why is not examined.
+
+**Diagnostic (after the result, not preregistered): the height profile put part of 05 a metre
+off.** Its vertical RMSE is 0.040 m with the tilt correction only and 0.334 m as committed
+(`keble_profile.py`): the profile moved submaps 189-259 (71 of 444) by 0.3 m to 1.25 m, while the
+height differences it is fitted to hardly changed (95th percentile 0.093 -> 0.090 m, 528
+compared). On 03 the profile helped (0.096 -> 0.036 m). The overlap was long, so the 50-submap
+guard does not apply. Cause not examined.
