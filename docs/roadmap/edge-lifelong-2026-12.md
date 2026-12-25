@@ -1536,3 +1536,74 @@ It passes if all of these hold:
 What this supports: the option turns slips of 2.5 to 4 m into 0.2 to 0.9 m and did no harm in five
 runs. None of the four runs with people slipped without it, so (b) does not show that it helps a whole
 run. All replays are of one stretch of one drive. The option stays off by default.
+
+## What is left in the corridor (2026-12-25)
+
+The 0.91 m of replay 25 build up while the robot stands and turns: it stops at x = 19.4 m and the
+estimate slides on by 0.6 m. The odometry predicts each scan with the speed between the last two
+registered poses. Noise along the corridor becomes a speed of 0.2 to 0.4 m/s, the corridor hardly
+corrects it, and the next prediction carries it on, although the accelerometer shows no such change.
+Changing the registration's settings (14 tried) makes some replays better and others worse.
+
+RKO-LIO's existing `inertial_window` (off by default) fits the speed to the last 10 s of registered
+poses and IMU data. With its default values and `ignore_walking`, ten replays (three seen before, seven new)
+stay within 0.17 to 0.23 m; without it, within 0.17 to 0.97 m. Without `ignore_walking` it is not
+enough: 1.7 to 2.3 m. On six other drives (150 s) the largest error changes by at most 0.01 m.
+
+It took 4 ms per scan, half as much again as the odometry, because it solved about 300 unknowns as a
+dense system. Block elimination gives the same numbers (differences below 1e-15) in 0.15 instead of
+2.2 ms per solve. That change is rsasaki0109/rko_lio#63.
+
+**Rule, written before the runs**, `ignore_walking` on in every run, `inertial_window` off and on, with
+the faster solver:
+
+- (a) Eight new replays of the stretch, sensor seeds 41–48, paths shifted by up to 0.3 m.
+- (b) Five whole drives (841–845 without `ignore_walking`), replayed with sensor seeds 51–55.
+- (c) First runs that explore, 420 s, as before: 12 people, seeds 851–854, and nobody, seed 855.
+
+It passes if all of these hold:
+
+1. (a) With the window the largest error is at most 0.4 m in each replay.
+2. (b) With the window the largest error of each drive is at most 0.05 m higher than without.
+3. (c) With the window the final map's trajectory error is at most 0.10 m in each run, and there are no
+   collisions and no more contacts in total than without.
+4. (c) SLAM's CPU time per second driven, averaged over the five runs, is at most 3 % higher, and the
+   mean memory peak at most 5 % higher.
+
+**Confirmation: failed (point 1 by one replay, and the CPU part of point 4).**
+
+(a) Largest error in each replay:
+
+| seed | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 |
+|---|---|---|---|---|---|---|---|---|
+| window off | 0.20 m | 0.21 m | 0.23 m | 0.19 m | 0.20 m | 0.37 m | 0.26 m | 1.52 m |
+| window on | 0.17 m | 0.22 m | **0.48 m** | 0.19 m | 0.32 m | 0.36 m | 0.26 m | 0.20 m |
+
+(b) Largest error of the whole drives, seeds 51–55: off 0.12, 0.14, 0.18, 0.16, 0.18 m; on 0.12, 0.14,
+0.16, 0.15, 0.17 m.
+
+(c) First runs, off / on:
+
+| seed | people | coverage | trajectory error | SLAM CPU per second | SLAM memory peak |
+|---|---|---|---|---|---|
+| 851 | 12 | 95.1 / 84.7 % | 0.029 / 0.026 m | 0.345 / 0.358 s | 298 / 323 MB |
+| 852 | 12 | 91.6 / 92.3 % | 0.029 / 0.032 m | 0.370 / 0.398 s | 337 / 327 MB |
+| 853 | 12 | 91.4 / 93.3 % | 0.032 / 0.032 m | 0.352 / 0.348 s | 289 / 317 MB |
+| 854 | 12 | 93.7 / 88.0 % | 0.029 / 0.033 m | 0.337 / 0.312 s | 347 / 349 MB |
+| 855 | 0 | 94.2 / 95.0 % | 0.029 / 0.024 m | 0.334 / 0.398 s | 319 / 320 MB |
+
+1. Seed 43 reaches 0.48 m where 0.4 m was the limit: **fail**. The worst error falls from 1.52 to
+   0.48 m, but seeds 43 and 45 are worse with the window.
+2. At most 0.01 m higher: pass.
+3. At most 0.033 m, no collisions and no contacts: pass.
+4. CPU per second +4.3 % where 3 % was the limit: **fail**. Two runs with the window explored
+   everything early and spread the work at the end over fewer seconds; the CPU time in total is 1.3 %
+   higher. Memory +2.9 %: pass.
+
+Coverage was not part of the rule: it is 2.7 points lower on average with the window, and 10 points
+lower on seed 851. The same settings differ by that much from run to run, so five pairs do not tell
+whether the window has a part in it.
+
+What this supports: over all 18 replays with `ignore_walking`, three exceed 0.6 m without the
+window and none with it (0.17 to 0.48 m). It removes the rare large slide, not the small ones, and
+nothing here shows a better whole run. It stays off by default.

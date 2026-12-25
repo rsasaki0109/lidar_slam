@@ -50,6 +50,16 @@ PERSISTENT = {'scan_votes': True, 'keyframe_period': 2.0, 'goal_resend_timeout':
               'rejected_retries': 1}
 
 
+def odometry_params(out_dir, context):
+    """Return the odometry's parameter file, with inertial_window if the launch asks for it."""
+    if LaunchConfiguration('inertial_window').perform(context) != 'true':
+        return RKO_PARAM
+    path = os.path.join(out_dir, 'odometry_params.yaml')
+    with open(RKO_PARAM, encoding='utf-8') as source, open(path, 'w', encoding='utf-8') as out:
+        out.write(source.read() + '\ninertial_window: true\n')
+    return path
+
+
 def stored_map_parameters(out_dir):
     """Write nav2_params.yaml with the planner on lidarslam_lifelong's /map, in its frame."""
     with open(NAV2_PARAM, encoding='utf-8') as stream:
@@ -178,7 +188,8 @@ def nodes(context):
                 'detect_changes':
                     LaunchConfiguration('detect_changes').perform(context) == 'true',
                 'use_sim_time': True, 'store': store, 'out_dir': os.path.join(out_dir, 'session'),
-                'odometry_params_file': RKO_PARAM, 'backend_params_files': [GRAPH_PARAM, extra],
+                'odometry_params_file': odometry_params(out_dir, context),
+                'backend_params_files': [GRAPH_PARAM, extra],
                 'sensor_qos_reliable': True, 'level_scan_topic': LEVEL_SCAN,
                 'scan_min_range':
                     float(LaunchConfiguration('scan_min_range').perform(context)),
@@ -261,6 +272,8 @@ def generate_launch_description():
                               description='how many people walk about (people.py)'),
         DeclareLaunchArgument('ignore_walking', default_value='false',
                               description='lifelong: the odometry does not align to people'),
+        DeclareLaunchArgument('inertial_window', default_value='false',
+                              description='lifelong: the odometry fits its speed to 10 s of IMU'),
         DeclareLaunchArgument('persistent', default_value='false',
                               description='the explorer copes with people and missed goals'),
         DeclareLaunchArgument('person_beside', default_value='false',
