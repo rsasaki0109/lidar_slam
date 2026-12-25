@@ -1462,3 +1462,77 @@ long with people (28 s against 57 s on average), but that did not turn into clea
 the new settings do prevent is giving up early: with 12 people 2 of the 8 old confirmation runs ended
 by themselves within a minute at 11–12 %, none of the 8 new ones did (the first 4 of those without the
 last scan in the grid); the lowest new result was 81.8 %. The options stay off by default.
+
+## People who keep the robot's pace (2026-12-25)
+
+The slip of seed 824: for 5 s the robot drove along a 62 m long, 4 m wide corridor while several of
+the twelve people walked its way at its speed, one 1.2 m behind and others 6 to 15 m ahead. Along such
+a corridor little else tells how far the robot has come, so the odometry took their pace for its own
+standstill: it advanced 0.3 m/s instead of 1 and ended 2.2 m short. Replayed offline without the
+points on people it stays within 0.26 m. The drive slips again in 7 of 8 replays with other sensor
+noise and shifted people (2.3 to 4.4 m). A larger `min_range`, the degeneracy settings or removing any
+one of the people do not help, and the kinematic velocity gate and blend diverge on this drive.
+
+`ignore_walking` (off by default): compact clusters (at most 1.3 m wide) are followed from scan to
+scan in the odometry frame; one that moved steadily for a second counts as walking for as long as it
+is followed, and its points do not reach the odometry. Nav2 still gets them.
+
+What was tried, on the drives it was developed on: the eight replays end up with at most 0.19 to
+0.54 m of error. In the first 150 s of six other drives (two without people) the largest error is
+0.14 to 0.20 m, against 0.16 to 0.23 m without the option. It takes 0.45 ms per scan (the odometry
+itself 6 to 8 ms). A first version took the points out of the message. A scan whose first points were
+gone then no longer started at its header's time and was refused, 54 of them in one drive; the points are now made
+invalid instead.
+
+**Rule, written before the runs:**
+
+- (a) Eight new replays of that stretch: sensor seeds 21–28, each person's path shifted by up to
+  0.3 m.
+- (b) First runs that explore, 420 s, persistent explorer, `drop_moving`: 12 people, seeds 841–844, and
+  nobody, seed 845, each with the option off and on.
+
+It passes if all of these hold:
+
+1. (a) With the option the largest error is at most 0.6 m in each replay. The replays that slip
+   (more than 1 m) without it are reported; if fewer than three do, (a) says nothing.
+2. (b) With the option the final map's trajectory error is at most 0.10 m in each run, and no scan is
+   refused.
+3. (b) No collisions, and with the option no more contacts by the robot in total than without: people
+   must stay visible to Nav2.
+4. (b) Nobody: coverage with the option at most 5 points lower than without.
+5. (b) SLAM's CPU time per second driven is on average at most 5 % higher and its memory peak at
+   most 5 % higher with the option.
+
+**Confirmation: failed (point 1, by one replay).**
+
+(a) Largest odometry error in each replay:
+
+| seed | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 |
+|---|---|---|---|---|---|---|---|---|
+| off | 2.53 m | 2.87 m | 2.96 m | 2.78 m | 3.25 m | 3.70 m | 3.95 m | 2.45 m |
+| on | 0.22 m | 0.23 m | 0.43 m | 0.31 m | **0.91 m** | 0.20 m | 0.32 m | 0.23 m |
+
+(b) First runs, off / on:
+
+| seed | people | coverage | trajectory error | SLAM CPU per second | SLAM memory peak |
+|---|---|---|---|---|---|
+| 841 | 12 | 92.0 / 93.7 % | 0.028 / 0.025 m | 0.329 / 0.351 s | 367 / 358 MB |
+| 842 | 12 | 94.0 / 91.4 % | 0.032 / 0.029 m | 0.308 / 0.308 s | 311 / 347 MB |
+| 843 | 12 | 83.7 / 90.9 % | 0.031 / 0.033 m | 0.304 / 0.293 s | 348 / 323 MB |
+| 844 | 12 | 89.5 / 88.6 % | 0.031 / 0.038 m | 0.306 / 0.296 s | 326 / 297 MB |
+| 845 | 0 | 92.3 / 90.9 % | 0.026 / 0.027 m | 0.341 / 0.325 s | 316 / 307 MB |
+
+1. All eight slip without the option; with it seven stay within 0.43 m and seed 25 reaches 0.91 m:
+   **fail**. With every point within 0.6 m of a person taken out by the simulator's truth, seed 25
+   also reaches 0.91 m. That rest does not come from the people the filter misses; the corridor itself
+   tells the odometry too little there.
+2. At most 0.038 m, no scan refused: pass.
+3. No collisions and no contacts, with or without: pass.
+4. Nobody: 1.4 points lower: pass.
+5. CPU −0.9 % on average (−4.7 to +6.7 %): pass. For memory the rule did not say whether it meant each
+   pair. The mean peak is 2 % lower and the highest one too, but seed 842 is 11 % higher; read pair by
+   pair it **fails**. The peaks differ by as much between runs with the same settings.
+
+What this supports: the option turns slips of 2.5 to 4 m into 0.2 to 0.9 m and did no harm in five
+runs. None of the four runs with people slipped without it, so (b) does not show that it helps a whole
+run. All replays are of one stretch of one drive. The option stays off by default.

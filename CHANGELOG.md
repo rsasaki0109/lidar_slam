@@ -13,6 +13,8 @@
 
 ### Added
 
+- `ignore_walking` (lifelong node, `lidarslam.live.Session`; off by default) keeps the points of people, and of whatever else of their
+  size walks, from the odometry, which can slip by metres in a long corridor when people keep the robot's pace. Nav2 still gets them.
 - `lidarslam_active`: options for exploring among people, all off by default: `scan_votes` (one vote per scan on a grid cell, so that
   people who left do not close passages), `keyframe_period`, `goal_resend_timeout` and `rejected_retries`. With `use_sim_time` no goal is
   sent before the first `/clock`.

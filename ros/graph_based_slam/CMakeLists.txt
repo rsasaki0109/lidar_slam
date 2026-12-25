@@ -782,6 +782,13 @@ if(BUILD_TESTING)
     target_include_directories(test_active_exploration PRIVATE include ${EIGEN3_INCLUDE_DIR})
   endif()
   ament_add_gtest(
+    test_walking_objects
+    ${GBS_CORE_TEST}/test_walking_objects.cpp
+  )
+  if(TARGET test_walking_objects)
+    target_include_directories(test_walking_objects PRIVATE include ${EIGEN3_INCLUDE_DIR})
+  endif()
+  ament_add_gtest(
     test_pose_graph_uncertainty
     ${GBS_CORE_TEST}/test_pose_graph_uncertainty.cpp
   )

@@ -115,6 +115,9 @@ class LifelongNode(Node):
         drop_covered = self.declare_parameter('drop_covered', False).value
         drop_stored = self.declare_parameter('drop_stored', False).value
         drop_moving = self.declare_parameter('drop_moving', False).value
+        ignore_walking = self.declare_parameter('ignore_walking', False).value
+        heights = tuple(float(self.declare_parameter(f'walking.{name}', default).value)
+                        for name, default in (('min_z', -0.45), ('max_z', 1.3)))
         compact = self.declare_parameter('compact_windows', False).value
         window_sessions = self.declare_parameter('window_sessions', 0).value
         reliable = self.declare_parameter('sensor_qos_reliable', False).value
@@ -185,6 +188,7 @@ class LifelongNode(Node):
             spill_clouds=True, detect_changes=changes,
             drop_covered=drop_covered, drop_stored=drop_stored, compact_windows=compact,
             window_sessions=window_sessions, drop_moving=drop_moving,
+            ignore_walking=ignore_walking, walking_heights=heights,
             **start)
         self._worker = Worker(self._on_error)
         self._set_status('waiting_for_initial_pose' if 'wait_for_initial_pose' in start else
@@ -295,8 +299,10 @@ class LifelongNode(Node):
         message.twist.covariance = [float(v) for v in output['twist_covariance']]
         self._odometry.publish(message)
         points = np.asarray(output['deskewed_scan'], dtype='<f4').reshape(-1, 3)
-        if len(self._near):  # for Nav2 only: the odometry and the map do not get these
-            points = np.concatenate([points, self._near])
+        # For Nav2 only: the odometry and the map do not get these.
+        extra = [part for part in (self._near, self._session.walking_points) if len(part)]
+        if extra:
+            points = np.concatenate([points, *extra])
         if self._scan.get_subscription_count() > 0:
             self._scan.publish(cloud_message(stamp, self._lidar_frame, points))
         if self._level_scan is None or self._level_scan.get_subscription_count() == 0:

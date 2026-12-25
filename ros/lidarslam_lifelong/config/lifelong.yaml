@@ -23,6 +23,14 @@ lidarslam_lifelong:
     # With detect_changes and one of the two above: leave out of the map what moved during the run,
     # such as people.
     drop_moving: false
+    # Do not align to people: take the points of whatever of their size walks out of the scans before
+    # the odometry sees them. In a long corridor people who keep the robot's pace make it slip. Nav2
+    # still gets these points. walking.*: the heights looked at, relative to the LiDAR [m], above the
+    # floor and below the ceiling.
+    ignore_walking: false
+    walking:
+      min_z: -0.45
+      max_z: 1.3
     # Store the scans a later run is located with rounded to 5 cm: about a fifth of their space,
     # and less CPU time to write them. Older versions cannot read such a store.
     compact_windows: false
