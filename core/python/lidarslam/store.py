@@ -16,8 +16,9 @@ sessions (:meth:`Store.export`); for a store of one session it is, byte for byte
 backend wrote for that session.
 
 A live session (:class:`lidarslam.live.Session` with ``store=``) adds itself when it finishes.
-Sessions anchored to the primary map record ``store_from_session``. Other sessions keep their
-own frame. :meth:`Store.export` requires a common frame by default.
+Sessions anchored to the primary map record ``store_from_session``. A session that never
+anchored keeps its own frame: it stays committed, but the map (:attr:`Store.map_sessions`: the
+export, the points and what is built from them) leaves it out.
 When present, ``store_submap_poses.npy`` holds the session's absolute tracked submap poses in
 ``submaps.bin`` order, which take precedence over the rigid transform for export.
 A session added with ``drop_stored`` holds only the submaps that showed something new (its
@@ -43,6 +44,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sys
 from typing import Any, Callable
 
 import numpy as np
@@ -156,6 +158,12 @@ class Store:
         """The committed sessions, oldest first (copies of their store.json entries)."""
         return [dict(entry) for entry in self._index['sessions']]
 
+    @property
+    def map_sessions(self) -> list[dict[str, Any]]:
+        """The committed sessions in the store frame, oldest first: those the map is made of. A
+        session that never anchored is not among them."""
+        return [dict(entry) for entry in self._in_store_frame(self._index['sessions'])]
+
     def session_dir(self, session_id: str) -> Path:
         return self.path / 'sessions' / session_id
 
@@ -208,7 +216,7 @@ class Store:
             rebuild = (any(e.get('map_change_evidence') for e in self._index['sessions'])
                        or bool(self._index.get('edits')))
             self._index = index
-        if rebuild and index['sessions'] and len(self._aligned_sessions()) == len(index['sessions']):
+        if rebuild and index['sessions']:
             self.export()
         return dict(removed)
 
@@ -224,7 +232,7 @@ class Store:
     def add_edit(self, edit: dict[str, Any], log: Callable[[str, str], None] | None = None,
                  force: bool = False) -> dict[str, Any]:
         """Writes a reviewed edit (:func:`lidarslam.map_edits.make_edit`), lists it in store.json
-        and rebuilds the export when the sessions share a frame. Returns its entry.
+        and rebuilds the export. Returns its entry.
 
         An edit made on a review pack records the store state it saw (``basis``: its sessions
         and edits); it is refused when the store has changed since, unless ``force``."""
@@ -258,8 +266,7 @@ class Store:
             index['edits'] = [*self._index.get('edits', []), entry]
             _write_json(self.path / _INDEX, index)
             self._index = index
-        if len(self._aligned_sessions()) == len(index['sessions']):
-            self.export(log=log)
+        self.export(log=log)
         return dict(entry)
 
     def rollback_edit(self, log: Callable[[str, str], None] | None = None) -> dict[str, Any]:
@@ -272,7 +279,7 @@ class Store:
             index['edits'] = edits[:-1]
             _write_json(self.path / _INDEX, index)
             self._index = index
-        if index['sessions'] and len(self._aligned_sessions()) == len(index['sessions']):
+        if index['sessions']:
             self.export(log=log)
         return dict(edits[-1])
 
@@ -306,26 +313,39 @@ class Store:
         return dirs, extra
 
     def points(self) -> dict[str, np.ndarray]:
-        """Every stored point at its exported pose (``_core.store_points``): ``xyz``, ``voxel``
-        (the store-frame voxel edits address), ``session``, ``submap`` and ``state`` (0 kept,
-        1 removed by change evidence, 2 removed by an edit, 3 kept by an edit)."""
-        dirs, extra = self._session_args(self._common_frame_sessions())
-        return _core.store_points(dirs, **extra)
+        """Every stored point of the map at its exported pose (``_core.store_points``): ``xyz``,
+        ``voxel`` (the store-frame voxel edits address), ``session`` (its index in
+        :attr:`sessions`), ``submap`` and ``state`` (0 kept, 1 removed by change evidence,
+        2 removed by an edit, 3 kept by an edit). Sessions outside :attr:`map_sessions` have
+        none."""
+        numbers, sessions = self._numbered_map_sessions()
+        dirs, extra = self._session_args(sessions)
+        points = _core.store_points(dirs, **extra)
+        points['session'] = numbers[points['session']]
+        return points
 
     def visit_points(self, visit: Callable[[dict[str, Any]], None],
                      max_points: int = 500000) -> None:
         """:meth:`points` in pieces of about ``max_points`` points, without holding them all:
         ``visit`` gets dicts of ``xyz``, ``session`` (one index), ``submap`` and ``state``."""
-        dirs, extra = self._session_args(self._common_frame_sessions())
-        _core.store_point_chunks(dirs, visit, max_points, **extra)
+        numbers, sessions = self._numbered_map_sessions()
+        dirs, extra = self._session_args(sessions)
+        _core.store_point_chunks(
+            dirs, lambda chunk: visit({**chunk, 'session': int(numbers[chunk['session']])}),
+            max_points, **extra)
 
-    def _common_frame_sessions(self) -> list[dict[str, Any]]:
+    def _numbered_map_sessions(self) -> tuple[np.ndarray, list[dict[str, Any]]]:
+        """The sessions of the map and the index of each in the list of all sessions."""
         sessions = self._index['sessions']
         if not sessions:
             raise ValueError('the store has no session')
-        if len(self._aligned_sessions()) != len(sessions):
-            raise ValueError('the store contains sessions mapped in their own frames')
-        return sessions
+        in_map = self._in_store_frame(sessions)
+        ids = [entry['id'] for entry in sessions]
+        return np.array([ids.index(e['id']) for e in in_map], dtype=np.uint16), in_map
+
+    def _in_store_frame(self, sessions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        aligned = {directory for directory, _ in self._aligned_sessions()}
+        return [e for e in sessions if str(self.session_dir(e['id'])) in aligned]
 
     def backend_params(self, session_id: str) -> dict[str, Any]:
         with (self.session_dir(session_id) / 'backend_params.json').open(encoding='utf-8') as f:
@@ -350,10 +370,11 @@ class Store:
 
         ``out_dir`` defaults to ``export/`` in the store, which is replaced only once the new
         bundle is complete. ``params`` are the map-saving parameters (``map_leaf_size``, ...);
-        by default the first session's backend parameters. ``stack_sessions`` also exports
-        unaligned sessions at their original local poses. ``before`` (a session id, with
-        ``out_dir``) exports the map as it was before that session: the sessions committed
-        before it and their change evidence (the edits stay applied).
+        by default the first session's backend parameters. Sessions that never anchored are left
+        out, with a warning; ``stack_sessions`` exports them too, at their original local poses.
+        ``before`` (a session id, with ``out_dir``) exports the map as it was before that
+        session: the sessions committed before it and their change evidence (the edits stay
+        applied).
         """
         if out_dir is None:
             if before is not None:
@@ -369,10 +390,18 @@ class Store:
         if not sessions:
             raise ValueError('the store has no session' if before is None else
                              f'the store has no session before {before}')
-        aligned = self._aligned_sessions()
-        if len(aligned) != len(self._index['sessions']) and not stack_sessions:
-            raise ValueError('the store contains sessions mapped in their own frames; '
-                             'pass stack_sessions=True to export them stacked')
+        if not stack_sessions:
+            in_map = self._in_store_frame(sessions)
+            if len(in_map) < len(sessions):
+                kept = {entry['id'] for entry in in_map}
+                left_out = [entry['id'] for entry in sessions if entry['id'] not in kept]
+                message = (f'store: the map leaves out {", ".join(left_out)}: not anchored to '
+                           'the store')
+                if log is not None:
+                    log('WARN', message)
+                else:
+                    print(f'[WARN] {message}', file=sys.stderr)
+            sessions = in_map
         if params is None:
             params = self.backend_params(sessions[0]['id'])
         dirs, extra = self._session_args(sessions)
@@ -437,7 +466,7 @@ class Store:
                     before_commit: Callable[[str], dict[str, Any] | None] | None = None
                     ) -> dict[str, Any]:
         """Writes a session with ``write(directory)`` (returns its submap count), commits it and,
-        when ``export`` is true and the sessions share a frame, exports the bundle. Returns its entry.
+        when ``export`` is true, exports the bundle. Returns its entry.
         ``before_commit(directory)`` runs on the written session; it may return entries that
         replace those of ``info`` (a corrected ``store_from_session``), or raise
         :class:`SessionRefused`: the session is then left uncommitted, as after a crash. After
@@ -459,12 +488,5 @@ class Store:
                 _write_json(directory / 'session.json', {'id': session_id, **entry_info})
         entry = self.commit(session_id, entry_info)
         if export:
-            self.export_if_aligned(log=log)
+            self.export(log=log)
         return entry
-
-    def export_if_aligned(self, log: Callable[[str, str], None] | None = None) -> Path | None:
-        """Rebuilds ``export/`` when every committed session is in the store frame."""
-        if self._index['sessions'] and (
-                len(self._aligned_sessions()) == len(self._index['sessions'])):
-            return self.export(log=log)
-        return None

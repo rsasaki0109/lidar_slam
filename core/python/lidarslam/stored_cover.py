@@ -24,8 +24,7 @@ DRIVEN_POSES_FILE = 'driven_submap_poses.npy'
 
 def aligned_sessions(store) -> list[dict[str, Any]]:
     """The entries of the sessions in the store frame."""
-    aligned = {path for path, _ in store._aligned_sessions()}
-    return [entry for entry in store.sessions if str(store.session_dir(entry['id'])) in aligned]
+    return store.map_sessions
 
 
 def coverage(store, directory: str | Path, transform,

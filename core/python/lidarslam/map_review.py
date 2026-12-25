@@ -164,7 +164,7 @@ class Review:
         near = np.all(np.abs(xyz[:, :2] - center[:2]) <= radius, axis=1)
         idx = np.flatnonzero(near)
         state, session = self.points['state'][idx], self.points['session'][idx]
-        latest = len(self.store.sessions) - 1
+        latest = map_edits.latest_session(self.store)
         p = xyz[idx]
         z_lo, z_hi = (np.percentile(p[:, 2], [1, 99]) if len(p) else (0.0, 1.0))
         shade = np.clip((p[:, 2] - z_lo) / max(1e-6, z_hi - z_lo), 0, 1)
