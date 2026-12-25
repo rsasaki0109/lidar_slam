@@ -1788,5 +1788,17 @@ that section's run, on another version of the code. It passes if
   not leak: 290,000 IMU messages, 2,900 clouds and as many timer calls left its RSS where it was. The run is still far below 1 GiB.
 - *Nav2 at shutdown.* In all eight runs with Nav2 in one process looked at (this one included), it ignored SIGINT and SIGTERM and launch killed it
   after 15 s. That is after the drive, and the SLAM node ends cleanly. With separate processes the lifecycle manager was killed in the same
-  way in the four runs looked at, and the collision monitor crashed (segmentation fault).
+  way in the four runs looked at, and the collision monitor crashed (segmentation fault). See below.
 - Not measured on a Jetson or a robot.
+
+**Why Nav2 did not stop.** The collision monitor waits for transforms in simulated time. The bridge had exited by then, `/clock` stood still, and the wait
+never ended; the lifecycle manager waited for the collision monitor. It is the simulation's, a robot's clock does not stop. Asking the lifecycle
+manager to shut Nav2 down after the bridge's exit did not help, for the same reason. Now `sim_bridge.py` asks it before it exits and lets `/clock`
+run meanwhile. Nav2 was down within 2 s in the two runs timed, and with separate processes all of them ended cleanly (one run). In one process
+nothing is killed any more, but the container crashes (segmentation fault, three of three runs) when it deletes the servers that are already shut
+down, in `rclcpp_lifecycle`'s destructor. That is in the installed ROS packages, after everything has been saved, and is left as it is.
+
+**Where the extra memory comes from: rule, written before the run.** The same two hours with the code of the failed run (plus the shutdown change
+above) and the four settings off. If the node's own peak is at least 374 MiB, the settings are not what adds the memory; if it is at most 366 MiB, they
+probably are; between the two it stays open. One run cannot tell a difference from the spread between runs, so a second
+pair would be needed before anything is changed for it. The failed result above stands either way.
