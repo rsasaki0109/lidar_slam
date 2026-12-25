@@ -95,7 +95,7 @@ robot covered less of the building among them. A run that never finds its place 
 
 `ignore_walking: true` takes people, and whatever else of their size walks, out of each scan before the odometry sees it. Turn it on
 where people walk in long corridors: when several keep the robot's pace there, little tells the odometry that it moves, and it can
-slip by metres. It takes about a second to tell that something walks. Nav2 still gets these points in the published scans. Something
+slip by metres (simulated: 2.5 to 4 m without it, 0.2 to 0.9 m with it). It takes about a second to tell that something walks. Nav2 still gets these points in the published scans. Something
 that stood still so far, is wider than 1.3 m or touches a wall is not taken out. `walking.min_z` and `walking.max_z` are heights
 relative to the LiDAR: keep them above the floor and below the ceiling.
 

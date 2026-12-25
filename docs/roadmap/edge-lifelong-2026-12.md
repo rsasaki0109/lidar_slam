@@ -1502,3 +1502,37 @@ It passes if all of these hold:
 4. (b) Nobody: coverage with the option at most 5 points lower than without.
 5. (b) SLAM's CPU time per second driven is on average at most 5 % higher and its memory peak at
    most 5 % higher with the option.
+
+**Confirmation: failed (point 1, by one replay).**
+
+(a) Largest odometry error in each replay:
+
+| seed | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 |
+|---|---|---|---|---|---|---|---|---|
+| off | 2.53 m | 2.87 m | 2.96 m | 2.78 m | 3.25 m | 3.70 m | 3.95 m | 2.45 m |
+| on | 0.22 m | 0.23 m | 0.43 m | 0.31 m | **0.91 m** | 0.20 m | 0.32 m | 0.23 m |
+
+(b) First runs, off / on:
+
+| seed | people | coverage | trajectory error | SLAM CPU per second | SLAM memory peak |
+|---|---|---|---|---|---|
+| 841 | 12 | 92.0 / 93.7 % | 0.028 / 0.025 m | 0.329 / 0.351 s | 367 / 358 MB |
+| 842 | 12 | 94.0 / 91.4 % | 0.032 / 0.029 m | 0.308 / 0.308 s | 311 / 347 MB |
+| 843 | 12 | 83.7 / 90.9 % | 0.031 / 0.033 m | 0.304 / 0.293 s | 348 / 323 MB |
+| 844 | 12 | 89.5 / 88.6 % | 0.031 / 0.038 m | 0.306 / 0.296 s | 326 / 297 MB |
+| 845 | 0 | 92.3 / 90.9 % | 0.026 / 0.027 m | 0.341 / 0.325 s | 316 / 307 MB |
+
+1. All eight slip without the option; with it seven stay within 0.43 m and seed 25 reaches 0.91 m:
+   **fail**. With every point within 0.6 m of a person taken out by the simulator's truth, seed 25
+   also reaches 0.91 m. That rest does not come from the people the filter misses; the corridor itself
+   tells the odometry too little there.
+2. At most 0.038 m, no scan refused: pass.
+3. No collisions and no contacts, with or without: pass.
+4. Nobody: 1.4 points lower: pass.
+5. CPU −0.9 % on average (−4.7 to +6.7 %): pass. For memory the rule did not say whether it meant each
+   pair. The mean peak is 2 % lower and the highest one too, but seed 842 is 11 % higher; read pair by
+   pair it **fails**. The peaks differ by as much between runs with the same settings.
+
+What this supports: the option turns slips of 2.5 to 4 m into 0.2 to 0.9 m and did no harm in five
+runs. None of the four runs with people slipped without it, so (b) does not show that it helps a whole
+run. All replays are of one stretch of one drive. The option stays off by default.

@@ -901,6 +901,6 @@ def test_ignore_walking_keeps_a_room_without_people(tmp_path: Path) -> None:
         _feed(session, log)
         session.finish()
         poses.append(np.array([pose['odometry'] for pose in session.poses]))
-    # This room's walls are a few scattered points a scan, new ones each time: some may seem to walk.
+    # This room's walls are a few scattered points a scan, new ones each time: some seem to walk.
     assert max(removed) <= 12
     np.testing.assert_allclose(*poses, atol=.01)
