@@ -1,0 +1,2965 @@
+{
+"submaps": 444,
+"compared": [
+{
+"submap": 0,
+"points": 12590,
+"share": 0.9848,
+"iqr_m": 0.021,
+"dz_m": -0.004,
+"true_dz_m": -0.048
+},
+{
+"submap": 1,
+"points": 12922,
+"share": 0.9822,
+"iqr_m": 0.031,
+"dz_m": -0.015,
+"true_dz_m": -0.062
+},
+{
+"submap": 2,
+"points": 12560,
+"share": 0.9711,
+"iqr_m": 0.034,
+"dz_m": -0.013,
+"true_dz_m": -0.045
+},
+{
+"submap": 3,
+"points": 12196,
+"share": 0.9518,
+"iqr_m": 0.028,
+"dz_m": -0.012,
+"true_dz_m": -0.05
+},
+{
+"submap": 4,
+"points": 11848,
+"share": 0.9313,
+"iqr_m": 0.025,
+"dz_m": -0.006,
+"true_dz_m": -0.046
+},
+{
+"submap": 5,
+"points": 10781,
+"share": 0.8756,
+"iqr_m": 0.023,
+"dz_m": -0.002,
+"true_dz_m": -0.024
+},
+{
+"submap": 6,
+"points": 10921,
+"share": 0.8876,
+"iqr_m": 0.016,
+"dz_m": -0.001,
+"true_dz_m": -0.032
+},
+{
+"submap": 7,
+"points": 10719,
+"share": 0.8645,
+"iqr_m": 0.02,
+"dz_m": -0.001,
+"true_dz_m": -0.031
+},
+{
+"submap": 8,
+"points": 10811,
+"share": 0.8709,
+"iqr_m": 0.021,
+"dz_m": -0.002,
+"true_dz_m": -0.026
+},
+{
+"submap": 9,
+"points": 11417,
+"share": 0.9067,
+"iqr_m": 0.018,
+"dz_m": -0.004,
+"true_dz_m": -0.017
+},
+{
+"submap": 10,
+"points": 11606,
+"share": 0.9302,
+"iqr_m": 0.017,
+"dz_m": -0.004,
+"true_dz_m": -0.027
+},
+{
+"submap": 11,
+"points": 12148,
+"share": 0.9442,
+"iqr_m": 0.017,
+"dz_m": -0.004,
+"true_dz_m": -0.03
+},
+{
+"submap": 12,
+"points": 12119,
+"share": 0.9589,
+"iqr_m": 0.017,
+"dz_m": -0.004,
+"true_dz_m": -0.019
+},
+{
+"submap": 13,
+"points": 12234,
+"share": 0.9675,
+"iqr_m": 0.011,
+"dz_m": -0.002,
+"true_dz_m": -0.022
+},
+{
+"submap": 14,
+"points": 12028,
+"share": 0.967,
+"iqr_m": 0.011,
+"dz_m": -0.001,
+"true_dz_m": -0.008
+},
+{
+"submap": 15,
+"points": 12383,
+"share": 0.973,
+"iqr_m": 0.007,
+"dz_m": -0.001,
+"true_dz_m": -0.01
+},
+{
+"submap": 16,
+"points": 12889,
+"share": 0.9724,
+"iqr_m": 0.011,
+"dz_m": -0.002,
+"true_dz_m": 0.016
+},
+{
+"submap": 17,
+"points": 13060,
+"share": 0.9661,
+"iqr_m": 0.02,
+"dz_m": -0.003,
+"true_dz_m": 0.012
+},
+{
+"submap": 18,
+"points": 14357,
+"share": 0.9701,
+"iqr_m": 0.032,
+"dz_m": -0.01,
+"true_dz_m": -0.008
+},
+{
+"submap": 19,
+"points": 14876,
+"share": 0.9662,
+"iqr_m": 0.027,
+"dz_m": -0.008,
+"true_dz_m": -0.011
+},
+{
+"submap": 20,
+"points": 15146,
+"share": 0.9575,
+"iqr_m": 0.029,
+"dz_m": -0.01,
+"true_dz_m": -0.01
+},
+{
+"submap": 21,
+"points": 15265,
+"share": 0.9546,
+"iqr_m": 0.03,
+"dz_m": -0.011,
+"true_dz_m": -0.001
+},
+{
+"submap": 22,
+"points": 15378,
+"share": 0.9611,
+"iqr_m": 0.032,
+"dz_m": -0.011,
+"true_dz_m": -0.013
+},
+{
+"submap": 23,
+"points": 14975,
+"share": 0.9469,
+"iqr_m": 0.042,
+"dz_m": -0.014,
+"true_dz_m": -0.029
+},
+{
+"submap": 24,
+"points": 14478,
+"share": 0.931,
+"iqr_m": 0.044,
+"dz_m": -0.014,
+"true_dz_m": -0.017
+},
+{
+"submap": 25,
+"points": 14037,
+"share": 0.8761,
+"iqr_m": 0.053,
+"dz_m": -0.021,
+"true_dz_m": 0.0
+},
+{
+"submap": 26,
+"points": 12126,
+"share": 0.7788,
+"iqr_m": 0.054,
+"dz_m": -0.019,
+"true_dz_m": 0.008
+},
+{
+"submap": 27,
+"points": 11561,
+"share": 0.7159,
+"iqr_m": 0.066,
+"dz_m": -0.02,
+"true_dz_m": -0.006
+},
+{
+"submap": 28,
+"points": 10389,
+"share": 0.6359,
+"iqr_m": 0.072,
+"dz_m": -0.02,
+"true_dz_m": -0.024
+},
+{
+"submap": 29,
+"points": 9634,
+"share": 0.5881,
+"iqr_m": 0.08,
+"dz_m": -0.025,
+"true_dz_m": 0.0
+},
+{
+"submap": 30,
+"points": 8907,
+"share": 0.5362,
+"iqr_m": 0.086,
+"dz_m": -0.028,
+"true_dz_m": -0.006
+},
+{
+"submap": 31,
+"points": 8297,
+"share": 0.495,
+"iqr_m": 0.085,
+"dz_m": -0.028,
+"true_dz_m": -0.03
+},
+{
+"submap": 32,
+"points": 7975,
+"share": 0.4759,
+"iqr_m": 0.087,
+"dz_m": -0.028,
+"true_dz_m": -0.017
+},
+{
+"submap": 33,
+"points": 8103,
+"share": 0.4889,
+"iqr_m": 0.088,
+"dz_m": -0.032,
+"true_dz_m": -0.025
+},
+{
+"submap": 34,
+"points": 8408,
+"share": 0.5028,
+"iqr_m": 0.088,
+"dz_m": -0.027,
+"true_dz_m": -0.007
+},
+{
+"submap": 35,
+"points": 9330,
+"share": 0.5514,
+"iqr_m": 0.084,
+"dz_m": -0.026,
+"true_dz_m": -0.002
+},
+{
+"submap": 36,
+"points": 10441,
+"share": 0.6164,
+"iqr_m": 0.086,
+"dz_m": -0.035,
+"true_dz_m": -0.031
+},
+{
+"submap": 37,
+"points": 11758,
+"share": 0.6957,
+"iqr_m": 0.079,
+"dz_m": -0.032,
+"true_dz_m": -0.027
+},
+{
+"submap": 38,
+"points": 13357,
+"share": 0.7941,
+"iqr_m": 0.064,
+"dz_m": -0.03,
+"true_dz_m": -0.015
+},
+{
+"submap": 39,
+"points": 14416,
+"share": 0.8599,
+"iqr_m": 0.05,
+"dz_m": -0.028,
+"true_dz_m": -0.004
+},
+{
+"submap": 40,
+"points": 14635,
+"share": 0.8931,
+"iqr_m": 0.044,
+"dz_m": -0.029,
+"true_dz_m": -0.031
+},
+{
+"submap": 41,
+"points": 15065,
+"share": 0.9125,
+"iqr_m": 0.046,
+"dz_m": -0.03,
+"true_dz_m": -0.019
+},
+{
+"submap": 42,
+"points": 15506,
+"share": 0.933,
+"iqr_m": 0.044,
+"dz_m": -0.024,
+"true_dz_m": -0.002
+},
+{
+"submap": 43,
+"points": 15827,
+"share": 0.9493,
+"iqr_m": 0.044,
+"dz_m": -0.025,
+"true_dz_m": -0.027
+},
+{
+"submap": 44,
+"points": 15652,
+"share": 0.958,
+"iqr_m": 0.04,
+"dz_m": -0.02,
+"true_dz_m": -0.026
+},
+{
+"submap": 45,
+"points": 15845,
+"share": 0.961,
+"iqr_m": 0.039,
+"dz_m": -0.019,
+"true_dz_m": -0.016
+},
+{
+"submap": 46,
+"points": 15984,
+"share": 0.9704,
+"iqr_m": 0.035,
+"dz_m": -0.015,
+"true_dz_m": 0.002
+},
+{
+"submap": 47,
+"points": 15673,
+"share": 0.9769,
+"iqr_m": 0.032,
+"dz_m": -0.013,
+"true_dz_m": 0.017
+},
+{
+"submap": 48,
+"points": 16048,
+"share": 0.9822,
+"iqr_m": 0.029,
+"dz_m": -0.009,
+"true_dz_m": 0.012
+},
+{
+"submap": 49,
+"points": 16123,
+"share": 0.9828,
+"iqr_m": 0.024,
+"dz_m": -0.006,
+"true_dz_m": 0.01
+},
+{
+"submap": 50,
+"points": 16252,
+"share": 0.9907,
+"iqr_m": 0.023,
+"dz_m": -0.007,
+"true_dz_m": -0.008
+},
+{
+"submap": 51,
+"points": 16154,
+"share": 0.9925,
+"iqr_m": 0.014,
+"dz_m": -0.002,
+"true_dz_m": -0.004
+},
+{
+"submap": 52,
+"points": 15997,
+"share": 0.9963,
+"iqr_m": 0.01,
+"dz_m": -0.002,
+"true_dz_m": 0.003
+},
+{
+"submap": 53,
+"points": 15911,
+"share": 0.9965,
+"iqr_m": 0.009,
+"dz_m": -0.001,
+"true_dz_m": -0.002
+},
+{
+"submap": 54,
+"points": 15385,
+"share": 0.9984,
+"iqr_m": 0.003,
+"dz_m": -0.0,
+"true_dz_m": 0.02
+},
+{
+"submap": 55,
+"points": 14935,
+"share": 0.9988,
+"iqr_m": 0.003,
+"dz_m": -0.0,
+"true_dz_m": 0.043
+},
+{
+"submap": 56,
+"points": 14958,
+"share": 0.9991,
+"iqr_m": 0.003,
+"dz_m": -0.0,
+"true_dz_m": 0.044
+},
+{
+"submap": 57,
+"points": 13974,
+"share": 0.9997,
+"iqr_m": 0.004,
+"dz_m": -0.0,
+"true_dz_m": 0.039
+},
+{
+"submap": 58,
+"points": 12325,
+"share": 0.9995,
+"iqr_m": 0.002,
+"dz_m": -0.0,
+"true_dz_m": 0.014
+},
+{
+"submap": 59,
+"points": 10994,
+"share": 0.9996,
+"iqr_m": 0.002,
+"dz_m": -0.0,
+"true_dz_m": 0.037
+},
+{
+"submap": 60,
+"points": 13716,
+"share": 0.9999,
+"iqr_m": 0.001,
+"dz_m": 0.0,
+"true_dz_m": 0.037
+},
+{
+"submap": 61,
+"points": 13795,
+"share": 0.9993,
+"iqr_m": 0.001,
+"dz_m": -0.0,
+"true_dz_m": 0.045
+},
+{
+"submap": 62,
+"points": 13461,
+"share": 0.9992,
+"iqr_m": 0.002,
+"dz_m": -0.0,
+"true_dz_m": 0.035
+},
+{
+"submap": 63,
+"points": 13648,
+"share": 0.9996,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.023
+},
+{
+"submap": 64,
+"points": 13730,
+"share": 0.9991,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.019
+},
+{
+"submap": 65,
+"points": 13684,
+"share": 0.9997,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.031
+},
+{
+"submap": 66,
+"points": 13753,
+"share": 0.9994,
+"iqr_m": 0.001,
+"dz_m": -0.0,
+"true_dz_m": 0.038
+},
+{
+"submap": 67,
+"points": 13708,
+"share": 0.9994,
+"iqr_m": 0.001,
+"dz_m": 0.0,
+"true_dz_m": 0.035
+},
+{
+"submap": 68,
+"points": 13775,
+"share": 0.9993,
+"iqr_m": 0.001,
+"dz_m": -0.0,
+"true_dz_m": 0.01
+},
+{
+"submap": 69,
+"points": 13555,
+"share": 0.9985,
+"iqr_m": 0.002,
+"dz_m": -0.0,
+"true_dz_m": -0.001
+},
+{
+"submap": 70,
+"points": 13312,
+"share": 0.9975,
+"iqr_m": 0.002,
+"dz_m": -0.0,
+"true_dz_m": 0.009
+},
+{
+"submap": 71,
+"points": 13110,
+"share": 0.9982,
+"iqr_m": 0.002,
+"dz_m": -0.0,
+"true_dz_m": 0.029
+},
+{
+"submap": 72,
+"points": 12859,
+"share": 0.9988,
+"iqr_m": 0.002,
+"dz_m": -0.0,
+"true_dz_m": 0.004
+},
+{
+"submap": 73,
+"points": 13161,
+"share": 0.9995,
+"iqr_m": 0.003,
+"dz_m": -0.0,
+"true_dz_m": -0.004
+},
+{
+"submap": 74,
+"points": 13295,
+"share": 0.9993,
+"iqr_m": 0.005,
+"dz_m": -0.0,
+"true_dz_m": -0.018
+},
+{
+"submap": 75,
+"points": 13077,
+"share": 0.9998,
+"iqr_m": 0.008,
+"dz_m": -0.001,
+"true_dz_m": 0.003
+},
+{
+"submap": 76,
+"points": 12852,
+"share": 0.9991,
+"iqr_m": 0.004,
+"dz_m": -0.001,
+"true_dz_m": 0.008
+},
+{
+"submap": 77,
+"points": 12912,
+"share": 0.9998,
+"iqr_m": 0.012,
+"dz_m": -0.001,
+"true_dz_m": -0.019
+},
+{
+"submap": 78,
+"points": 12983,
+"share": 0.9998,
+"iqr_m": 0.017,
+"dz_m": -0.002,
+"true_dz_m": -0.027
+},
+{
+"submap": 79,
+"points": 12951,
+"share": 0.9996,
+"iqr_m": 0.014,
+"dz_m": -0.003,
+"true_dz_m": -0.005
+},
+{
+"submap": 80,
+"points": 12868,
+"share": 0.9996,
+"iqr_m": 0.015,
+"dz_m": -0.004,
+"true_dz_m": -0.003
+},
+{
+"submap": 81,
+"points": 12869,
+"share": 0.9993,
+"iqr_m": 0.019,
+"dz_m": -0.004,
+"true_dz_m": -0.028
+},
+{
+"submap": 82,
+"points": 12621,
+"share": 0.9995,
+"iqr_m": 0.023,
+"dz_m": -0.006,
+"true_dz_m": -0.037
+},
+{
+"submap": 83,
+"points": 12946,
+"share": 0.9995,
+"iqr_m": 0.023,
+"dz_m": -0.006,
+"true_dz_m": -0.034
+},
+{
+"submap": 84,
+"points": 12703,
+"share": 0.9995,
+"iqr_m": 0.022,
+"dz_m": -0.009,
+"true_dz_m": -0.023
+},
+{
+"submap": 85,
+"points": 12393,
+"share": 0.9995,
+"iqr_m": 0.025,
+"dz_m": -0.012,
+"true_dz_m": -0.021
+},
+{
+"submap": 86,
+"points": 12004,
+"share": 0.9998,
+"iqr_m": 0.028,
+"dz_m": -0.013,
+"true_dz_m": -0.032
+},
+{
+"submap": 87,
+"points": 12393,
+"share": 0.9998,
+"iqr_m": 0.026,
+"dz_m": -0.012,
+"true_dz_m": -0.031
+},
+{
+"submap": 88,
+"points": 12431,
+"share": 0.9997,
+"iqr_m": 0.025,
+"dz_m": -0.014,
+"true_dz_m": -0.033
+},
+{
+"submap": 89,
+"points": 12470,
+"share": 0.9998,
+"iqr_m": 0.027,
+"dz_m": -0.016,
+"true_dz_m": -0.037
+},
+{
+"submap": 90,
+"points": 12191,
+"share": 0.9982,
+"iqr_m": 0.027,
+"dz_m": -0.015,
+"true_dz_m": -0.036
+},
+{
+"submap": 91,
+"points": 12634,
+"share": 0.9984,
+"iqr_m": 0.028,
+"dz_m": -0.015,
+"true_dz_m": -0.026
+},
+{
+"submap": 92,
+"points": 12722,
+"share": 0.9981,
+"iqr_m": 0.035,
+"dz_m": -0.016,
+"true_dz_m": -0.036
+},
+{
+"submap": 93,
+"points": 14289,
+"share": 0.9976,
+"iqr_m": 0.032,
+"dz_m": -0.015,
+"true_dz_m": -0.015
+},
+{
+"submap": 94,
+"points": 14876,
+"share": 0.9946,
+"iqr_m": 0.034,
+"dz_m": -0.019,
+"true_dz_m": -0.026
+},
+{
+"submap": 95,
+"points": 15538,
+"share": 0.9923,
+"iqr_m": 0.038,
+"dz_m": -0.023,
+"true_dz_m": -0.037
+},
+{
+"submap": 96,
+"points": 15777,
+"share": 0.9853,
+"iqr_m": 0.034,
+"dz_m": -0.022,
+"true_dz_m": -0.027
+},
+{
+"submap": 97,
+"points": 15722,
+"share": 0.9747,
+"iqr_m": 0.035,
+"dz_m": -0.024,
+"true_dz_m": -0.014
+},
+{
+"submap": 98,
+"points": 15784,
+"share": 0.9648,
+"iqr_m": 0.037,
+"dz_m": -0.029,
+"true_dz_m": -0.015
+},
+{
+"submap": 99,
+"points": 15678,
+"share": 0.9524,
+"iqr_m": 0.038,
+"dz_m": -0.024,
+"true_dz_m": -0.019
+},
+{
+"submap": 100,
+"points": 15768,
+"share": 0.959,
+"iqr_m": 0.038,
+"dz_m": -0.021,
+"true_dz_m": -0.008
+},
+{
+"submap": 101,
+"points": 15793,
+"share": 0.9727,
+"iqr_m": 0.039,
+"dz_m": -0.019,
+"true_dz_m": -0.029
+},
+{
+"submap": 102,
+"points": 16000,
+"share": 0.9809,
+"iqr_m": 0.038,
+"dz_m": -0.017,
+"true_dz_m": -0.006
+},
+{
+"submap": 103,
+"points": 15908,
+"share": 0.9876,
+"iqr_m": 0.037,
+"dz_m": -0.016,
+"true_dz_m": -0.006
+},
+{
+"submap": 104,
+"points": 15759,
+"share": 0.9911,
+"iqr_m": 0.033,
+"dz_m": -0.015,
+"true_dz_m": -0.008
+},
+{
+"submap": 105,
+"points": 15755,
+"share": 0.9958,
+"iqr_m": 0.03,
+"dz_m": -0.011,
+"true_dz_m": -0.011
+},
+{
+"submap": 106,
+"points": 16063,
+"share": 0.9977,
+"iqr_m": 0.026,
+"dz_m": -0.008,
+"true_dz_m": -0.029
+},
+{
+"submap": 107,
+"points": 15383,
+"share": 0.9981,
+"iqr_m": 0.024,
+"dz_m": -0.007,
+"true_dz_m": -0.043
+},
+{
+"submap": 108,
+"points": 14964,
+"share": 0.9991,
+"iqr_m": 0.018,
+"dz_m": -0.004,
+"true_dz_m": -0.04
+},
+{
+"submap": 109,
+"points": 13612,
+"share": 0.9982,
+"iqr_m": 0.018,
+"dz_m": -0.003,
+"true_dz_m": -0.049
+},
+{
+"submap": 110,
+"points": 12305,
+"share": 0.9999,
+"iqr_m": 0.018,
+"dz_m": -0.002,
+"true_dz_m": -0.023
+},
+{
+"submap": 111,
+"points": 12878,
+"share": 0.9997,
+"iqr_m": 0.009,
+"dz_m": -0.001,
+"true_dz_m": -0.035
+},
+{
+"submap": 112,
+"points": 13730,
+"share": 0.9997,
+"iqr_m": 0.006,
+"dz_m": -0.001,
+"true_dz_m": -0.027
+},
+{
+"submap": 113,
+"points": 13847,
+"share": 0.9999,
+"iqr_m": 0.007,
+"dz_m": -0.001,
+"true_dz_m": -0.038
+},
+{
+"submap": 114,
+"points": 13775,
+"share": 0.9989,
+"iqr_m": 0.005,
+"dz_m": -0.001,
+"true_dz_m": -0.035
+},
+{
+"submap": 115,
+"points": 12939,
+"share": 0.9995,
+"iqr_m": 0.003,
+"dz_m": -0.0,
+"true_dz_m": -0.036
+},
+{
+"submap": 116,
+"points": 11264,
+"share": 0.9997,
+"iqr_m": 0.003,
+"dz_m": -0.0,
+"true_dz_m": -0.045
+},
+{
+"submap": 117,
+"points": 7779,
+"share": 0.9997,
+"iqr_m": 0.003,
+"dz_m": -0.0,
+"true_dz_m": -0.04
+},
+{
+"submap": 118,
+"points": 7137,
+"share": 0.9992,
+"iqr_m": 0.01,
+"dz_m": -0.002,
+"true_dz_m": -0.069
+},
+{
+"submap": 119,
+"points": 6988,
+"share": 0.9974,
+"iqr_m": 0.009,
+"dz_m": -0.001,
+"true_dz_m": -0.066
+},
+{
+"submap": 120,
+"points": 6374,
+"share": 0.998,
+"iqr_m": 0.004,
+"dz_m": -0.0,
+"true_dz_m": -0.048
+},
+{
+"submap": 121,
+"points": 6434,
+"share": 0.9975,
+"iqr_m": 0.006,
+"dz_m": -0.001,
+"true_dz_m": -0.082
+},
+{
+"submap": 122,
+"points": 4313,
+"share": 1.0,
+"iqr_m": 0.004,
+"dz_m": -0.0,
+"true_dz_m": -0.068
+},
+{
+"submap": 123,
+"points": 3590,
+"share": 0.9997,
+"iqr_m": 0.004,
+"dz_m": -0.0,
+"true_dz_m": -0.05
+},
+{
+"submap": 124,
+"points": 3589,
+"share": 0.9992,
+"iqr_m": 0.003,
+"dz_m": -0.0,
+"true_dz_m": -0.036
+},
+{
+"submap": 125,
+"points": 4268,
+"share": 0.993,
+"iqr_m": 0.003,
+"dz_m": -0.0,
+"true_dz_m": -0.017
+},
+{
+"submap": 126,
+"points": 3160,
+"share": 0.989,
+"iqr_m": 0.006,
+"dz_m": -0.001,
+"true_dz_m": -0.021
+},
+{
+"submap": 127,
+"points": 2443,
+"share": 0.9637,
+"iqr_m": 0.012,
+"dz_m": -0.003,
+"true_dz_m": -0.035
+},
+{
+"submap": 128,
+"points": 3142,
+"share": 0.8941,
+"iqr_m": 0.024,
+"dz_m": -0.013,
+"true_dz_m": -0.039
+},
+{
+"submap": 129,
+"points": 1971,
+"share": 0.8195,
+"iqr_m": 0.021,
+"dz_m": -0.009,
+"true_dz_m": -0.036
+},
+{
+"submap": 130,
+"points": 2274,
+"share": 0.9144,
+"iqr_m": 0.025,
+"dz_m": -0.013,
+"true_dz_m": -0.034
+},
+{
+"submap": 131,
+"points": 1124,
+"share": 0.8351,
+"iqr_m": 0.036,
+"dz_m": -0.02,
+"true_dz_m": 0.003
+},
+{
+"submap": 132,
+"points": 896,
+"share": 0.7356,
+"iqr_m": 0.025,
+"dz_m": -0.013,
+"true_dz_m": -0.022
+},
+{
+"submap": 133,
+"points": 993,
+"share": 0.8248,
+"iqr_m": 0.019,
+"dz_m": -0.005,
+"true_dz_m": -0.002
+},
+{
+"submap": 134,
+"points": 1897,
+"share": 0.871,
+"iqr_m": 0.012,
+"dz_m": -0.002,
+"true_dz_m": -0.015
+},
+{
+"submap": 135,
+"points": 2170,
+"share": 0.8424,
+"iqr_m": 0.004,
+"dz_m": -0.0,
+"true_dz_m": 0.006
+},
+{
+"submap": 136,
+"points": 2110,
+"share": 0.7557,
+"iqr_m": 0.021,
+"dz_m": -0.006,
+"true_dz_m": -0.032
+},
+{
+"submap": 137,
+"points": 2221,
+"share": 0.7995,
+"iqr_m": 0.023,
+"dz_m": -0.012,
+"true_dz_m": -0.033
+},
+{
+"submap": 138,
+"points": 2639,
+"share": 0.9056,
+"iqr_m": 0.003,
+"dz_m": -0.0,
+"true_dz_m": 0.012
+},
+{
+"submap": 139,
+"points": 3034,
+"share": 0.9656,
+"iqr_m": 0.011,
+"dz_m": -0.002,
+"true_dz_m": -0.032
+},
+{
+"submap": 140,
+"points": 2500,
+"share": 0.996,
+"iqr_m": 0.009,
+"dz_m": -0.001,
+"true_dz_m": -0.048
+},
+{
+"submap": 141,
+"points": 3366,
+"share": 0.997,
+"iqr_m": 0.01,
+"dz_m": -0.002,
+"true_dz_m": -0.04
+},
+{
+"submap": 142,
+"points": 2908,
+"share": 0.9905,
+"iqr_m": 0.002,
+"dz_m": -0.0,
+"true_dz_m": -0.048
+},
+{
+"submap": 143,
+"points": 3362,
+"share": 0.997,
+"iqr_m": 0.01,
+"dz_m": -0.001,
+"true_dz_m": -0.035
+},
+{
+"submap": 144,
+"points": 4392,
+"share": 1.0,
+"iqr_m": 0.006,
+"dz_m": -0.001,
+"true_dz_m": -0.069
+},
+{
+"submap": 145,
+"points": 5766,
+"share": 0.9979,
+"iqr_m": 0.004,
+"dz_m": -0.0,
+"true_dz_m": -0.068
+},
+{
+"submap": 146,
+"points": 7972,
+"share": 0.9966,
+"iqr_m": 0.009,
+"dz_m": -0.001,
+"true_dz_m": -0.044
+},
+{
+"submap": 147,
+"points": 7580,
+"share": 0.9983,
+"iqr_m": 0.009,
+"dz_m": -0.002,
+"true_dz_m": -0.074
+},
+{
+"submap": 148,
+"points": 7189,
+"share": 0.999,
+"iqr_m": 0.004,
+"dz_m": -0.0,
+"true_dz_m": -0.036
+},
+{
+"submap": 149,
+"points": 8415,
+"share": 0.9998,
+"iqr_m": 0.003,
+"dz_m": -0.0,
+"true_dz_m": -0.045
+},
+{
+"submap": 150,
+"points": 11780,
+"share": 0.9999,
+"iqr_m": 0.004,
+"dz_m": -0.001,
+"true_dz_m": -0.031
+},
+{
+"submap": 151,
+"points": 13541,
+"share": 0.9996,
+"iqr_m": 0.01,
+"dz_m": -0.002,
+"true_dz_m": -0.049
+},
+{
+"submap": 152,
+"points": 13790,
+"share": 0.9995,
+"iqr_m": 0.01,
+"dz_m": -0.002,
+"true_dz_m": -0.033
+},
+{
+"submap": 153,
+"points": 13925,
+"share": 0.9984,
+"iqr_m": 0.007,
+"dz_m": -0.001,
+"true_dz_m": -0.018
+},
+{
+"submap": 154,
+"points": 13897,
+"share": 0.9983,
+"iqr_m": 0.008,
+"dz_m": -0.001,
+"true_dz_m": -0.032
+},
+{
+"submap": 155,
+"points": 14000,
+"share": 0.9976,
+"iqr_m": 0.008,
+"dz_m": -0.001,
+"true_dz_m": -0.039
+},
+{
+"submap": 156,
+"points": 13865,
+"share": 0.9975,
+"iqr_m": 0.006,
+"dz_m": -0.001,
+"true_dz_m": -0.038
+},
+{
+"submap": 157,
+"points": 14090,
+"share": 0.9976,
+"iqr_m": 0.008,
+"dz_m": -0.001,
+"true_dz_m": -0.033
+},
+{
+"submap": 158,
+"points": 13919,
+"share": 0.9954,
+"iqr_m": 0.005,
+"dz_m": -0.0,
+"true_dz_m": -0.013
+},
+{
+"submap": 159,
+"points": 13819,
+"share": 0.9937,
+"iqr_m": 0.009,
+"dz_m": -0.001,
+"true_dz_m": -0.021
+},
+{
+"submap": 160,
+"points": 14016,
+"share": 0.9962,
+"iqr_m": 0.008,
+"dz_m": -0.001,
+"true_dz_m": -0.032
+},
+{
+"submap": 161,
+"points": 13934,
+"share": 0.9937,
+"iqr_m": 0.004,
+"dz_m": -0.0,
+"true_dz_m": -0.035
+},
+{
+"submap": 162,
+"points": 13951,
+"share": 0.9936,
+"iqr_m": 0.014,
+"dz_m": -0.003,
+"true_dz_m": -0.058
+},
+{
+"submap": 163,
+"points": 13492,
+"share": 0.9948,
+"iqr_m": 0.011,
+"dz_m": -0.003,
+"true_dz_m": -0.039
+},
+{
+"submap": 164,
+"points": 13524,
+"share": 0.9933,
+"iqr_m": 0.004,
+"dz_m": -0.0,
+"true_dz_m": -0.013
+},
+{
+"submap": 165,
+"points": 13977,
+"share": 0.9904,
+"iqr_m": 0.011,
+"dz_m": -0.003,
+"true_dz_m": -0.046
+},
+{
+"submap": 166,
+"points": 13838,
+"share": 0.9877,
+"iqr_m": 0.008,
+"dz_m": -0.001,
+"true_dz_m": -0.047
+},
+{
+"submap": 167,
+"points": 13580,
+"share": 0.9876,
+"iqr_m": 0.003,
+"dz_m": -0.0,
+"true_dz_m": -0.018
+},
+{
+"submap": 168,
+"points": 13532,
+"share": 0.9871,
+"iqr_m": 0.021,
+"dz_m": -0.009,
+"true_dz_m": -0.035
+},
+{
+"submap": 169,
+"points": 13639,
+"share": 0.9891,
+"iqr_m": 0.002,
+"dz_m": -0.0,
+"true_dz_m": 0.009
+},
+{
+"submap": 170,
+"points": 13673,
+"share": 0.9876,
+"iqr_m": 0.078,
+"dz_m": -0.042,
+"true_dz_m": -0.17
+},
+{
+"submap": 171,
+"points": 12790,
+"share": 0.9846,
+"iqr_m": 0.02,
+"dz_m": -0.009,
+"true_dz_m": -0.032
+},
+{
+"submap": 172,
+"points": 12416,
+"share": 0.98,
+"iqr_m": 0.037,
+"dz_m": -0.025,
+"true_dz_m": -0.058
+},
+{
+"submap": 173,
+"points": 11505,
+"share": 0.9673,
+"iqr_m": 0.03,
+"dz_m": -0.02,
+"true_dz_m": -0.044
+},
+{
+"submap": 174,
+"points": 11227,
+"share": 0.9446,
+"iqr_m": 0.034,
+"dz_m": -0.029,
+"true_dz_m": -0.054
+},
+{
+"submap": 175,
+"points": 10449,
+"share": 0.9073,
+"iqr_m": 0.045,
+"dz_m": -0.022,
+"true_dz_m": -0.062
+},
+{
+"submap": 176,
+"points": 9159,
+"share": 0.8186,
+"iqr_m": 0.052,
+"dz_m": -0.031,
+"true_dz_m": -0.053
+},
+{
+"submap": 177,
+"points": 7297,
+"share": 0.6754,
+"iqr_m": 0.065,
+"dz_m": -0.04,
+"true_dz_m": -0.074
+},
+{
+"submap": 178,
+"points": 5917,
+"share": 0.5203,
+"iqr_m": 0.072,
+"dz_m": -0.036,
+"true_dz_m": -0.077
+},
+{
+"submap": 179,
+"points": 4742,
+"share": 0.4019,
+"iqr_m": 0.1,
+"dz_m": -0.039,
+"true_dz_m": -0.081
+},
+{
+"submap": 180,
+"points": 3102,
+"share": 0.2693,
+"iqr_m": 0.116,
+"dz_m": -0.068,
+"true_dz_m": -0.08
+},
+{
+"submap": 181,
+"points": 2270,
+"share": 0.2008,
+"iqr_m": 0.125,
+"dz_m": -0.054,
+"true_dz_m": -0.081
+},
+{
+"submap": 182,
+"points": 1384,
+"share": 0.1207,
+"iqr_m": 0.417,
+"dz_m": -0.076,
+"true_dz_m": -0.085
+},
+{
+"submap": 183,
+"points": 1121,
+"share": 0.0909,
+"iqr_m": 0.659,
+"dz_m": -0.101,
+"true_dz_m": -0.066
+},
+{
+"submap": 184,
+"points": 771,
+"share": 0.0622,
+"iqr_m": 0.673,
+"dz_m": -0.098,
+"true_dz_m": -0.072
+},
+{
+"submap": 185,
+"points": 637,
+"share": 0.0488,
+"iqr_m": 0.292,
+"dz_m": -0.069,
+"true_dz_m": -0.091
+},
+{
+"submap": 186,
+"points": 768,
+"share": 0.0603,
+"iqr_m": 0.221,
+"dz_m": -0.033,
+"true_dz_m": -0.081
+},
+{
+"submap": 187,
+"points": 776,
+"share": 0.0625,
+"iqr_m": 0.34,
+"dz_m": -0.036,
+"true_dz_m": -0.049
+},
+{
+"submap": 188,
+"points": 725,
+"share": 0.0567,
+"iqr_m": 0.721,
+"dz_m": -0.087,
+"true_dz_m": -0.062
+},
+{
+"submap": 189,
+"points": 656,
+"share": 0.0504,
+"iqr_m": 1.207,
+"dz_m": -0.069,
+"true_dz_m": -0.079
+},
+{
+"submap": 190,
+"points": 553,
+"share": 0.0418,
+"iqr_m": 1.227,
+"dz_m": -0.112,
+"true_dz_m": -0.068
+},
+{
+"submap": 191,
+"points": 378,
+"share": 0.0296,
+"iqr_m": 1.164,
+"dz_m": -0.593,
+"true_dz_m": -0.053
+},
+{
+"submap": 192,
+"points": 258,
+"share": 0.0203,
+"iqr_m": 1.134,
+"dz_m": -0.843,
+"true_dz_m": -0.074
+},
+{
+"submap": 193,
+"points": 246,
+"share": 0.0195,
+"iqr_m": 0.932,
+"dz_m": -0.194,
+"true_dz_m": -0.063
+},
+{
+"submap": 194,
+"points": 165,
+"share": 0.0125,
+"iqr_m": 0.773,
+"dz_m": -0.222,
+"true_dz_m": -0.054
+},
+{
+"submap": 195,
+"points": 86,
+"share": 0.0063,
+"iqr_m": 0.812,
+"dz_m": -0.296,
+"true_dz_m": -0.065
+},
+{
+"submap": 199,
+"points": 83,
+"share": 0.0057,
+"iqr_m": 0.755,
+"dz_m": -0.906,
+"true_dz_m": -0.044
+},
+{
+"submap": 200,
+"points": 86,
+"share": 0.0059,
+"iqr_m": 0.873,
+"dz_m": -0.914,
+"true_dz_m": -0.06
+},
+{
+"submap": 201,
+"points": 70,
+"share": 0.0048,
+"iqr_m": 0.14,
+"dz_m": -1.258,
+"true_dz_m": -0.038
+},
+{
+"submap": 202,
+"points": 60,
+"share": 0.0043,
+"iqr_m": 0.48,
+"dz_m": -1.242,
+"true_dz_m": -0.038
+},
+{
+"submap": 274,
+"points": 74,
+"share": 0.0055,
+"iqr_m": 0.56,
+"dz_m": -0.092,
+"true_dz_m": -0.009
+},
+{
+"submap": 275,
+"points": 88,
+"share": 0.0064,
+"iqr_m": 0.36,
+"dz_m": -0.101,
+"true_dz_m": -0.01
+},
+{
+"submap": 276,
+"points": 156,
+"share": 0.0117,
+"iqr_m": 0.313,
+"dz_m": -0.068,
+"true_dz_m": -0.033
+},
+{
+"submap": 277,
+"points": 277,
+"share": 0.0207,
+"iqr_m": 0.391,
+"dz_m": -0.127,
+"true_dz_m": -0.054
+},
+{
+"submap": 278,
+"points": 617,
+"share": 0.0449,
+"iqr_m": 0.419,
+"dz_m": -0.08,
+"true_dz_m": -0.038
+},
+{
+"submap": 279,
+"points": 603,
+"share": 0.0432,
+"iqr_m": 0.267,
+"dz_m": -0.054,
+"true_dz_m": -0.041
+},
+{
+"submap": 280,
+"points": 729,
+"share": 0.051,
+"iqr_m": 0.36,
+"dz_m": -0.093,
+"true_dz_m": -0.057
+},
+{
+"submap": 281,
+"points": 792,
+"share": 0.0578,
+"iqr_m": 0.452,
+"dz_m": -0.091,
+"true_dz_m": -0.074
+},
+{
+"submap": 282,
+"points": 1166,
+"share": 0.0906,
+"iqr_m": 0.529,
+"dz_m": -0.086,
+"true_dz_m": -0.064
+},
+{
+"submap": 283,
+"points": 1743,
+"share": 0.1359,
+"iqr_m": 0.499,
+"dz_m": -0.084,
+"true_dz_m": -0.061
+},
+{
+"submap": 284,
+"points": 2696,
+"share": 0.2269,
+"iqr_m": 0.175,
+"dz_m": -0.068,
+"true_dz_m": -0.075
+},
+{
+"submap": 285,
+"points": 4552,
+"share": 0.4007,
+"iqr_m": 0.091,
+"dz_m": -0.05,
+"true_dz_m": -0.06
+},
+{
+"submap": 286,
+"points": 6432,
+"share": 0.5614,
+"iqr_m": 0.082,
+"dz_m": -0.043,
+"true_dz_m": -0.074
+},
+{
+"submap": 287,
+"points": 7996,
+"share": 0.6945,
+"iqr_m": 0.065,
+"dz_m": -0.034,
+"true_dz_m": -0.048
+},
+{
+"submap": 288,
+"points": 9616,
+"share": 0.8213,
+"iqr_m": 0.058,
+"dz_m": -0.042,
+"true_dz_m": -0.071
+},
+{
+"submap": 289,
+"points": 10042,
+"share": 0.8971,
+"iqr_m": 0.043,
+"dz_m": -0.036,
+"true_dz_m": -0.083
+},
+{
+"submap": 290,
+"points": 11008,
+"share": 0.934,
+"iqr_m": 0.036,
+"dz_m": -0.027,
+"true_dz_m": -0.053
+},
+{
+"submap": 291,
+"points": 11756,
+"share": 0.9586,
+"iqr_m": 0.034,
+"dz_m": -0.023,
+"true_dz_m": -0.052
+},
+{
+"submap": 292,
+"points": 12683,
+"share": 0.9763,
+"iqr_m": 0.032,
+"dz_m": -0.016,
+"true_dz_m": -0.061
+},
+{
+"submap": 293,
+"points": 13190,
+"share": 0.9764,
+"iqr_m": 0.026,
+"dz_m": -0.006,
+"true_dz_m": -0.073
+},
+{
+"submap": 294,
+"points": 13518,
+"share": 0.9818,
+"iqr_m": 0.019,
+"dz_m": -0.004,
+"true_dz_m": -0.054
+},
+{
+"submap": 295,
+"points": 13663,
+"share": 0.9857,
+"iqr_m": 0.021,
+"dz_m": -0.006,
+"true_dz_m": -0.047
+},
+{
+"submap": 296,
+"points": 13485,
+"share": 0.9893,
+"iqr_m": 0.023,
+"dz_m": -0.007,
+"true_dz_m": -0.045
+},
+{
+"submap": 297,
+"points": 12921,
+"share": 0.9818,
+"iqr_m": 0.027,
+"dz_m": -0.007,
+"true_dz_m": -0.046
+},
+{
+"submap": 298,
+"points": 12677,
+"share": 0.9772,
+"iqr_m": 0.033,
+"dz_m": -0.017,
+"true_dz_m": -0.041
+},
+{
+"submap": 299,
+"points": 12450,
+"share": 0.9632,
+"iqr_m": 0.029,
+"dz_m": -0.012,
+"true_dz_m": -0.05
+},
+{
+"submap": 300,
+"points": 12014,
+"share": 0.951,
+"iqr_m": 0.026,
+"dz_m": -0.007,
+"true_dz_m": -0.043
+},
+{
+"submap": 301,
+"points": 11332,
+"share": 0.9123,
+"iqr_m": 0.022,
+"dz_m": -0.003,
+"true_dz_m": -0.025
+},
+{
+"submap": 302,
+"points": 10473,
+"share": 0.8603,
+"iqr_m": 0.016,
+"dz_m": -0.001,
+"true_dz_m": -0.042
+},
+{
+"submap": 303,
+"points": 10927,
+"share": 0.8879,
+"iqr_m": 0.032,
+"dz_m": -0.006,
+"true_dz_m": -0.05
+},
+{
+"submap": 304,
+"points": 10715,
+"share": 0.8609,
+"iqr_m": 0.036,
+"dz_m": -0.004,
+"true_dz_m": -0.031
+},
+{
+"submap": 305,
+"points": 11297,
+"share": 0.8901,
+"iqr_m": 0.034,
+"dz_m": -0.008,
+"true_dz_m": -0.04
+},
+{
+"submap": 306,
+"points": 11535,
+"share": 0.9237,
+"iqr_m": 0.025,
+"dz_m": -0.01,
+"true_dz_m": -0.03
+},
+{
+"submap": 307,
+"points": 11806,
+"share": 0.9483,
+"iqr_m": 0.021,
+"dz_m": -0.006,
+"true_dz_m": -0.02
+},
+{
+"submap": 308,
+"points": 12089,
+"share": 0.9534,
+"iqr_m": 0.021,
+"dz_m": -0.006,
+"true_dz_m": -0.019
+},
+{
+"submap": 309,
+"points": 12005,
+"share": 0.9597,
+"iqr_m": 0.012,
+"dz_m": -0.002,
+"true_dz_m": -0.014
+},
+{
+"submap": 310,
+"points": 12255,
+"share": 0.9665,
+"iqr_m": 0.005,
+"dz_m": -0.001,
+"true_dz_m": -0.016
+},
+{
+"submap": 311,
+"points": 12350,
+"share": 0.979,
+"iqr_m": 0.006,
+"dz_m": -0.001,
+"true_dz_m": 0.004
+},
+{
+"submap": 312,
+"points": 12097,
+"share": 0.9784,
+"iqr_m": 0.006,
+"dz_m": -0.001,
+"true_dz_m": 0.002
+},
+{
+"submap": 313,
+"points": 12419,
+"share": 0.9819,
+"iqr_m": 0.003,
+"dz_m": -0.0,
+"true_dz_m": -0.012
+},
+{
+"submap": 314,
+"points": 12842,
+"share": 0.9904,
+"iqr_m": 0.002,
+"dz_m": -0.0,
+"true_dz_m": -0.018
+},
+{
+"submap": 315,
+"points": 12750,
+"share": 0.9937,
+"iqr_m": 0.002,
+"dz_m": -0.0,
+"true_dz_m": -0.004
+},
+{
+"submap": 316,
+"points": 12871,
+"share": 0.9951,
+"iqr_m": 0.002,
+"dz_m": -0.0,
+"true_dz_m": 0.011
+},
+{
+"submap": 317,
+"points": 12691,
+"share": 0.9965,
+"iqr_m": 0.002,
+"dz_m": -0.0,
+"true_dz_m": -0.008
+},
+{
+"submap": 318,
+"points": 12823,
+"share": 0.9963,
+"iqr_m": 0.002,
+"dz_m": -0.0,
+"true_dz_m": -0.009
+},
+{
+"submap": 319,
+"points": 12716,
+"share": 0.997,
+"iqr_m": 0.002,
+"dz_m": -0.0,
+"true_dz_m": -0.006
+},
+{
+"submap": 320,
+"points": 13188,
+"share": 0.9981,
+"iqr_m": 0.001,
+"dz_m": 0.0,
+"true_dz_m": 0.007
+},
+{
+"submap": 321,
+"points": 13358,
+"share": 0.9978,
+"iqr_m": 0.001,
+"dz_m": 0.0,
+"true_dz_m": 0.007
+},
+{
+"submap": 322,
+"points": 12730,
+"share": 0.9971,
+"iqr_m": 0.001,
+"dz_m": 0.0,
+"true_dz_m": 0.019
+},
+{
+"submap": 323,
+"points": 12700,
+"share": 0.9979,
+"iqr_m": 0.001,
+"dz_m": 0.0,
+"true_dz_m": 0.004
+},
+{
+"submap": 324,
+"points": 12642,
+"share": 0.9965,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.007
+},
+{
+"submap": 325,
+"points": 12515,
+"share": 0.9955,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.01
+},
+{
+"submap": 326,
+"points": 12466,
+"share": 0.9966,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.027
+},
+{
+"submap": 327,
+"points": 12764,
+"share": 0.9964,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.035
+},
+{
+"submap": 328,
+"points": 13195,
+"share": 0.998,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.046
+},
+{
+"submap": 329,
+"points": 13225,
+"share": 0.9942,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.019
+},
+{
+"submap": 330,
+"points": 13260,
+"share": 0.9923,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.01
+},
+{
+"submap": 331,
+"points": 12890,
+"share": 0.9891,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.031
+},
+{
+"submap": 332,
+"points": 13028,
+"share": 0.9893,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.046
+},
+{
+"submap": 333,
+"points": 12377,
+"share": 0.9887,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.033
+},
+{
+"submap": 334,
+"points": 12493,
+"share": 0.9918,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.023
+},
+{
+"submap": 335,
+"points": 12655,
+"share": 0.9944,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.014
+},
+{
+"submap": 336,
+"points": 12804,
+"share": 0.9971,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.018
+},
+{
+"submap": 337,
+"points": 13012,
+"share": 0.9973,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.042
+},
+{
+"submap": 338,
+"points": 13540,
+"share": 0.9982,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.035
+},
+{
+"submap": 339,
+"points": 13039,
+"share": 0.9985,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.023
+},
+{
+"submap": 340,
+"points": 13774,
+"share": 0.998,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.02
+},
+{
+"submap": 341,
+"points": 13830,
+"share": 0.9991,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.041
+},
+{
+"submap": 342,
+"points": 13560,
+"share": 0.9994,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.028
+},
+{
+"submap": 343,
+"points": 13486,
+"share": 0.9991,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.017
+},
+{
+"submap": 344,
+"points": 13758,
+"share": 0.9998,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.041
+},
+{
+"submap": 345,
+"points": 13787,
+"share": 0.9994,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.046
+},
+{
+"submap": 346,
+"points": 13453,
+"share": 0.999,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.015
+},
+{
+"submap": 347,
+"points": 13700,
+"share": 0.9983,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.018
+},
+{
+"submap": 348,
+"points": 13741,
+"share": 0.999,
+"iqr_m": 0.001,
+"dz_m": 0.0,
+"true_dz_m": 0.04
+},
+{
+"submap": 349,
+"points": 14009,
+"share": 0.9997,
+"iqr_m": 0.001,
+"dz_m": 0.0,
+"true_dz_m": 0.033
+},
+{
+"submap": 350,
+"points": 14154,
+"share": 0.9998,
+"iqr_m": 0.001,
+"dz_m": 0.0,
+"true_dz_m": 0.018
+},
+{
+"submap": 351,
+"points": 13747,
+"share": 0.9995,
+"iqr_m": 0.001,
+"dz_m": 0.0,
+"true_dz_m": 0.041
+},
+{
+"submap": 352,
+"points": 13446,
+"share": 0.9993,
+"iqr_m": 0.001,
+"dz_m": 0.0,
+"true_dz_m": 0.035
+},
+{
+"submap": 353,
+"points": 13510,
+"share": 0.999,
+"iqr_m": 0.001,
+"dz_m": 0.0,
+"true_dz_m": 0.028
+},
+{
+"submap": 354,
+"points": 13429,
+"share": 0.9996,
+"iqr_m": 0.001,
+"dz_m": 0.0,
+"true_dz_m": 0.028
+},
+{
+"submap": 355,
+"points": 13247,
+"share": 0.9993,
+"iqr_m": 0.001,
+"dz_m": 0.0,
+"true_dz_m": 0.043
+},
+{
+"submap": 356,
+"points": 13666,
+"share": 0.9995,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.039
+},
+{
+"submap": 357,
+"points": 13839,
+"share": 0.9997,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.026
+},
+{
+"submap": 358,
+"points": 13868,
+"share": 0.9998,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.026
+},
+{
+"submap": 359,
+"points": 14017,
+"share": 0.9996,
+"iqr_m": 0.002,
+"dz_m": -0.0,
+"true_dz_m": 0.033
+},
+{
+"submap": 360,
+"points": 13958,
+"share": 0.9998,
+"iqr_m": 0.001,
+"dz_m": 0.0,
+"true_dz_m": 0.04
+},
+{
+"submap": 361,
+"points": 13770,
+"share": 0.9997,
+"iqr_m": 0.001,
+"dz_m": 0.0,
+"true_dz_m": 0.028
+},
+{
+"submap": 362,
+"points": 13767,
+"share": 0.9994,
+"iqr_m": 0.001,
+"dz_m": -0.0,
+"true_dz_m": 0.012
+},
+{
+"submap": 363,
+"points": 13894,
+"share": 0.9996,
+"iqr_m": 0.001,
+"dz_m": -0.0,
+"true_dz_m": 0.034
+},
+{
+"submap": 364,
+"points": 13596,
+"share": 0.9988,
+"iqr_m": 0.001,
+"dz_m": 0.0,
+"true_dz_m": 0.031
+},
+{
+"submap": 365,
+"points": 13283,
+"share": 0.9985,
+"iqr_m": 0.002,
+"dz_m": -0.0,
+"true_dz_m": -0.001
+},
+{
+"submap": 366,
+"points": 13147,
+"share": 0.9976,
+"iqr_m": 0.002,
+"dz_m": -0.0,
+"true_dz_m": -0.0
+},
+{
+"submap": 367,
+"points": 12753,
+"share": 0.9988,
+"iqr_m": 0.002,
+"dz_m": -0.0,
+"true_dz_m": 0.017
+},
+{
+"submap": 368,
+"points": 12847,
+"share": 0.9995,
+"iqr_m": 0.003,
+"dz_m": -0.0,
+"true_dz_m": -0.001
+},
+{
+"submap": 369,
+"points": 12883,
+"share": 0.9998,
+"iqr_m": 0.002,
+"dz_m": -0.0,
+"true_dz_m": 0.007
+},
+{
+"submap": 370,
+"points": 13328,
+"share": 0.9998,
+"iqr_m": 0.007,
+"dz_m": -0.001,
+"true_dz_m": -0.007
+},
+{
+"submap": 371,
+"points": 13223,
+"share": 0.9994,
+"iqr_m": 0.004,
+"dz_m": -0.0,
+"true_dz_m": -0.009
+},
+{
+"submap": 372,
+"points": 13073,
+"share": 0.9997,
+"iqr_m": 0.009,
+"dz_m": -0.001,
+"true_dz_m": -0.004
+},
+{
+"submap": 373,
+"points": 13116,
+"share": 0.9997,
+"iqr_m": 0.008,
+"dz_m": -0.001,
+"true_dz_m": -0.006
+},
+{
+"submap": 374,
+"points": 13030,
+"share": 0.9991,
+"iqr_m": 0.014,
+"dz_m": -0.001,
+"true_dz_m": -0.03
+},
+{
+"submap": 375,
+"points": 12739,
+"share": 0.9991,
+"iqr_m": 0.017,
+"dz_m": -0.003,
+"true_dz_m": -0.016
+},
+{
+"submap": 376,
+"points": 12403,
+"share": 0.9988,
+"iqr_m": 0.019,
+"dz_m": -0.004,
+"true_dz_m": -0.008
+},
+{
+"submap": 377,
+"points": 12180,
+"share": 0.9997,
+"iqr_m": 0.018,
+"dz_m": -0.004,
+"true_dz_m": -0.013
+},
+{
+"submap": 378,
+"points": 12424,
+"share": 0.9992,
+"iqr_m": 0.021,
+"dz_m": -0.006,
+"true_dz_m": -0.019
+},
+{
+"submap": 379,
+"points": 12062,
+"share": 0.9993,
+"iqr_m": 0.03,
+"dz_m": -0.011,
+"true_dz_m": -0.037
+},
+{
+"submap": 380,
+"points": 11780,
+"share": 0.9986,
+"iqr_m": 0.03,
+"dz_m": -0.012,
+"true_dz_m": -0.043
+},
+{
+"submap": 381,
+"points": 11358,
+"share": 0.9992,
+"iqr_m": 0.025,
+"dz_m": -0.011,
+"true_dz_m": -0.025
+},
+{
+"submap": 382,
+"points": 10863,
+"share": 0.9992,
+"iqr_m": 0.023,
+"dz_m": -0.011,
+"true_dz_m": -0.016
+},
+{
+"submap": 383,
+"points": 10834,
+"share": 0.9999,
+"iqr_m": 0.033,
+"dz_m": -0.02,
+"true_dz_m": -0.029
+},
+{
+"submap": 384,
+"points": 11089,
+"share": 0.9999,
+"iqr_m": 0.031,
+"dz_m": -0.016,
+"true_dz_m": -0.019
+},
+{
+"submap": 385,
+"points": 10778,
+"share": 0.9984,
+"iqr_m": 0.035,
+"dz_m": -0.019,
+"true_dz_m": -0.043
+},
+{
+"submap": 386,
+"points": 10912,
+"share": 0.9982,
+"iqr_m": 0.037,
+"dz_m": -0.025,
+"true_dz_m": -0.029
+},
+{
+"submap": 387,
+"points": 10718,
+"share": 0.9993,
+"iqr_m": 0.031,
+"dz_m": -0.015,
+"true_dz_m": -0.034
+},
+{
+"submap": 388,
+"points": 11579,
+"share": 0.998,
+"iqr_m": 0.038,
+"dz_m": -0.023,
+"true_dz_m": -0.053
+},
+{
+"submap": 389,
+"points": 12003,
+"share": 0.9995,
+"iqr_m": 0.033,
+"dz_m": -0.02,
+"true_dz_m": -0.053
+},
+{
+"submap": 390,
+"points": 12006,
+"share": 0.9998,
+"iqr_m": 0.031,
+"dz_m": -0.019,
+"true_dz_m": -0.047
+},
+{
+"submap": 391,
+"points": 11691,
+"share": 0.9988,
+"iqr_m": 0.029,
+"dz_m": -0.019,
+"true_dz_m": -0.023
+},
+{
+"submap": 392,
+"points": 11510,
+"share": 0.9976,
+"iqr_m": 0.03,
+"dz_m": -0.018,
+"true_dz_m": -0.036
+},
+{
+"submap": 393,
+"points": 11452,
+"share": 0.9979,
+"iqr_m": 0.025,
+"dz_m": -0.013,
+"true_dz_m": -0.044
+},
+{
+"submap": 394,
+"points": 11248,
+"share": 0.9974,
+"iqr_m": 0.025,
+"dz_m": -0.012,
+"true_dz_m": -0.039
+},
+{
+"submap": 395,
+"points": 11134,
+"share": 0.9976,
+"iqr_m": 0.017,
+"dz_m": -0.005,
+"true_dz_m": -0.012
+},
+{
+"submap": 396,
+"points": 11709,
+"share": 0.997,
+"iqr_m": 0.019,
+"dz_m": -0.006,
+"true_dz_m": -0.017
+},
+{
+"submap": 397,
+"points": 12038,
+"share": 0.9973,
+"iqr_m": 0.014,
+"dz_m": -0.003,
+"true_dz_m": -0.027
+},
+{
+"submap": 398,
+"points": 12478,
+"share": 0.9984,
+"iqr_m": 0.013,
+"dz_m": -0.003,
+"true_dz_m": -0.036
+},
+{
+"submap": 399,
+"points": 12928,
+"share": 0.9976,
+"iqr_m": 0.015,
+"dz_m": -0.003,
+"true_dz_m": -0.052
+},
+{
+"submap": 400,
+"points": 13060,
+"share": 0.9971,
+"iqr_m": 0.007,
+"dz_m": -0.001,
+"true_dz_m": -0.035
+},
+{
+"submap": 401,
+"points": 13319,
+"share": 0.9987,
+"iqr_m": 0.004,
+"dz_m": -0.001,
+"true_dz_m": -0.029
+},
+{
+"submap": 402,
+"points": 13100,
+"share": 0.9982,
+"iqr_m": 0.003,
+"dz_m": -0.0,
+"true_dz_m": -0.029
+},
+{
+"submap": 403,
+"points": 13340,
+"share": 0.9981,
+"iqr_m": 0.004,
+"dz_m": -0.0,
+"true_dz_m": -0.025
+},
+{
+"submap": 404,
+"points": 13443,
+"share": 0.9974,
+"iqr_m": 0.001,
+"dz_m": -0.0,
+"true_dz_m": -0.005
+},
+{
+"submap": 405,
+"points": 13410,
+"share": 0.9992,
+"iqr_m": 0.001,
+"dz_m": -0.0,
+"true_dz_m": -0.023
+},
+{
+"submap": 406,
+"points": 13540,
+"share": 0.9994,
+"iqr_m": 0.001,
+"dz_m": -0.0,
+"true_dz_m": -0.03
+},
+{
+"submap": 407,
+"points": 13962,
+"share": 0.9999,
+"iqr_m": 0.002,
+"dz_m": -0.0,
+"true_dz_m": -0.038
+},
+{
+"submap": 408,
+"points": 13513,
+"share": 0.9993,
+"iqr_m": 0.002,
+"dz_m": -0.0,
+"true_dz_m": -0.029
+},
+{
+"submap": 409,
+"points": 13577,
+"share": 0.9999,
+"iqr_m": 0.001,
+"dz_m": -0.0,
+"true_dz_m": -0.012
+},
+{
+"submap": 410,
+"points": 13641,
+"share": 0.9996,
+"iqr_m": 0.003,
+"dz_m": -0.0,
+"true_dz_m": -0.007
+},
+{
+"submap": 411,
+"points": 13573,
+"share": 0.9997,
+"iqr_m": 0.002,
+"dz_m": -0.0,
+"true_dz_m": -0.019
+},
+{
+"submap": 412,
+"points": 13667,
+"share": 0.9987,
+"iqr_m": 0.004,
+"dz_m": -0.0,
+"true_dz_m": -0.027
+},
+{
+"submap": 413,
+"points": 14030,
+"share": 0.999,
+"iqr_m": 0.005,
+"dz_m": -0.0,
+"true_dz_m": -0.027
+},
+{
+"submap": 414,
+"points": 14320,
+"share": 0.999,
+"iqr_m": 0.004,
+"dz_m": -0.0,
+"true_dz_m": -0.024
+},
+{
+"submap": 415,
+"points": 14077,
+"share": 0.9994,
+"iqr_m": 0.004,
+"dz_m": -0.0,
+"true_dz_m": -0.022
+},
+{
+"submap": 416,
+"points": 14050,
+"share": 0.9972,
+"iqr_m": 0.005,
+"dz_m": -0.0,
+"true_dz_m": -0.013
+},
+{
+"submap": 417,
+"points": 14373,
+"share": 0.9963,
+"iqr_m": 0.003,
+"dz_m": -0.0,
+"true_dz_m": -0.012
+},
+{
+"submap": 418,
+"points": 14236,
+"share": 0.996,
+"iqr_m": 0.003,
+"dz_m": -0.0,
+"true_dz_m": -0.007
+},
+{
+"submap": 419,
+"points": 14344,
+"share": 0.9948,
+"iqr_m": 0.003,
+"dz_m": -0.0,
+"true_dz_m": -0.02
+},
+{
+"submap": 420,
+"points": 14278,
+"share": 0.9953,
+"iqr_m": 0.01,
+"dz_m": -0.001,
+"true_dz_m": -0.038
+},
+{
+"submap": 421,
+"points": 14121,
+"share": 0.9956,
+"iqr_m": 0.009,
+"dz_m": -0.002,
+"true_dz_m": -0.027
+},
+{
+"submap": 422,
+"points": 14017,
+"share": 0.9935,
+"iqr_m": 0.006,
+"dz_m": -0.001,
+"true_dz_m": -0.018
+},
+{
+"submap": 423,
+"points": 14061,
+"share": 0.9944,
+"iqr_m": 0.007,
+"dz_m": -0.001,
+"true_dz_m": -0.031
+},
+{
+"submap": 424,
+"points": 14169,
+"share": 0.9944,
+"iqr_m": 0.012,
+"dz_m": -0.003,
+"true_dz_m": -0.046
+},
+{
+"submap": 425,
+"points": 13989,
+"share": 0.9903,
+"iqr_m": 0.005,
+"dz_m": -0.001,
+"true_dz_m": -0.023
+},
+{
+"submap": 426,
+"points": 13486,
+"share": 0.9906,
+"iqr_m": 0.006,
+"dz_m": -0.001,
+"true_dz_m": -0.031
+},
+{
+"submap": 427,
+"points": 13471,
+"share": 0.9878,
+"iqr_m": 0.015,
+"dz_m": -0.003,
+"true_dz_m": -0.061
+},
+{
+"submap": 428,
+"points": 13472,
+"share": 0.987,
+"iqr_m": 0.013,
+"dz_m": -0.003,
+"true_dz_m": -0.046
+},
+{
+"submap": 429,
+"points": 13982,
+"share": 0.9895,
+"iqr_m": 0.025,
+"dz_m": -0.016,
+"true_dz_m": -0.05
+},
+{
+"submap": 430,
+"points": 12871,
+"share": 0.9873,
+"iqr_m": 0.002,
+"dz_m": 0.0,
+"true_dz_m": 0.017
+},
+{
+"submap": 431,
+"points": 14064,
+"share": 0.9856,
+"iqr_m": 0.043,
+"dz_m": -0.016,
+"true_dz_m": -0.083
+},
+{
+"submap": 432,
+"points": 14381,
+"share": 0.9881,
+"iqr_m": 0.047,
+"dz_m": -0.009,
+"true_dz_m": -0.094
+},
+{
+"submap": 433,
+"points": 13878,
+"share": 0.9865,
+"iqr_m": 0.023,
+"dz_m": -0.007,
+"true_dz_m": -0.058
+},
+{
+"submap": 434,
+"points": 13625,
+"share": 0.985,
+"iqr_m": 0.024,
+"dz_m": -0.003,
+"true_dz_m": -0.075
+},
+{
+"submap": 435,
+"points": 12765,
+"share": 0.9791,
+"iqr_m": 0.019,
+"dz_m": -0.005,
+"true_dz_m": -0.086
+},
+{
+"submap": 436,
+"points": 11436,
+"share": 0.9647,
+"iqr_m": 0.024,
+"dz_m": -0.007,
+"true_dz_m": -0.056
+},
+{
+"submap": 437,
+"points": 9378,
+"share": 0.9212,
+"iqr_m": 0.035,
+"dz_m": -0.018,
+"true_dz_m": -0.072
+},
+{
+"submap": 438,
+"points": 7087,
+"share": 0.7767,
+"iqr_m": 0.054,
+"dz_m": -0.029,
+"true_dz_m": -0.098
+},
+{
+"submap": 439,
+"points": 5082,
+"share": 0.6266,
+"iqr_m": 0.072,
+"dz_m": -0.045,
+"true_dz_m": -0.103
+},
+{
+"submap": 440,
+"points": 4414,
+"share": 0.5947,
+"iqr_m": 0.09,
+"dz_m": -0.055,
+"true_dz_m": -0.116
+},
+{
+"submap": 441,
+"points": 4586,
+"share": 0.5492,
+"iqr_m": 0.091,
+"dz_m": -0.071,
+"true_dz_m": -0.117
+},
+{
+"submap": 442,
+"points": 5351,
+"share": 0.6406,
+"iqr_m": 0.074,
+"dz_m": -0.044,
+"true_dz_m": -0.1
+},
+{
+"submap": 443,
+"points": 6764,
+"share": 0.7747,
+"iqr_m": 0.063,
+"dz_m": -0.046,
+"true_dz_m": -0.083
+}
+]
+}

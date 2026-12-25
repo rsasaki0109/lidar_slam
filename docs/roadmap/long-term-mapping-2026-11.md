@@ -3963,3 +3963,34 @@ streets than the store (NCLT), where such a floor could take the help away, so b
   NCLT updates' median is at most 0.02 m above that without the floor. Whether it also helps on
   data other than Keble is reported (the updates it changes by more than 0.02 m), and is not
   claimed when there are none.
+
+**Result: not adopted; the code is as before.** Vertical RMSE without -> with the floor
+(`oxford/ground_share/`):
+
+| update | without | with | change |
+|---|---|---|---|
+| Keble 03 / 05 (known data) | 0.036 / 0.334 m | 0.036 / 0.044 m | 0 / -0.290 m |
+| Blenheim 02 / 05 | 0.025 / 0.058 m | same | 0 |
+| Observatory 02 | 0.064 m | same | 0 |
+| Christ Church 03 | 0.051 m | same | 0 |
+| NCLT 2012-05-11 | 0.748 m | 0.825 m | **+0.077 m** |
+| NCLT 2012-06-15 | 0.766 m | 0.812 m | **+0.046 m** |
+| NCLT 2012-08-20 | 0.736 m | 0.809 m | **+0.073 m** |
+| NCLT 2012-10-28 | 0.980 m | 0.995 m | +0.015 m |
+
+NCLT 2012-11-04 did not anchor. (a) and (b) hold (8 scored, 4 on NCLT). (c) fails on three
+updates, and (d) fails: the NCLT median goes from 0.757 to 0.818 m. Christ Church 05 is still being
+built (its first download failed); it cannot change the outcome. No update other than Keble 05 gained.
+
+**Why (diagnostic, not preregistered).** The floor removes 6-15 submaps per NCLT update, at the two
+ends of a stretch away from the stored map. There the update really is 0.7-0.8 m too low (median);
+the removed comparisons read -0.08 to -0.39 m (median), so they have the right sign and pull the
+held stretch the right way, by up to 0.27 m. On Keble 05 the same kind of comparison reads down to -1.26 m
+where the update is 0.06 m too low. The share of ground compared does not tell the two apart.
+They read low on both, so whether the NCLT readings carry information or only share that sign is
+open. What does differ is how fast the offset changes: on Keble by over a metre within some 20
+submaps, on NCLT by at most about 0.3 m between knots (30 submaps). A bound on that rate is
+a candidate, which needs its own preregistration and data not used here.
+
+The rule and its test were in commits 1312e87c to 4cc05783; `ground_share_eval.py` and the two
+diagnostics (`ground_share_submaps.py`, `ground_share_where.py`) need `height_check.py` from there.

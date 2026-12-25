@@ -1008,23 +1008,3 @@ def test_ground_differences_compare_where_the_paths_do_not_overlap() -> None:
     cluttered = ground_differences(np.r_[stored, clutter], off, owner, poses)
     d, _ = cluttered.differences(poses)
     assert len(cluttered) == len(poses) and np.allclose(d, 1.5, atol=1e-6)
-
-
-def test_a_submap_at_the_edge_of_the_stored_ground_is_not_compared() -> None:
-    from lidarslam.height_check import GROUND_MIN_POINTS, GROUND_MIN_SHARE, ground_differences
-    rng = np.random.default_rng(3)
-    # Stored: a flat street, x = 0-100 m, and beyond it only a wall seen above 1 m.
-    street = np.c_[rng.uniform(0, 100, 40000), rng.uniform(-10, 10, 40000), np.zeros(40000)]
-    wall = np.c_[rng.uniform(100, 140, 4000), rng.uniform(9.5, 10, 4000), rng.uniform(1, 3, 4000)]
-    stored = np.r_[street, wall]
-    centres = np.array([20.0, 60.0, 90.0, 125.0])  # the last one is past the end of the street
-    poses = np.tile(np.eye(4), (len(centres), 1, 1))
-    poses[:, 0, 3] = centres
-    owner = np.repeat(np.arange(len(centres)), 8000)
-    update = np.c_[centres[owner] + rng.uniform(-15, 15, len(owner)),
-                   rng.uniform(-10, 10, len(owner)), np.zeros(len(owner))]
-    # Enough of its points are under the wall for a comparison, but they are a small share.
-    under = np.sum((owner == 3) & (update[:, 1] > 9.5))
-    assert GROUND_MIN_POINTS < under < GROUND_MIN_SHARE * 8000
-    d, index = ground_differences(stored, update, owner, poses).differences(poses)
-    assert index.tolist() == [0, 1, 2] and np.allclose(d, 0.0)

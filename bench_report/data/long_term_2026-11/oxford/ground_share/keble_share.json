@@ -1,0 +1,85 @@
+[
+ {
+  "sequence": "2024-03-12-keble-college-02",
+  "first": true,
+  "fit_rmse_m": 0.0552
+ },
+ {
+  "sequence": "2024-03-12-keble-college-03",
+  "anchored": true,
+  "without": {
+   "vertical_rmse_m": 0.0355,
+   "horizontal_rmse_m": 0.0493,
+   "ground_submaps": 179,
+   "tilt": {
+    "corrected": true,
+    "roll_deg": 0.0,
+    "pitch_deg": 0.0,
+    "compared_submaps": 214
+   },
+   "profile": {
+    "corrected": true,
+    "compared_submaps": 214,
+    "max_abs_offset_m": 0.173
+   }
+  },
+  "with": {
+   "vertical_rmse_m": 0.0355,
+   "horizontal_rmse_m": 0.0493,
+   "ground_submaps": 179,
+   "tilt": {
+    "corrected": true,
+    "roll_deg": 0.0,
+    "pitch_deg": 0.0,
+    "compared_submaps": 214
+   },
+   "profile": {
+    "corrected": true,
+    "compared_submaps": 214,
+    "max_abs_offset_m": 0.173
+   }
+  },
+  "largest_change_m": 0.0
+ },
+ {
+  "sequence": "2024-03-12-keble-college-04",
+  "anchored": false
+ },
+ {
+  "sequence": "2024-03-12-keble-college-05",
+  "anchored": true,
+  "without": {
+   "vertical_rmse_m": 0.3338,
+   "horizontal_rmse_m": 0.0425,
+   "ground_submaps": 358,
+   "tilt": {
+    "corrected": true,
+    "roll_deg": 0.0,
+    "pitch_deg": 0.0,
+    "compared_submaps": 528
+   },
+   "profile": {
+    "corrected": true,
+    "compared_submaps": 528,
+    "max_abs_offset_m": 1.25
+   }
+  },
+  "with": {
+   "vertical_rmse_m": 0.0442,
+   "horizontal_rmse_m": 0.0408,
+   "ground_submaps": 344,
+   "tilt": {
+    "corrected": true,
+    "roll_deg": 0.0,
+    "pitch_deg": 0.0,
+    "compared_submaps": 502
+   },
+   "profile": {
+    "corrected": true,
+    "compared_submaps": 502,
+    "max_abs_offset_m": 0.046
+   }
+  },
+  "largest_change_m": 1.2131
+ }
+]
