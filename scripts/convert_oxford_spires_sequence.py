@@ -45,9 +45,15 @@ def fetch(start, end):
 
 
 def archive_size():
-    r = subprocess.run(['curl', '-sS', '-L', '-I', '-m', '120', URL], capture_output=True, text=True, check=True)
-    sizes = [int(line.split(':', 1)[1]) for line in r.stdout.splitlines() if line.lower().startswith('content-length')]
-    return sizes[-1]
+    for attempt in range(8):
+        r = subprocess.run(['curl', '-sS', '-L', '-I', '--fail', '-m', '120', URL], capture_output=True, text=True)
+        sizes = [int(line.split(':', 1)[1]) for line in r.stdout.splitlines()
+                 if line.lower().startswith('content-length')]
+        if r.returncode == 0 and sizes:
+            return sizes[-1]
+        # Without --fail, the length of a "too many requests" page would pass for the archive's.
+        time.sleep(min(20 * 2 ** attempt, 300) if ' 429' in r.stderr else 1)
+    raise RuntimeError(f'size of {URL} failed: {r.stderr[-300:]}')
 
 
 def central_directory(size):
