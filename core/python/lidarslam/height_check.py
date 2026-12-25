@@ -37,6 +37,12 @@ or more away is another level), give the submap one height difference (their med
 GROUND_MIN_POINTS). The fits and the check use these with the path differences. Against all the
 stored points instead, ground a session put metres off found walls and trees at its height: on
 the NCLT lifelong chain that fitted 2012-03-31 to the wrong tilt and let it in 6 m off.
+
+At the edge of the stored map a submap finds stored points under only a few of its ground
+points, and those are often not ground (the lowest the store saw of a wall): on Oxford Spires
+Keble 05 such submaps gave differences of up to 1.25 m, which the profile then held over the 70
+submaps that compared with nothing. A submap therefore needs stored ground under at least
+GROUND_MIN_SHARE of its ground points.
 """
 
 from __future__ import annotations
@@ -67,6 +73,7 @@ GROUND_RADIUS_M = 0.3  # a ground point compares with stored points this close a
 GROUND_NEIGHBOURS = 64  # stored points searched per ground point
 GROUND_BATCH = 5000  # ground points compared at a time: about 3 kB each
 GROUND_MIN_POINTS = 50  # ground points a submap's height difference needs
+GROUND_MIN_SHARE = 0.1  # ... and the share of its ground points that have stored ground under them
 
 
 def submap_poses(directories, transforms) -> list[np.ndarray]:
@@ -254,13 +261,15 @@ def _compare_ground(dz: np.ndarray, points: np.ndarray, owner: np.ndarray,
     """:func:`ground_differences` of ground ``points`` with the height differences ``dz``."""
     empty = GroundReference(np.zeros(0), np.zeros((0, 3)), np.zeros(0))
     ok = np.isfinite(dz)
+    seen = np.bincount(owner, minlength=1)  # the ground points of each submap, compared or not
     points, owner, dz = points[ok], owner[ok], dz[ok]
     poses = np.asarray(poses, dtype=float)
     index, local, height = [], [], []
     order = np.argsort(owner, kind='stable')
     owners, starts = np.unique(owner[order], return_index=True)
     for k, part in zip(owners.tolist(), np.split(order, starts[1:])):
-        if len(part) < GROUND_MIN_POINTS or k >= len(poses):
+        if (len(part) < max(GROUND_MIN_POINTS, GROUND_MIN_SHARE * seen[k]) or
+                k >= len(poses)):
             continue
         centre = points[part].mean(axis=0)
         index.append(k)

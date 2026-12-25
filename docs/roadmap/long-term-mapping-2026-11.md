@@ -3932,3 +3932,34 @@ off.** Its vertical RMSE is 0.040 m with the tilt correction only and 0.334 m as
 height differences it is fitted to hardly changed (95th percentile 0.093 -> 0.090 m, 528
 compared). On 03 the profile helped (0.096 -> 0.036 m). The overlap was long, so the 50-submap
 guard does not apply. Cause not examined.
+
+### Ground comparisons that see little of the stored ground (preregistered 2026-12-25, before any scoring)
+
+**Cause of the Keble 05 error (diagnostic).** Submaps 190-202 reach only the edge of the stored
+map: 0.2-4% of their ground points have a stored ground point under them (186-190: 4-6%), and
+those give height differences of -0.1 to -1.25 m that jump from submap to submap. The next 70
+submaps compare with nothing, so the profile holds the last value over them. Of the 351 submaps of
+05 with |dz| up to 0.05 m, 99% have at least 28% of their ground points compared; of 03's 179, 77%.
+
+**Candidate.** A submap's ground is compared only when at least 10% of its ground points have
+stored ground under them (`GROUND_MIN_SHARE`; 50 points as before). 10% is between the 6% and the
+28% seen on Keble; it is not varied. The comparison was introduced for sessions that drive other
+streets than the store (NCLT), where such a floor could take the help away, so both are checked:
+
+- **Oxford Spires, edges:** Blenheim 01 -> 02 -> 05, Observatory 01 -> 02, Christ Church 02 -> 03
+  -> 05, built with the current code by `short_overlap_chain.sh` (their building was started
+  before this was written; nothing of it has been read). Not used to find the cause; seen in the
+  earlier height checks.
+- **NCLT, other streets:** the first 900 s of 2012-04-29 as the store and, each on its own copy,
+  the 300 s of 2012-05-11, 06-15, 08-20, 10-28 and 11-04 chosen by `other_street_windows.py` from
+  ground-truth positions: 60% or more within 25 m of the base path, least on it (3-20%).
+- **Scoring** (`oxford/ground_share_eval.py`): each anchored update from its anchor transform,
+  corrected offline (`correct`, then `profile`) without the floor and with it; vertical RMSE
+  against the ground truth, transform fitted on the first session. An update that does not anchor
+  is reported and not scored.
+- **Rule:** the floor is **adopted** when (a) Keble 05 falls below 0.10 m vertical RMSE and Keble
+  03 does not rise by more than 0.02 m (known data, a condition only); (b) at least 5 of the 10
+  updates are scored, at least 3 of them on NCLT; (c) no update rises by more than 0.03 m; (d) the
+  NCLT updates' median is at most 0.02 m above that without the floor. Whether it also helps on
+  data other than Keble is reported (the updates it changes by more than 0.02 m), and is not
+  claimed when there are none.
