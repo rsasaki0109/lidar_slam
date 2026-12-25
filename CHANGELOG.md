@@ -32,6 +32,9 @@
   Nav2, which otherwise loses sight of what is right in front of the robot. The odometry and the map do not get them.
 - `drop_moving` (lifelong node, `lidarslam.live.Session`; off by default) keeps what moved during a run, such as people, out of the
   stored map, that of the first run included. It needs `detect_changes` with `drop_covered` or `drop_stored`.
+- `lidarslam-map doctor <bag> --check-setup` and `python -m lidarslam check-setup <bag>`: finds setup mistakes from the sensor data
+  (IMU and point-time units, LiDAR-IMU clock offset, mounting rotation, flipped IMU axis) and names the parameter to set
+  (`docs/setup-check.md`).
 - Browser backend: `soften_odometry_to_loops` (default off) lowers the weight of the odometry when
   the robust kernel holds back more than half of the loops, so that loops also correct odometry
   that has drifted far (`docs/browser-demo.md`). In the core it is

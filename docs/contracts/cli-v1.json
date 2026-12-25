@@ -86,7 +86,8 @@
       "a human bag report with findings reached through the product CLI withholds start and displays the exact-input doctor retry after the first finding",
       "the product human bag card is bounded to status, bag duration and count, input types without topic or frame names, selected profile, check statuses, the first finding and remaining finding codes, and one next action",
       "the product human bag card displays one shell-safe exact-input --json command for complete private local detail while direct preflight use retains the expert human report",
-      "system-only storage options fail closed when a bag is provided"
+      "system-only storage options fail closed when a bag is provided",
+      "--check-setup requires a bag, runs the lidarslam Python package on the sensor data, uses no network, writes no files, and exits 1 when it finds a setup problem"
     ]
   },
   "map_quality_symptom_triage_contract": {
@@ -526,6 +527,11 @@
       }
     },
     "doctor": {
+      "--params": {
+        "default": null,
+        "kind": "file",
+        "value_name": "<yaml>"
+      },
       "--demo-dir": {
         "default": "current_directory",
         "kind": "directory",
@@ -1283,6 +1289,20 @@
           ],
           "stability": "stable",
           "tier": "support"
+        },
+        {
+          "names": [
+            "--check-setup"
+          ],
+          "stability": "stable",
+          "tier": "setup-check"
+        },
+        {
+          "names": [
+            "--params"
+          ],
+          "stability": "stable",
+          "tier": "setup-check"
         },
         {
           "names": [

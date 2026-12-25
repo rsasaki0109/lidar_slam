@@ -357,6 +357,47 @@ def test_bag_mode_delegates_exactly_to_the_existing_preflight(
     ) == 19
 
 
+def test_setup_mode_runs_the_package_check_with_its_parameters(
+    tmp_path, monkeypatch
+):
+    calls = []
+
+    def run(command, check):
+        calls.append(command[1:])
+        return SimpleNamespace(returncode=1)
+
+    monkeypatch.setattr(DOCTOR.subprocess, 'run', run)
+    monkeypatch.setattr(DOCTOR, '_module_available', lambda name: True)
+    bag = tmp_path / 'bag'
+    params = tmp_path / 'odometry.yaml'
+
+    assert DOCTOR.main([str(bag), '--check-setup', '--params', str(params)]) == 1
+    assert DOCTOR.main([str(bag), '--check-setup', '--json']) == 1
+    check = ['-m', 'lidarslam', 'check-setup', str(bag)]
+    assert calls == [check + ['--params', str(params)], check + ['--json']]
+
+
+def test_setup_mode_without_the_package_says_how_to_get_it(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr(DOCTOR, '_module_available', lambda name: False)
+
+    assert DOCTOR.main([str(tmp_path), '--check-setup']) == 70
+    assert 'pip install ./core' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('arguments, message', [
+    (['--check-setup'], 'require rosbag2_dir'),
+    (['bag', '--params', 'x.yaml'], '--params requires --check-setup'),
+    (['bag', '--check-setup', '--public-json'], 'does not cover --check-setup'),
+])
+def test_setup_options_fail_closed(arguments, message, capsys):
+    with pytest.raises(SystemExit) as stopped:
+        DOCTOR.main(arguments)
+    assert stopped.value.code == 2
+    assert message in capsys.readouterr().err
+
+
 def test_help_and_mode_specific_options_fail_closed(tmp_path):
     help_result = subprocess.run(
         [sys.executable, str(SCRIPT), '--help'],
