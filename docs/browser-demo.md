@@ -328,8 +328,13 @@ over at least a tenth of the map (one storey inside; a street has none), a
 wall stands from 1.2 m above the floor to just under the ceiling, over at
 least 2 m, and only on the floor (within 1 m of it, so a wall seen through a
 window from outside drops out); a slanted wall (more than 8° off the plan's
-main direction or square to it) has to run at least 4 m, as furniture and
-clutter seldom do. Each floor's height is the median of the points within
+main direction or square to it) has to run at least 4 m and be seen along
+60 % of it, as furniture and clutter seldom do. Where most of the floor was
+hidden (by furniture, or far from the scanner: under half of the storey has
+its lowest points within 0.3 m of the floor), heights are measured from the
+storey's floor rather than from the lowest points near by, and a wall from
+2.5 m long, square to the building, that meets one already kept (within
+0.3 m) is kept too. Each floor's height is the median of the points within
 a few centimetres of the level surface found. The note under the plan says
 which rule was used.
 
@@ -342,7 +347,7 @@ these numbers can be checked by downloading them.
 
 | Data set | Storey | Walls | Median | Within 10 cm | Within 20 cm | Covered | Floor (ours / IFC) |
 |---|---|---|---|---|---|---|---|
-| TUB1 (one storey) | 1 | 21 | 0.0 cm | 86 % | 93 % | 65 % | −1.247 / −1.254 m |
+| TUB1 (one storey) | 1 | 20 | 0.0 cm | 89 % | 95 % | 64 % | −1.247 / −1.254 m |
 | TUB2 | basement | 28 | 1.7 cm | 82 % | 95 % | 80 % | −0.830 / −0.865 m |
 | TUB2 | ground | 34 | 1.7 cm | 84 % | 91 % | 90 % | 1.647 / 1.610 m |
 | UoM (one storey) | 1 | 22 | 10.3 cm | 49 % | 70 % | 55 % | −0.626 / −0.618 m |
@@ -427,7 +432,7 @@ an intersection over union of 0.7 or more:
 
 | Data set | Storey | Reference rooms | Ours | Found | Area error (median, found ones) |
 |---|---|---|---|---|---|
-| TUB1 | 1 | 9 | 10 | 5 | 9.5 % |
+| TUB1 | 1 | 9 | 10 | 6 | 11.4 % |
 | TUB2 | basement | 13 | 20 | 8 | 2.9 % |
 | TUB2 | ground | 9 | 12 | 7 | 5.3 % |
 | UoM | 1 | 7 | 14 | 3 | 4.5 % |
@@ -465,7 +470,7 @@ found when its centre is within 0.6 m of one of theirs):
 
 | Data set | Storey | Doors: reference / ours / found | Windows: reference / ours / found |
 |---|---|---|---|
-| TUB1 | 1 | 24 / 12 / 9 | 7 / 5 / 5 |
+| TUB1 | 1 | 24 / 10 / 8 | 7 / 5 / 5 |
 | TUB2 | basement | 23 / 18 / 14 | 9 / 6 / 6 |
 | TUB2 | ground | 30 / 20 / 18 | 14 / 9 / 5 |
 | UoM | 1 | 14 / 3 / 2 | 0 / 0 / 0 |
