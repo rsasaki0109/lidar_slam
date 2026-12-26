@@ -1911,3 +1911,15 @@ and once with jemalloc's heap profile, written every minute. The rates are strai
   Writing them to a file while driving would take them out of memory. Not done yet.
 - The real nodes' RSS grew faster over the same drive: 21 to 25 MiB per hour with the fits from 20 minutes on, 18 to 24 over the second hour. The 4 to 8 MiB more were not attributed.
 - At 25 MiB per hour, 24 hours would add about 600 MiB. That is an extrapolation, not a measurement.
+
+**The live poses in a file: rule, written before the run.** With `spill_clouds`, which the node always sets, `PoseLog` now keeps its latest 1,024 poses in memory and writes the ones before to a temporary
+file without a name in the output directory, on a thread of its own. What cannot be written stays in memory. Only Python changes; RKO-LIO still keeps its two lists.
+Four real nodes without Nav2 on one simulated sensor, the drive of the run with Nav2, 7,200 simulated seconds, all with one arena: two with the change (A, B) and two without. Then each is finished in turn. The change stays if
+
+1. the RSS of both nodes with it grows at least 4 MiB per hour slower than that of both without (straight-line fits from 20 minutes on; expected: 7.5),
+2. the mean RSS of the last eighth is lower by at least 8 MiB on average (expected: about 14),
+3. the CPU time for the drive is at most 1.02 times the others' on average,
+4. the peak while finishing is on average not higher,
+5. all four sessions are added, no scan is dropped, and each `trajectory_live.tum` has a pose for every live pose the node reports.
+
+Besides: a replay of 5 minutes with the loop search in line gives byte-identical trajectories with and without it.
