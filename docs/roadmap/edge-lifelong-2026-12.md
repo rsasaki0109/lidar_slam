@@ -1859,3 +1859,15 @@ before the node had its present threads and with another program.
 
 Three minutes with Nav2 and the option, session added at the end, worked (one run, too short to say anything about memory). On the way the package's own
 `lifelong.launch.py` turned out not to start at all on ROS 2 Jazzy; all runs here used the simulation's launch file. It is fixed, with a test.
+
+**One arena with Nav2, and while finishing: rule, written before the run (2026-12-26).** The two-hour command of the failed run, with `malloc_arenas:=1` and
+up to 7,400 simulated seconds, so that the last lap can end. Three more nodes with the same settings listen to the same sensors: two without the option and one with it. Nav2 is
+connected to the first node only. When the drive is over the first node adds its session, then the other three do, one after another. The option passes if
+
+1. both nodes with it are at least 5 MiB below both without in the mean RSS of the last eighth of the drive, and their mean by at least 8 MiB,
+2. their mean CPU time for the drive is at most 1.05 times the others',
+3. the peak of the listening node with it while it finishes is at most 5 MiB above the lower of the two without,
+4. all four sessions are added; every goal is reached without a collision, and the first node's pose is within 0.5 m of the truth at its own stamp.
+
+The peak of the first node and that of node and Nav2 together are reported beside the earlier limits (379 and 459 MiB), but not judged: single runs
+differ by more than the option saves. The core is the build of the earlier runs, without the later change of RKO-LIO's twist covariance.
