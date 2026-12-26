@@ -1891,3 +1891,60 @@ differ by more than the option saves. The core is the build of the earlier runs,
 Reported, not judged: the first node's peak was 343 MiB, finishing included (379 allowed earlier), and 436 MiB together with Nav2 (459). The first node grew by 27 MiB over
 the second half, more than the 18 MiB of the last run without the option: one arena lowers the level, not the growth. Nav2's container again crashed
 at exit, after the run had ended (known, in the installed packages). One simulated run on a desktop CPU; not measured on a Jetson or a robot. The option stays off by default.
+
+**What still grows (2026-12-26).** The drive of the run with Nav2 was replayed through `Session` without ROS (7,200 simulated seconds, one arena, the build of that run), once as it is
+and once with jemalloc's heap profile, written every minute. The rates are straight-line fits from 20 minutes on.
+
+| live heap | MiB per hour |
+|---|---|
+| every scan's live pose, 200 bytes (`PoseLog` in `live.py`) | 7.5 |
+| every scan's pose in RKO-LIO (`poses_with_timestamps`) | 4.0 |
+| a record of every submap, also of those that left the map (`SubmapRecord`) | 2.6 |
+| RKO-LIO's local map | 1.7 |
+| small Python objects, not looked into | 1.3 |
+| the rest (loop search, graph, other) | -0.6 |
+| all | 16.5 |
+
+- The live heap of the unprofiled replay grew by 15.5 MiB per hour and its RSS by 17.3. So what grows is memory in use, mostly not pieces glibc keeps, and that is why one arena
+  did not change it.
+- 70 % is poses, which are only read when the session is finished (apart from the first and the latest ones). They grow with the time driven, also when the robot stands still or repeats a lap.
+  Writing them to a file while driving would take them out of memory. Not done yet.
+- The real nodes' RSS grew faster over the same drive: 21 to 25 MiB per hour with the fits from 20 minutes on, 18 to 24 over the second hour. The 4 to 8 MiB more were not attributed.
+- At 25 MiB per hour, 24 hours would add about 600 MiB. That is an extrapolation, not a measurement.
+
+**The live poses in a file: rule, written before the run.** With `spill_clouds`, which the node always sets, `PoseLog` now keeps its latest 1,024 poses in memory and writes the ones before to a temporary
+file without a name in the output directory, on a thread of its own. What cannot be written stays in memory. Only Python changes; RKO-LIO still keeps its two lists.
+Four real nodes without Nav2 on one simulated sensor, the drive of the run with Nav2, 7,200 simulated seconds, all with one arena: two with the change (A, B) and two without. Then each is finished in turn. The change stays if
+
+1. the RSS of both nodes with it grows at least 4 MiB per hour slower than that of both without (straight-line fits from 20 minutes on; expected: 7.5),
+2. the mean RSS of the last eighth is lower by at least 8 MiB on average (expected: about 14),
+3. the CPU time for the drive is at most 1.02 times the others' on average,
+4. the peak while finishing is on average not higher,
+5. all four sessions are added, no scan is dropped, and each `trajectory_live.tum` has a pose for every live pose the node reports.
+
+Besides: a replay of 5 minutes with the loop search in line gives byte-identical trajectories with and without it.
+
+**Result (2026-12-26): pass, the change stays.** MiB unless stated; one run of four nodes, on a 4-core x86 machine:
+
+| | without, A | without, B | with, A | with, B |
+| --- | --- | --- | --- | --- |
+| RSS growth from 20 minutes on, per hour | 30.0 | 25.8 | 19.0 | 16.6 |
+| mean RSS, last eighth of the drive | 297.8 | 290.7 | 279.9 | 275.8 |
+| highest RSS until the node was told to finish | 356.9 | 358.5 | 343.6 | 342.2 |
+| CPU time for the drive, s | 1,586 | 1,586 | 1,590 | 1,581 |
+| peak while finishing | 356.1 | 340.5 | 321.3 | 318.2 |
+
+1. The closest pair is 6.8 MiB per hour apart, the means 10.1 (at least 4 asked, 7.5 expected). Two equal nodes differ by up to 4, so the
+   surplus over 7.5 says nothing.
+2. 16.4 MiB less on average (at least 8 asked).
+3. CPU time 0.999 times the others'.
+4. The peak while finishing is 28.6 MiB lower on average. The lower level at the end of the drive accounts for about 16 of these; the rest is not explained.
+5. All four sessions were added, no scan was dropped, and each `trajectory_live.tum` has the 71,999 poses its node reports.
+
+The live trajectories of the four are not identical: any two differ at 1,094 to 1,232 of the 71,999 poses, in stretches of at most 6 scans, two
+nodes without the change as much as one with and one without. These look like corrections that reach the odometry a few scans earlier or
+later. The largest difference is 0.11 m between the two without, 0.19 m between the two with, and 0.33 m across. The pose graphs are identical,
+and so are the replays with the loop search in line.
+
+The node still grows by 17 to 19 MiB per hour. Known parts: RKO-LIO's two pose lists (4.0) and the records of submaps (2.6). Not measured on a
+Jetson or a robot, and not with Nav2 connected.

@@ -120,6 +120,9 @@ malloc arena, so that glibc keeps less freed memory. Off by default. Over two si
 drive of two hours with Nav2 connected it was 293 instead of 308 MiB on average, and adding the session at the end needed 11 MiB less. Not measured on
 a Jetson or a robot. `drop_covered` (above) matters far more on long runs.
 
+The poses of the run are kept in a temporary file in `out_dir`, about 7 MB per hour at 10 scans a second. With one arena and `drop_covered`
+the node still grows by 17 to 19 MiB per hour (two simulated hours), to about 343 MiB at most.
+
 ## CPU time
 
 Two settings in `config/lifelong.yaml` lower the node's CPU time on small computers. Both are off by default:

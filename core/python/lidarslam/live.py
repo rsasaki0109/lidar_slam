@@ -23,6 +23,8 @@ import gc
 import json
 from pathlib import Path
 import sys
+import tempfile
+import threading
 import time
 from typing import Any, Callable
 
@@ -30,6 +32,7 @@ import numpy as np
 
 from lidarslam import _core
 from lidarslam.backend import barometer_handlers
+from lidarslam.disk_writer import DiskWriter
 from lidarslam.io import IMU, NAV_SAT_FIX, POINT_CLOUD2, SensorLog
 from lidarslam.mapping import deskewed_cloud, odometry_message
 from lidarslam.odometry import make_driver
@@ -45,14 +48,27 @@ LivePose = dict[str, Any]
 
 class PoseLog(Sequence):
     """The live poses of a session, read like a list of the dicts ``on_pose`` gets. They are kept
-    as numbers: a dict takes over 1 KB, and a run of hours has a pose for every scan."""
+    as numbers: a dict takes over 1 KB, and a run of hours has a pose for every scan. With
+    ``spill_dir`` all but the latest are in a temporary file there; what cannot be written (a full
+    disk) stays in memory."""
 
     _FIELDS = (('odometry', 1), ('map', 8), ('store_pose', 15))
     _WIDTH = 25
+    _BLOCK = 1024  # poses written at once
 
-    def __init__(self):
-        self._data = array('d')
+    def __init__(self, spill_dir: str | Path | None = None):
+        self._data = array('d')  # the latest poses
         self._store_frame = None
+        self._file = self._writer = None
+        # The full blocks before those: numbers until they are in the file, then None.
+        self._blocks: list[array | None] = []
+        self._lock = threading.Lock()  # the file's position
+        if spill_dir is not None:
+            try:
+                self._file = tempfile.TemporaryFile(dir=spill_dir, buffering=0)
+                self._writer = DiskWriter()
+            except OSError:
+                pass
 
     def _row(self, pose: LivePose) -> array:
         nothing = [float('nan')] * 7
@@ -63,21 +79,67 @@ class PoseLog(Sequence):
         return row
 
     def append(self, pose: LivePose) -> None:
-        self._data.extend(self._row(pose))
+        row = self._row(pose)
+        # Here and not once it is full: the latest pose is always in memory.
+        if self._file is not None and len(self._data) == self._BLOCK * self._WIDTH:
+            self._blocks.append(self._data)
+            self._data = array('d')
+            self._writer.post(self._spill, len(self._blocks) - 1)
+        self._data.extend(row)
 
     def replace_last(self, pose: LivePose) -> None:
         self._data[-self._WIDTH:] = self._row(pose)
 
+    def _spill(self, index: int) -> None:
+        data = self._blocks[index].tobytes()
+        try:
+            with self._lock:
+                self._file.seek(index * len(data))
+                written = self._file.write(data)
+        except OSError:
+            return
+        if written == len(data):
+            self._blocks[index] = None
+
+    def flush(self) -> None:
+        """Waits until the poses to be written are in the file."""
+        if self._writer is not None:
+            self._writer.flush()
+
+    def _read(self, block: int, first: int = 0, count: int | None = None) -> np.ndarray:
+        """``count`` poses (all without it) of a block, from its ``first`` on (N x 25)."""
+        data = self._data if block == len(self._blocks) else self._blocks[block]
+        if data is None:
+            count = self._BLOCK - first if count is None else count
+            size = self._WIDTH * 8
+            with self._lock:
+                self._file.seek((block * self._BLOCK + first) * size)
+                data = self._file.read(count * size)
+            if len(data) != count * size:
+                raise OSError('cannot read the temporary file of the poses')
+            return np.frombuffer(data).reshape(-1, self._WIDTH)
+        stop = None if count is None else (first + count) * self._WIDTH
+        return np.array(data[first * self._WIDTH:stop], dtype=float).reshape(-1, self._WIDTH)
+
     def __len__(self) -> int:
-        return len(self._data) // self._WIDTH
+        return len(self._blocks) * self._BLOCK + len(self._data) // self._WIDTH
+
+    def __iter__(self):
+        for block in range(len(self._blocks) + 1):
+            for row in self._read(block).tolist():
+                yield self._pose(row)
 
     def __getitem__(self, index):
         if isinstance(index, slice):
             return [self[i] for i in range(*index.indices(len(self)))]
         if not -len(self) <= index < len(self):
             raise IndexError('no such pose')
-        start = (index % len(self)) * self._WIDTH
-        row = self._data[start:start + self._WIDTH].tolist()
+        # Without a file everything is in the last block.
+        index %= len(self)
+        block = min(index // self._BLOCK, len(self._blocks))
+        return self._pose(self._read(block, index - block * self._BLOCK, 1)[0].tolist())
+
+    def _pose(self, row: list[float]) -> LivePose:
         pose = {'stamp_sec': row[0]}
         for name, at in self._FIELDS:
             if row[at] == row[at]:
@@ -93,10 +155,14 @@ class PoseLog(Sequence):
 
     def table(self, name: str) -> np.ndarray:
         """Stamp and pose ``name`` of every pose that has one (N x 8)."""
-        rows = np.array(self._data, dtype=float).reshape(-1, self._WIDTH)
         at = dict(self._FIELDS)[name]
-        rows = rows[:, [0, *range(at, at + 7)]]
-        return rows[~np.isnan(rows[:, 1])]
+        table, count = np.empty((len(self), 8)), 0
+        for block in range(len(self._blocks) + 1):
+            rows = self._read(block)[:, [0, *range(at, at + 7)]]
+            rows = rows[~np.isnan(rows[:, 1])]
+            table[count:count + len(rows)] = rows
+            count += len(rows)
+        return table[:count]
 
 
 class Session:
@@ -136,8 +202,8 @@ class Session:
     ``wait_for_initial_pose`` searches nothing until :meth:`set_initial_pose` gives the robot's
     pose. ``commit``: ``always`` adds the finished session to the store, ``anchored`` only when
     its place in the store is known (a store with a session in its own frame cannot be
-    exported), ``never`` leaves the store as it is. ``spill_clouds`` keeps the submap clouds in
-    a temporary file in ``out_dir`` instead of in memory. ``drop_covered`` keeps a place once: a
+    exported), ``never`` leaves the store as it is. ``spill_clouds`` keeps the submap clouds,
+    and the live poses, in temporary files in ``out_dir`` instead of in memory. ``drop_covered`` keeps a place once: a
     submap that shows nothing the submaps driven earlier in this session do not show leaves the map
     and the pose graph (backend parameter ``drop_covered_submaps``). ``on_scan`` receives each
     odometry output with its deskewed scan, after the scan's pose.
@@ -326,7 +392,7 @@ class Session:
         # A store session or replay()'s report needs every pose.
         self._keep_poses = keep_poses
         self.pose_count = 0
-        self.poses = PoseLog()
+        self.poses = PoseLog(self.out if spill_clouds and keep_poses else None)
         self.imu_messages = 0
         self.lidar_messages = 0
         self._finished = False
@@ -490,6 +556,7 @@ class Session:
         if self._finished:
             raise RuntimeError('the session is already finished')
         self._finished = True
+        self.poses.flush()
         if self._startup is not None:
             self._startup.close()
         self._driver.write_tum(str(self.out / 'odometry_tum.txt'))
