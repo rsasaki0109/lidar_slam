@@ -116,8 +116,9 @@ python3 -m lidarslam.nav_grid $HOME/maps/site --out /tmp/grid
 
 `malloc_arenas:=1` for the launch file (or `MALLOC_ARENA_MAX=1` in the node's environment) makes all threads of the node share one
 malloc arena, so that glibc keeps less freed memory. Off by default. Over two simulated hours the node then needed 290 instead of
-308 MiB on average in the last quarter hour, and 331 to 339 instead of 346 to 356 MiB at most, for 2 % more CPU time. Not measured on a Jetson or a
-robot. `drop_covered` (above) matters far more on long runs.
+308 MiB on average in the last quarter hour, and 331 to 339 instead of 346 to 356 MiB at most, for 2 % more CPU time. In a second
+drive of two hours with Nav2 connected it was 293 instead of 308 MiB on average, and adding the session at the end needed 11 MiB less. Not measured on
+a Jetson or a robot. `drop_covered` (above) matters far more on long runs.
 
 ## CPU time
 

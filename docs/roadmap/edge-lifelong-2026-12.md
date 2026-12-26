@@ -1859,3 +1859,35 @@ before the node had its present threads and with another program.
 
 Three minutes with Nav2 and the option, session added at the end, worked (one run, too short to say anything about memory). On the way the package's own
 `lifelong.launch.py` turned out not to start at all on ROS 2 Jazzy; all runs here used the simulation's launch file. It is fixed, with a test.
+
+**One arena with Nav2, and while finishing: rule, written before the run (2026-12-26).** The two-hour command of the failed run, with `malloc_arenas:=1` and
+up to 7,400 simulated seconds, so that the last lap can end. Three more nodes with the same settings listen to the same sensors: two without the option and one with it. Nav2 is
+connected to the first node only. When the drive is over the first node adds its session, then the other three do, one after another. The option passes if
+
+1. both nodes with it are at least 5 MiB below both without in the mean RSS of the last eighth of the drive, and their mean by at least 8 MiB,
+2. their mean CPU time for the drive is at most 1.05 times the others',
+3. the peak of the listening node with it while it finishes is at most 5 MiB above the lower of the two without,
+4. all four sessions are added; every goal is reached without a collision, and the first node's pose is within 0.5 m of the truth at its own stamp.
+
+The peak of the first node and that of node and Nav2 together are reported beside the earlier limits (379 and 459 MiB), but not judged: single runs
+differ by more than the option saves. The core is the build of the earlier runs, without the later change of RKO-LIO's twist covariance.
+
+**Result: pass.** 7,226 simulated seconds; the exploration ended by itself. The first node drove with Nav2, the other three listened.
+
+| | without, listening | without, listening | one arena, listening | one arena, with Nav2 |
+|---|---|---|---|---|
+| mean RSS, last eighth | 308.9 MiB | 307.5 MiB | 292.1 MiB | 294.7 MiB |
+| RSS at most, sampled every 3 s | 358 MiB | 358 MiB | 338 MiB | 339 MiB |
+| CPU time for the drive | 1,422 s | 1,422 s | 1,448 s | 1,524 s |
+| peak while finishing | 335.6 MiB | 335.7 MiB | 324.5 MiB | not measured apart |
+
+1. The higher of the two with one arena is 12.8 MiB below the lower of the two without; the means differ by 14.8 MiB.
+2. CPU time is 1.045 times the others' on average, close to the limit of 1.05. The listening node with one arena, the like-for-like comparison, took 1.9 % more. The node with
+   Nav2 took 7.2 % more, but it also serves Nav2, and no node without the option did that in this run, so the two causes cannot be told apart.
+   For scale: the node with Nav2 in the last two-hour run without the option took about 1,564 s, against 1,530 s here at the same point (another run).
+3. While finishing, one arena needs 11 MiB less, and as long (11 s each).
+4. All four sessions were added, 240 of 240 goals reached, no collisions, pose within 0.205 m of the truth at its own stamp (rmse 0.125 m).
+
+Reported, not judged: the first node's peak was 343 MiB, finishing included (379 allowed earlier), and 436 MiB together with Nav2 (459). The first node grew by 27 MiB over
+the second half, more than the 18 MiB of the last run without the option: one arena lowers the level, not the growth. Nav2's container again crashed
+at exit, after the run had ended (known, in the installed packages). One simulated run on a desktop CPU; not measured on a Jetson or a robot. The option stays off by default.
