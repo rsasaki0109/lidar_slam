@@ -1,0 +1,11 @@
+[
+ {
+  "sequence": "2012-04-29",
+  "first": true,
+  "fit_rmse_m": 0.8188
+ },
+ {
+  "sequence": "2012-11-04",
+  "anchored": false
+ }
+]

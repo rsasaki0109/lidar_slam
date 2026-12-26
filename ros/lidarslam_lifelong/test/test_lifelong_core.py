@@ -29,6 +29,7 @@
 
 """The parts of the lifelong node that need neither ROS nor the lidarslam core."""
 
+from pathlib import Path
 import threading
 from types import SimpleNamespace
 
@@ -132,3 +133,26 @@ def test_worker_reports_errors_and_goes_on():
         worker.request(lambda: {}['missing']).result(timeout=5)
     assert worker.request(lambda: 7).result(timeout=5) == 7
     assert isinstance(errors[0], ZeroDivisionError)
+
+
+def test_launch_file_loads_and_gives_the_backend_files_as_a_list(monkeypatch):
+    pytest.importorskip('launch_ros')
+    import ament_index_python.packages
+    from launch import LaunchContext
+    from launch.launch_description_sources import get_launch_description_from_python_launch_file
+    from launch_ros.actions import Node
+    from launch_ros.utilities import evaluate_parameters
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.setattr(ament_index_python.packages, 'get_package_share_directory',
+                        lambda name: str(root))
+    description = get_launch_description_from_python_launch_file(
+        str(root / 'launch' / 'lifelong.launch.py'))
+    context = LaunchContext()
+    context.launch_configurations.update({
+        name: f'/tmp/{name}' for name in ('store', 'out_dir', 'odometry_params_file',
+                                          'backend_params_file', 'params_file')},
+        start='initial_pose', use_sim_time='false', malloc_arenas='0')
+    node = next(entity for entity in description.entities if isinstance(entity, Node))
+    values = evaluate_parameters(context, node._Node__parameters)[1]
+    assert values['backend_params_files'] == ('/tmp/backend_params_file',)
+    assert values['use_sim_time'] is False

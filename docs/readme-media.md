@@ -524,7 +524,7 @@ python3 tools/readme_media/height_drift_demo/render_height_drift_demo.py \
 seconds are shown first. The MP4 is 19 s at 1280x720.
 
 **Shown** by `tools/readme_media/ekf_demo/render_ekf_outage_demo.py`: the same drive through
-`robot_localization` with three twist covariances: all zero (the odometry's default), one fixed
+`robot_localization` with three twist covariances: all zero (the odometry's default when it was made), one fixed
 value taken from another drive (TST), and RKO-LIO's own from the ICP, the last two at
 `twist_covariance_scale: 1.0e-4`. White is the ground truth, the ellipse the filter's 95 % region
 to scale. The box in the ICP's panel is the odometry's own output: the standard deviation of its

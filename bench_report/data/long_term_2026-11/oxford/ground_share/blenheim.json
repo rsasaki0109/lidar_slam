@@ -1,0 +1,81 @@
+[
+ {
+  "sequence": "2024-03-14-blenheim-palace-01",
+  "first": true,
+  "fit_rmse_m": 0.0342
+ },
+ {
+  "sequence": "2024-03-14-blenheim-palace-02",
+  "anchored": true,
+  "without": {
+   "vertical_rmse_m": 0.0246,
+   "horizontal_rmse_m": 0.0452,
+   "ground_submaps": 250,
+   "tilt": {
+    "corrected": true,
+    "roll_deg": 0.25,
+    "pitch_deg": 0.0,
+    "compared_submaps": 268
+   },
+   "profile": {
+    "corrected": true,
+    "compared_submaps": 268,
+    "max_abs_offset_m": 0.092
+   }
+  },
+  "with": {
+   "vertical_rmse_m": 0.0246,
+   "horizontal_rmse_m": 0.0452,
+   "ground_submaps": 250,
+   "tilt": {
+    "corrected": true,
+    "roll_deg": 0.25,
+    "pitch_deg": 0.0,
+    "compared_submaps": 268
+   },
+   "profile": {
+    "corrected": true,
+    "compared_submaps": 268,
+    "max_abs_offset_m": 0.092
+   }
+  },
+  "largest_change_m": 0.0
+ },
+ {
+  "sequence": "2024-03-14-blenheim-palace-05",
+  "anchored": true,
+  "without": {
+   "vertical_rmse_m": 0.0582,
+   "horizontal_rmse_m": 0.1487,
+   "ground_submaps": 245,
+   "tilt": {
+    "corrected": true,
+    "roll_deg": 0.25,
+    "pitch_deg": 0.0,
+    "compared_submaps": 325
+   },
+   "profile": {
+    "corrected": true,
+    "compared_submaps": 329,
+    "max_abs_offset_m": 0.063
+   }
+  },
+  "with": {
+   "vertical_rmse_m": 0.0582,
+   "horizontal_rmse_m": 0.1487,
+   "ground_submaps": 245,
+   "tilt": {
+    "corrected": true,
+    "roll_deg": 0.25,
+    "pitch_deg": 0.0,
+    "compared_submaps": 325
+   },
+   "profile": {
+    "corrected": true,
+    "compared_submaps": 329,
+    "max_abs_offset_m": 0.063
+   }
+  },
+  "largest_change_m": 0.0
+ }
+]

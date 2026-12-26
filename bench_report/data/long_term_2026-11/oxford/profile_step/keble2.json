@@ -1,0 +1,25 @@
+[
+ {
+  "sequence": "2024-03-12-keble-college-03",
+  "first": true,
+  "vertical_fit_rmse_m": 0.0281
+ },
+ {
+  "sequence": "2024-03-12-keble-college-02",
+  "anchored": true,
+  "compared_submaps": 217,
+  "uncorrected_vertical_rmse_m": 0.0584,
+  "without_vertical_rmse_m": 0.033,
+  "with_vertical_rmse_m": 0.033,
+  "largest_change_m": 0.0
+ },
+ {
+  "sequence": "2024-03-12-keble-college-05",
+  "anchored": true,
+  "compared_submaps": 529,
+  "uncorrected_vertical_rmse_m": 0.1703,
+  "without_vertical_rmse_m": 0.4075,
+  "with_vertical_rmse_m": 0.2568,
+  "largest_change_m": 0.627
+ }
+]

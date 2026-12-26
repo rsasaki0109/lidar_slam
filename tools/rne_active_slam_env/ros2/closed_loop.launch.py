@@ -206,6 +206,7 @@ def nodes(context):
         slam = [Node(
             package='lidarslam_lifelong', executable='lifelong_node', name='lidarslam_lifelong',
             output='screen', sigterm_timeout='600', sigkill_timeout='30',
+            additional_env={'MALLOC_ARENA_MAX': LaunchConfiguration('malloc_arenas')},
             parameters=[LIFELONG_PARAM, {
                 'drop_covered': LaunchConfiguration('drop_covered').perform(context) == 'true',
                 'drop_stored': LaunchConfiguration('drop_stored').perform(context) == 'true',
@@ -321,6 +322,8 @@ def generate_launch_description():
                               description='lifelong: threads of the odometry (0: all cores)'),
         DeclareLaunchArgument('events_executor', default_value='false',
                               description='lifelong: receive with the executor in C++'),
+        DeclareLaunchArgument('malloc_arenas', default_value='0',
+                              description='lifelong: 1 for less memory (0: as glibc does)'),
         DeclareLaunchArgument('inertial_window', default_value='false',
                               description='lifelong: the odometry fits its speed to 10 s of IMU'),
         DeclareLaunchArgument('persistent', default_value='false',

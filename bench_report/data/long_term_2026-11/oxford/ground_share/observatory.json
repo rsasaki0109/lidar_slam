@@ -1,0 +1,44 @@
+[
+ {
+  "sequence": "2024-03-13-observatory-quarter-01",
+  "first": true,
+  "fit_rmse_m": 0.0485
+ },
+ {
+  "sequence": "2024-03-13-observatory-quarter-02",
+  "anchored": true,
+  "without": {
+   "vertical_rmse_m": 0.0639,
+   "horizontal_rmse_m": 0.0398,
+   "ground_submaps": 248,
+   "tilt": {
+    "corrected": true,
+    "roll_deg": -0.5,
+    "pitch_deg": -0.25,
+    "compared_submaps": 340
+   },
+   "profile": {
+    "corrected": true,
+    "compared_submaps": 340,
+    "max_abs_offset_m": 0.171
+   }
+  },
+  "with": {
+   "vertical_rmse_m": 0.0639,
+   "horizontal_rmse_m": 0.0398,
+   "ground_submaps": 248,
+   "tilt": {
+    "corrected": true,
+    "roll_deg": -0.5,
+    "pitch_deg": -0.25,
+    "compared_submaps": 340
+   },
+   "profile": {
+    "corrected": true,
+    "compared_submaps": 340,
+    "max_abs_offset_m": 0.171
+   }
+  },
+  "largest_change_m": 0.0
+ }
+]

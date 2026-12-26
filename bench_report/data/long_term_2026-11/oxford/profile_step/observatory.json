@@ -1,0 +1,16 @@
+[
+ {
+  "sequence": "2024-03-13-observatory-quarter-01",
+  "first": true,
+  "vertical_fit_rmse_m": 0.032
+ },
+ {
+  "sequence": "2024-03-13-observatory-quarter-02",
+  "anchored": true,
+  "compared_submaps": 340,
+  "uncorrected_vertical_rmse_m": 0.097,
+  "without_vertical_rmse_m": 0.0639,
+  "with_vertical_rmse_m": 0.0639,
+  "largest_change_m": 0.0
+ }
+]

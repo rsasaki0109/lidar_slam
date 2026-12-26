@@ -1,0 +1,19 @@
+{
+ "0001": {
+  "no_corrections": 0.0963,
+  "tilt_only": 0.0962,
+  "as_committed": 0.0355,
+  "submaps_moved_over_0.3m": 0,
+  "index_range": null
+ },
+ "0003": {
+  "no_corrections": 0.0424,
+  "tilt_only": 0.0401,
+  "as_committed": 0.3338,
+  "submaps_moved_over_0.3m": 71,
+  "index_range": [
+   189,
+   259
+  ]
+ }
+}
