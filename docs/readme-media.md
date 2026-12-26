@@ -1,5 +1,22 @@
 # README media
 
+## Broken recording, diagnosis, fixed map (`docs/assets/images/setup_check_demo.webp`)
+
+**Data:** [Hard Point Cloud Localization Dataset](https://zenodo.org/records/10122133) (Koide et al., CC BY 4.0), sequence `outdoor_hard_02b`, handheld Livox MID-360. **The mistake is put in on purpose:** the IMU is turned upside down (180 deg about x); the recording itself is fine apart from its acceleration in g, which is converted.
+
+```bash
+python3 tools/readme_media/turn_imu_over.py <dataset>/sequences/outdoor_hard_02b upside_down
+python -m lidarslam check-setup upside_down --params odometry.yaml
+python -m lidarslam map upside_down --odometry-params odometry.yaml \
+  --backend-params ros/lidarslam/param/lidarslam_mid360_rko_graph_walking.yaml --out before
+# set extrinsic_imu2base_quat_xyzw_xyz to [1, 0, 0, 0, 0, 0, 0], as the check says, and map again
+```
+
+- `odometry.yaml` is `ros/lidarslam/param/rko_lio_mid360_handheld_outdoor.yaml` with `lidar_topic: /livox/points`, `imu_topic: /livox/imu` and `base_frame: base`.
+- Run with the 0.14.0 wheel built by CI from `2a71f6a8`.
+- Odometry RMSE against ground truth (rigid alignment, 2,225 poses): 33.0 m before, 0.34 m after. No loop was closed in either run.
+- In the picture both runs are aligned to the ground truth at their start only. The terminal shows the first lines of the check's output.
+
 ## Live map building (`ros/lidarslam/images/slam_koide_outdoor_hard_02a.gif`)
 
 **Data:** [Hard Point Cloud Localization Dataset](https://zenodo.org/records/10122133) (Koide et al., CC BY 4.0), sequence `outdoor_hard_02a`.

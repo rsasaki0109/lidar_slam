@@ -823,6 +823,8 @@ To be released as 0.14.0. 0.13.0 below was prepared but never tagged or publishe
 
 ### Fixed
 
+- `doctor --check-setup` / `check-setup`: a mounting rotation known well enough to be reported as wrong is no longer also
+  listed as "Not determined" (known to 1-5 deg).
 - `lidarslam_lifelong`: `lifelong.launch.py` starts again on ROS 2 Jazzy. It gave the backend's parameter file in a form that `launch_ros`
   refuses (`Expected 'subvalue' to be one of ...`).
 - `lidarslam-map demo|start|run` (ROS 2 engine): on a slow or busy machine the map save could be reported as failed although

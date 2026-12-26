@@ -35,8 +35,7 @@ MAX_CLOCK_OFFSET_S = 0.050
 MAX_CLOCK_ERROR_DEG = 1.5  # what the offset turns the scan by in the recording's fast turns
 MAX_ROTATION_DEG = 5.0
 # A direction of the mounting rotation with a larger standard error than this is undetermined.
-MAX_ROTATION_SIGMA_DEG = 1.0
-# Below this it is still good enough to tell a mounting turned by four times as much.
+# Below it, a mounting turned by four times the error is told.
 USABLE_ROTATION_SIGMA_DEG = 5.0
 MAX_CLOCK_SIGMA_S = 0.010
 SEARCH_S = 0.5
@@ -579,7 +578,7 @@ def undetermined(result: dict[str, Any]) -> list[str]:
     left = []
     if result['clock_sigma_s'] >= MAX_CLOCK_SIGMA_S:
         left.append('clock offset')
-    if max(result['rotation_sigma_deg']) >= MAX_ROTATION_SIGMA_DEG:
+    if max(result['rotation_sigma_deg']) >= USABLE_ROTATION_SIGMA_DEG:
         left.append('mounting rotation')
     return left
 
