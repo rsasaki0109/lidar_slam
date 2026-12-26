@@ -13,6 +13,8 @@
 
 ### Added
 
+- `lidarslam_lifelong`'s launch file: `malloc_arenas` (off by default). With 1 the node needs about 19 MiB less after two simulated hours, for
+  2 % more CPU time.
 - The simulated closed loop can run Nav2 in one process and its behaviour tree less often (`nav2_composed`, `bt_loop_ms`, off by default):
   about half of Nav2's CPU time. `lidarslam_lifelong`'s README describes both settings.
 - `lidarslam_lifelong` uses less CPU time: IMU messages go to the session together with the scan that needs them. Two new options, off by
@@ -808,6 +810,8 @@
 
 ### Fixed
 
+- `lidarslam_lifelong`: `lifelong.launch.py` starts again on ROS 2 Jazzy. It gave the backend's parameter file in a form that `launch_ros`
+  refuses (`Expected 'subvalue' to be one of ...`).
 - `scan_context_yaw_for_distance_candidates` (browser backend): a loop candidate found by distance
   registered only from its ScanContext heading, which starts with one submap on top of the other.
   Between submaps metres apart (parallel aisles) NDT could settle 2.6 to 3.9 m off and still pass

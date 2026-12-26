@@ -1843,3 +1843,19 @@ present one, two hours of a recorded drive each. In each comparison all versions
 simulated sensor, two with the variable and two without, on another recorded two-hour drive (that of the run with the settings off). It counts as
 a saving if both nodes with the variable are at least 5 MiB below both without in the mean RSS of the last eighth, their mean by at least 8 MiB,
 and their CPU time is at most 1.05 times the others'. Otherwise nothing is changed.
+
+**Result: pass.** 7,200 simulated seconds, the same number of poses from all four nodes, no errors.
+
+| | without | without | one arena | one arena |
+|---|---|---|---|---|
+| mean RSS, last eighth | 308.3 MiB | 308.1 MiB | 292.4 MiB | 286.7 MiB |
+| RSS at most | 356 MiB | 346 MiB | 339 MiB | 331 MiB |
+| CPU time | 1,602 s | 1,593 s | 1,624 s | 1,623 s |
+
+The higher of the two with one arena is 16 MiB below the lower of the two without, the means differ by 19 MiB, and the CPU time by 1.6 %. It is the
+launch argument `malloc_arenas:=1`, off by default. It does not explain or remove the spread between runs, and it was not measured with Nav2 connected, while a run is
+finished, or on a Jetson or a robot. An older note in this file says that `MALLOC_ARENA_MAX=2` changes nothing; that was
+before the node had its present threads and with another program.
+
+Three minutes with Nav2 and the option, session added at the end, worked (one run, too short to say anything about memory). On the way the package's own
+`lifelong.launch.py` turned out not to start at all on ROS 2 Jazzy; all runs here used the simulation's launch file. It is fixed, with a test.

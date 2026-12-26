@@ -34,7 +34,7 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -43,7 +43,6 @@ def generate_launch_description():
     """Return the node with its files and store as launch arguments."""
     config = os.path.join(get_package_share_directory('lidarslam_lifelong'), 'config',
                           'lifelong.yaml')
-    backend = ParameterValue([LaunchConfiguration('backend_params_file')], value_type=str)
     return LaunchDescription([
         DeclareLaunchArgument('store', description='store directory (made when missing)'),
         DeclareLaunchArgument('out_dir', description="directory for this run's own files"),
@@ -52,15 +51,21 @@ def generate_launch_description():
         DeclareLaunchArgument('params_file', default_value=config),
         DeclareLaunchArgument('start', default_value='initial_pose'),
         DeclareLaunchArgument('use_sim_time', default_value='false'),
+        DeclareLaunchArgument('malloc_arenas',
+                              default_value=EnvironmentVariable('MALLOC_ARENA_MAX',
+                                                                default_value='0'),
+                              description='1: less memory (README.md, "Memory"); 0: off'),
         Node(package='lidarslam_lifelong', executable='lifelong_node', name='lidarslam_lifelong',
              output='screen',
+             additional_env={'MALLOC_ARENA_MAX': LaunchConfiguration('malloc_arenas')},
              # Ctrl-C finishes the session and adds it to the store before the node leaves.
              sigterm_timeout='600', sigkill_timeout='30',
              parameters=[LaunchConfiguration('params_file'), {
                  'store': LaunchConfiguration('store'),
                  'out_dir': LaunchConfiguration('out_dir'),
                  'odometry_params_file': LaunchConfiguration('odometry_params_file'),
-                 'backend_params_files': [backend],
+                 # A list in the list: one path in an array, not one string.
+                 'backend_params_files': [[LaunchConfiguration('backend_params_file')]],
                  'start': LaunchConfiguration('start'),
                  'use_sim_time': ParameterValue(LaunchConfiguration('use_sim_time'),
                                                 value_type=bool)}]),
