@@ -2,6 +2,17 @@
 Changelog for package lidarslam
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.14.0 (2026-12-26)
+-------------------
+* ``lidarslam-map doctor <bag> --check-setup`` finds unit, clock and mounting
+  mistakes from the sensor data and names the parameter to set.
+* The MID-360 RKO-LIO profiles set ``samplewise_gyro_prediction`` and
+  ``max_tilt_correction_deg``; RKO-LIO samples voxels by their centre.
+* The KITTI parameters close loops with ``SMALL_GICP``.
+* ``lidarslam-map doctor|run|start`` accept a Livox CustomMsg bag on the core
+  engine.
+* Contributors: Ryohei Sasaki
+
 0.13.0 (2026-11-17)
 -------------------
 * No source changes yet; version aligned with the 0.13.0 candidate.

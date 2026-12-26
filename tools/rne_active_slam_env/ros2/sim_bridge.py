@@ -30,6 +30,10 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import OccupancyGrid
+try:
+    from nav2_msgs.srv import ManageLifecycleNodes
+except ImportError:  # only navigator:=nav2 needs it
+    ManageLifecycleNodes = None
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import Imu, PointCloud2, PointField
 from std_msgs.msg import Bool, String
@@ -115,6 +119,10 @@ class SimBridge(Node):
         self.tf_listener = tf2_ros.TransformListener(self.tf_buffer, self)
         self.map_save = self.create_client(Empty, '/map_save')
         self.lifelong_finish = self.create_client(Trigger, '/lidarslam_lifelong/finish')
+        self.nav2_manager = self.create_client(
+            ManageLifecycleNodes, '/lifecycle_manager_navigation/manage_nodes'
+        ) if ManageLifecycleNodes else None
+        self.clock_ns = 0
 
         self.v = self.w = 0.0
         self.status = 'init'
@@ -177,6 +185,7 @@ class SimBridge(Node):
 
     def publish_frame(self, header: dict, points: np.ndarray, imu: np.ndarray) -> None:
         end_ns = int(header['stamp_ns'] + FRAME_S * 1e9)
+        self.clock_ns = end_ns
         self.clock_pub.publish(Clock(clock=stamp_msg(end_ns)))
         for sample in imu:
             msg = Imu()
@@ -338,7 +347,26 @@ class SimBridge(Node):
         (self.out / 'metrics.json').write_text(json.dumps(metrics, indent=2) + '\n',
                                                encoding='utf-8')
         self.get_logger().info(f'run ended ({reason}): {json.dumps(metrics)}')
+        self.stop_nav2()
         self.env.close()
+
+    def stop_nav2(self, seconds: float = 20.0) -> None:
+        """Shut Nav2 down through its lifecycle manager while the simulated time still runs.
+
+        Its collision monitor waits for transforms in simulated time: once /clock has stopped it
+        waits for ever, its lifecycle manager for it, and launch has to kill them.
+        """
+        if self.nav2_manager is None or not self.nav2_manager.service_is_ready():
+            return
+        future = self.nav2_manager.call_async(ManageLifecycleNodes.Request(
+            command=ManageLifecycleNodes.Request.SHUTDOWN))
+        deadline = time.time() + seconds
+        while not future.done() and time.time() < deadline:
+            self.clock_ns += int(0.05 * 1e9)
+            self.clock_pub.publish(Clock(clock=stamp_msg(self.clock_ns)))
+            rclpy.spin_once(self, timeout_sec=0.05)
+        stopped = future.done() and future.result().success
+        self.get_logger().info(f'Nav2 {"is shut down" if stopped else "did not shut down"}')
 
 
 def main() -> int:
