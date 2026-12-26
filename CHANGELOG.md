@@ -740,6 +740,9 @@ To be released as 0.14.0. 0.13.0 below was prepared but never tagged or publishe
 
 ### Changed
 
+- `lidarslam_lifelong` (and `lidarslam.live.Session` with `spill_clouds`) keeps the poses of a long session in a temporary file in the
+  output directory instead of in memory. Over two simulated hours the node's memory grows by 18 instead of 28 MiB per hour, for the same CPU
+  time. Without room on the disk they stay in memory as before.
 - RKO-LIO fork: the twist covariance of `/rko_lio/odometry` is no longer all zero by default, which told filters that the velocity is
   exact. With `point_to_plane_diagnostics` it is `twist_covariance_scale` (now 1e-4) times the inverse Hessian, otherwise a fixed
   `twist_stddev_linear` (0.2 m/s) and `twist_stddev_angular` (0.01 rad/s), rough values from one car. Poses and maps do not change.

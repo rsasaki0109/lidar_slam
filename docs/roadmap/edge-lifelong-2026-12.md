@@ -1923,3 +1923,28 @@ Four real nodes without Nav2 on one simulated sensor, the drive of the run with 
 5. all four sessions are added, no scan is dropped, and each `trajectory_live.tum` has a pose for every live pose the node reports.
 
 Besides: a replay of 5 minutes with the loop search in line gives byte-identical trajectories with and without it.
+
+**Result (2026-12-26): pass, the change stays.** MiB unless stated; one run of four nodes, on a 4-core x86 machine:
+
+| | without, A | without, B | with, A | with, B |
+| --- | --- | --- | --- | --- |
+| RSS growth from 20 minutes on, per hour | 30.0 | 25.8 | 19.0 | 16.6 |
+| mean RSS, last eighth of the drive | 297.8 | 290.7 | 279.9 | 275.8 |
+| highest RSS until the node was told to finish | 356.9 | 358.5 | 343.6 | 342.2 |
+| CPU time for the drive, s | 1,586 | 1,586 | 1,590 | 1,581 |
+| peak while finishing | 356.1 | 340.5 | 321.3 | 318.2 |
+
+1. The closest pair is 6.8 MiB per hour apart, the means 10.1 (at least 4 asked, 7.5 expected). Two equal nodes differ by up to 4, so the
+   surplus over 7.5 says nothing.
+2. 16.4 MiB less on average (at least 8 asked).
+3. CPU time 0.999 times the others'.
+4. The peak while finishing is 28.6 MiB lower on average. The lower level at the end of the drive accounts for about 16 of these; the rest is not explained.
+5. All four sessions were added, no scan was dropped, and each `trajectory_live.tum` has the 71,999 poses its node reports.
+
+The live trajectories of the four are not identical: any two differ at 1,094 to 1,232 of the 71,999 poses, in stretches of at most 6 scans, two
+nodes without the change as much as one with and one without. These look like corrections that reach the odometry a few scans earlier or
+later. The largest difference is 0.11 m between the two without, 0.19 m between the two with, and 0.33 m across. The pose graphs are identical,
+and so are the replays with the loop search in line.
+
+The node still grows by 17 to 19 MiB per hour. Known parts: RKO-LIO's two pose lists (4.0) and the records of submaps (2.6). Not measured on a
+Jetson or a robot, and not with Nav2 connected.
