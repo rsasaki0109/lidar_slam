@@ -1107,7 +1107,7 @@ after review confirms that none of those values is present.
 ## Release-gate accuracy snapshot
 
 Numbers from the release-gate profiles (`scripts/release_profiles.yaml`): the
-Construction Halls at the v0.14.0 candidate `8692c14c`, NTU VIRAL and Leo Drive at the
+Construction Halls at the v0.14.0 candidate `f65beab2`, NTU VIRAL and Leo Drive at the
 v0.13.0 candidate `37216eff` (not yet measured for v0.14.0). Every release is blocked by
 these per-dataset thresholds; v0.11.0 and v0.12.0 were released without the Maths-Hard row
 as recorded one-time exceptions (see `RELEASING.md`), and v0.13.0 was never published.
