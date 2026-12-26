@@ -218,6 +218,7 @@ public:
   }
 
   void write_tum(const std::string & path) const {driver_->write_tum(path);}
+  void stream_tum(const std::string & path, std::size_t block) {driver_->stream_tum(path, block);}
   std::size_t pending_lidar_frames() const {return driver_->pending_lidar_frames();}
   std::vector<std::string> unused_parameters() const {return unused_;}
   std::string lidar_topic() const {return driver_->config().lidar_topic;}
@@ -277,6 +278,10 @@ void bind_frontend(py::module_ & m)
     "sector_reject_disagreement) and, with publish_deskewed_scan, deskewed_scan.")
   .def("write_tum", &OdometryDriver::write_tum, py::arg("path"),
     "The trajectory file the ROS 2 node writes with dump_results (6 decimals).")
+  .def("stream_tum", &OdometryDriver::stream_tum, py::arg("path"), py::arg("block") = 1024,
+    "Write that file while the log runs, `block` poses at a time, and drop the written "
+    "poses from memory. Call it before the first frame, and write_tum() at the end: the file is the "
+    "same. Poses that cannot be written stay in memory.")
   .def_property_readonly("pending_lidar_frames", &OdometryDriver::pending_lidar_frames)
   .def_property_readonly("unused_parameters", &OdometryDriver::unused_parameters)
   .def_property_readonly("lidar_topic", &OdometryDriver::lidar_topic)
