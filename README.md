@@ -8,6 +8,10 @@
 
 > **First, try it in your web browser, no install:** [**LiDAR SLAM in your browser**](https://rsasaki0109.github.io/lidar_slam/). The site opens on the app: drop in your own rosbag2 or map a demo drive (`.zip`, `.db3` or `.mcap`): a doctor checks it, odometry, loop closure and pose-graph optimization run on your device as WebAssembly, and you save the map as PCD, PLY, LAS or an Autoware `pointcloud_map/`. In English or Japanese ([日本語](https://rsasaki0109.github.io/lidar_slam/?lang=ja)). Nothing is uploaded. ([How it works](https://rsasaki0109.github.io/lidar_slam/browser-demo.html))
 
+**Runs on your own rosbag. When it doesn't, it tells you why.** Most maps that come out bent have a cause outside the SLAM: a unit, a clock, a mounting. `check-setup` (`python -m lidarslam check-setup /path/to/bag --params odometry.yaml`) finds it in the recording and names the value to set ([guide](docs/setup-check.md); from 0.14.0, before that release with a [`develop` wheel](#without-ros-2-pip-preview)).
+
+<img src="docs/assets/images/setup_check_demo.webp" alt="A map that broke because the IMU was mounted upside down: check-setup finds it, one line is changed, and the error against ground truth goes from 33 m to 0.34 m" width="98%">
+
 **Turn a rosbag into a map you can actually drive on.** LiDAR SLAM that writes an Autoware-compatible map bundle: `pointcloud_map/`, `map_projector_info.yaml` and lanelet2. It runs as ROS 2 packages (Humble, Jazzy) or without ROS 2 from `pip install lidarslam`. `RKO-LIO` (MIT) + `graph_based_slam` (BSD-2), no GPL on the default workflow. [Try it in your browser](https://rsasaki0109.github.io/lidar_slam/browser-demo.html) · [Open in Colab](https://colab.research.google.com/github/rsasaki0109/lidar_slam/blob/develop/examples/colab/first_map.ipynb) · [日本語クイックスタート](docs/getting-started-ja.md) · release notes [v0.12.0](docs/releases/v0.12.0.md) · next: [v0.14.0](docs/releases/v0.14.0.md)
 
 [Documentation](https://rsasaki0109.github.io/lidar_slam/home.html) · [Supported inputs and outputs](docs/product-contract.md) · [Workflow and benchmark comparison](docs/comparison.md)
@@ -44,9 +48,7 @@ docker run --rm -e LIDARSLAM_HOST_UID="$(id -u)" -e LIDARSLAM_HOST_GID="$(id -g)
   ghcr.io/rsasaki0109/lidar_slam_ros2:v0.12.0-humble
 ```
 
-The repository was renamed from `lidar_slam_ros2` to `lidar_slam`; the `v0.12.0` images keep their published name `ghcr.io/rsasaki0109/lidar_slam_ros2`, and old GitHub links redirect.
-
-The 517 MB MID-360 demo writes `lidarslam_output/mid360_demo/` as your user. Other platforms: [Getting Started](docs/getting-started.md).
+The repository was renamed from `lidar_slam_ros2` to `lidar_slam`; the `v0.12.0` images keep their published name `ghcr.io/rsasaki0109/lidar_slam_ros2`, and old GitHub links redirect. The 517 MB MID-360 demo writes `lidarslam_output/mid360_demo/` as your user. Other platforms: [Getting Started](docs/getting-started.md).
 
 ### Map your own bag (one command after install)
 
@@ -79,9 +81,7 @@ pip install lidarslam && lidarslam-map doctor    # ready: map engine core, no RO
 lidarslam-map start /path/to/rosbag2             # verified Autoware map bundle, lanelet2, 3D preview
 ```
 
-The wheels (Linux with glibc 2.28+, x86_64 and aarch64, Python 3.10-3.13) bundle PCL, g2o and the other C++ libraries. For the current `develop`, take the `lidarslam-wheels-x86_64` (or `-aarch64`) artifact of the latest [wheels workflow](https://github.com/rsasaki0109/lidar_slam/actions/workflows/wheels.yml) run (GitHub sign-in needed) and install the wheel for your Python.
-
-On HILTI exp14 the x86_64 wheel writes the same map bytes as the source install below.
+The wheels (Linux with glibc 2.28+, x86_64 and aarch64, Python 3.10-3.13) bundle PCL, g2o and the other C++ libraries. For the current `develop`, take the `lidarslam-wheels-x86_64` (or `-aarch64`) artifact of the latest [wheels workflow](https://github.com/rsasaki0109/lidar_slam/actions/workflows/wheels.yml) run (GitHub sign-in needed) and install the wheel for your Python. On HILTI exp14 the x86_64 wheel writes the same map bytes as the source install below.
 
 **From source** (Ubuntu packages, builds the C++ core):
 

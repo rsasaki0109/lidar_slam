@@ -93,6 +93,16 @@ def test_turning_about_one_axis_leaves_the_rotation_open():
     assert codes(result, np.diag([1.0, -1.0, -1.0]) @ MOUNT) == ['IMU_ROTATION']
 
 
+def test_a_rotation_good_enough_to_report_is_not_called_undetermined():
+    result = {**result_of(imu_of()), 'accel_unit': 'm/s^2', 'accel_median': 9.81}
+    result['rotation_sigma_deg'] = [0.4, 0.9, 2.4]
+    found = check.findings(result, np.diag([1.0, -1.0, -1.0]) @ MOUNT)
+    assert [item['code'] for item in found] == ['IMU_ROTATION']
+    text = check.describe(result, found)
+    assert 'mounting rotation known to 2.4 deg' in text
+    assert 'Not determined' not in text
+
+
 def test_standing_still_measures_nothing():
     times, poses, quality = motion_of()
     poses[:] = np.eye(4)
