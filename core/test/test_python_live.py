@@ -204,6 +204,74 @@ def test_pose_log_reads_like_the_poses_it_was_given() -> None:
         log[2]
 
 
+@pytest.mark.parametrize('disk', ['works', 'is full', 'fills up', 'is missing'])
+def test_pose_log_in_a_file_reads_like_one_in_memory(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, disk: str) -> None:
+    monkeypatch.setattr(live.PoseLog, '_BLOCK', 4)
+    memory = live.PoseLog()
+    log = live.PoseLog(tmp_path / 'none' if disk == 'is missing' else tmp_path)
+    if disk in ('is full', 'fills up'):
+        file, writes = log._file, []
+
+        class Full:
+            def seek(self, at):
+                return file.seek(at)
+
+            def read(self, size):
+                return file.read(size)
+
+            def write(self, data):
+                writes.append(len(data))
+                if disk == 'is full' or len(writes) == 2:
+                    raise OSError('No space left on device')
+                # A disk may also take only a part.
+                return file.write(data if len(writes) != 3 else data[:100])
+
+        log._file = Full()
+    for i in range(23):
+        pose = {'stamp_sec': 1700000000. + i, 'odometry': [i + .1, 2., 3., 0., 0., 0., 1.],
+                'map': [1., i + .2, 3., 0., 0., 1., 0.], 'new_submap': i % 3 == 0, 'submaps': i,
+                'corrections_applied': i // 2}
+        if i >= 6:
+            pose.update(store_pose=[4., 5., i + .3, 0., 1., 0., 0.], store_frame='session 0000')
+        for poses in (memory, log):
+            poses.append(pose)
+            assert poses[-1] == pose and len(poses) == i + 1
+        if i % 10 == 9:
+            log.flush()  # a session may go on after it
+    log.flush()
+    in_memory = sum(block is not None for block in log._blocks)
+    assert (len(log._blocks), in_memory) == {
+        'works': (5, 0), 'is full': (5, 5), 'fills up': (5, 2), 'is missing': (0, 0)}[disk]
+    assert log == memory and log[3:9] == memory[3:9]
+    assert [log[i] for i in range(-23, 23)] == [memory[i] for i in range(-23, 23)]
+    for name in ('odometry', 'map', 'store_pose'):
+        np.testing.assert_array_equal(log.table(name), memory.table(name))
+    with pytest.raises(IndexError):
+        log[23]
+    assert not list(tmp_path.iterdir())  # the file has no name
+
+
+def test_a_session_keeps_its_poses_in_a_file_with_spill_clouds(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(live.PoseLog, '_BLOCK', 8)
+    log = tmp_path / 'log'
+    _write_log(log)
+    written = []
+    for spill in (False, True):
+        poses: list[dict] = []
+        out = tmp_path / str(spill)
+        session = live.Session(ODOMETRY_PARAMS, BACKEND_PARAMS, out, on_pose=poses.append,
+                               store=tmp_path / f'store_{spill}', spill_clouds=spill)
+        _feed(session, log)
+        summary = session.finish()
+        assert (len(session.poses._blocks) > 0) == spill and not any(session.poses._blocks)
+        assert session.poses == poses and summary['live_poses'] == len(poses)
+        live.write_trajectories(session, summary)
+        written.append((out / 'trajectory_live.tum').read_bytes())
+    assert written[0] == written[1]
+
+
 DROP_PARAMS = {'drop_covered_submaps': True, 'drop_covered_window': 5, 'distance_loop_closure': -1.0}
 
 
