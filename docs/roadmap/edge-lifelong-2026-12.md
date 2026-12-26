@@ -1891,3 +1891,23 @@ differ by more than the option saves. The core is the build of the earlier runs,
 Reported, not judged: the first node's peak was 343 MiB, finishing included (379 allowed earlier), and 436 MiB together with Nav2 (459). The first node grew by 27 MiB over
 the second half, more than the 18 MiB of the last run without the option: one arena lowers the level, not the growth. Nav2's container again crashed
 at exit, after the run had ended (known, in the installed packages). One simulated run on a desktop CPU; not measured on a Jetson or a robot. The option stays off by default.
+
+**What still grows (2026-12-26).** The drive of the run with Nav2 was replayed through `Session` without ROS (7,200 simulated seconds, one arena, the build of that run), once as it is
+and once with jemalloc's heap profile, written every minute. The rates are straight-line fits from 20 minutes on.
+
+| live heap | MiB per hour |
+|---|---|
+| every scan's live pose, 200 bytes (`PoseLog` in `live.py`) | 7.5 |
+| every scan's pose in RKO-LIO (`poses_with_timestamps`) | 4.0 |
+| a record of every submap, also of those that left the map (`SubmapRecord`) | 2.6 |
+| RKO-LIO's local map | 1.7 |
+| small Python objects, not looked into | 1.3 |
+| the rest (loop search, graph, other) | -0.6 |
+| all | 16.5 |
+
+- The live heap of the unprofiled replay grew by 15.5 MiB per hour and its RSS by 17.3. So what grows is memory in use, mostly not pieces glibc keeps, and that is why one arena
+  did not change it.
+- 70 % is poses, which are only read when the session is finished (apart from the first and the latest ones). They grow with the time driven, also when the robot stands still or repeats a lap.
+  Writing them to a file while driving would take them out of memory. Not done yet.
+- The real nodes' RSS grew faster over the same drive: 21 to 25 MiB per hour with the fits from 20 minutes on, 18 to 24 over the second hour. The 4 to 8 MiB more were not attributed.
+- At 25 MiB per hour, 24 hours would add about 600 MiB. That is an extrapolation, not a measurement.
