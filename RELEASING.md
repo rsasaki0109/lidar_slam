@@ -311,3 +311,15 @@ above for a later release.
   exited 2 with `NO_DATA` for this profile only. The
   [v0.13.0 release notes](docs/releases/v0.13.0.md) record the gap. This is
   the third release in a row without this profile.
+- **v0.14.0: `newer_college_math_hard`, `ntu_viral_tnp_01` and
+  `leo_drive_applanix_velodyne_cross` were not measured.** Maths-Hard is offered
+  only through the dataset's request form, which the release run did not submit.
+  The host of NTU VIRAL refused the download (HTTP 403, 2026-12-25). The Leo
+  Drive bag was not on the release machine and has no documented download
+  address. The maintainer chose on 2026-12-26 to release with the two other
+  blocking profiles measured at the carrier commit `f65beab2`;
+  `run_release_readiness_checks.sh --fail-on-profiles` exited 2 with `NO_DATA`
+  for these three. NTU VIRAL is the largest risk: its last value was within 5 mm
+  of the threshold, and the default voxel sampler has changed since. Measure it
+  first for the next release. The
+  [v0.14.0 release notes](docs/releases/v0.14.0.md) record the gap.

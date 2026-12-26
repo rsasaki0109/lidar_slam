@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.14.0 - 2026-12-26
 
-To be released as 0.14.0. 0.13.0 below was prepared but never tagged or published.
+0.13.0 below was prepared but never tagged or published; this release contains it. Three blocking release
+profiles were not measured (one-time exceptions; see the release notes).
 
 ### Security
 
