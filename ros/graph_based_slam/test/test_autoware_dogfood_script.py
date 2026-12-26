@@ -318,6 +318,38 @@ def test_dogfood_signal_is_not_reported_as_offline_timeout(
         raise AssertionError('interrupted launch group was not reaped')
 
 
+def test_map_save_waits_for_a_busy_backend_with_one_request(tmp_path: Path):
+    """A slow answer must not queue more saves; a failed call is tried again."""
+    script = DOGFOOD_SCRIPT.read_text(encoding='utf-8')
+    function = script[script.index('call_map_save_with_retry() {'):]
+    function = function[:function.index('\n}\n') + 3]
+    fake_bin = tmp_path / 'bin'
+    fake_bin.mkdir()
+    fake_timeout = fake_bin / 'timeout'
+    fake_timeout.write_text(
+        '#!/usr/bin/env bash\n'
+        'echo "$1" >> "$FAKE_LIMITS"\n'
+        '# The first call fails at once, as before the service is up.\n'
+        '[[ "$(wc -l < "$FAKE_LIMITS")" -gt 1 ]]\n',
+        encoding='utf-8',
+    )
+    fake_timeout.chmod(0o755)
+    limits = tmp_path / 'limits'
+    subprocess.run(
+        ['bash', '-euo', 'pipefail', '-c', function + 'call_map_save_with_retry'],
+        check=True,
+        env={
+            'PATH': f'{fake_bin}:/usr/bin:/bin',
+            'FAKE_LIMITS': str(limits),
+            'MAP_SAVE_LOG': str(tmp_path / 'map_save.log'),
+            'SAVE_TIMEOUT_SECS': '300',
+        },
+    )
+    first, second = (int(line) for line in limits.read_text().split())
+    assert first >= 299
+    assert 290 <= second < first
+
+
 def test_dogfood_stops_when_offline_processing_fails(tmp_path: Path):
     """A crashed RKO-LIO must fail the run, not wait out the completion timeout."""
     bag_dir = _write_minimal_bag(tmp_path)

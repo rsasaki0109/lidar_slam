@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+To be released as 0.14.0. 0.13.0 below was prepared but never tagged or published.
+
 ### Security
 
 - pip package: the `gsplat` extra (images for `python -m lidarslam colmap`) now needs Pillow 13 or
@@ -34,6 +36,9 @@
   Nav2, which otherwise loses sight of what is right in front of the robot. The odometry and the map do not get them.
 - `drop_moving` (lifelong node, `lidarslam.live.Session`; off by default) keeps what moved during a run, such as people, out of the
   stored map, that of the first run included. It needs `detect_changes` with `drop_covered` or `drop_stored`.
+- `lidarslam-map doctor <bag> --check-setup` and `python -m lidarslam check-setup <bag>`: finds setup mistakes from the sensor data
+  (IMU and point-time units, LiDAR-IMU clock offset, mounting rotation, flipped IMU axis) and names the parameter to set
+  (`docs/setup-check.md`).
 - Browser backend: `soften_odometry_to_loops` (default off) lowers the weight of the odometry when
   the robust kernel holds back more than half of the loops, so that loops also correct odometry
   that has drifted far (`docs/browser-demo.md`). In the core it is
@@ -53,7 +58,7 @@
 - `ros/lidarslam/param/rko_lio_summit_xl.yaml` and `lidarslam_summit_xl_multi_floor.yaml`: the
   settings of `docs/multi-floor.md` for a building with an elevator or ramps and a robot with a
   barometer.
-- RKO-LIO fork: `twist_covariance_scale` (default 0, off) fills the twist covariance of
+- RKO-LIO fork: `twist_covariance_scale` (for its default see Changed) fills the twist covariance of
   `/rko_lio/odometry` in m²/s² and rad²/s², for filters such as an EKF. It needs
   `point_to_plane_diagnostics` and a scale measured with
   `scripts/evaluate_covariance_consistency.py` (1e-5 on UrbanNav-HK). Poses and the pose
@@ -733,6 +738,9 @@
 
 ### Changed
 
+- RKO-LIO fork: the twist covariance of `/rko_lio/odometry` is no longer all zero by default, which told filters that the velocity is
+  exact. With `point_to_plane_diagnostics` it is `twist_covariance_scale` (now 1e-4) times the inverse Hessian, otherwise a fixed
+  `twist_stddev_linear` (0.2 m/s) and `twist_stddev_angular` (0.01 rad/s), rough values from one car. Poses and maps do not change.
 - Saving a map downsampled in passes (more than `map_save_points_per_pass` points) and exporting a map store take less
   memory and CPU time: on a store of 17 NCLT days (36 million points, 11 million saved) the export peaks at 264 instead of
   834 MiB and takes 15 instead of 55 s of CPU time. The points are the same. They go through temporary files in the
@@ -812,6 +820,9 @@
 
 - `lidarslam_lifelong`: `lifelong.launch.py` starts again on ROS 2 Jazzy. It gave the backend's parameter file in a form that `launch_ros`
   refuses (`Expected 'subvalue' to be one of ...`).
+- `lidarslam-map demo|start|run` (ROS 2 engine): on a slow or busy machine the map save could be reported as failed although
+  the map was written. The request was given up after 15 s and sent again, so saves queued up behind the loop closures still
+  running. It now waits up to 300 s (`--save-timeout-secs`) for one request.
 - `scan_context_yaw_for_distance_candidates` (browser backend): a loop candidate found by distance
   registered only from its ScanContext heading, which starts with one submap on top of the other.
   Between submaps metres apart (parallel aisles) NDT could settle 2.6 to 3.9 m off and still pass

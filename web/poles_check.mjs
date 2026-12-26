@@ -3,6 +3,8 @@
 // row of fence posts joined by a rail. The pole, the lamp and the tree are found where they stand,
 // as tall as they are and of the right kind; the wall, the car, the person and the hedge are not.
 // The CSV moves with the saved frame. In the LAS classes the tree's points are high vegetation.
+// In a hall mapped alone, a stand with things spread at its top is no tree; the street's tree stays
+// one when the hall is mapped with the street.
 //
 //   node web/poles_check.mjs
 import assert from 'node:assert/strict';
@@ -95,6 +97,32 @@ assert.equal(poleVeg + carVeg, 0, 'the pole and the car are not');
 assert.equal(classified.counts.vegetation, total);
 assert.equal(classified.counts.unclassified, before.unclassified - total);
 assert.equal(classified.counts.ground, before.ground);
+
+// A hall 20 m x 12 m under a level ceiling, with a stand whose top spreads like a crown and a 3 m post.
+const hall = (ox, oy, oz) => {
+  const from = pts.length;
+  const put = (x, y, z) => pts.push(ox + x + 0.02 * random(), oy + y + 0.02 * random(), oz + z + 0.02 * random());
+  for (let x = 0; x < 20; x += 0.1) for (let y = 0; y < 12; y += 0.1) { put(x, y, 0); put(x, y, 4.5); }
+  for (let z = 0; z < 4.5; z += 0.1) {
+    for (let x = 0; x < 20; x += 0.1) { put(x, 0, z); put(x, 12, z); }
+    for (let y = 0; y < 12; y += 0.1) { put(0, y, z); put(20, y, z); }
+  }
+  for (let a = 0; a < 6.2; a += 0.35) {
+    for (let z = 0; z < 2.4; z += 0.05) put(6 + 0.1 * Math.cos(a), 6 + 0.1 * Math.sin(a), z);
+    for (let z = 0; z < 3; z += 0.05) put(14 + 0.15 * Math.cos(a), 6 + 0.15 * Math.sin(a), z);
+  }
+  for (let k = 0; k < 3000; k++) put(5 + 2 * random(), 5 + 2 * random(), 2.2 + 1.4 * random());
+  return pts.splice(from);
+};
+const alone = Float32Array.from(hall(0, 0, 0)), inHall = findPoles(alone).items;
+assert.equal(inHall.filter((it) => it.kind === 'tree').length, 0, 'no trees in a hall');
+assert.ok(inHall.some((it) => it.kind === 'pole' && Math.hypot(it.x - 14, it.y - 6) < 0.5), 'its post is still listed');
+const hallClasses = classifyPoints(alone);
+assert.equal(classTrees(alone, hallClasses), 0);
+assert.ok(!hallClasses.classes.includes(LAS_CLASS.highVegetation) && hallClasses.counts.vegetation === 0, 'no high vegetation there');
+const both = findPoles(Float32Array.from([...pts, ...hall(-10, 30, -0.5)])).items;
+assert.ok(both.some((it) => it.kind === 'tree' && Math.hypot(it.x, it.y - 5) < 0.5), 'the street\'s tree stays when the hall is in the map');
+assert.ok(both.some((it) => it.kind === 'tree' && Math.hypot(it.x + 4, it.y - 36) < 0.7), 'the hall\'s stand looks like a tree but for the rule');
 
 assert.deepEqual(findPoles(new Float32Array(0)).items, []);
 console.log(`poles OK: ${items.length} found (pole ${pole.height.toFixed(2)} m, lamp ${lamp.height.toFixed(2)} m, tree ${tree.height.toFixed(2)} m), nothing else; CSV in the saved frame; ${crownVeg} of ${crown} crown points high vegetation`);

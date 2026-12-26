@@ -116,7 +116,7 @@ def test_twist_covariance_scale(tmp_path: Path) -> None:
         drive(log, {**base, **extra}, lambda output, _state: kept.append(output))
         return kept
 
-    off = outputs(point_to_plane_diagnostics=True)
+    off = outputs(point_to_plane_diagnostics=True, twist_covariance_scale=0.0)
     on = outputs(point_to_plane_diagnostics=True, twist_covariance_scale=1e-5)
     assert all(not np.any(o['twist_covariance']) for o in off)
     assert [o['pose'] for o in on] == [o['pose'] for o in off]
@@ -127,8 +127,19 @@ def test_twist_covariance_scale(tmp_path: Path) -> None:
                                np.array(last['pose_covariance']) * 1e-5 / 0.1 ** 2,
                                rtol=0.05, atol=1e-4)
     assert odometry_message(last, 'odom', 'base_link').twist_covariance == last['twist_covariance']
-    with pytest.raises(ValueError, match='point_to_plane_diagnostics'):
-        core.OdometryDriver({**base, 'twist_covariance_scale': 1e-5}, 10)
+    # By default it is never zero: 1e-4 H^-1 with the diagnostics, one fixed value without.
+    default = outputs(point_to_plane_diagnostics=True)[-1]
+    np.testing.assert_allclose(default['twist_covariance'],
+                               np.array(last['twist_covariance']) * 10.0, rtol=1e-6)
+    fixed = outputs()
+    assert [o['pose'] for o in fixed] == [o['pose'] for o in off]
+    np.testing.assert_allclose(np.reshape(fixed[-1]['twist_covariance'], (6, 6)),
+                               np.diag([0.04] * 3 + [1e-4] * 3))
+    chosen = outputs(twist_stddev_linear=0.5, twist_stddev_angular=0.1)[-1]
+    np.testing.assert_allclose(np.diag(np.reshape(chosen['twist_covariance'], (6, 6))),
+                               [0.25] * 3 + [0.01] * 3)
+    with pytest.raises(ValueError, match='twist_stddev_linear'):
+        core.OdometryDriver({**base, 'twist_stddev_linear': -1.0}, 10)
 
 
 def test_bad_parameter_type_is_reported(tmp_path: Path) -> None:
