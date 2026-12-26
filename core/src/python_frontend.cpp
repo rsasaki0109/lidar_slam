@@ -270,8 +270,9 @@ void bind_frontend(py::module_ & m)
   .def("add_lidar", &OdometryDriver::add_lidar, py::arg("cloud"))
   .def("take_outputs", &OdometryDriver::take_outputs,
     "Odometry produced since the last call: dicts with time_ns, pose [x y z qx qy qz qw], "
-    "velocity, angular_velocity, pose_covariance, twist_covariance (zero unless "
-    "twist_covariance_scale is set), sector_disagreement (NaN unless "
+    "velocity, angular_velocity, pose_covariance, twist_covariance (with "
+    "point_to_plane_diagnostics twist_covariance_scale times its inverse Hessian, otherwise "
+    "fixed: twist_stddev_linear, twist_stddev_angular), sector_disagreement (NaN unless "
     "point_to_plane_diagnostics is on), rejected_sectors (bit s: sector s left out by "
     "sector_reject_disagreement) and, with publish_deskewed_scan, deskewed_scan.")
   .def("write_tum", &OdometryDriver::write_tum, py::arg("path"),

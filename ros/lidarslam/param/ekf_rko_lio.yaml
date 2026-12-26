@@ -3,12 +3,14 @@
 # scripts/evaluate_ekf_covariance.py; results and limits:
 # docs/research/odometry-covariance-scale-2026-12.md#checked-in-robot_localization.
 #
-# RKO-LIO needs the following. The scale is a cautious one for all four drives; the value
-# measured per drive (scripts/evaluate_covariance_consistency.py) went from 2e-5 to 1.2e-4 with
-# the same car and LiDAR.
-#   point_to_plane_diagnostics: true
-#   twist_covariance_scale: 1.0e-4
+# RKO-LIO needs
 #   interval_twist_topic: /rko_lio/interval_twist
+# and, for a covariance that follows each scan instead of one fixed value,
+#   point_to_plane_diagnostics: true
+# Its scale (twist_covariance_scale, 1.0e-4) is a cautious one for all four drives; the value
+# measured per drive (scripts/evaluate_covariance_consistency.py) went from 2e-5 to 1.2e-4 with
+# the same car and LiDAR. The fixed value (twist_stddev_linear 0.2 m/s, twist_stddev_angular
+# 0.01 rad/s) is a rough one from that car; set your own for another platform.
 # Its twist is the mean velocity since the previous scan, and ekf_node applies a velocity from
 # its stamp onwards. interval_twist_topic stamps it with the previous scan's time; fed from
 # /rko_lio/odometry instead, the filter runs one scan (0.1 s) behind in every change of velocity.

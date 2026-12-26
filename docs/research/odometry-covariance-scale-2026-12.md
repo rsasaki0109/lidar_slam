@@ -80,13 +80,17 @@ error in the tunnel is below it and cannot be measured with this ground truth.
 
 ## Using it in a filter
 
-RKO-LIO's `twist_covariance_scale` (default 0, off) takes the measured `s` and fills the twist
-covariance of `/rko_lio/odometry`, which is otherwise all zero:
+With `point_to_plane_diagnostics: true`, the twist covariance of `/rko_lio/odometry` is
+`twist_covariance_scale` (`s`, default 1e-4) times `H⁻¹`:
 
 ```yaml
-point_to_plane_diagnostics: true   # required
-twist_covariance_scale: 1.0e-5     # measured on UrbanNav-HK with rko_lio_urbannav_hk.yaml
+point_to_plane_diagnostics: true
+twist_covariance_scale: 1.0e-4     # the default; measure your own, see below
 ```
+
+Without the diagnostics, which make the ICP take 25–40 % longer, it is one fixed value
+(`twist_stddev_linear`, `twist_stddev_angular`; [below](#the-default-without-the-diagnostics)).
+Both were all zero until this was changed; "all zero" in the tables here is that old default.
 
 The value belongs in the twist, not the pose: `s · H⁻¹` is the error of one scan's motion, while
 the error of the odometry's pose keeps growing along the drive. The driver divides it by the
@@ -95,7 +99,7 @@ squared scan interval and moves it from the sensor to the base frame's origin an
 backend's degeneracy checks read, so a filter such as `robot_localization` should fuse the
 twist and not the pose.
 
-On UrbanNav (all 7,847 scans, the shipped configuration plus the two lines above):
+On UrbanNav (all 7,847 scans, the shipped configuration with the diagnostics and `s` = 1e-5):
 
 - The poses and velocities are identical with and without it.
 - The scale measured again from the published twist covariance alone is 1.06e-5 over 1 s and
@@ -230,7 +234,7 @@ this car and LiDAR; for other sensors there is only the coarse check in the GEOD
 
 ### Against one fixed covariance
 
-All zero is what the odometry publishes by default, but it is a weak baseline: whoever tunes a
+All zero is what the odometry published by default, but it is a weak baseline: whoever tunes a
 filter gives it one fixed covariance. So the same runs were made with `--constant-from`: every
 scan gets the per-axis median of TST's twist covariance, times `s`. Measured on TST as above, the
 fixed one needs the same scale as the ICP's (2.4e-5 at 10 s), so the two start equal there. The
@@ -268,6 +272,23 @@ comes from having a covariance of about the right size, not from its following t
 
 What the ICP's covariance offers in a filter is a shape without tuning per axis, and a warning
 when a direction is lost; its scale still has to be measured.
+
+### The default without the diagnostics
+
+After this comparison the odometry no longer publishes zeros. Without the diagnostics every
+registered scan gets 0.2 m/s and 0.01 rad/s, the same for all axes, because the forward axis
+differs between recordings (y on the car, x in the tunnel). The values are TST's per-axis medians
+at `s` = 1e-4 (0.16–0.20 m/s, 0.006–0.011 rad/s), rounded up. 28–31 s after the last fix:
+
+| Drive | Error rms | Filter's σ | In the 95 % ellipse (all zero) | NLL (all zero) |
+|---|---|---|---|---|
+| TST | 1.06 m | 2.33 m | 100 % (35 %) | 1.98 (4.87) |
+| Mongkok | 0.66 m | 1.23 m | 83 % (53 %) | 4.74 (7.99) |
+| Whampoa | 0.79 m | 1.61 m | 95 % (58 %) | 2.10 (7.06) |
+| GEODE tunnel | 0.44 m | 0.80 m | 99 % (57 %) | 0.87 (2.29) |
+
+It is rough: a little too large on the car, whose yaw is known better than 0.01 rad/s, and not
+measured for walking robots, drones or LiDARs far from 10 Hz. Set your own for those.
 
 ## Side finding: the UrbanNav odometry frame tilts
 
