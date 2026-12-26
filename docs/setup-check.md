@@ -5,6 +5,8 @@ lidarslam-map doctor /path/to/bag --check-setup --params odometry.yaml
 python -m lidarslam check-setup /path/to/bag --params odometry.yaml   # the same; also ROS 1 bags
 ```
 
+![A map that broke because the IMU was mounted upside down, the check that finds it, and the map after changing one line](assets/images/setup_check_demo.webp)
+
 Most maps that come out bent have a cause outside the SLAM: a unit, a clock, a rotation. The check
 finds it from the sensor data and names the parameter to set:
 
