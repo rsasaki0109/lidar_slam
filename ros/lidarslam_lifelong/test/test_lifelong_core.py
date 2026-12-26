@@ -148,9 +148,9 @@ def test_launch_file_loads_and_gives_the_backend_files_as_a_list(monkeypatch):
     description = get_launch_description_from_python_launch_file(
         str(root / 'launch' / 'lifelong.launch.py'))
     context = LaunchContext()
-    context.launch_configurations.update({
-        name: f'/tmp/{name}' for name in ('store', 'out_dir', 'odometry_params_file',
-                                          'backend_params_file', 'params_file')},
+    context.launch_configurations.update(
+        {name: f'/tmp/{name}' for name in ('store', 'out_dir', 'odometry_params_file',
+                                           'backend_params_file', 'params_file')},
         start='initial_pose', use_sim_time='false', malloc_arenas='0')
     node = next(entity for entity in description.entities if isinstance(entity, Node))
     values = evaluate_parameters(context, node._Node__parameters)[1]
