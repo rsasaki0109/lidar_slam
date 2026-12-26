@@ -1,0 +1,16 @@
+[
+ {
+  "sequence": "2012-01-22",
+  "first": true,
+  "vertical_fit_rmse_m": 0.3942
+ },
+ {
+  "sequence": "2013-01-10",
+  "anchored": true,
+  "compared_submaps": 152,
+  "uncorrected_vertical_rmse_m": 0.678,
+  "without_vertical_rmse_m": 0.7525,
+  "with_vertical_rmse_m": 0.7441,
+  "largest_change_m": 0.0891
+ }
+]

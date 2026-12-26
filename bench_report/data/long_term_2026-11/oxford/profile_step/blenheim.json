@@ -1,0 +1,25 @@
+[
+ {
+  "sequence": "2024-03-14-blenheim-palace-01",
+  "first": true,
+  "vertical_fit_rmse_m": 0.0146
+ },
+ {
+  "sequence": "2024-03-14-blenheim-palace-02",
+  "anchored": true,
+  "compared_submaps": 268,
+  "uncorrected_vertical_rmse_m": 0.0613,
+  "without_vertical_rmse_m": 0.0246,
+  "with_vertical_rmse_m": 0.0246,
+  "largest_change_m": 0.0
+ },
+ {
+  "sequence": "2024-03-14-blenheim-palace-05",
+  "anchored": true,
+  "compared_submaps": 329,
+  "uncorrected_vertical_rmse_m": 0.0784,
+  "without_vertical_rmse_m": 0.0582,
+  "with_vertical_rmse_m": 0.0582,
+  "largest_change_m": 0.0
+ }
+]

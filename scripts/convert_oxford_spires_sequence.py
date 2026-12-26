@@ -21,6 +21,7 @@ import io
 import struct
 import subprocess
 import sys
+import time
 import zlib
 from pathlib import Path
 
@@ -33,18 +34,35 @@ URL = ''
 
 
 def fetch(start, end):
-    for _ in range(5):
+    for attempt in range(8):
         r = subprocess.run(['curl', '-sS', '-L', '--fail', '-m', '300', '-r', f'{start}-{end}', URL],
                            capture_output=True)
         if r.returncode == 0 and len(r.stdout) == end - start + 1:
             return r.stdout
+        # Too many requests: wait for the host's limit (a few minutes) to pass.
+        time.sleep(min(20 * 2 ** attempt, 300) if b' 429' in r.stderr else 1)
     raise RuntimeError(f'range {start}-{end} failed: {r.stderr[-300:]}')
 
 
+def fetch_text(url):
+    for attempt in range(8):
+        r = subprocess.run(['curl', '-sS', '-L', '--fail', '-m', '600', url], capture_output=True, text=True)
+        if r.returncode == 0:
+            return r.stdout
+        time.sleep(min(20 * 2 ** attempt, 300) if ' 429' in r.stderr else 1)
+    raise RuntimeError(f'{url} failed: {r.stderr[-300:]}')
+
+
 def archive_size():
-    r = subprocess.run(['curl', '-sS', '-L', '-I', '-m', '120', URL], capture_output=True, text=True, check=True)
-    sizes = [int(line.split(':', 1)[1]) for line in r.stdout.splitlines() if line.lower().startswith('content-length')]
-    return sizes[-1]
+    for attempt in range(8):
+        r = subprocess.run(['curl', '-sS', '-L', '-I', '--fail', '-m', '120', URL], capture_output=True, text=True)
+        sizes = [int(line.split(':', 1)[1]) for line in r.stdout.splitlines()
+                 if line.lower().startswith('content-length')]
+        if r.returncode == 0 and sizes:
+            return sizes[-1]
+        # Without --fail, the length of a "too many requests" page would pass for the archive's.
+        time.sleep(min(20 * 2 ** attempt, 300) if ' 429' in r.stderr else 1)
+    raise RuntimeError(f'size of {URL} failed: {r.stderr[-300:]}')
 
 
 def central_directory(size):
@@ -174,9 +192,7 @@ def main() -> int:
     args = parser.parse_args()
     if not all(c.isalnum() or c in '-_' for c in args.sequence):
         raise SystemExit(f'not a sequence name: {args.sequence}')
-    imu_text = subprocess.run(['curl', '-sS', '-L', '--fail', '-m', '600',
-                               f'{BASE}/{args.sequence}/raw/imu.csv'],
-                              capture_output=True, check=True, text=True).stdout
+    imu_text = fetch_text(f'{BASE}/{args.sequence}/raw/imu.csv')
     URL = f'{BASE}/{args.sequence}/raw/lidar-clouds.zip'
     size = archive_size()
     members = central_directory(size)

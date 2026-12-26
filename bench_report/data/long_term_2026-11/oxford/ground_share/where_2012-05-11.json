@@ -1,0 +1,28 @@
+{
+ "update": "2012-05-11",
+ "first_session_vertical_rmse_m": 0.407,
+ "without": {
+  "vertical_rmse_m": 0.748,
+  "relative_rmse_10m": 0.076,
+  "relative_rmse_30m": 0.227,
+  "relative_rmse_60m": 0.498
+ },
+ "with": {
+  "vertical_rmse_m": 0.825,
+  "relative_rmse_10m": 0.077,
+  "relative_rmse_30m": 0.239,
+  "relative_rmse_60m": 0.556
+ },
+ "submaps_within_m": {
+  "10": 38,
+  "30": 156,
+  "60": 205
+ },
+ "submaps": 235,
+ "moved_over_0.02m": 100,
+ "moved_median_distance_m": 46.2,
+ "moved_mean_error_without_with_m": [
+  -0.932,
+  -1.046
+ ]
+}

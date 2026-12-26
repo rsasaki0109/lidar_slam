@@ -1,0 +1,15 @@
+[
+ {
+  "sequence": "2012-05-11",
+  "submaps": 235,
+  "stretches": [
+   {
+    "first_submap": 133,
+    "last_submap": 205,
+    "raised_m": 0.202,
+    "rmse_without_profile_m": 1.465,
+    "rmse_with_profile_m": 1.25
+   }
+  ]
+ }
+]

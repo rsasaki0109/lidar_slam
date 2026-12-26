@@ -702,6 +702,31 @@ def test_fit_profile_removes_drift_that_grows_inside_a_session() -> None:
     assert fit_profile(reference, update[:10]) is None
 
 
+def test_stretches_moved_on_little_shared_ground_are_reported() -> None:
+    from lidarslam import height_check
+    # A flat drive on the stored path for 100 submaps, then beside it; the last ground compared,
+    # at the edge of the map, reads 1.2 m low and the profile holds that to the end.
+    offsets = np.interp(np.arange(200.), [90., 120.], [0., -1.2])
+    on_path = np.arange(100)
+    stretch, = height_check.unverified_stretches(offsets, on_path)
+    assert (stretch['first_submap'], stretch['last_submap']) == (100, 199)
+    assert stretch['raised_m'] == pytest.approx(1.2 - .36, abs=1e-3)
+    # Nothing to report: a small move, a change that verified submaps show, a line between two.
+    assert height_check.unverified_stretches(offsets * .1, on_path) == []
+    assert height_check.unverified_stretches(offsets, np.arange(125)) == []
+    assert height_check.unverified_stretches(np.linspace(0., 2., 200), [0, 199]) == []
+    assert height_check.unverified_stretches(offsets, []) == []
+
+
+def test_ground_reference_knows_the_share_of_ground_compared() -> None:
+    from lidarslam.height_check import ground_differences
+    x, y = np.meshgrid(np.arange(0., 20., .2), np.arange(0., 10., .2))
+    ground = np.c_[x.ravel(), y.ravel(), np.zeros(x.size)]
+    stored = ground[ground[:, 0] < 5.]
+    seen = ground_differences(stored, ground, np.zeros(len(ground), int), np.eye(4)[None])
+    assert len(seen) == 1 and seen.share[0] == pytest.approx(.26, abs=.02)
+
+
 def test_height_profile_writes_lowered_submap_poses(tmp_path: Path, monkeypatch) -> None:
     from lidarslam import height_check
     log = tmp_path / 'log'
@@ -719,10 +744,16 @@ def test_height_profile_writes_lowered_submap_poses(tmp_path: Path, monkeypatch)
     monkeypatch.setattr(height_check, 'fit_profile', lowering)
     monkeypatch.setattr(height_check, 'MIN_COMPARED', 10 ** 6)  # no tilt fit
     monkeypatch.setattr(height_check, 'SHORT_OVERLAP', 0)  # the short test drive: still fit
+    stretch = {'first_submap': 1, 'last_submap': 2, 'raised_m': -.4}
+    monkeypatch.setattr(height_check, 'unverified_stretches', lambda offsets, verified: [stretch])
+    messages = []
     summary = live.replay(log, ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'update',
                           store=store_path, initial_pose=[0.05, 0, 0, 0, 0, 0, 1],
-                          height_profile=True)
+                          height_profile=True, log=lambda *message: messages.append(message))
     entry = Store.open(store_path).sessions[1]
+    assert entry['store_height_profile']['unverified_stretches'] == [stretch]
+    assert any(level == 'WARN' and '0001: submaps 1-2 were lowered by up to 0.4 m' in text
+               for level, text in messages)
     assert entry['store_height_profile']['max_abs_offset_m'] == .2
     assert summary['store_height_profile']['corrected']
     directory = store_path / 'sessions' / '0001'

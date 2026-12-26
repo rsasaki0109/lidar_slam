@@ -9,7 +9,7 @@
 set -u
 R=$(cd "$(dirname "$0")/../../../.." && pwd)
 L=$R/bench_report/data/long_term_2026-11
-O="--odometry-params $L/oxford/rko_lio_oxford.yaml --backend-params $R/lidarslam/param/lidarslam_mid360_rko_graph_walking.yaml"
+O="--odometry-params $L/oxford/rko_lio_oxford.yaml --backend-params $R/ros/lidarslam/param/lidarslam_mid360_rko_graph_walking.yaml"
 run_site() {
   site=$1; shift
   mkdir -p "$site"

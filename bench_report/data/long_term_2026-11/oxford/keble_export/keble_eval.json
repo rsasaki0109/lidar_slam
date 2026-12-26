@@ -1,0 +1,68 @@
+{
+ "updates": [
+  {
+   "site": "keble",
+   "sequence": "2024-03-12-keble-college-02",
+   "session": "0000",
+   "refused": null,
+   "height_check": null,
+   "tilt": null,
+   "profile": null,
+   "first": true
+  },
+  {
+   "site": "keble",
+   "sequence": "2024-03-12-keble-college-03",
+   "session": "0001",
+   "refused": null,
+   "height_check": {
+    "compared_submaps": 214,
+    "limit_m": 1.5,
+    "refused": false,
+    "compared_ground_submaps": 179,
+    "median_dz_m": 0.0,
+    "p95_abs_dz_m": 0.078
+   },
+   "tilt": true,
+   "profile": true,
+   "with_truth": 179,
+   "horizontal_rmse_m": 0.0493,
+   "vertical_rmse_m": 0.0355
+  },
+  {
+   "site": "keble",
+   "sequence": "2024-03-12-keble-college-04",
+   "session": "0002",
+   "refused": null,
+   "height_check": null,
+   "tilt": null,
+   "profile": null,
+   "with_truth": 493,
+   "horizontal_rmse_m": 22.0075,
+   "vertical_rmse_m": 4.6656
+  },
+  {
+   "site": "keble",
+   "sequence": "2024-03-12-keble-college-05",
+   "session": "0003",
+   "refused": null,
+   "height_check": {
+    "compared_submaps": 516,
+    "limit_m": 1.5,
+    "refused": false,
+    "compared_ground_submaps": 358,
+    "median_dz_m": -0.0,
+    "p95_abs_dz_m": 0.079
+   },
+   "tilt": true,
+   "profile": true,
+   "with_truth": 444,
+   "horizontal_rmse_m": 0.0425,
+   "vertical_rmse_m": 0.3338
+  }
+ ],
+ "rule": {
+  "in_band": 0,
+  "verdict": "undecided"
+ }
+}

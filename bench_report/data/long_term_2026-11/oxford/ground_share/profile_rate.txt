@@ -1,0 +1,11 @@
+spires/keble/store 0001 max |offset| 0.173 max change over 30 submaps 0.214 at 148 of 179
+spires/keble/store 0003 max |offset| 1.25 max change over 30 submaps 1.304 at 180 of 444
+spires/blenheim/store 0001 max |offset| 0.092 max change over 30 submaps 0.107 at 90 of 250
+spires/blenheim/store 0002 max |offset| 0.063 max change over 30 submaps 0.049 at 0 of 245
+spires/observatory/store 0001 max |offset| 0.171 max change over 30 submaps 0.284 at 180 of 248
+spires/christ_church2/store 0001 max |offset| 0.025 max change over 30 submaps 0.038 at 90 of 163
+spires/christ_church2/store 0002 max |offset| 0.566 max change over 30 submaps 0.426 at 390 of 512
+nclt/os/s_2012-05-11 0001 max |offset| 0.317 max change over 30 submaps 0.334 at 120 of 235
+nclt/os/s_2012-06-15 0001 max |offset| 0.216 max change over 30 submaps 0.244 at 120 of 242
+nclt/os/s_2012-08-20 0001 max |offset| 0.288 max change over 30 submaps 0.294 at 120 of 238
+nclt/os/s_2012-10-28 0001 max |offset| 0.107 max change over 30 submaps 0.111 at 60 of 230

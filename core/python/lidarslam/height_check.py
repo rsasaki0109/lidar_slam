@@ -37,6 +37,14 @@ or more away is another level), give the submap one height difference (their med
 GROUND_MIN_POINTS). The fits and the check use these with the path differences. Against all the
 stored points instead, ground a session put metres off found walls and trees at its height: on
 the NCLT lifelong chain that fitted 2012-03-31 to the wrong tilt and let it in 6 m off.
+
+At the edge of the stored map a submap has stored ground under a few percent of its own ground
+only. On Oxford Spires (Keble 05) such submaps read a metre too low and the profile held that
+value for 70 submaps beyond the edge; on NCLT they catch real drift, and neither leaving them out
+nor bounding how fast the profile follows them told the two apart (roadmap, "Ground comparisons
+that see little of the stored ground", "A bound on how fast the height profile changes").
+:func:`profile` follows them and reports the stretches it moves on them alone
+(:func:`unverified_stretches`).
 """
 
 from __future__ import annotations
@@ -67,6 +75,8 @@ GROUND_RADIUS_M = 0.3  # a ground point compares with stored points this close a
 GROUND_NEIGHBOURS = 64  # stored points searched per ground point
 GROUND_BATCH = 5000  # ground points compared at a time: about 3 kB each
 GROUND_MIN_POINTS = 50  # ground points a submap's height difference needs
+GROUND_SEEN_SHARE = 0.1  # share of its ground points compared that verifies a submap's height
+UNVERIFIED_SHIFT_M = 0.2  # movement of a stretch without such submaps that is reported
 
 
 def submap_poses(directories, transforms) -> list[np.ndarray]:
@@ -157,13 +167,16 @@ def height_differences(reference: np.ndarray, update: np.ndarray, radius: float 
 
 class GroundReference:
     """The ground each update submap saw: one point in the submap's frame (``local``, N x 3) and
-    the stored ground's height under it (``height``), for submap ``index``. Under other submap
-    poses (a correction, a height profile) the point moves with its submap."""
+    the stored ground's height under it (``height``), for submap ``index``, and the ``share`` of
+    its ground points that were compared (1 when not given). Under other submap poses (a
+    correction, a height profile) the point moves with its submap."""
 
-    def __init__(self, index: np.ndarray, local: np.ndarray, height: np.ndarray):
+    def __init__(self, index: np.ndarray, local: np.ndarray, height: np.ndarray,
+                 share: np.ndarray | None = None):
         self.index = np.asarray(index, dtype=np.int64)
         self.local = np.asarray(local, dtype=float).reshape(-1, 3)
         self.height = np.asarray(height, dtype=float)
+        self.share = np.ones(len(self.index)) if share is None else np.asarray(share, dtype=float)
 
     def __len__(self) -> int:
         return len(self.index)
@@ -254,9 +267,10 @@ def _compare_ground(dz: np.ndarray, points: np.ndarray, owner: np.ndarray,
     """:func:`ground_differences` of ground ``points`` with the height differences ``dz``."""
     empty = GroundReference(np.zeros(0), np.zeros((0, 3)), np.zeros(0))
     ok = np.isfinite(dz)
+    seen = np.bincount(owner, minlength=1)  # the ground points of each submap, compared or not
     points, owner, dz = points[ok], owner[ok], dz[ok]
     poses = np.asarray(poses, dtype=float)
-    index, local, height = [], [], []
+    index, local, height, share = [], [], [], []
     order = np.argsort(owner, kind='stable')
     owners, starts = np.unique(owner[order], return_index=True)
     for k, part in zip(owners.tolist(), np.split(order, starts[1:])):
@@ -266,9 +280,10 @@ def _compare_ground(dz: np.ndarray, points: np.ndarray, owner: np.ndarray,
         index.append(k)
         local.append(np.linalg.solve(poses[k], np.r_[centre, 1.0])[:3])
         height.append(centre[2] - float(np.median(dz[part])))
+        share.append(len(part) / seen[k])
     if not index:
         return empty
-    return GroundReference(np.array(index), np.array(local), np.array(height))
+    return GroundReference(np.array(index), np.array(local), np.array(height), np.array(share))
 
 
 class StoredGround:
@@ -343,7 +358,7 @@ def ground_reference(aligned, directory: str | Path, transform,
 
     visit_update(compare)
     return GroundReference(*(np.concatenate([getattr(part, name) for part in parts])
-                             for name in ('index', 'local', 'height')))
+                             for name in ('index', 'local', 'height', 'share')))
 
 
 def _differences(index: HeightReference, update: np.ndarray, ground=None,
@@ -492,12 +507,33 @@ def fit_profile(reference: np.ndarray, update: np.ndarray,
             'offsets': offsets}
 
 
+def unverified_stretches(offsets: np.ndarray, verified: np.ndarray) -> list[dict[str, Any]]:
+    """The runs of submaps without a ``verified`` one that the height ``offsets`` move by more than
+    UNVERIFIED_SHIFT_M from where the verified submaps at their ends put them (a line from one to
+    the other; the one there is at an end of the session)."""
+    offsets = np.asarray(offsets, dtype=float)
+    verified = np.unique(np.asarray(verified, dtype=np.int64))
+    if not len(verified):
+        return []
+    submaps = np.arange(len(offsets))
+    moved = np.interp(submaps, verified, offsets[verified]) - offsets
+    unverified = np.setdiff1d(submaps, verified)
+    stretches = []
+    for run in np.split(unverified, np.flatnonzero(np.diff(unverified) > 1) + 1):
+        if len(run) and np.abs(moved[run]).max() > UNVERIFIED_SHIFT_M:
+            shift = float(moved[run][np.argmax(np.abs(moved[run]))])
+            stretches.append({'first_submap': int(run[0]), 'last_submap': int(run[-1]),
+                              'raised_m': round(shift, 3)})
+    return stretches
+
+
 def profile(aligned, directory: str | Path, transform,
             stored: StoredGround | None = None) -> dict[str, Any]:
     """Fits :func:`fit_profile` for the written session in ``directory`` (store transform
     ``transform``) against the aligned stored sessions and writes the lowered submap poses to
     ``store_submap_poses.npy`` there. ``corrected`` is False (nothing written) when fewer than
-    SHORT_OVERLAP submaps are compared or the fit returns None."""
+    SHORT_OVERLAP submaps are compared or the fit returns None. ``unverified_stretches`` lists
+    the submaps it moves on little ground (:func:`unverified_stretches`)."""
     directories = [path for path, _ in aligned] + [str(directory)]
     poses = submap_poses(directories, [t for _, t in aligned] + [transform])
     reference = np.concatenate([p[:, :3, 3] for p in poses[:-1]])
@@ -510,7 +546,12 @@ def profile(aligned, directory: str | Path, transform,
     if fit is None:
         return {'corrected': False}
     lowered = poses[-1].copy()
-    lowered[:, 2, 3] -= fit.pop('offsets')
+    offsets = fit.pop('offsets')
+    verified = HeightReference(reference).differences(poses[-1][:, :3, 3], with_index=True)[1]
+    if ground is not None:
+        verified = np.r_[verified, ground[0].index[ground[0].share >= GROUND_SEEN_SHARE]]
+    fit['unverified_stretches'] = unverified_stretches(offsets, verified)
+    lowered[:, 2, 3] -= offsets
     np.save(Path(directory) / 'store_submap_poses.npy', lowered, allow_pickle=False)
     return {'corrected': True, **fit}
 

@@ -1,0 +1,25 @@
+[
+ {
+  "sequence": "2024-03-18-christ-church-02",
+  "first": true,
+  "vertical_fit_rmse_m": 0.034
+ },
+ {
+  "sequence": "2024-03-18-christ-church-03",
+  "anchored": true,
+  "compared_submaps": 203,
+  "uncorrected_vertical_rmse_m": 0.0477,
+  "without_vertical_rmse_m": 0.0511,
+  "with_vertical_rmse_m": 0.0511,
+  "largest_change_m": 0.0
+ },
+ {
+  "sequence": "2024-03-20-christ-church-05",
+  "anchored": true,
+  "compared_submaps": 451,
+  "uncorrected_vertical_rmse_m": 0.2052,
+  "without_vertical_rmse_m": 0.1488,
+  "with_vertical_rmse_m": 0.1457,
+  "largest_change_m": 0.0199
+ }
+]
