@@ -309,6 +309,21 @@ gap and limiting edge. Add `--json` for automation. These bounded bag checks do
 not certify timestamp units, calibration, live executor or DDS scheduling,
 clock alignment, TF buffer history, interpolation, or accuracy.
 
+`doctor <bag> --check-setup` (or `python -m lidarslam check-setup <bag>`, which also reads ROS 1 bags)
+looks at the sensor data itself. It registers about 40 s of LiDAR scans without the IMU and
+compares the rotation with the gyro's. It reports, each with the parameter to set:
+
+- acceleration in g, gyro in deg/s, point times the odometry would misread (us, ms), missing or
+  constant point times;
+- a clock offset between LiDAR and IMU;
+- an IMU turned against the configured extrinsics (`--params`, the odometry parameter file), or
+  with a flipped axis.
+
+What the recording cannot tell, for lack of rotation, is listed as not determined: turn the rig
+about every axis for a while for a full answer. Offsets below about 50 ms and rotations below
+about 5 deg are not reported, and the translation between LiDAR and IMU is not checked. It takes
+about a minute and exits 1 when it found something. [How it was measured](setup-check.md).
+
 `run` prints the selected profile and deterministic command before execution.
 Use `--dry-run` to inspect the plan without creating the output directory.
 For an RKO-LIO graph profile, add `--editable` to retain the deterministic

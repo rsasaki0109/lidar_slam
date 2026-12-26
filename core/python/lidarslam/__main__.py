@@ -91,6 +91,14 @@ def _store_review(map_store, args) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog='lidarslam')
     sub = parser.add_subparsers(dest='command', required=True)
+    setup = sub.add_parser(
+        'check-setup', help='measure units, clock offset and mounting rotation from a log, and say what to fix')
+    setup.add_argument('log')
+    setup.add_argument('--params', help='odometry parameter file: checks its extrinsics (no rotation when not given)')
+    setup.add_argument('--lidar-topic')
+    setup.add_argument('--imu-topic')
+    setup.add_argument('--seconds', type=float, default=40.0, help='length of the stretch to measure (default 40)')
+    setup.add_argument('--json', action='store_true')
     inspect = sub.add_parser('inspect', help='list topics, message types and counts of a log')
     inspect.add_argument('log', help='rosbag2 directory or ROS 1 .bag file')
     odometry = sub.add_parser('odometry', help='RKO-LIO odometry on a log (no ROS 2)')
@@ -286,6 +294,18 @@ def main(argv: list[str] | None = None) -> int:
                            'session_backend_dirs, output_dir, ...')
     args = parser.parse_args(argv)
 
+    if args.command == 'check-setup':
+        from lidarslam import setup_check
+        from lidarslam.params import load_parameters
+        try:
+            result, found = setup_check.run(args.log, args.lidar_topic, args.imu_topic,
+                                            load_parameters(args.params) if args.params else None, args.seconds)
+        except (FileNotFoundError, KeyError, ValueError) as exc:
+            print(f'error: {exc}', file=sys.stderr)
+            return 2
+        print(json.dumps({**result, 'findings': found, 'undetermined': setup_check.undetermined(result)}, indent=2)
+              if args.json else setup_check.describe(result, found))
+        return 1 if found else 0
     if args.command == 'inspect':
         with SensorLog(args.log) as log:
             for topic in log.topics():

@@ -13,8 +13,12 @@
 // - Pole or tree: points of a tree's crown spread out every way; a lamp's arm or a sign reaches out
 //   one way only. The crown's narrower spread (the smaller axis of its points seen from above) over
 //   `treeSpread` makes a tree.
+// - No trees in a map of a building's inside: things hung from a ceiling or stacked on a cabinet
+//   spread like a crown there. The map is one when it has a storey (floors.js: a floor under a level
+//   ceiling) and less ground open to the sky than floor. A street with a building in it keeps its trees.
 
 import { LAS_CLASS, classifyPoints } from './classify.js';
+import { FLOOR_DEFAULTS, findFloors } from './floors.js';
 
 export const POLE_DEFAULTS = {
   cell: 0.1,          // m, squares of the stem band
@@ -30,6 +34,7 @@ export const POLE_DEFAULTS = {
   minHeight: 2.5,     // m
   treeSpread: 0.35,   // m, standard deviation of the crown across its narrower axis
   merge: 1.0,         // m, stems closer than this are one
+  openAbove: 1.8,     // m, ground with nothing higher than this over it is open to the sky
 };
 
 const LAYER = 0.25;
@@ -165,7 +170,27 @@ export function findPoles(points, options = {}) {
     if (!near) kept.push(it);
     else if (o.members) near.members.push(...it.members);  // a forked trunk's other stem is the same tree's
   }
-  return { items: kept, ground };
+  const inside = kept.some((it) => it.kind === 'tree') && isInside(points, classes, ground, o.openAbove);
+  return { items: inside ? kept.filter((it) => it.kind !== 'tree') : kept, ground };
+}
+
+// Is this the map of a building's inside? Its storeys' floor against its open ground, both in
+// floors.js's columns.
+function isInside(points, classes, ground, openAbove) {
+  const cell = FLOOR_DEFAULTS.cell;
+  const floor = findFloors(points, { cell }).reduce((sum, f) => sum + f.area, 0);
+  if (!floor) return false;
+  const low = new Set(), covered = new Set();
+  for (let p = 0; p < classes.length; p++) {
+    if (classes[p] === LAS_CLASS.noise) continue;
+    const x = points[3 * p], y = points[3 * p + 1];
+    const k = Math.floor(x / cell) * 1048576 + Math.floor(y / cell);
+    if (classes[p] === LAS_CLASS.ground) low.add(k);
+    else if (points[3 * p + 2] - ground(x, y) > openAbove) covered.add(k);
+  }
+  let open = 0;
+  for (const k of low) if (!covered.has(k)) open++;
+  return open * cell * cell < floor;
 }
 
 // The list as CSV, in the saved frame when `T` ({yaw, tx, ty, tz}) is given. With the sizes

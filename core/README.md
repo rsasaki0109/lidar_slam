@@ -20,6 +20,7 @@ lidarslam-map doctor                  # map engine: core, no ROS 2 needed
 lidarslam-map start /path/to/rosbag2  # verified Autoware map bundle
 lidarslam-map start /path/to/day2 --join-map ./output/day1   # join a repeat visit to a stored map
 python -m lidarslam inspect /path/to/rosbag2
+python -m lidarslam check-setup /path/to/rosbag2   # units, clock offset, mounting rotation: what to fix
 ```
 
 The multi-session join (`lidarslam-map merge --place-recognition`, `start --join-map`) runs on

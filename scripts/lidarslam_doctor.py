@@ -482,6 +482,21 @@ def _parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        '--check-setup',
+        action='store_true',
+        help=(
+            'With a bag, compare the rotation the LiDAR and the IMU see: '
+            'units, clock offset, mounting rotation, and what to set '
+            '(about a minute).'
+        ),
+    )
+    parser.add_argument(
+        '--params',
+        type=Path,
+        metavar='<yaml>',
+        help='With --check-setup, the odometry parameter file to check against.',
+    )
+    parser.add_argument(
         '--demo-dir',
         type=Path,
         default=Path.cwd(),
@@ -532,6 +547,27 @@ def _delegate_bag_doctor(
         raise DoctorError(f'cannot start bag preflight: {exc}') from exc
 
 
+def _delegate_setup_check(
+    bag: Path,
+    *,
+    params: Path | None,
+    json_output: bool,
+) -> int:
+    if not _module_available('lidarslam.setup_check'):
+        raise DoctorError(
+            '--check-setup needs the lidarslam Python package of this version: '
+            'pip install ./core')
+    command = [sys.executable, '-m', 'lidarslam', 'check-setup', str(bag)]
+    if params is not None:
+        command += ['--params', str(params)]
+    if json_output:
+        command.append('--json')
+    try:
+        return subprocess.run(command, check=False).returncode
+    except OSError as exc:
+        raise DoctorError(f'cannot start the setup check: {exc}') from exc
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     raw_args = list(sys.argv[1:] if argv is None else argv)
     try:
@@ -550,7 +586,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             parser.error(
                 '--demo-dir and --min-free-space-gib apply only when no '
                 'rosbag2_dir is provided')
+        if args.check_setup and args.public_json:
+            parser.error('--public-json does not cover --check-setup')
+        if args.params is not None and not args.check_setup:
+            parser.error('--params requires --check-setup')
         try:
+            if args.check_setup:
+                return _delegate_setup_check(
+                    args.rosbag2_dir,
+                    params=args.params,
+                    json_output=args.json,
+                )
             return _delegate_bag_doctor(
                 args.rosbag2_dir,
                 json_output=args.json,
@@ -559,6 +605,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         except DoctorError as exc:
             print(f'error: {exc}', file=sys.stderr)
             return 70
+    if args.check_setup or args.params is not None:
+        parser.error('--check-setup and --params require rosbag2_dir')
     if args.public_json:
         parser.error('--public-json requires rosbag2_dir')
     try:
