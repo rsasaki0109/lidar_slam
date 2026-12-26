@@ -15,6 +15,8 @@ To be released as 0.14.0. 0.13.0 below was prepared but never tagged or publishe
 
 ### Added
 
+- `lidarslam_lifelong`'s launch file: `malloc_arenas` (off by default). With 1 the node needs about 19 MiB less after two simulated hours, for
+  2 % more CPU time.
 - The simulated closed loop can run Nav2 in one process and its behaviour tree less often (`nav2_composed`, `bt_loop_ms`, off by default):
   about half of Nav2's CPU time. `lidarslam_lifelong`'s README describes both settings.
 - `lidarslam_lifelong` uses less CPU time: IMU messages go to the session together with the scan that needs them. Two new options, off by
@@ -816,6 +818,8 @@ To be released as 0.14.0. 0.13.0 below was prepared but never tagged or publishe
 
 ### Fixed
 
+- `lidarslam_lifelong`: `lifelong.launch.py` starts again on ROS 2 Jazzy. It gave the backend's parameter file in a form that `launch_ros`
+  refuses (`Expected 'subvalue' to be one of ...`).
 - `lidarslam-map demo|start|run` (ROS 2 engine): on a slow or busy machine the map save could be reported as failed although
   the map was written. The request was given up after 15 s and sent again, so saves queued up behind the loop closures still
   running. It now waits up to 300 s (`--save-timeout-secs`) for one request.

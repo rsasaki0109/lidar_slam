@@ -112,6 +112,13 @@ adjust them when that frame is not at the sensor. The same grid as files for `ma
 python3 -m lidarslam.nav_grid $HOME/maps/site --out /tmp/grid
 ```
 
+## Memory
+
+`malloc_arenas:=1` for the launch file (or `MALLOC_ARENA_MAX=1` in the node's environment) makes all threads of the node share one
+malloc arena, so that glibc keeps less freed memory. Off by default. Over two simulated hours the node then needed 290 instead of
+308 MiB on average in the last quarter hour, and 331 to 339 instead of 346 to 356 MiB at most, for 2 % more CPU time. Not measured on a Jetson or a
+robot. `drop_covered` (above) matters far more on long runs.
+
 ## CPU time
 
 Two settings in `config/lifelong.yaml` lower the node's CPU time on small computers. Both are off by default:

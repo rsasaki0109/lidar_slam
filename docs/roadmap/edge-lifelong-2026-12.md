@@ -1743,3 +1743,119 @@ both SLAM options. A: Nav2 as before, B: `nav2_composed:=true bt_loop_ms:=100`; 
 
 Together SLAM and Nav2 take about 0.36 s of CPU time per second here, against 0.58 s in the one run with none of the four settings. Both on a desktop
 CPU; nothing was measured on an edge device.
+
+## Two hours with the four settings (rule written 2026-12-25, before the run)
+
+So far `events_executor` and `odometry_threads: 1` of the node and `nav2_composed` and `bt_loop_ms:=100` of Nav2 ran for eight minutes at most. Now
+the two-hour run of "The whole stack with Nav2 again" with the same command, world, store and five store options, and the four settings
+on: laps of five goals for 7,200 simulated seconds at twice real time, nobody about, then the session is added. One run, alone on the PC. *Earlier* is
+that section's run, on another version of the code. It passes if
+
+1. nothing ends early: the node, the process with Nav2 and the drive run to the end, no message is reported as an error by the node, and the session
+   is added to the store,
+2. every goal is reached without a collision, no scan is refused or dropped,
+3. the pose in the map is within 0.5 m of the truth at its own stamp, its rmse at most 0.12 m, and the newest pose that a separate process has
+   received is never more than 0.5 simulated seconds old,
+4. node and Nav2 together stay below 459 MiB (PSS, earlier) and the node's own peak at most 20 MiB above 359 MiB,
+5. the mean RSS of the node in the last ten minutes is at most 30 MiB above that around half time, and that of the process with Nav2 at most 10 MiB,
+6. the CPU time per simulated second is at most 0.75 times the earlier 0.345 s for the node while driving. That of Nav2 in the last quarter is
+   at most 1.1 times that in the second quarter, and the node's too.
+
+**Result: fail, on memory.** 6,862 m in 7,224 simulated seconds, one run.
+
+| | earlier | with the four settings |
+|---|---|---|
+| node + Nav2, PSS at most | 459 MiB | **490 MiB** |
+| of it the node, at most | 316 MiB | 348 MiB |
+| node's own peak (kernel, RSS) | 359 MiB | **384 MiB** |
+| node, mean RSS of the last ten simulated minutes against half time | +23 MiB | **+32 MiB** |
+| Nav2, the same (PSS earlier, RSS now) | +3 MiB | -6 MiB |
+| node's CPU per simulated second, driving | 0.345 s | 0.228 s |
+| Nav2's CPU per simulated second | not compared | 0.085 s |
+| goals, collisions | 250 of 250, none | 240 of 240, none |
+| pose in the map, at its own stamp | 0.19 m at most, 0.116 m rmse | 0.23 m at most, 0.117 m rmse |
+| pose's age at most (separate process) | not measured | 0.3 s |
+
+1. Pass: the drive and both processes ran to the end, the node reported no error, the session was added. But the process with Nav2 did not stop
+   when told to, see below.
+2. Pass. 3. Pass. (The earlier pose errors are those of this run's script; that section gives 0.21 and 0.097 m.)
+4. **Fail**, both parts: 490 MiB against 459, and 25 MiB above the earlier peak where 20 were allowed.
+5. **Fail** for the node: +32 MiB where 30 were allowed (+30 with ten minutes of wall time; simulated minutes are what the rule means). Pass for Nav2.
+6. Pass: 0.66 times the earlier CPU time, last quarter against second 1.04 (node) and 1.05 (Nav2).
+
+- *The cause of the extra memory is not known.* The two runs differ in the four settings and in the version of the code, so it can be either, or the
+  spread between runs: the node's highest PSS in runs of seven minutes with equal settings differed by up to 60 MiB. The executor alone does
+  not leak: 290,000 IMU messages, 2,900 clouds and as many timer calls left its RSS where it was. The run is still far below 1 GiB.
+- *Nav2 at shutdown.* In all eight runs with Nav2 in one process looked at (this one included), it ignored SIGINT and SIGTERM and launch killed it
+  after 15 s. That is after the drive, and the SLAM node ends cleanly. With separate processes the lifecycle manager was killed in the same
+  way in the four runs looked at, and the collision monitor crashed (segmentation fault). See below.
+- Not measured on a Jetson or a robot.
+
+**Why Nav2 did not stop.** The collision monitor waits for transforms in simulated time. The bridge had exited by then, `/clock` stood still, and the wait
+never ended; the lifecycle manager waited for the collision monitor. It is the simulation's, a robot's clock does not stop. Asking the lifecycle
+manager to shut Nav2 down after the bridge's exit did not help, for the same reason. Now `sim_bridge.py` asks it before it exits and lets `/clock`
+run meanwhile. Nav2 was down within 2 s in the two runs timed, and with separate processes all of them ended cleanly (one run). In one process
+nothing is killed any more, but the container crashes (segmentation fault, three of three runs) when it deletes the servers that are already shut
+down, in `rclcpp_lifecycle`'s destructor. That is in the installed ROS packages, after everything has been saved, and is left as it is.
+
+**Where the extra memory comes from: rule, written before the run.** The same two hours with the code of the failed run (plus the shutdown change
+above) and the four settings off. If the node's own peak is at least 374 MiB, the settings are not what adds the memory; if it is at most 366 MiB, they
+probably are; between the two it stays open. One run cannot tell a difference from the spread between runs, so a second
+pair would be needed before anything is changed for it. The failed result above stands either way.
+
+**Result: the settings are not what adds the memory.** 245 of 245 goals, no collision, 7,216 simulated seconds.
+
+| | earlier code, settings off | this code, off | this code, on |
+|---|---|---|---|
+| node's own peak (kernel, RSS) | 359 MiB | 387 MiB | 384 MiB |
+| node, last ten simulated minutes against half time | +23 MiB | +37 MiB | +32 MiB |
+| Nav2, PSS at most | 143 MiB | 169 MiB | 163 MiB |
+| node + Nav2, PSS at most | 459 MiB | 519 MiB | 490 MiB |
+| CPU per simulated second, node driving + Nav2 | not compared | 0.356 + 0.164 s | 0.228 + 0.085 s |
+| pose in the map: at most, rmse | 0.19, 0.116 m | 0.29, 0.131 m | 0.23, 0.117 m |
+
+- With the same code the settings save CPU time (40 % for the node and Nav2 together) and 29 MiB of the two together; the node alone needs the same.
+- This was first read as "most likely the code changes between the runs". That was wrong, see the next part. Nav2's collision monitor was added
+  since the earlier run too, which counts for Nav2's share.
+- One run each. The pose's rmse with the settings off is above the 0.12 m of the rule for the run with them on; whether that is more than spread is open.
+- With the shutdown change all of Nav2's processes ended by themselves, after two hours as well.
+
+**Which code change it is: none that could be found (2026-12-26).** Four comparisons of the earlier code (that of the 359 MiB run) with the
+present one, two hours of a recorded drive each. In each comparison all versions got the same sensor data. RSS is the mean of the last eighth of the run.
+
+| comparison | earlier code | present code |
+|---|---|---|
+| core alone, replayed drive | 286 MiB | 289 MiB |
+| core alone on a thread of its own, drive of the failed run | 280 MiB | 288 MiB |
+| the real nodes on one simulated sensor, no Nav2, drive of the failed run | 311 MiB, 357 at most | 305 MiB, 355 at most |
+| the real nodes listening beside a new run with Nav2 | 298 MiB, 327 at most | 313 MiB, 358 at most |
+
+- The sign of the difference changes from one comparison to the next, so there is no steady one.
+- In the last comparison the node that drove with Nav2 ran the code of the failed run with the four settings. Its own peak was 362 MiB, with
+  Nav2 452 MiB, and it grew by 18 MiB: the 384 and 387 MiB did not come back, and being connected to Nav2 made no difference (311 against 313 MiB).
+- So runs with the same code differ by about 25 MiB in the node's peak, and the limits of the rule above (20 MiB above *one* earlier run) were
+  narrower than that. The failed result stands; the new run was made to find the cause and is not a repetition under the rule (two more nodes ran beside
+  it, and its pose rmse was 0.127 m).
+- The heap in use is the same in both versions (92 MiB at the end). The rest is freed memory that glibc keeps in pieces, one arena per thread.
+
+**One arena for all threads: rule, written before the run.** In the third comparison a fourth node ran with `MALLOC_ARENA_MAX=1`: 293 MiB against 305,
+342 at most against 355, CPU time +2 %. That is one run, and the spread is as large. So: four nodes with the present code and settings on one
+simulated sensor, two with the variable and two without, on another recorded two-hour drive (that of the run with the settings off). It counts as
+a saving if both nodes with the variable are at least 5 MiB below both without in the mean RSS of the last eighth, their mean by at least 8 MiB,
+and their CPU time is at most 1.05 times the others'. Otherwise nothing is changed.
+
+**Result: pass.** 7,200 simulated seconds, the same number of poses from all four nodes, no errors.
+
+| | without | without | one arena | one arena |
+|---|---|---|---|---|
+| mean RSS, last eighth | 308.3 MiB | 308.1 MiB | 292.4 MiB | 286.7 MiB |
+| RSS at most | 356 MiB | 346 MiB | 339 MiB | 331 MiB |
+| CPU time | 1,602 s | 1,593 s | 1,624 s | 1,623 s |
+
+The higher of the two with one arena is 16 MiB below the lower of the two without, the means differ by 19 MiB, and the CPU time by 1.6 %. It is the
+launch argument `malloc_arenas:=1`, off by default. It does not explain or remove the spread between runs, and it was not measured with Nav2 connected, while a run is
+finished, or on a Jetson or a robot. An older note in this file says that `MALLOC_ARENA_MAX=2` changes nothing; that was
+before the node had its present threads and with another program.
+
+Three minutes with Nav2 and the option, session added at the end, worked (one run, too short to say anything about memory). On the way the package's own
+`lifelong.launch.py` turned out not to start at all on ROS 2 Jazzy; all runs here used the simulation's launch file. It is fixed, with a test.
