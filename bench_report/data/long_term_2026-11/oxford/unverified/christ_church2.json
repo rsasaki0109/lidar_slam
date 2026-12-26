@@ -1,0 +1,20 @@
+[
+ {
+  "sequence": "2024-03-18-christ-church-03",
+  "submaps": 163,
+  "stretches": []
+ },
+ {
+  "sequence": "2024-03-20-christ-church-05",
+  "submaps": 512,
+  "stretches": [
+   {
+    "first_submap": 236,
+    "last_submap": 406,
+    "raised_m": 0.265,
+    "rmse_without_profile_m": 0.313,
+    "rmse_with_profile_m": 0.215
+   }
+  ]
+ }
+]

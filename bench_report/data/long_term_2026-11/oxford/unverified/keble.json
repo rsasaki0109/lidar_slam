@@ -1,0 +1,20 @@
+[
+ {
+  "sequence": "2024-03-12-keble-college-03",
+  "submaps": 179,
+  "stretches": []
+ },
+ {
+  "sequence": "2024-03-12-keble-college-05",
+  "submaps": 444,
+  "stretches": [
+   {
+    "first_submap": 183,
+    "last_submap": 282,
+    "raised_m": 1.21,
+    "rmse_without_profile_m": 0.053,
+    "rmse_with_profile_m": 0.7
+   }
+  ]
+ }
+]

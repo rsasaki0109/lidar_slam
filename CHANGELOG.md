@@ -13,6 +13,8 @@
 
 ### Added
 
+- Map store: `live` warns when the height offset along an update moves a stretch by more than 0.2 m on hardly any shared ground, and
+  records it in `store.json` (`unverified_stretches`). The map itself is as before.
 - The simulated closed loop can run Nav2 in one process and its behaviour tree less often (`nav2_composed`, `bt_loop_ms`, off by default):
   about half of Nav2's CPU time. `lidarslam_lifelong`'s README describes both settings.
 - `lidarslam_lifelong` uses less CPU time: IMU messages go to the session together with the scan that needs them. Two new options, off by

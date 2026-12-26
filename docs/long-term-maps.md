@@ -57,6 +57,22 @@ default, it:
    percentile (`--max-height-drift M`; `0` turns the check off). A refused session stays
    uncommitted.
 
+Where the session leaves the stored map, the height offset can rest on submaps that share less
+than 10% of their ground with it. Such readings catch real drift, but some are a metre off, and
+the offset is held along the stretch beyond them. If that moves a stretch by more than 0.2 m,
+`live` warns:
+
+```
+[WARN] store: session 0003: submaps 183-282 were raised by up to 1.21 m on little shared ground; their height is not verified
+```
+
+The stretches are also in the summary and in the session's entry in `store.json`
+(`store_height_profile.unverified_stretches`). The map is not changed by the warning: compare the
+heights there with another source, or roll the session back (`store rollback`, while it is the
+latest) and add it again with `--no-height-profile`. Of 27 updates scored against ground truth, 6
+were reported; the reported stretches were 0.2-1.3 m off (vertical RMSE), in four of the six less
+than without the offset.
+
 Each step needs at least 20 compared submaps, so a session that shares little with the store is
 added at its anchor transform, unchecked. The change evidence is traced where the session is
 finally placed, after these corrections.

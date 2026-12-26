@@ -4054,3 +4054,26 @@ the store says which stretch of an update rests on hardly seen ground. Saying so
 moving anything, is the next candidate.
 
 The rule and its test were in commit a8851b5f, which `profile_step_eval.py` needs.
+
+### Report the stretches moved on hardly seen ground (2026-12-26)
+
+The two rules above changed the correction and made updates worse, so the correction stays and `live`
+now says where it is not verified: a run of submaps without one compared by path or over at least
+10% of its ground (`GROUND_SEEN_SHARE`), which the profile moves by more than 0.2 m
+(`UNVERIFIED_SHIFT_M`, set before looking at any stretch) from where the verified submaps at its ends
+put it. The map does not change. On the 27 updates of the two sections above
+(`oxford/unverified_eval.py`, `oxford/unverified/`, which also lists moves from 0.05 m), six are
+reported, vertical RMSE of the stretch:
+
+| update | submaps | moved by | without profile | with profile |
+|---|---|---|---|---|
+| Keble 05 on 02-04 | 183-282 of 444 | 1.21 m | 0.05 m | 0.70 m |
+| Keble 05 on 03 and 02 | 183-282 of 444 | 1.08 m | 0.33 m | 0.86 m |
+| NCLT 2013-04-05 | 0-51 of 167 | 0.72 m | 2.06 m | 1.31 m |
+| NCLT 2012-05-26 | 43-90 of 240 | 0.47 m | 0.55 m | 0.22 m |
+| Christ Church 05 | 236-406 of 512 | 0.27 m | 0.31 m | 0.22 m |
+| NCLT 2012-05-11 | 133-205 of 235 | 0.20 m | 1.47 m | 1.25 m |
+
+A report therefore means "check the height here", not "wrong here": in four of the six the profile
+helped. It does not catch every bad update: NCLT 2012-09-28 is 0.14 m worse with the profile and
+moved by 0.10 m only.
