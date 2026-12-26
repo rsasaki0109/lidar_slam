@@ -1815,7 +1815,31 @@ pair would be needed before anything is changed for it. The failed result above 
 | pose in the map: at most, rmse | 0.19, 0.116 m | 0.29, 0.131 m | 0.23, 0.117 m |
 
 - With the same code the settings save CPU time (40 % for the node and Nav2 together) and 29 MiB of the two together; the node alone needs the same.
-- So the 25 to 28 MiB more of the node most likely come from what changed in the code between the runs. The node needs about the same in the first
-  quarter hour, then grows faster. Which change it is has not been looked for. Nav2's collision monitor was added since then too, which counts for Nav2's share.
+- This was first read as "most likely the code changes between the runs". That was wrong, see the next part. Nav2's collision monitor was added
+  since the earlier run too, which counts for Nav2's share.
 - One run each. The pose's rmse with the settings off is above the 0.12 m of the rule for the run with them on; whether that is more than spread is open.
 - With the shutdown change all of Nav2's processes ended by themselves, after two hours as well.
+
+**Which code change it is: none that could be found (2026-12-26).** Four comparisons of the earlier code (that of the 359 MiB run) with the
+present one, two hours of a recorded drive each. In each comparison all versions got the same sensor data. RSS is the mean of the last eighth of the run.
+
+| comparison | earlier code | present code |
+|---|---|---|
+| core alone, replayed drive | 286 MiB | 289 MiB |
+| core alone on a thread of its own, drive of the failed run | 280 MiB | 288 MiB |
+| the real nodes on one simulated sensor, no Nav2, drive of the failed run | 311 MiB, 357 at most | 305 MiB, 355 at most |
+| the real nodes listening beside a new run with Nav2 | 298 MiB, 327 at most | 313 MiB, 358 at most |
+
+- The sign of the difference changes from one comparison to the next, so there is no steady one.
+- In the last comparison the node that drove with Nav2 ran the code of the failed run with the four settings. Its own peak was 362 MiB, with
+  Nav2 452 MiB, and it grew by 18 MiB: the 384 and 387 MiB did not come back, and being connected to Nav2 made no difference (311 against 313 MiB).
+- So runs with the same code differ by about 25 MiB in the node's peak, and the limits of the rule above (20 MiB above *one* earlier run) were
+  narrower than that. The failed result stands; the new run was made to find the cause and is not a repetition under the rule (two more nodes ran beside
+  it, and its pose rmse was 0.127 m).
+- The heap in use is the same in both versions (92 MiB at the end). The rest is freed memory that glibc keeps in pieces, one arena per thread.
+
+**One arena for all threads: rule, written before the run.** In the third comparison a fourth node ran with `MALLOC_ARENA_MAX=1`: 293 MiB against 305,
+342 at most against 355, CPU time +2 %. That is one run, and the spread is as large. So: four nodes with the present code and settings on one
+simulated sensor, two with the variable and two without, on another recorded two-hour drive (that of the run with the settings off). It counts as
+a saving if both nodes with the variable are at least 5 MiB below both without in the mean RSS of the last eighth, their mean by at least 8 MiB,
+and their CPU time is at most 1.05 times the others'. Otherwise nothing is changed.
