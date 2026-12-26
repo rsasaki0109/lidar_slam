@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+To be released as 0.14.0. 0.13.0 below was prepared but never tagged or published.
+
 ### Security
 
 - pip package: the `gsplat` extra (images for `python -m lidarslam colmap`) now needs Pillow 13 or
@@ -811,6 +813,9 @@
 
 ### Fixed
 
+- `lidarslam-map demo|start|run` (ROS 2 engine): on a slow or busy machine the map save could be reported as failed although
+  the map was written. The request was given up after 15 s and sent again, so saves queued up behind the loop closures still
+  running. It now waits up to 300 s (`--save-timeout-secs`) for one request.
 - `scan_context_yaw_for_distance_candidates` (browser backend): a loop candidate found by distance
   registered only from its ScanContext heading, which starts with one submap on top of the other.
   Between submaps metres apart (parallel aisles) NDT could settle 2.6 to 3.9 m off and still pass
