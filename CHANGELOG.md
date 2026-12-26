@@ -56,7 +56,7 @@ To be released as 0.14.0. 0.13.0 below was prepared but never tagged or publishe
 - `ros/lidarslam/param/rko_lio_summit_xl.yaml` and `lidarslam_summit_xl_multi_floor.yaml`: the
   settings of `docs/multi-floor.md` for a building with an elevator or ramps and a robot with a
   barometer.
-- RKO-LIO fork: `twist_covariance_scale` (default 0, off) fills the twist covariance of
+- RKO-LIO fork: `twist_covariance_scale` (for its default see Changed) fills the twist covariance of
   `/rko_lio/odometry` in m²/s² and rad²/s², for filters such as an EKF. It needs
   `point_to_plane_diagnostics` and a scale measured with
   `scripts/evaluate_covariance_consistency.py` (1e-5 on UrbanNav-HK). Poses and the pose
@@ -736,6 +736,9 @@ To be released as 0.14.0. 0.13.0 below was prepared but never tagged or publishe
 
 ### Changed
 
+- RKO-LIO fork: the twist covariance of `/rko_lio/odometry` is no longer all zero by default, which told filters that the velocity is
+  exact. With `point_to_plane_diagnostics` it is `twist_covariance_scale` (now 1e-4) times the inverse Hessian, otherwise a fixed
+  `twist_stddev_linear` (0.2 m/s) and `twist_stddev_angular` (0.01 rad/s), rough values from one car. Poses and maps do not change.
 - Saving a map downsampled in passes (more than `map_save_points_per_pass` points) and exporting a map store take less
   memory and CPU time: on a store of 17 NCLT days (36 million points, 11 million saved) the export peaks at 264 instead of
   834 MiB and takes 15 instead of 55 s of CPU time. The points are the same. They go through temporary files in the
