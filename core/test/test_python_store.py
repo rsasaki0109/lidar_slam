@@ -702,28 +702,6 @@ def test_fit_profile_removes_drift_that_grows_inside_a_session() -> None:
     assert fit_profile(reference, update[:10]) is None
 
 
-def test_height_profile_does_not_jump_on_ground_that_is_hardly_compared() -> None:
-    from lidarslam import height_check
-    # On the stored path for 100 submaps, then beside it; the last ground compared reads 1.2 m low.
-    reference = np.array([[x, y, 0.] for x in np.arange(0., 100., .5) for y in (-.5, 0., .5)])
-    xs = np.arange(0., 200., 1.)
-    update = np.c_[xs, np.zeros_like(xs), np.zeros_like(xs)]
-    poses = np.tile(np.eye(4), (len(xs), 1, 1))
-    poses[:, :3, 3] = update
-    edge = np.arange(102, 122)
-
-    def offsets(share):
-        ground = height_check.GroundReference(edge, np.zeros((len(edge), 3)),
-                                              np.full(len(edge), 1.2), np.full(len(edge), share))
-        return height_check.fit_profile(reference, update, (ground, poses))['offsets']
-
-    hardly, well = offsets(.03), offsets(.5)
-    limit = height_check.PROFILE_MAX_STEP_M * 31 / height_check.PROFILE_SPACING
-    assert abs(hardly[-1] - hardly[90]) < limit + 1e-6 and np.abs(hardly[:60]).max() < .1
-    assert hardly[-1] > well[-1] + .3
-    assert well[-1] < -1.  # seen well, the same change is followed
-
-
 def test_height_profile_writes_lowered_submap_poses(tmp_path: Path, monkeypatch) -> None:
     from lidarslam import height_check
     log = tmp_path / 'log'

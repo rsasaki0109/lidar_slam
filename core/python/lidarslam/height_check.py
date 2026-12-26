@@ -37,14 +37,6 @@ or more away is another level), give the submap one height difference (their med
 GROUND_MIN_POINTS). The fits and the check use these with the path differences. Against all the
 stored points instead, ground a session put metres off found walls and trees at its height: on
 the NCLT lifelong chain that fitted 2012-03-31 to the wrong tilt and let it in 6 m off.
-
-At the edge of the stored map a submap has stored ground under a few percent of its own ground
-only, and its difference can be a metre off; the profile then holds that value along the
-stretch beyond the edge (Oxford Spires Keble 05: 1.2 m wrong over 70 submaps). Dropping such
-submaps made other updates worse, where the session had really drifted. The profile keeps them,
-but changes by at most PROFILE_MAX_STEP_M per PROFILE_SPACING submaps next to a knot that has fewer
-than PROFILE_MIN submaps, up to halfway to the next knots, compared by path or over
-GROUND_SEEN_SHARE of their ground.
 """
 
 from __future__ import annotations
@@ -69,14 +61,12 @@ MIN_KEPT = 0.8  # a tilt must keep this share of the compared submaps
 PROFILE_SPACING = 30  # submaps between the knots of a height profile
 PROFILE_MIN = 10  # compared submaps a knot needs
 PROFILE_HUBER_M = 0.3  # residuals beyond this get Huber weights in the profile fit
-PROFILE_MAX_STEP_M = 0.4  # change of the profile per PROFILE_SPACING where little ground is compared
 GROUND_COLUMN_M = 1.0  # ground: the lowest points of columns this wide
 GROUND_BAND_M = 0.3  # ... and those this far above them
 GROUND_RADIUS_M = 0.3  # a ground point compares with stored points this close across
 GROUND_NEIGHBOURS = 64  # stored points searched per ground point
 GROUND_BATCH = 5000  # ground points compared at a time: about 3 kB each
 GROUND_MIN_POINTS = 50  # ground points a submap's height difference needs
-GROUND_SEEN_SHARE = 0.1  # share of its ground points compared, for a submap that supports a fast change
 
 
 def submap_poses(directories, transforms) -> list[np.ndarray]:
@@ -167,16 +157,13 @@ def height_differences(reference: np.ndarray, update: np.ndarray, radius: float 
 
 class GroundReference:
     """The ground each update submap saw: one point in the submap's frame (``local``, N x 3) and
-    the stored ground's height under it (``height``), for submap ``index``, and the ``share`` of
-    its ground points that were compared (1 when not given). Under other submap poses (a
-    correction, a height profile) the point moves with its submap."""
+    the stored ground's height under it (``height``), for submap ``index``. Under other submap
+    poses (a correction, a height profile) the point moves with its submap."""
 
-    def __init__(self, index: np.ndarray, local: np.ndarray, height: np.ndarray,
-                 share: np.ndarray | None = None):
+    def __init__(self, index: np.ndarray, local: np.ndarray, height: np.ndarray):
         self.index = np.asarray(index, dtype=np.int64)
         self.local = np.asarray(local, dtype=float).reshape(-1, 3)
         self.height = np.asarray(height, dtype=float)
-        self.share = np.ones(len(self.index)) if share is None else np.asarray(share, dtype=float)
 
     def __len__(self) -> int:
         return len(self.index)
@@ -267,10 +254,9 @@ def _compare_ground(dz: np.ndarray, points: np.ndarray, owner: np.ndarray,
     """:func:`ground_differences` of ground ``points`` with the height differences ``dz``."""
     empty = GroundReference(np.zeros(0), np.zeros((0, 3)), np.zeros(0))
     ok = np.isfinite(dz)
-    seen = np.bincount(owner, minlength=1)  # the ground points of each submap, compared or not
     points, owner, dz = points[ok], owner[ok], dz[ok]
     poses = np.asarray(poses, dtype=float)
-    index, local, height, share = [], [], [], []
+    index, local, height = [], [], []
     order = np.argsort(owner, kind='stable')
     owners, starts = np.unique(owner[order], return_index=True)
     for k, part in zip(owners.tolist(), np.split(order, starts[1:])):
@@ -280,10 +266,9 @@ def _compare_ground(dz: np.ndarray, points: np.ndarray, owner: np.ndarray,
         index.append(k)
         local.append(np.linalg.solve(poses[k], np.r_[centre, 1.0])[:3])
         height.append(centre[2] - float(np.median(dz[part])))
-        share.append(len(part) / seen[k])
     if not index:
         return empty
-    return GroundReference(np.array(index), np.array(local), np.array(height), np.array(share))
+    return GroundReference(np.array(index), np.array(local), np.array(height))
 
 
 class StoredGround:
@@ -358,7 +343,7 @@ def ground_reference(aligned, directory: str | Path, transform,
 
     visit_update(compare)
     return GroundReference(*(np.concatenate([getattr(part, name) for part in parts])
-                             for name in ('index', 'local', 'height', 'share')))
+                             for name in ('index', 'local', 'height')))
 
 
 def _differences(index: HeightReference, update: np.ndarray, ground=None,
@@ -466,27 +451,13 @@ def correct(aligned, directory: str | Path, transform,
     return {'corrected': True, **fit, 'store_from_session': (correction @ transform).tolist()}
 
 
-def _fit_steps(design: np.ndarray, target: np.ndarray, limit: np.ndarray) -> np.ndarray:
-    """The least-squares ``values`` of ``design @ values = target`` whose steps from one to the next
-    are within ``limit``."""
-    values = np.linalg.lstsq(design, target, rcond=None)[0]
-    if np.all(np.abs(np.diff(values)) <= limit):
-        return values
-    from scipy.optimize import lsq_linear
-    sums = np.tril(np.ones((len(values), len(values))))  # the first value and the steps -> values
-    bound = np.r_[np.inf, limit]
-    return sums @ lsq_linear(design @ sums, target, (-bound, bound)).x
-
-
 def fit_profile(reference: np.ndarray, update: np.ndarray,
                 ground=None) -> dict[str, Any] | None:
     """The height offset of each update position (see the module docstring): piecewise linear
     between knots (every PROFILE_SPACING positions, within the compared stretch) with at least
     PROFILE_MIN compared positions within PROFILE_SPACING, constant beyond the outer ones,
     fitted to the compared height differences by least squares with Huber weights
-    (PROFILE_HUBER_M). Between two knots it changes by at most PROFILE_MAX_STEP_M per
-    PROFILE_SPACING unless both have PROFILE_MIN positions within half of it that were
-    compared by path or over GROUND_SEEN_SHARE of their ground. None with fewer than MIN_COMPARED compared positions or no knot."""
+    (PROFILE_HUBER_M). None with fewer than MIN_COMPARED compared positions or no knot."""
     update = np.asarray(update, dtype=float).reshape(-1, 3)
     index = HeightReference(reference)
     before, compared = _differences(index, update, ground)
@@ -505,18 +476,11 @@ def fit_profile(reference: np.ndarray, update: np.ndarray,
         return np.stack([np.interp(positions, knots, np.eye(len(knots))[k])
                          for k in range(len(knots))], axis=1)
 
-    well = index.differences(update, with_index=True)[1]
-    if ground is not None:
-        well = np.r_[well, ground[0].index[ground[0].share >= GROUND_SEEN_SHARE]]
-    shown = np.array([np.count_nonzero(np.abs(well - knot) <= PROFILE_SPACING / 2) >= PROFILE_MIN
-                      for knot in knots])
-    limit = np.where(shown[1:] & shown[:-1], np.inf,
-                     PROFILE_MAX_STEP_M * np.diff(knots) / PROFILE_SPACING)
     design = basis(compared)
     weights = np.ones(len(before))
     for _ in range(10):
-        root = np.sqrt(weights)
-        values = _fit_steps(design * root[:, None], before * root, limit)
+        root = np.sqrt(weights)[:, None]
+        values = np.linalg.lstsq(design * root, before * root[:, 0], rcond=None)[0]
         residual = np.abs(design @ values - before)
         weights = np.minimum(1.0, PROFILE_HUBER_M / np.maximum(residual, 1e-9))
     offsets = basis(np.arange(len(update))) @ values

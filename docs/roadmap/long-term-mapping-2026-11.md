@@ -4027,3 +4027,30 @@ is 0.040 m, so this limits the error and does not remove it.
   them on NCLT, and (b) no update's vertical RMSE rises by more than 0.02 m. A gain on new data
   is claimed only for updates other than Keble 05 that fall by more than 0.02 m; if there are none, it
   is adopted as a safeguard and said so. Nothing is varied after the runs.
+
+**Result: not adopted; the code is as before.** All 16 updates anchored and were scored, so (a)
+holds; (b) fails on four NCLT updates. Vertical RMSE (`oxford/profile_step/`; the other ten change
+by at most 0.003 m):
+
+| update | no profile | profile, as is | with the bound | change |
+|---|---|---|---|---|
+| NCLT 2013-04-05 | 1.259 m | 0.868 m | 1.048 m | **+0.180 m** |
+| NCLT 2012-03-31, last 300 s | 1.181 m | 0.930 m | 1.019 m | **+0.089 m** |
+| NCLT 2012-08-04 | 0.927 m | 0.600 m | 0.655 m | **+0.055 m** |
+| NCLT 2012-05-26 | 0.347 m | 0.306 m | 0.328 m | **+0.022 m** |
+| NCLT 2013-01-10 | 0.678 m | 0.753 m | 0.744 m | -0.008 m |
+| Keble 05 on 03 and 02 (known recording) | 0.170 m | 0.408 m | 0.257 m | -0.151 m |
+
+No gain on new data. On the known data only Keble 05 had changed fast on hardly seen ground; on
+new NCLT days real drift does the same, and there the few compared points are right. After the
+share of ground compared, the rate of change does not tell the two apart either.
+
+**What the profile does over everything scored** (`profile_gain.py`, 27 updates of both sections,
+known and new, diagnostic): against the update after the tilt alone it lowers the vertical RMSE of
+20, by up to 0.39 m, and raises that of seven: Keble 05 by 0.29 and 0.24 m (two orders), NCLT
+2012-09-28 by 0.14 m, 2013-01-10 by 0.07 m, 2012-12-01 by 0.04 m and Christ Church 03 by at most
+0.01 m (two orders). It stays as it is. The Keble 05 error stays open: nothing in the log or
+the store says which stretch of an update rests on hardly seen ground. Saying so, without
+moving anything, is the next candidate.
+
+The rule and its test were in commit a8851b5f, which `profile_step_eval.py` needs.

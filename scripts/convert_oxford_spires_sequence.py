@@ -44,6 +44,15 @@ def fetch(start, end):
     raise RuntimeError(f'range {start}-{end} failed: {r.stderr[-300:]}')
 
 
+def fetch_text(url):
+    for attempt in range(8):
+        r = subprocess.run(['curl', '-sS', '-L', '--fail', '-m', '600', url], capture_output=True, text=True)
+        if r.returncode == 0:
+            return r.stdout
+        time.sleep(min(20 * 2 ** attempt, 300) if ' 429' in r.stderr else 1)
+    raise RuntimeError(f'{url} failed: {r.stderr[-300:]}')
+
+
 def archive_size():
     for attempt in range(8):
         r = subprocess.run(['curl', '-sS', '-L', '-I', '--fail', '-m', '120', URL], capture_output=True, text=True)
@@ -183,9 +192,7 @@ def main() -> int:
     args = parser.parse_args()
     if not all(c.isalnum() or c in '-_' for c in args.sequence):
         raise SystemExit(f'not a sequence name: {args.sequence}')
-    imu_text = subprocess.run(['curl', '-sS', '-L', '--fail', '-m', '600',
-                               f'{BASE}/{args.sequence}/raw/imu.csv'],
-                              capture_output=True, check=True, text=True).stdout
+    imu_text = fetch_text(f'{BASE}/{args.sequence}/raw/imu.csv')
     URL = f'{BASE}/{args.sequence}/raw/lidar-clouds.zip'
     size = archive_size()
     members = central_directory(size)
