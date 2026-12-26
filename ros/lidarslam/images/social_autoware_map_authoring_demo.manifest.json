@@ -1,7 +1,7 @@
 {
   "canonical_docs": {
     "source_path": "docs/getting-started.md",
-    "url": "https://github.com/rsasaki0109/lidar_slam_ros2/blob/141caaea00f54e14641f3f5f2dea5323a5fb2db9/docs/getting-started.md"
+    "url": "https://github.com/rsasaki0109/lidar_slam_ros2/blob/8692c14c32fc8deee01b408063a80fac82ee9350/docs/getting-started.md"
   },
   "captions": {
     "cue_count": 4,
@@ -32,7 +32,7 @@
       "en"
     ],
     "path": "autoware_map_authoring_post_v0.14.0.md",
-    "sha256": "3a4f012846049e6390a38e94f98843d809ee6fa2e6b4d92f7c4854ee45e641e8",
+    "sha256": "a4ee9fa2ed112e3693db39cff2adbbc6bc9ab349e7b95adc997881a17d2fc481",
     "size_bytes": 1954
   },
   "product_version": "0.14.0",
@@ -55,7 +55,7 @@
       "size_bytes": 40036
     }
   ],
-  "source_revision": "141caaea00f54e14641f3f5f2dea5323a5fb2db9",
+  "source_revision": "8692c14c32fc8deee01b408063a80fac82ee9350",
   "status": "PUBLICATION_CANDIDATE",
   "video": {
     "codec": "h264",
