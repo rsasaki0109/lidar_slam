@@ -813,6 +813,8 @@ To be released as 0.14.0. 0.13.0 below was prepared but never tagged or publishe
 
 ### Fixed
 
+- `doctor --check-setup` / `check-setup`: a mounting rotation known well enough to be reported as wrong is no longer also
+  listed as "Not determined" (known to 1-5 deg).
 - `lidarslam-map demo|start|run` (ROS 2 engine): on a slow or busy machine the map save could be reported as failed although
   the map was written. The request was given up after 15 s and sent again, so saves queued up behind the loop closures still
   running. It now waits up to 300 s (`--save-timeout-secs`) for one request.
