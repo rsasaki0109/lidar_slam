@@ -1,0 +1,44 @@
+[
+ {
+  "sequence": "2012-04-29",
+  "first": true,
+  "fit_rmse_m": 0.8188
+ },
+ {
+  "sequence": "2012-05-11",
+  "anchored": true,
+  "without": {
+   "vertical_rmse_m": 0.748,
+   "horizontal_rmse_m": 0.5926,
+   "ground_submaps": 169,
+   "tilt": {
+    "corrected": true,
+    "roll_deg": 0.0,
+    "pitch_deg": 0.0,
+    "compared_submaps": 169
+   },
+   "profile": {
+    "corrected": true,
+    "compared_submaps": 169,
+    "max_abs_offset_m": 0.317
+   }
+  },
+  "with": {
+   "vertical_rmse_m": 0.8245,
+   "horizontal_rmse_m": 0.5911,
+   "ground_submaps": 162,
+   "tilt": {
+    "corrected": true,
+    "roll_deg": 0.0,
+    "pitch_deg": 0.0,
+    "compared_submaps": 162
+   },
+   "profile": {
+    "corrected": true,
+    "compared_submaps": 162,
+    "max_abs_offset_m": 0.113
+   }
+  },
+  "largest_change_m": 0.2047
+ }
+]

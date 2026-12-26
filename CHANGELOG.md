@@ -15,6 +15,8 @@ To be released as 0.14.0. 0.13.0 below was prepared but never tagged or publishe
 
 ### Added
 
+- Map store: `live` warns when the height offset along an update moves a stretch by more than 0.2 m on hardly any shared ground, and
+  records it in `store.json` (`unverified_stretches`). The map itself is as before.
 - `lidarslam_lifelong`'s launch file: `malloc_arenas` (off by default). With 1 the node needs about 19 MiB less after two simulated hours, for
   2 % more CPU time.
 - The simulated closed loop can run Nav2 in one process and its behaviour tree less often (`nav2_composed`, `bt_loop_ms`, off by default):

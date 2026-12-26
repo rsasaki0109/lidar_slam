@@ -638,6 +638,15 @@ class Session:
                     self._log('WARN', f'store: session not added: {refused}')
                 return summary
             summary['store_session'] = entry['id']
+            for s in summary.get('store_height_profile', {}).get('unverified_stretches', []):
+                message = (f"store: session {entry['id']}: submaps {s['first_submap']}-"
+                           f"{s['last_submap']} were {'raised' if s['raised_m'] > 0 else 'lowered'}"
+                           f" by up to {abs(s['raised_m'])} m on little shared ground; "
+                           'their height is not verified')
+                if self._log is not None:
+                    self._log('WARN', message)
+                else:
+                    print(f'[WARN] {message}', file=sys.stderr)
             if self._changes is not None and self._changes.suppressed_new_voxels is not None:
                 summary['store_suppressed_new_voxels'] = self._changes.suppressed_new_voxels
             # The export reads every stored session again: release what this session holds of

@@ -1,0 +1,81 @@
+[
+ {
+  "sequence": "2024-03-18-christ-church-02",
+  "first": true,
+  "fit_rmse_m": 0.0568
+ },
+ {
+  "sequence": "2024-03-18-christ-church-03",
+  "anchored": true,
+  "without": {
+   "vertical_rmse_m": 0.0511,
+   "horizontal_rmse_m": 0.0629,
+   "ground_submaps": 163,
+   "tilt": {
+    "corrected": true,
+    "roll_deg": 0.0,
+    "pitch_deg": 0.0,
+    "compared_submaps": 203
+   },
+   "profile": {
+    "corrected": true,
+    "compared_submaps": 203,
+    "max_abs_offset_m": 0.025
+   }
+  },
+  "with": {
+   "vertical_rmse_m": 0.0511,
+   "horizontal_rmse_m": 0.0629,
+   "ground_submaps": 163,
+   "tilt": {
+    "corrected": true,
+    "roll_deg": 0.0,
+    "pitch_deg": 0.0,
+    "compared_submaps": 203
+   },
+   "profile": {
+    "corrected": true,
+    "compared_submaps": 203,
+    "max_abs_offset_m": 0.025
+   }
+  },
+  "largest_change_m": 0.0
+ },
+ {
+  "sequence": "2024-03-20-christ-church-05",
+  "anchored": true,
+  "without": {
+   "vertical_rmse_m": 0.1488,
+   "horizontal_rmse_m": 0.1487,
+   "ground_submaps": 348,
+   "tilt": {
+    "corrected": true,
+    "roll_deg": 0.25,
+    "pitch_deg": 0.0,
+    "compared_submaps": 451
+   },
+   "profile": {
+    "corrected": true,
+    "compared_submaps": 451,
+    "max_abs_offset_m": 0.566
+   }
+  },
+  "with": {
+   "vertical_rmse_m": 0.3757,
+   "horizontal_rmse_m": 0.1585,
+   "ground_submaps": 341,
+   "tilt": {
+    "corrected": true,
+    "roll_deg": 0.25,
+    "pitch_deg": 0.0,
+    "compared_submaps": 432
+   },
+   "profile": {
+    "corrected": true,
+    "compared_submaps": 432,
+    "max_abs_offset_m": 0.585
+   }
+  },
+  "largest_change_m": 1.1537
+ }
+]

@@ -3899,3 +3899,181 @@ only (minus their median height difference; `store_tilt_correction.offset_only`)
 with 50 or more compared submaps are corrected as before; in NCLT store E every update with a
 recorded tilt fit compared 177-393 submaps (0001 has no record), so it would not change there; it
 was not re-run.
+
+### The map with a session that never anchored, on Keble College (preregistered 2026-12-25, before the run)
+
+The fix that keeps such a session from stopping the map (`Store.map_sessions`, #849) was only
+checked on the synthetic test log. Keble College, where the problem was found, is run again with
+the current code and the same script: `short_overlap_chain.sh keble` (2024-03-12-keble-college-02
+starts the store, then 03, 04, 05). Then 04 had not anchored and `store export` stopped.
+
+- **Rule:** the fix **holds on Keble** when (a) all four runs finish; (b) at least one session
+  does not anchor and a later one does; (c) `store export` succeeds and its warning names exactly
+  the sessions that did not anchor; (d) the `submap_count` of the bundle `live` left in `export/`
+  after the last run is the sum over the sessions in the store frame, the last one included;
+  (e) each anchored update is within 0.10 m horizontal RMSE of the ground truth
+  (`short_overlap_eval.py`, transform fitted on the first session). If every session anchors now,
+  (b) fails for want of the case and the check does not decide.
+- **Context, not judged:** how near 04 passes to 02 and 03 by the ground truth, that is, whether
+  there was an overlap to anchor on.
+
+**Result (2026-12-25): holds.** `oxford/keble_export/`. (a) All four runs finish. (b) 04 did not
+anchor again; 05, after it, did. (c) `store export` succeeds and its warning names 0002 (04) only.
+(d) The bundle `live` left has 809 submaps: 186 (02) + 179 (03) + 444 (05). (e) Horizontal RMSE
+0.049 m (03) and 0.043 m (05).
+
+**Context: 04 had enough to anchor on.** By the ground truth, 218 of its 493 submaps pass within
+3 m of a submap of 02 or 03, the first after 10 s, and its own trajectory is good (0.046 m
+horizontal after a fit of its own). So `--relocalize-anywhere` missed it; why is not examined.
+
+**Diagnostic (after the result, not preregistered): the height profile put part of 05 a metre
+off.** Its vertical RMSE is 0.040 m with the tilt correction only and 0.334 m as committed
+(`keble_profile.py`): the profile moved submaps 189-259 (71 of 444) by 0.3 m to 1.25 m, while the
+height differences it is fitted to hardly changed (95th percentile 0.093 -> 0.090 m, 528
+compared). On 03 the profile helped (0.096 -> 0.036 m). The overlap was long, so the 50-submap
+guard does not apply. Cause not examined.
+
+### Ground comparisons that see little of the stored ground (preregistered 2026-12-25, before any scoring)
+
+**Cause of the Keble 05 error (diagnostic).** Submaps 190-202 reach only the edge of the stored
+map: 0.2-4% of their ground points have a stored ground point under them (186-190: 4-6%), and
+those give height differences of -0.1 to -1.25 m that jump from submap to submap. The next 70
+submaps compare with nothing, so the profile holds the last value over them. Of the 351 submaps of
+05 with |dz| up to 0.05 m, 99% have at least 28% of their ground points compared; of 03's 179, 77%.
+
+**Candidate.** A submap's ground is compared only when at least 10% of its ground points have
+stored ground under them (`GROUND_MIN_SHARE`; 50 points as before). 10% is between the 6% and the
+28% seen on Keble; it is not varied. The comparison was introduced for sessions that drive other
+streets than the store (NCLT), where such a floor could take the help away, so both are checked:
+
+- **Oxford Spires, edges:** Blenheim 01 -> 02 -> 05, Observatory 01 -> 02, Christ Church 02 -> 03
+  -> 05, built with the current code by `short_overlap_chain.sh` (their building was started
+  before this was written; nothing of it has been read). Not used to find the cause; seen in the
+  earlier height checks.
+- **NCLT, other streets:** the first 900 s of 2012-04-29 as the store and, each on its own copy,
+  the 300 s of 2012-05-11, 06-15, 08-20, 10-28 and 11-04 chosen by `other_street_windows.py` from
+  ground-truth positions: 60% or more within 25 m of the base path, least on it (3-20%).
+- **Scoring** (`oxford/ground_share_eval.py`): each anchored update from its anchor transform,
+  corrected offline (`correct`, then `profile`) without the floor and with it; vertical RMSE
+  against the ground truth, transform fitted on the first session. An update that does not anchor
+  is reported and not scored.
+- **Rule:** the floor is **adopted** when (a) Keble 05 falls below 0.10 m vertical RMSE and Keble
+  03 does not rise by more than 0.02 m (known data, a condition only); (b) at least 5 of the 10
+  updates are scored, at least 3 of them on NCLT; (c) no update rises by more than 0.03 m; (d) the
+  NCLT updates' median is at most 0.02 m above that without the floor. Whether it also helps on
+  data other than Keble is reported (the updates it changes by more than 0.02 m), and is not
+  claimed when there are none.
+
+**Result: not adopted; the code is as before.** Vertical RMSE without -> with the floor
+(`oxford/ground_share/`):
+
+| update | without | with | change |
+|---|---|---|---|
+| Keble 03 / 05 (known data) | 0.036 / 0.334 m | 0.036 / 0.044 m | 0 / -0.290 m |
+| Blenheim 02 / 05 | 0.025 / 0.058 m | same | 0 |
+| Observatory 02 | 0.064 m | same | 0 |
+| Christ Church 03 | 0.051 m | same | 0 |
+| Christ Church 05 | 0.149 m | 0.376 m | **+0.227 m** |
+| NCLT 2012-05-11 | 0.748 m | 0.825 m | **+0.077 m** |
+| NCLT 2012-06-15 | 0.766 m | 0.812 m | **+0.046 m** |
+| NCLT 2012-08-20 | 0.736 m | 0.809 m | **+0.073 m** |
+| NCLT 2012-10-28 | 0.980 m | 0.995 m | +0.015 m |
+
+NCLT 2012-11-04 did not anchor. (a) and (b) hold (9 scored, 4 on NCLT). (c) fails on four
+updates, and (d) fails: the NCLT median goes from 0.757 to 0.818 m. No update other than Keble 05
+gained. (Christ Church 05 was built and scored after the others: its first download failed.)
+
+**Why (diagnostic, not preregistered).** The floor removes 6-15 submaps per NCLT update, at the two
+ends of a stretch away from the stored map. There the update really is 0.7-0.8 m too low (median);
+the removed comparisons read -0.08 to -0.39 m (median), so they have the right sign and pull the
+held stretch the right way, by up to 0.27 m. On Keble 05 the same kind of comparison reads down to -1.26 m
+where the update is 0.06 m too low. The share of ground compared does not tell the two apart.
+They read low on both, so whether the NCLT readings carry information or only share that sign is
+open. On Christ Church 05 the floor removes 19 submaps at both ends and in the middle of a stretch of
+170 away from the stored map; without them the update is up to 1.1 m too low there.
+
+What does differ is how fast the offset changes (`profile_rate.py`): by at most 1.30 m over 30
+submaps on Keble 05, and by 0.04-0.43 m on the other ten anchored updates. A bound on that rate is
+a candidate, which needs its own preregistration and data not used here.
+
+The rule and its test were in commits 1312e87c to 4cc05783; `ground_share_eval.py` and the two
+diagnostics (`ground_share_submaps.py`, `ground_share_where.py`) need `height_check.py` from there.
+
+### A bound on how fast the height profile changes (preregistered 2026-12-25, before any run)
+
+**Candidate.** Between two knots the profile changes by at most 0.4 m per 30 submaps
+(`PROFILE_MAX_STEP_M`), unless both knots have 10 submaps, up to halfway to their neighbours,
+compared by path or over at least 10% of their ground (`GROUND_SEEN_SHARE`). Hardly seen ground
+keeps its say but cannot pull the profile a metre in half a minute; drift that is seen well is
+followed at any rate, as before (2012-03-31 climbs 5 m in 100 s, the case the profile was made for).
+
+**Chosen on known data** (`oxford/profile_step/`, the eleven updates of the section above): Keble
+05 0.334 -> 0.148 m, Christ Church 05 0.149 -> 0.146 m, the other nine unchanged. Bounds of 0.6 and
+0.2 for all steps gave Keble 05 0.190 and 0.108 m, the latter with up to 0.03 m more on NCLT; a
+penalty on the steps instead made NCLT up to 0.07 m worse. Keble 05 without any height correction
+is 0.040 m, so this limits the error and does not remove it.
+
+**Check**, stores built with the code without the bound, both fits scored offline by
+`oxford/profile_step_eval.py`:
+
+- **NCLT, a new base and new days** (`profile_step_nclt.sh`, windows from positions only): the first
+  900 s of 2012-01-22 as the store; on its own copy each, 300 s of 2012-02-19, 03-17, 05-26, 08-04,
+  09-28, 12-01, 2013-01-10 and 04-05 (`other_street_windows.py`) and the last 300 s of 2012-03-31.
+- **Oxford Spires, other orders** (`short_overlap_chain.sh`): Blenheim 05 -> 01 -> 02, Observatory
+  02 -> 01, Christ Church 05 -> 02 -> 03, Keble 03 -> 02 -> 05. The recordings are known, the
+  edges of the stored maps are other ones; Keble 05 is the recording the cause was found on, and
+  does not count as new for a gain.
+- **Rule:** the bound is **adopted** when (a) at least 10 of the 16 updates are scored, at least 5 of
+  them on NCLT, and (b) no update's vertical RMSE rises by more than 0.02 m. A gain on new data
+  is claimed only for updates other than Keble 05 that fall by more than 0.02 m; if there are none, it
+  is adopted as a safeguard and said so. Nothing is varied after the runs.
+
+**Result: not adopted; the code is as before.** All 16 updates anchored and were scored, so (a)
+holds; (b) fails on four NCLT updates. Vertical RMSE (`oxford/profile_step/`; the other ten change
+by at most 0.003 m):
+
+| update | no profile | profile, as is | with the bound | change |
+|---|---|---|---|---|
+| NCLT 2013-04-05 | 1.259 m | 0.868 m | 1.048 m | **+0.180 m** |
+| NCLT 2012-03-31, last 300 s | 1.181 m | 0.930 m | 1.019 m | **+0.089 m** |
+| NCLT 2012-08-04 | 0.927 m | 0.600 m | 0.655 m | **+0.055 m** |
+| NCLT 2012-05-26 | 0.347 m | 0.306 m | 0.328 m | **+0.022 m** |
+| NCLT 2013-01-10 | 0.678 m | 0.753 m | 0.744 m | -0.008 m |
+| Keble 05 on 03 and 02 (known recording) | 0.170 m | 0.408 m | 0.257 m | -0.151 m |
+
+No gain on new data. On the known data only Keble 05 had changed fast on hardly seen ground; on
+new NCLT days real drift does the same, and there the few compared points are right. After the
+share of ground compared, the rate of change does not tell the two apart either.
+
+**What the profile does over everything scored** (`profile_gain.py`, 27 updates of both sections,
+known and new, diagnostic): against the update after the tilt alone it lowers the vertical RMSE of
+20, by up to 0.39 m, and raises that of seven: Keble 05 by 0.29 and 0.24 m (two orders), NCLT
+2012-09-28 by 0.14 m, 2013-01-10 by 0.07 m, 2012-12-01 by 0.04 m and Christ Church 03 by at most
+0.01 m (two orders). It stays as it is. The Keble 05 error stays open: nothing in the log or
+the store says which stretch of an update rests on hardly seen ground. Saying so, without
+moving anything, is the next candidate.
+
+The rule and its test were in commit a8851b5f, which `profile_step_eval.py` needs.
+
+### Report the stretches moved on hardly seen ground (2026-12-26)
+
+The two rules above changed the correction and made updates worse, so the correction stays and `live`
+now says where it is not verified: a run of submaps without one compared by path or over at least
+10% of its ground (`GROUND_SEEN_SHARE`), which the profile moves by more than 0.2 m
+(`UNVERIFIED_SHIFT_M`, set before looking at any stretch) from where the verified submaps at its ends
+put it. The map does not change. On the 27 updates of the two sections above
+(`oxford/unverified_eval.py`, `oxford/unverified/`, which also lists moves from 0.05 m), six are
+reported, vertical RMSE of the stretch:
+
+| update | submaps | moved by | without profile | with profile |
+|---|---|---|---|---|
+| Keble 05 on 02-04 | 183-282 of 444 | 1.21 m | 0.05 m | 0.70 m |
+| Keble 05 on 03 and 02 | 183-282 of 444 | 1.08 m | 0.33 m | 0.86 m |
+| NCLT 2013-04-05 | 0-51 of 167 | 0.72 m | 2.06 m | 1.31 m |
+| NCLT 2012-05-26 | 43-90 of 240 | 0.47 m | 0.55 m | 0.22 m |
+| Christ Church 05 | 236-406 of 512 | 0.27 m | 0.31 m | 0.22 m |
+| NCLT 2012-05-11 | 133-205 of 235 | 0.20 m | 1.47 m | 1.25 m |
+
+A report therefore means "check the height here", not "wrong here": in four of the six the profile
+helped. It does not catch every bad update: NCLT 2012-09-28 is 0.14 m worse with the profile and
+moved by 0.10 m only.
