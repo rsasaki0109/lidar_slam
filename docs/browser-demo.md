@@ -92,7 +92,7 @@ VLS-128, told apart by the packets, decoded as `velodyne_pointcloud` does).
    `node web/poles_check.mjs`): each tree's stem and column, grown through the
    unclassified points touching them above 40 % of its height and out to half
    its height from the stem, so a wide crown is taken whole but not a fence or a
-   low roof beside the trunk, nor any flat upright face. Poles stay unclassified (LAS 1.2 has no class for
+   low roof beside the trunk, nor any flat upright face; a map of a building's inside has none. Poles stay unclassified (LAS 1.2 has no class for
    them), and a hedge or a bush not found as a tree stays unclassified too. The
    classes are found in the map's own frame, so
    they are the same whatever frame the file is saved in (GNSS or ground
@@ -574,7 +574,12 @@ left out): a patch of points at most 0.7 m across, seen through most of the
 band, with almost nothing else around it. The height follows the points up
 from the stem (widening above 2 m, for a crown) until a 1 m gap; 2.5 m or
 taller counts. A crown spreading every way makes a tree; a lamp's arm or a sign,
-reaching out one way, leaves a pole. Each shows on the map as a line from the
+reaching out one way, leaves a pole. A map of a building's inside has no trees:
+when a storey is found (a floor under a level ceiling) and less ground lies
+open to the sky than floor, what looks like one (things hung from the ceiling
+or stacked on a cabinet, a pillar with the ceiling around its top) is left out.
+A street mapped with a building in it keeps its trees, and what looks like one
+inside that building. Each shows on the map as a line from the
 ground to its top (blue poles, green trees); clicking one in the list flies the
 view to it. **CSV** saves the list, in the saved frame when the map is
 georeferenced. Limits: a pole in a hedge or among parked cars, or a trunk in
