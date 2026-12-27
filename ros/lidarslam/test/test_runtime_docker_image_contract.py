@@ -115,6 +115,10 @@ def test_builder_dependency_layer_is_keyed_by_package_manifests():
         copy = f'COPY {manifest} {manifest}'
         assert builder.count(copy) == 1
         assert builder.index(copy) < rosdep
+    # The retry helper is part of the layer, so it is copied before the sources too.
+    helper = 'scripts/rosdep_update_with_retry.sh'
+    copied = builder.index(f'COPY {helper} {helper}')
+    assert copied < builder.index(f'bash {helper} "${{ROS_DISTRO}}"') < rosdep
     assert rosdep < source_copy < colcon
 
 
