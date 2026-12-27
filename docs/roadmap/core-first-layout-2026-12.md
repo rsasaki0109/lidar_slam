@@ -109,7 +109,7 @@ recorded in `docs/roadmap/ros-free-core-2026-11.md`:
 | --- | --- | --- |
 | ROS 2 build and tests | `bash scripts/run_default_ci_checks.sh` (Humble and Jazzy in CI) | pass |
 | ROS-free build | `.github/workflows/ros-free-core.yml` | pass, 49 backend unit tests |
-| Wheels | `.github/workflows/wheels.yml` (cp310-cp313, x86_64/aarch64/macOS arm64) | build, install on clean runners, package tests pass |
+| Wheels | `.github/workflows/wheels.yml` (cp310-cp313, x86_64/aarch64) | build, install on clean runners, package tests pass |
 | Core map bytes | `lidarslam-map run --engine core` on HILTI exp14 | the same 24 data files as M6 step 3 |
 | ROS 2 runner bytes | `graph_slam_offline_runner` on MapsHD calibration-room 2 | the same 7 files |
 | Determinism gates | `run_offline_determinism_check.sh`, `run_frontend_determinism_check.sh` | byte-identical N runs |
