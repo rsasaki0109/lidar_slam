@@ -1961,3 +1961,256 @@ Measured with RKO-LIO alone, 72,000 scans of a synthetic room (two hours at 10 H
 | written on the way | 5.6 MiB | 5.7 MiB | 15.3 s |
 
 So about 2.8 MiB of RSS per hour, less than the 4.0 of heap, because the reserve is not touched. The CPU times differ by no more than the spread between such runs. Not measured in the lifelong node.
+
+**The records of submaps that left the map.** Every submap keeps a `SubmapRecord`, also after `drop_covered_submaps` took it out of the map, and every background loop search copied all of them, twice when it optimized
+the graph. Now the odometry covariance and the place of a dropped submap are outside the record and shared by the copies, the covariance goes when the submap does, and the second copy is gone.
+Measured with the backend alone: 3,600 submaps (two hours at 1 m/s) on a synthetic 62 m loop, 3,537 of which left the map, background search, one malloc arena, two runs each, all four at the same time:
+
+| | before | after |
+| --- | --- | --- |
+| growth of the live heap from submap 600 on, per 1,800 submaps | 4.4 MiB | 2.7 MiB |
+| growth of the RSS, likewise | 4.65, 4.65 MiB | 4.18, 3.98 MiB |
+| mean RSS, last sixth | 96.5, 96.3 MiB | 96.4, 96.3 MiB |
+| CPU time | 182, 181 s | 180, 183 s |
+
+- The heap grows more slowly, but little of that reaches the RSS: 0.6 MiB per hour, and no difference in level after two hours. The 2.6 MiB per hour of the heap profile are not gone. With the search in line the
+  trajectories and loop edges are byte-identical.
+- What is left takes a larger change: the dropped submaps would have to leave the list itself, whose positions the loop search, the edges and the descriptors use as numbers. Not done.
+- In the lifelong node: see the run below.
+
+**Both changes in the real node: rule, written before the run (2026-12-27).** Four real nodes without Nav2 on one simulated sensor, 7,200 simulated seconds at twice real time, one malloc arena and the
+options of "Two hours with the four settings": two with the code before both changes (722c4eeb: the live poses are in a file already), two with the code after them (64458f3a: RKO-LIO's poses in its file, the
+smaller submap records). The recorded drives are lost, so this is a new one: laps of 152 m of the same world (`branches2`) at up to 1 m/s, steered on the simulator's truth, on a store with one first session.
+RSS and heap are therefore compared within this run only, not with the tables above. In each node a thread also writes malloc's own count of the memory in use every 10 s, because equal nodes differed by up to
+4 MiB per hour in RSS, more than the RSS effect expected here. Then each is finished in turn. The changes count as confirmed in the node if
+
+1. the live heap of both nodes with them grows at least 3 MiB per hour slower than that of both without (straight-line fits from 20 minutes on; expected: 4.0 + 1.7 = 5.7),
+2. the RSS grows more slowly on average (expected: 2.8 + 0.6 = 3.4 MiB per hour; reported with the spread, not a proof by itself),
+3. the CPU time for the drive is at most 1.02 times the others' on average,
+4. the peak while finishing is on average at most 5 MiB higher,
+5. all four sessions finish without an error, no scan is dropped, `odometry_tum.txt` has the same number of lines in all four, and the rmse of the live pose against the truth is at most 0.02 m worse on average.
+
+Rates are per simulated hour, as above.
+
+**Result (2026-12-27): pass, 5 of 5.** 7,081 m, no collision. MiB unless stated:
+
+| | before, A | before, B | after, A | after, B |
+| --- | --- | --- | --- | --- |
+| live heap growth from 20 minutes on, per hour | 10.4 | 10.0 | 5.2 | 6.3 |
+| RSS growth, likewise | 13.9 | 16.6 | 9.4 | 9.8 |
+| mean RSS, last eighth of the drive | 265.8 | 270.7 | 254.9 | 254.6 |
+| highest RSS while driving | 322.6 | 327.9 | 309.4 | 314.5 |
+| CPU time for the drive, s | 1,485 | 1,485 | 1,486 | 1,488 |
+| peak while finishing | 325.3 | 344.2 | 329.6 | 331.3 |
+
+1. Pass: the closest pair is 3.7 MiB per hour apart (at least 3 asked), the means 4.4 (5.7 expected).
+2. Pass: 15.3 against 9.6 on average, 5.7 MiB per hour less. More than the 3.4 expected; equal nodes differ by up to 2.7, so the surplus is not a finding.
+3. Pass: CPU time 1.001 times the others'.
+4. Pass: 4.3 MiB lower on average, less than the 19 between the two equal nodes without the changes. So no difference shown.
+5. Pass: all four sessions added, no error, 71,999 live poses and 72,000 lines of odometry each, live pose rmse 0.079 m in all four (0.161 m at most).
+
+- A first run was cut off after 6,300 of 7,200 seconds when the container restarted. It is not used for the decision. Up to there its heap grew by 8.5 and 7.4 MiB per hour before
+  and 3.2 and 5.6 after the changes, its RSS by 14.7 and 14.5 against 10.7 and 8.7.
+- The nodes still grow by about 10 MiB per hour of RSS. At that rate 24 hours would add about 230 MiB; an extrapolation, not a measurement.
+- Without Nav2, on a steered drive on an x86 PC. Not measured on a Jetson or a robot.
+
+**What still grows after both changes (2026-12-27).** The same kind of drive through `Session` without ROS, 5,400 simulated seconds, one plain run, one with jemalloc's heap profile and one with Python's
+tracemalloc, all at the same time. Growth from 20 to 90 minutes:
+
+| live heap | MB per hour |
+|---|---|
+| RKO-LIO's local map | 3.4 |
+| the backend: submap records and the like | 0.9 |
+| mostly small Python objects | 0.8 |
+| all | 5.1 |
+
+- *The local map* covers the whole building after one lap, nothing in it is farther than `max_range`, so nothing is removed. New points still find room: the odometry's height wanders by up to 0.6 m over the two
+  hours, so floor and walls are put into neighbouring voxels bit by bit. That is the likely cause, not a tested one. It slows down: 77,000 points were added between minutes 6 and 12, 8,000 in the
+  last 6 minutes. Every voxel is full at 20 points; the 53,000 voxels at the end would then hold 1.07 million, against room for 0.86 million now.
+- *Python:* 0.9 MiB per hour by tracemalloc, nearly all of it the table of contents of the zip file with the scans of each keyframe, one entry per submap.
+- `local_map_compact_points: true` (RKO-LIO, off by default, already used by the global presets since G22) stores the map's points in half the space. One more run with it:
+
+| | as now | compact |
+|---|---|---|
+| RSS after 20 minutes | 162.1 MiB | 144.9 MiB |
+| RSS after 90 minutes | 170.8 MiB | 153.4 MiB |
+| RSS growth in between, per hour | 7.9 MiB | 7.6 MiB |
+| CPU time | 1,132 s | 1,084 s |
+
+  The odometry is as accurate: 0.067 m rmse horizontally in both against the truth (recomputed from the drive's commands), 0.349 and 0.347 m in height. The two trajectories are not equal: up to 0.45 m
+  apart, 0.04 m on average, where the rounding of the points grows into another height drift.
+  So about 17 MiB less at any time; the growth is not measurably different. The two runs did not have the same load beside them, so the CPU times only say that it does not cost much. Not measured in the node.
+- The real node had an RSS of about 255 MiB at the end of its two hours, `Session` alone 171 after 90 minutes. That comparison was wrong, see below.
+
+**What the node holds beyond the memory in use (2026-12-27).** The 171 MiB were read right after the free memory had been given back to the system, the node's 255 are a mean. At the same moment of the same drive
+(after about 10 minutes, neither just trimmed) the node had 236 MiB and `Session` without ROS 229:
+
+| RSS, MiB | node | without ROS |
+|---|---|---|
+| heap | 118 | 135 |
+| other anonymous memory | 30 | 24 |
+| libraries and Python, partly shared with other processes | 86 | 69 |
+| DDS shared memory | 1 | 0 |
+
+- ROS and DDS add little: 17 MiB of library pages, some of which other processes share.
+- Of the node's heap only about 73 MiB are in use (malloc's own count). The rest is freed memory that glibc keeps. The node gives it back every 30 s and every 10 submaps, but it is back within seconds:
+  `Session` allocates about 250 MB per simulated second, 200 of them in blocks of 128 KiB and more, mostly for single scans and for the scans around each keyframe.
+- glibc maps large blocks one by one and returns them at once, but raises the limit for "large" up to 32 MiB as soon as such a block is freed. From then on they come from the heap. A fixed limit stops that. Three runs
+  of four nodes at a time, 1,080 simulated seconds, one arena; the last 10 minutes, and the CPU time of the whole drive against the plain node of the same run:
+
+| `MALLOC_MMAP_THRESHOLD_` / `MALLOC_TRIM_THRESHOLD_` | mean RSS | peak while driving | peak while finishing | CPU time |
+|---|---|---|---|---|
+| not set (4 nodes) | 233 to 236 MiB | 274 to 283 | 303 to 311 | |
+| 128 KiB / 128 KiB | 194 | 222 | 250 | +18 % |
+| 128 KiB / 8 MiB | 197 | 226 | 252 | +15 % |
+| 256 KiB / 4 MiB | 204 | 249 | 273 | +9 % |
+| 512 KiB / 4 MiB | 219 | 271 | 299 | +4 % |
+| 1 MiB / 1 MiB | 222 | 276 | 307 | +4 % |
+| 128 KiB / 128 KiB and `local_map_compact_points` | 179 | 207 | 233 | +19 % |
+
+  So up to 40 MiB of the mean and 50 of the peaks can be had, but for CPU time: every block is mapped and its pages are cleared again each time. One node each, development runs without a rule.
+- *Tried and dropped:* the thinning of a keyframe's scans (`StoreRelocalizer.thin`) makes room for a normal, a covariance and two colours of each of 250,000 points, 64 MB it never uses. Without that the results are the same bit for bit,
+  but the memory was never touched, so neither its CPU time nor its peak changed, and two nodes with the change had 8 MiB *more* RSS than two without (244 against 236).
+- To save both, the large buffers would have to be used again instead of allocated for every scan. Not tried.
+
+**Using the scans' arrays again: rule, written before the run (2026-12-27).** The windows of scans around each keyframe (`KeyframeWindows`) now reuse their arrays and take one scan after the other, the odometry's scan goes
+to numpy without a copy, and the backend's message without one of two. The windows are the same bit for bit (900 synthetic scans). In one development run of 1,080 simulated seconds the node had 223 instead of 233 MiB RSS on
+average over the last 10 minutes, a peak of 237 instead of 273 while driving and 276 instead of 301 while finishing, for 3 % less CPU time, with a byte-identical `odometry_tum.txt`.
+Now four nodes on the same kind of drive, two with the change (A, B) and two without. It is confirmed if
+
+1. the mean RSS of the last 10 minutes is lower on average, and that of both nodes with it below both without,
+2. the peak while driving is at least 15 MiB lower on average, and that while finishing not higher,
+3. the CPU time for the drive is not higher on average,
+4. `odometry_tum.txt` is byte-identical in all four and all sessions finish without an error.
+
+**Result (2026-12-27): pass, 4 of 4.** 1,054 m, one arena. MiB unless stated:
+
+| | with, A | with, B | without, A | without, B |
+| --- | --- | --- | --- | --- |
+| mean RSS, last 10 minutes | 220 | 223 | 235 | 235 |
+| peak while driving | 235 | 238 | 277 | 279 |
+| peak while finishing | 278 | 280 | 314 | 311 |
+| CPU time for the drive, s | 207.4 | 207.1 | 213.0 | 213.1 |
+
+- 13 MiB less on average, 41 less at the peak while driving, 33 less while finishing, for 2.7 % less CPU time. The odometry is byte-identical in all four and every session was added.
+- The heap in use is about 7 MiB higher, the arrays that are kept. What glibc holds on top of it shrinks more.
+- With `MALLOC_MMAP_THRESHOLD_` at 128 KiB and `MALLOC_TRIM_THRESHOLD_` at 8 MiB as well (development run): mean 201, peaks 214 and 253, for 7 % more CPU time than the old code without it; 15 % before.
+- RKO-LIO's preprocessing makes room for a hash table of 1 MB for every scan. That is in its own repository and not changed.
+- 18 simulated minutes on an x86 PC, without Nav2. Not measured on a Jetson or a robot, nor over two hours.
+
+**The compact local map in the node: rule, written before the run (2026-12-27).** `local_map_compact_points: true` in the odometry's parameter file, on top of the change above. Two runs of four lifelong nodes at a
+time on one simulated drive of 1,080 simulated seconds, two with it and two without, one arena: once the laps from before, once a route that also turns into the side corridors, which was not driven with it before. It
+goes into the node's README as a recommended setting if in both runs
+
+1. the mean RSS of the last 10 minutes is at least 10 MiB lower on average, and that of both nodes with it below both without,
+2. neither the peak while driving nor that while finishing is higher on average,
+3. the CPU time for the drive is not more than 1 % higher on average,
+4. the horizontal rmse of the poses against the truth is not more than 0.02 m worse on average,
+5. all nodes finish and add their session.
+
+It stays off unless set, in every case.
+
+**Result (2026-12-27): pass, 5 of 5 in both runs, the CPU time narrowly.** Averages of two nodes each, MiB unless stated:
+
+| | laps, as now | laps, compact | side corridors, as now | side corridors, compact |
+| --- | --- | --- | --- | --- |
+| mean RSS, last 10 minutes | 221 | 206 | 240 | 220 |
+| peak while driving | 238 | 218 | 257 | 233 |
+| peak while finishing | 281 | 259 | 314 | 290 |
+| CPU time for the drive, s | 208.2 | 208.7 (+0.2 %) | 245.2 | 247.2 (+0.8 %) |
+| horizontal rmse, m | 0.078 | 0.077 | 0.053 | 0.053 |
+
+- 15 and 19 MiB less on average, 20 and 24 at the peak while driving, 22 to 24 while finishing. Every compact node is below every other one.
+- These are the second try. The first two runs were cut while the nodes finished, by a time limit in the measuring script, so they do not count. Their drives were complete, with 16 and 18 MiB less and +1.1 % and +0.5 % CPU time:
+  the first alone would have missed the 1 % of criterion 3. In all four the CPU time is slightly higher, by 0.6 % on average, unlike the run without ROS, whose load was not the same.
+- The poses are not the same bit for bit, only as accurate.
+- Simulation on an x86 PC, without Nav2. Not measured on a Jetson or a robot.
+- Now in the node's README; off unless set.
+
+**Two hours with Nav2 and both savings: rule, written before the run (2026-12-27).** `branches2`, a stored map with one session, laps of five goals for 7,200 simulated seconds at twice real time with Nav2 in one process
+(`nav2_composed`, `bt_loop_ms:=100`), the options of "Two hours with the four settings" and one malloc arena. The exact command and store of the earlier runs are gone with their container: the goals are the four corners
+and the middle of one side of the same loop, the store is another first session, and Nav2 was installed again. Node 0 has the reused arrays and `local_map_compact_points` and serves Nav2. Two more nodes listen to
+the same sensors: node 1 like node 0, node 2 with the code before the reused arrays and without the compact map. When the drive is over they finish one after another. It passes if
+
+1. every goal is reached without a collision, nothing ends early, all three sessions are finished without an error,
+2. node 0's pose is within 0.5 m of the truth at its own stamp, its rmse at most 0.12 m, and the newest pose in TF never more than 0.5 simulated seconds old,
+3. node 1 is at least 20 MiB below node 2 in the mean RSS of the last eighth of the drive and at least 30 MiB at the peak while driving, and not above it at the peak while finishing,
+4. node 1 takes no more CPU time for the drive than node 2,
+5. node 0 stays below its earlier peak of 343 MiB, finishing included, node and Nav2 together below 436 MiB (PSS), and the mean RSS of node 0 in the last ten simulated minutes is at most 30 MiB above that at half time.
+
+**Result (2026-12-27): pass, 5 of 5, but nodes 1 and 2 were in the wrong place of the stored map.** 6,682 m in 7,269 simulated seconds, one run. MiB unless stated:
+
+| | node 0, with Nav2 | node 1, both savings | node 2, code before, not compact |
+| --- | --- | --- | --- |
+| mean RSS, last eighth | 230 | 232 | 266 |
+| peak while driving | 245 | 245 | 323 |
+| peak while finishing | 290 | 293 | 342 |
+| mean RSS around half time -> last ten minutes | 222 -> 232 | 223 -> 232 | 259 -> 267 |
+| CPU time for the drive, s | 1,418 | 1,382 | 1,414 |
+
+1. 220 of 220 goals, no collision, all three sessions finished without an error. Nav2's container crashed at exit after the run had ended (known, in the installed packages).
+2. Node 0 at its own stamp: 0.08 m at most, 0.033 m rmse. The newest pose in TF was at most 0.22 simulated seconds old.
+3. Node 1 against node 2: 34 MiB less on average, 78 at the peak while driving, 49 while finishing. 4. 2.3 % less CPU time.
+5. Node 0: 290 MiB at most (343 allowed), node and Nav2 together 356 (PSS, 436 allowed), +11 MiB from half time to the end (30 allowed). Nav2 alone: 167 at most, 0.05 s of CPU per simulated second against 0.20 of the node.
+
+- *The wrong place.* The measuring script went on sending nodes 1 and 2 the pose of the start until they were located, but they were ready only after the robot had left. At 29.6 s they accepted it, 14 m and 90 degrees off, where another
+  stretch of corridor looks alike. Their trajectories have the right shape (0.03 m rmse once moved back), but lie elsewhere in the stored map, so `drop_stored` and `detect_changes` compared with the wrong part of it and their stores
+  have 55 MB afterwards, that of node 0 has 41. Both did the same work, so the comparison between them stands, though not for a node in the right place. Node 0 was in the right place and is 36 MiB below node 2 while it also serves Nav2.
+- *Open:* a pose this far off is outside what the README allows (2 m, 20 degrees), but the node took it, reported `localized` and added the session to the store in the wrong place. Not looked into yet.
+- The goals, the store and the installed Nav2 are not those of the earlier runs, so the drop from their 339 to 343 MiB is not only the two savings.
+- Simulation on an x86 PC at twice real time. Not measured on a Jetson or a robot.
+
+**A wrong initial pose (2026-12-27).** A pose on `/initialpose` is accepted as soon as one keyframe of the running session fits the stored keyframes near it: at least 60 % of its points within 0.3 m of one of them, less than 2 m and 20
+degrees from the pose, and a second stored keyframe agrees. Nothing asks whether another place fits better. Replayed on `branches2`: the stored map of the two-hour run (238 keyframes) and, as
+queries, its 68 new keyframes, for which the true place is known, and the stored ones. Wrong poses are those of other stored keyframes, at least 4 m or 40 degrees off.
+
+| | accepted | share of points that fit, median (range) |
+|---|---|---|
+| right pose, up to 1.5 m and 15 degrees off | 204 of 204, all in the right place | 0.98 (0.92 to 0.99) |
+| wrong pose | **380 of 1,258**, all wrong (one only in its heading, by 180 degrees) | 0.73 (up to 0.95) |
+
+The case of the run is among them: a keyframe at (29.2, 2.6) was accepted at (15.6, -0.2) with 0.66, while its true place fits with 0.96.
+
+*A check that would have refused it.* Before a pose is accepted, the eight stored keyframes that look most alike (Scan Context, as in `relocalize_anywhere`) are registered too. If one of them, more than 1 m or 10 degrees away, fits by
+more than 0.03 better, the pose is refused, and tried again at the next keyframe as today. A prototype in Python, the margin chosen on the first row:
+
+| | right poses refused | wrong poses refused, of those accepted before |
+|---|---|---|
+| all of the above | 0 of 204 | 379 of 380 |
+| part of them, 20 % of the bearings hidden by boxes 2 to 5 m away | 1 of 68 | 52 of 52 |
+| 40 % hidden | 0 of 68 | 55 of 56 |
+| 60 % hidden | 1 of 68 | 55 of 56 |
+| the true place is not in the stored map | - | 60 of 93 |
+
+- A higher share alone would not do: with 60 % hidden a right pose fits with 0.80, a wrong one with up to 0.95 when nothing is hidden. The comparison does not depend on how much has changed.
+- It costs about 0.3 s once a place has been found (0.6 at most) and 0.15 s to describe the 238 stored keyframes, on an x86 PC.
+- It cannot tell when the true place is not in the map: then a third of the wrong places found would still be accepted.
+- One simulated building with corridors that look alike, which makes wrong places easy to accept. Not tested on recordings of a real site. Not implemented yet.
+
+**The check implemented: rule, written before the confirming runs (2026-12-27).** It is in the core now (`StoreRelocalizer.better_elsewhere`, in C++) and always on for a given initial pose; `first_submap` and `anywhere` are as before. On the
+keyframes above it refuses 380 of the 380 wrong poses and none of the 204 right ones, in 0.25 s (0.47 at most). `long_loop2`, driven once to test the script: 6 of 280 right ones and 231 of 252 wrong ones.
+To confirm it, buildings this check has not seen: `grid`, `mine_branches` and `ladder_tunnels`, with the calibration route stored once and driven a second time the other way round, 0.3 m off the centre line and with other sensor noise.
+Up to 150 keyframes of the second drive, each with 2 right poses (up to 1 m and 12 degrees off) and 6 wrong ones (other stored keyframes, also turned round, at least 4 m or 40 degrees off). Judged are the poses
+that would be accepted without the check, right meaning within 1.5 m and 10 degrees of the truth. It passes if
+
+1. of the right ones at most 3 % are refused over all three buildings, and at most 5 % in each,
+2. of the wrong ones at least 80 % are refused over all three, and at least two thirds in each,
+3. a real node on the stored map of `branches2`, first given the pose of another corridor and then the right one, refuses the first and is located within 0.3 m by the second.
+
+`ring`, whose halves are the same but for the boxes, is reported but not judged.
+
+**Result (2026-12-27): pass, 3 of 3.** Accepted without the check, and how many of these it refuses:
+
+| | right poses: refused | wrong poses tried | accepted without the check | refused now | still accepted |
+|---|---|---|---|---|---|
+| `grid` | 4 of 288 (1.4 %) | 864 | 372 | 324 (87 %) | 48 |
+| `mine_branches` | 0 of 298 | 900 | 364 | 320 (88 %) | 44 |
+| `ladder_tunnels` | 2 of 298 (0.7 %) | 900 | 402 | 295 (73 %) | 107 |
+| together | 6 of 884 (0.7 %) | 2,664 | 1,138 (43 %) | 939 (83 %) | 199 (7 % of those tried) |
+| `ring`, not judged | 0 of 276 | 828 | 235 | 232 | 3 |
+
+- The real node, standing in one corridor and given the pose of another three times: the code before accepted it and drove on with 24.8 m rmse. Now it refused all three, took the right pose at once and was 0.06 m off at most.
+- It is weakest in bare tunnels: there some wrong places fit as well as the right one, and no comparison of single scans can tell them apart.
+- The place named in the log is one that fits better, in these three buildings the true one in only 146 of 939 cases (in `branches2` 345 of 380). The message says so.
+- A refused right pose is not lost: it is tried again at the next keyframe, or when it is sent again.
+- Simulation only. Not tested on recordings of a real site or on a robot.

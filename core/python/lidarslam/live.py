@@ -448,7 +448,8 @@ class Session:
         """Give the robot's present pose in the store, within 2 m and 20 degrees, while the
         session runs (an operator's estimate, a dock). It replaces the start mode the session was
         opened with and is verified against the stored map at once and at every new submap until
-        the session anchors; it does not expire. Without ``z`` the height of the nearest stored
+        the session anchors; it does not expire. It is refused while another place of the map
+        fits better (:attr:`better_elsewhere`). Without ``z`` the height of the nearest stored
         submap is taken. Returns whether the session is anchored now.
         """
         from lidarslam.relocalization import pose_matrix
@@ -465,6 +466,16 @@ class Session:
         heading = np.arctan2(odometry[1, 0], odometry[0, 0])
         level = pose_matrix([*odometry[:3, 3], 0., 0., np.sin(heading / 2), np.cos(heading / 2)])
         return self._startup.set_prior(robot @ np.linalg.inv(level))
+
+    @property
+    def better_elsewhere(self) -> list[float] | None:
+        """``[x, y, yaw]`` in the store where the robot's surroundings fit better than at the
+        given start pose, which was refused for it; None when that was not the reason. Where
+        places look alike it need not be the right one."""
+        place = self._startup.better_elsewhere if self._startup is not None else None
+        if place is None:
+            return None
+        return [float(place[0, 3]), float(place[1, 3]), float(np.arctan2(place[1, 0], place[0, 0]))]
 
     def _pose(self, pose: LivePose) -> None:
         if self._startup is not None:

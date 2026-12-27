@@ -262,7 +262,9 @@ struct SubmapRecord
   graphslam::backend_core::SubmapMeta meta;
   double stamp_sec{0.0};
   std::int64_t stamp_ns{0};
-  std::array<double, 36> odometry_covariance {};
+  // Not in the record itself: every submap of the session has one, also those that left the map,
+  // and each background loop search copies them all. Null once the submap left the graph.
+  std::shared_ptr<const std::array<double, 36>> odometry_covariance;
   // First submap after an odometry failure (odometry_health_gate.hpp).
   bool odometry_break_before {false};
   // The submap's scan message, packed and compressed as the live node keeps it
@@ -279,7 +281,7 @@ struct SubmapRecord
   // drop_covered_submaps: the submap left the graph and the map (meta.dropped), because kept ones
   // show what it shows; its scan is gone and its pose is given from the kept submap reference.
   int reference = -1;
-  Eigen::Isometry3d reference_from_submap {Eigen::Isometry3d::Identity()};
+  std::shared_ptr<const Eigen::Isometry3d> reference_from_submap;
   // drop_covered_submaps: the pose of the latest optimization that had this submap.
   bool solved {false};
   Eigen::Isometry3d solution {Eigen::Isometry3d::Identity()};
@@ -2535,7 +2537,8 @@ struct BagPass
       record.stamp_sec = graphslam::cloud_msg::stampSeconds(odom.header.stamp);
       record.stamp_ns = static_cast<std::int64_t>(odom.header.stamp.sec) * 1000000000 +
         odom.header.stamp.nanosec;
-      record.odometry_covariance = odom.pose.covariance;
+      record.odometry_covariance =
+        std::make_shared<const std::array<double, 36>>(odom.pose.covariance);
       record.odometry_break_before = odometry_gate.takeBreak() && !bag.records.empty();
       record.cloud = scan_cloud;
       record.stored_cloud = storeSubmapCloud(
@@ -2709,7 +2712,7 @@ struct BagPass
     for (const auto & record : bag.records) {
       graphslam::pose_graph::SubmapNode node;
       node.pose = Eigen::Isometry3d(record.meta.pose.matrix());
-      node.odometry_covariance = record.odometry_covariance;
+      node.odometry_covariance = *record.odometry_covariance;
       node.odometry_break_before = record.odometry_break_before;
       if (config.gravity_prior_info > 0.0) {
         node.gravity_prior_info = config.gravity_prior_info;
@@ -2972,22 +2975,22 @@ struct BagPass
     updateHeightObservations();
     loop_job = std::async(
       std::launch::async,
-      [this, snapshot = bag.records, start = next_query_idx]() {
+      [this, snapshot = bag.records, start = next_query_idx]() mutable {
         LoopJobResult result;
         result.next_query_idx = start;
+        result.last_submap_stamp_sec = snapshot.back().stamp_sec;
         SubmapCloudStats stats;
         bool changed = false;
         runQueries(snapshot, stats, result.next_query_idx, changed, &result.logs);
         if (changed && config.causal_trajectory_output) {
           result.optimized = true;
           if (config.drop_covered_submaps) {
-            result.solved = snapshot;
+            result.solved = std::move(snapshot);
             result.correction = solveAndDrop(result.solved, stats);
           } else {
             result.correction = causalCorrection(snapshot);
           }
         }
-        result.last_submap_stamp_sec = snapshot.back().stamp_sec;
         result.restored = stats.restored;
         result.restore_sec = stats.restore_sec;
         return result;
@@ -3252,12 +3255,14 @@ struct BagPass
   }
 
   static void dropSubmap(
-    SubmapRecord & record, std::size_t reference, const Eigen::Isometry3d & reference_from_submap)
+    SubmapRecord & record, std::size_t reference,
+    std::shared_ptr<const Eigen::Isometry3d> reference_from_submap)
   {
     record.meta.dropped = true;
     record.meta.content_revision = 1U;  // an empty scan from now on
     record.reference = static_cast<int>(reference);
-    record.reference_from_submap = reference_from_submap;
+    record.reference_from_submap = std::move(reference_from_submap);
+    record.odometry_covariance.reset();
     record.cloud.reset();
     record.stored_cloud.reset();
     if (record.spill && record.spill_offset >= 0) {
@@ -3282,7 +3287,7 @@ struct BagPass
     for (std::size_t k = 0; k < submaps.size(); ++k) {
       graphslam::pose_graph::SubmapNode node;
       node.pose = Eigen::Isometry3d(submaps[k].meta.pose.matrix());
-      node.odometry_covariance = submaps[k].odometry_covariance;
+      node.odometry_covariance = *submaps[k].odometry_covariance;
       node.odometry_break_before = submaps[k].odometry_break_before;
       node.odometry_steps = submaps[k].odometry_steps;
       node.has_estimate = true;
@@ -3365,7 +3370,8 @@ struct BagPass
       const int reference = near.front().second;
       dropSubmap(
         submap, static_cast<std::size_t>(reference),
-        records[reference].solution.inverse() * submap.solution);
+        std::make_shared<const Eigen::Isometry3d>(
+          records[reference].solution.inverse() * submap.solution));
       dropped = true;
     }
     if (!dropped) {
@@ -3410,7 +3416,7 @@ struct BagPass
       if (record.meta.dropped) {
         bag.dropped.push_back(
           {record.stamp_sec, Eigen::Isometry3d(record.meta.pose.matrix()),
-            static_cast<std::size_t>(record.reference), record.reference_from_submap});
+            static_cast<std::size_t>(record.reference), *record.reference_from_submap});
       }
     }
     if (bag.dropped.empty()) {
@@ -3448,7 +3454,7 @@ struct BagPass
     for (const auto & record : records) {
       graphslam::pose_graph::SubmapNode submap_node;
       submap_node.pose = Eigen::Isometry3d(record.meta.pose.matrix());
-      submap_node.odometry_covariance = record.odometry_covariance;
+      submap_node.odometry_covariance = *record.odometry_covariance;
       submap_node.odometry_break_before = record.odometry_break_before;
       nodes.push_back(submap_node);
     }
@@ -3784,7 +3790,7 @@ void optimizeFinalPoseGraph(
   for (const auto & record : bag.records) {
     graphslam::pose_graph::SubmapNode submap_node;
     submap_node.pose = Eigen::Isometry3d(record.meta.pose.matrix());
-    submap_node.odometry_covariance = record.odometry_covariance;
+    submap_node.odometry_covariance = *record.odometry_covariance;
     submap_node.odometry_break_before = record.odometry_break_before;
     submap_node.odometry_steps = record.odometry_steps;
     submap_node.has_estimate = record.solved;

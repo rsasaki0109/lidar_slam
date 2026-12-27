@@ -29,7 +29,7 @@ the stored points before it is used.
 
 | `start` | |
 | --- | --- |
-| `initial_pose` (default) | waits for `/initialpose` (RViz's "2D Pose Estimate"), within 2 m and 20 degrees. A refused pose is tried again at every new submap; send another at any time before the robot is located. |
+| `initial_pose` (default) | waits for `/initialpose` (RViz's "2D Pose Estimate"), within 2 m and 20 degrees. It is refused while the scan fits another place of the map better, such as another corridor that looks alike; the node's log names one such place, not always the right one. A refused pose is tried again at every new submap; send another at any time before the robot is located. |
 | `first_submap` | the robot starts within 5 m of where the first run started, e.g. at a dock. Gives up after 10 s; `/initialpose` still works then. |
 | `anywhere` | searches the whole map while the robot moves. In simulation it found the place in 1 of 4 runs, so do not depend on it. |
 
@@ -119,6 +119,11 @@ malloc arena, so that glibc keeps less freed memory. Off by default. Over two si
 308 MiB on average in the last quarter hour, and 331 to 339 instead of 346 to 356 MiB at most, for 2 % more CPU time. In a second
 drive of two hours with Nav2 connected it was 293 instead of 308 MiB on average, and adding the session at the end needed 11 MiB less. Not measured on
 a Jetson or a robot. `drop_covered` (above) matters far more on long runs.
+
+`local_map_compact_points: true` in the odometry's parameter file stores the points of its local map in half the space. Off by
+default, recommended on small computers: in two simulated drives of 18 minutes the node needed 206 and 220 instead of 221 and 240 MiB
+on average and 218 and 233 instead of 238 and 257 MiB at most while driving, for up to about 1 % more CPU time. The poses change slightly and were as
+accurate (0.08 and 0.05 m).
 
 The poses of the run are kept in a temporary file in `out_dir`, about 7 MB per hour at 10 scans a second. With one arena and `drop_covered`
 the node still grows by 17 to 19 MiB per hour (two simulated hours), to about 343 MiB at most.

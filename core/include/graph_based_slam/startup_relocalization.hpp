@@ -161,6 +161,33 @@ public:
       query, *all_descriptors_, Eigen::Vector3d::Zero(), unbounded, max_descriptor_distance);
   }
 
+  // Whether the query fits another place of the store better than this pose of it: the eight stored
+  // keyframes closest in Scan Context are registered, and the best fit more than 1 m or 10 degrees
+  // away is returned if its share of fitting points is more than `margin` above that of the pose.
+  // Places that look alike pass match() one by one; only the comparison tells them apart.
+  std::optional<Match> betterElsewhere(
+    const Keyframe & query, const Eigen::Isometry3d & pose, double margin = 0.03)
+  {
+    const auto source = prepare(query);
+    if (query.points.empty() || source.cloud->empty()) {
+      return std::nullopt;
+    }
+    double best = fit(source, pose) + margin;
+    std::optional<Match> result;
+    for (const auto & [distance, i, shift] : rankAnywhere(query, 8)) {
+      const auto found = matchPrepared(source, seedPose(i, shift));
+      if (!found || agrees(pose, found->pose, 1.0, 10.0)) {
+        continue;
+      }
+      const double share = fit(source, found->pose);
+      if (share > best) {
+        best = share;
+        result = found;
+      }
+    }
+    return result;
+  }
+
 private:
   using Descriptors = std::vector<std::pair<std::size_t, ScanContext::Descriptor>>;
 
@@ -209,10 +236,7 @@ private:
       if (distance > max_descriptor_distance) {
         break;
       }
-      Eigen::Isometry3d initial = reference_[i].frame;
-      initial.rotate(Eigen::AngleAxisd(shift * 2.0 * M_PI / ScanContext::NUM_SECTORS,
-        Eigen::Vector3d::UnitZ()));
-      const auto found = matchPrepared(source, initial);
+      const auto found = matchPrepared(source, seedPose(i, shift));
       if (!found || (found->pose.translation() - origin).squaredNorm() > radius_squared) {
         continue;
       }
@@ -224,6 +248,26 @@ private:
       }
     }
     return consensus;
+  }
+
+  // The query's pose when it stands at a stored keyframe, turned by a Scan Context shift.
+  Eigen::Isometry3d seedPose(std::size_t i, int shift) const
+  {
+    Eigen::Isometry3d pose = reference_[i].frame;
+    pose.rotate(Eigen::AngleAxisd(shift * 2.0 * M_PI / ScanContext::NUM_SECTORS,
+        Eigen::Vector3d::UnitZ()));
+    return pose;
+  }
+
+  // The share of the query's points that fit one of the stored keyframes near this pose.
+  double fit(const detail::Prepared & source, const Eigen::Isometry3d & pose)
+  {
+    double best = 0.0;
+    for (const auto i : neighbors(pose.translation())) {
+      best = std::max(best, detail::overlap(target(i), source,
+          reference_[i].frame.inverse() * pose, config_.inlier_distance_m));
+    }
+    return best;
   }
 
   std::optional<Match> matchPrepared(
@@ -317,14 +361,19 @@ private:
     return result;
   }
 
-  Candidate align(
-    std::size_t index, const detail::Prepared & source, const Eigen::Isometry3d & guess)
+  const detail::Prepared & target(std::size_t index)
   {
     if (!prepared_[index]) {
       prepared_[index] =
         on_demand_[index] ? prepare(keyframeAt(index)) : prepare(reference_[index]);
     }
-    const auto & target = *prepared_[index];
+    return *prepared_[index];
+  }
+
+  Candidate align(
+    std::size_t index, const detail::Prepared & source, const Eigen::Isometry3d & guess)
+  {
+    const auto & target = this->target(index);
     Eigen::Isometry3d relative = reference_[index].frame.inverse() * guess;
     for (const double distance : config_.registration_distances_m) {
       small_gicp::RegistrationSetting settings;

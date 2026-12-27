@@ -152,6 +152,33 @@ def renumber_windows(source, target, kept):
             renumbered._didModify = True
 
 
+class _Scratch:
+    """Arrays of N x 3 points that are used again: a new one for every scan is memory the system
+    has to clear each time, or that malloc keeps."""
+
+    def __init__(self, dtype='f8'):
+        self._dtype = dtype
+        self._free = []
+
+    def take(self, count):
+        """``count`` points of any value, in an array of its own until it is given back."""
+        array = self._free.pop() if self._free else np.empty((0, 3), self._dtype)
+        if len(array) < count:
+            array = np.empty((count + count // 8, 3), self._dtype)
+        return array[:count]
+
+    def give(self, points):
+        """Takes back what :meth:`take` returned; nobody may look at it any more."""
+        self._free.append(points.base)
+
+
+def _moved(points, rotation, offset, out):
+    """points @ rotation.T + offset in ``out`` (float64, another array than ``points``)."""
+    np.matmul(points, rotation.T, out=out)
+    out += offset
+    return out
+
+
 class KeyframeWindows:
     """Collect the deskewed scans around each committed backend keyframe. ``compact``: keep them
     rounded to a few centimetres (:func:`pack_window`), in less space and time."""
@@ -161,6 +188,7 @@ class KeyframeWindows:
         self.extrinsic = pose_matrix(lidar_extrinsic)
         self.samples = deque()
         self.pending = deque()
+        self._scratch, self._scratch_f4 = _Scratch(), _Scratch('f4')
         self._writer = DiskWriter()  # the only one that touches the archive until `write`
         self._spool = tempfile.TemporaryFile(dir=out_dir)
         self._archive = zipfile.ZipFile(self._spool, mode='w', compression=(
@@ -168,10 +196,12 @@ class KeyframeWindows:
 
     def add_scan(self, output):
         points = np.asarray(output['deskewed_scan']).reshape(-1, 3)
-        points = points @ self.extrinsic[:3, :3].T + self.extrinsic[:3, 3]
         pose = pose_matrix(output['pose'])
-        self.samples.append((output['time_ns'] * 1e-9,
-                             points @ pose[:3, :3].T + pose[:3, 3]))
+        body = _moved(points, self.extrinsic[:3, :3], self.extrinsic[:3, 3],
+                      self._scratch.take(len(points)))
+        self.samples.append((output['time_ns'] * 1e-9, _moved(
+            body, pose[:3, :3], pose[:3, 3], self._scratch.take(len(points)))))
+        self._scratch.give(body)
 
     def add_keyframe(self, pose):
         odometry = pose_matrix(pose['odometry'])
@@ -184,20 +214,41 @@ class KeyframeWindows:
     def advance(self, stamp):
         while self.pending and stamp > self.pending[0][1] + 1:
             index, key_time, frame, odometry, local_map = self.pending.popleft()
-            scans = [(cloud - frame[:3, 3]) @ frame[:3, :3] for t, cloud in self.samples
-                     if abs(t - key_time) <= 1]
+            scans = [cloud for t, cloud in self.samples if abs(t - key_time) <= 1]
             if not scans:
                 continue
-            points = np.concatenate(scans)
-            points = np.ascontiguousarray(points[np.linalg.norm(points, axis=1) < 40], dtype='f4')
             base_from_frame = np.linalg.inv(odometry) @ frame
-            local = points @ base_from_frame[:3, :3].T + base_from_frame[:3, 3]
-            thinned = _core.StoreRelocalizer.thin(np.ascontiguousarray(local, dtype='f4'))
+            points, local = self._window(scans, frame, base_from_frame)
+            thinned = _core.StoreRelocalizer.thin(local)
+            self._scratch_f4.give(local)
             self._writer.post(self._save, index, thinned)
             yield index, frame, odometry, local_map, points, thinned
         keep_after = (self.pending[0][1] if self.pending else stamp) - 1
         while self.samples and self.samples[0][0] < keep_after:
-            self.samples.popleft()
+            self._scratch.give(self.samples.popleft()[1])
+
+    def _window(self, scans, frame, base_from_frame):
+        """The points of the scans within 40 m of the keyframe as float32, in its level frame and
+        (scratch) in the body's. One scan after the other: all of them at once are several arrays
+        of some MB, for every keyframe."""
+        most = sum(map(len, scans))
+        points, local = np.empty((most, 3), 'f4'), self._scratch_f4.take(most)
+        count = 0
+        for scan in scans:
+            first, second = (self._scratch.take(len(scan)) for _ in range(2))
+            np.subtract(scan, frame[:3, 3], out=first)
+            cloud = np.matmul(first, frame[:3, :3], out=second)
+            near = np.sqrt(np.square(cloud, out=first).sum(axis=1)) < 40
+            end = count + np.count_nonzero(near)
+            np.compress(near, cloud, axis=0, out=first[:end - count])
+            points[count:end] = first[:end - count]
+            first[:end - count] = points[count:end]  # what float32 kept of them
+            local[count:end] = _moved(first[:end - count], base_from_frame[:3, :3],
+                                      base_from_frame[:3, 3], second[:end - count])
+            self._scratch.give(first)
+            self._scratch.give(second)
+            count = end
+        return points[:count], local[:count]
 
     def _save(self, index, thinned):
         with self._archive.open(f'{index}.npy', 'w') as handle:
@@ -302,15 +353,18 @@ class StartupRelocalization:
             unsearched = [_unsearched(*pair) for pair in zip(opened, directories)]
             self.matcher = _core.StoreRelocalizer(directories, transforms, unsearched, poses,
                                                   on_demand, loader)
-            if anywhere:
-                # Read and describe every stored keyframe before the session starts, as the
-                # search needs them all and should not spend its first search reading them.
+            if anywhere or waiting or initial_pose is not None:
+                # Read and describe every stored keyframe before the session starts: the search
+                # and the check of a given pose need them all and should not read them then.
                 self.matcher.describe_all()
             windows = []
         self._surfaces = None
         if shared_surfaces and sum(bool(window) for window in windows) >= 2:
             from lidarslam.shared_surfaces import SharedSurfaces
             self._surfaces = SharedSurfaces.from_windows(windows, self.matcher.session_poses())
+        # Where in the store the last keyframe fits better than at the given pose, which was
+        # refused for it (the keyframe's 4 x 4 pose), or None.
+        self.better_elsewhere = None
         self.first_stamp = None
         self.expired = False
         self.transform = None
@@ -346,6 +400,7 @@ class StartupRelocalization:
         self.anywhere = False
         self.waiting = True
         self.expired = False
+        self.better_elsewhere = None
         self.prior = np.asarray(store_from_odometry, dtype=np.float64).reshape(4, 4)
         if self._latest is not None:
             self.observe(*self._latest)
@@ -375,6 +430,11 @@ class StartupRelocalization:
         if result is None:
             return
         reference, proposal = result
+        if self.transform is None and prior is not None:
+            # A place that looks like the robot's fits too; its own fits better.
+            self.better_elsewhere = self.matcher.better_elsewhere(points, proposal)
+            if self.better_elsewhere is not None:
+                return
         if self.transform is not None:
             yaw = np.arctan2(proposal[1, 0], proposal[0, 0]) - np.arctan2(prior[1, 0], prior[0, 0])
             if (np.linalg.norm(prior[:3, 3] - proposal[:3, 3]) > .20 or

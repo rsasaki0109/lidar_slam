@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- A given initial pose (`/initialpose` of `lidarslam_lifelong`, `initial_pose` and `set_initial_pose` of `lidarslam.live`) is refused while the scan fits
+  another place of the stored map better. Before, a pose in another corridor that looks alike was often accepted, and the run was added to the map in the wrong place.
+  In three simulated buildings 83 % of these are refused now, and 0.7 % of the right poses, which are tried again at the next submap.
+- `lidarslam_lifelong` (and `lidarslam.live.Session` with `spill_clouds`): the backend keeps smaller records of submaps that left the
+  map. Together with RKO-LIO's own copy of the poses going to `odometry_tum.txt`, which 0.14.0 already does, this saves about 6 MiB
+  per hour (two simulated hours on a new drive: 10 instead of 15 MiB per hour).
+- `lidarslam_lifelong` (and `lidarslam.live.Session` with a store) uses the arrays of the scans around each keyframe again. In simulation the
+  node's highest memory is about 40 MiB lower (237 instead of 278) and its CPU time 3 %, with the same results.
+- The README of `lidarslam_lifelong` recommends `local_map_compact_points: true` in the odometry's parameter file on small computers: 15 to 20 MiB less
+  in simulation, for up to about 1 % more CPU time. It stays off by default.
+- The Colab example installs v0.14.0 from the GitHub Release.
+
 ## 0.14.0 - 2026-12-27
 
 0.13.0 below was prepared but never tagged or published; this release contains it. Three blocking release
