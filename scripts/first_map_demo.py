@@ -751,15 +751,12 @@ def _write_dry_run_plan(
 
 
 def _open_review(output_dir: Path) -> None:
-    executable = shutil.which('lidarslam-map')
-    if executable is None:
-        print(
-            'warning: [demo-viewer-unavailable] lidarslam-map is not in PATH',
-            file=sys.stderr,
-        )
-        return
+    # This install's CLI, not another lidarslam-map that PATH finds first.
     completed = subprocess.run(
-        [executable, 'view', str(output_dir), '--viewer', 'browser'],
+        [
+            sys.executable, str(SCRIPT_DIR / 'lidarslam_cli.py'),
+            'view', str(output_dir), '--viewer', 'browser',
+        ],
         check=False,
     )
     if completed.returncode != 0:
