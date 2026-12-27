@@ -2013,3 +2013,31 @@ Rates are per simulated hour, as above.
   and 3.2 and 5.6 after the changes, its RSS by 14.7 and 14.5 against 10.7 and 8.7.
 - The nodes still grow by about 10 MiB per hour of RSS. At that rate 24 hours would add about 230 MiB; an extrapolation, not a measurement.
 - Without Nav2, on a steered drive on an x86 PC. Not measured on a Jetson or a robot.
+
+**What still grows after both changes (2026-12-27).** The same kind of drive through `Session` without ROS, 5,400 simulated seconds, one plain run, one with jemalloc's heap profile and one with Python's
+tracemalloc, all at the same time. Growth from 20 to 90 minutes:
+
+| live heap | MB per hour |
+|---|---|
+| RKO-LIO's local map | 3.4 |
+| the backend: submap records and the like | 0.9 |
+| mostly small Python objects | 0.8 |
+| all | 5.1 |
+
+- *The local map* covers the whole building after one lap, nothing in it is farther than `max_range`, so nothing is removed. New points still find room: the odometry's height wanders by up to 0.6 m over the two
+  hours, so floor and walls are put into neighbouring voxels bit by bit. That is the likely cause, not a tested one. It slows down: 77,000 points were added between minutes 6 and 12, 8,000 in the
+  last 6 minutes. Every voxel is full at 20 points; the 53,000 voxels at the end would then hold 1.07 million, against room for 0.86 million now.
+- *Python:* 0.9 MiB per hour by tracemalloc, nearly all of it the table of contents of the zip file with the scans of each keyframe, one entry per submap.
+- `local_map_compact_points: true` (RKO-LIO, off by default, already used by the global presets since G22) stores the map's points in half the space. One more run with it:
+
+| | as now | compact |
+|---|---|---|
+| RSS after 20 minutes | 162.1 MiB | 144.9 MiB |
+| RSS after 90 minutes | 170.8 MiB | 153.4 MiB |
+| RSS growth in between, per hour | 7.9 MiB | 7.6 MiB |
+| CPU time | 1,132 s | 1,084 s |
+
+  The odometry is as accurate: 0.067 m rmse horizontally in both against the truth (recomputed from the drive's commands), 0.349 and 0.347 m in height. The two trajectories are not equal: up to 0.45 m
+  apart, 0.04 m on average, where the rounding of the points grows into another height drift.
+  So about 17 MiB less at any time; the growth is not measurably different. The two runs did not have the same load beside them, so the CPU times only say that it does not cost much. Not measured in the node.
+- The real node had an RSS of about 255 MiB at the end of its two hours, `Session` alone 171 after 90 minutes. The difference of some 85 MiB is not looked into: the node adds ROS, its messages and the level scan.
