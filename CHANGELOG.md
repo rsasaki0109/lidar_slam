@@ -7,6 +7,7 @@
 - A given initial pose (`/initialpose` of `lidarslam_lifelong`, `initial_pose` and `set_initial_pose` of `lidarslam.live`) is refused while the scan fits
   another place of the stored map better. Before, a pose in another corridor that looks alike was often accepted, and the run was added to the map in the wrong place.
   In three simulated buildings 83 % of these are refused now, and 0.7 % of the right poses, which are tried again at the next submap.
+  On four real days of NCLT outdoors it refused none of 1,089 right poses; wrong ones were hardly ever accepted there before either. It takes 1 to 2 s on an x86 PC there.
 - `lidarslam_lifelong` (and `lidarslam.live.Session` with `spill_clouds`): the backend keeps smaller records of submaps that left the
   map. Together with RKO-LIO's own copy of the poses going to `odometry_tum.txt`, which 0.14.0 already does, this saves about 6 MiB
   per hour (two simulated hours on a new drive: 10 instead of 15 MiB per hour).

@@ -2214,3 +2214,38 @@ that would be accepted without the check, right meaning within 1.5 m and 10 degr
 - The place named in the log is one that fits better, in these three buildings the true one in only 146 of 939 cases (in `branches2` 345 of 380). The message says so.
 - A refused right pose is not lost: it is tried again at the next keyframe, or when it is sent again.
 - Simulation only. Not tested on recordings of a real site or on a robot.
+
+**On real recordings: rule, written before the runs (2026-12-27).** NCLT (University of Michigan, one campus outdoors, Velodyne HDL-32E on a Segway), the 150 m square and the windows of the map-update evaluation
+(`bench_report/data/long_term_2026-11/nclt/windows.json`). Days that evaluation had already used, so nothing kept back is spent, and none was looked at for this check. Stored: 2012-01-15 and 2012-02-18, one session each.
+Queries: 2012-05-26 (first, also to test the script) and 2012-06-15 against the first, 2012-11-16 and 2012-11-04 against the second, so four to nine months later. The code and its margin of 0.03 stay as merged.
+The true pose of a keyframe comes from NCLT's ground truth, refined by ICP of the two whole maps as in `registration_diagnosis.py`; right means within 1.5 m and 10 degrees of it.
+Right poses are tried for up to 150 keyframes that lie within 3 m of a stored one, 2 each, up to 1 m and 12 degrees off; wrong ones as before, 6 each, at least 4 m or 40 degrees off. It passes if
+
+1. of the right poses accepted without the check at most 3 % are refused over the four days, and at most 5 % on each,
+2. of the wrong ones accepted without it at least two thirds are refused over the four days, if there are at least 30; with fewer the number is only reported.
+
+Also reported: how many right poses are accepted at all, wrong poses for keyframes farther than 5 m from every stored one, and the time.
+
+**Rule amended after the first day, before the other three (2026-12-27).** 2012-05-26 on 2012-01-15, code as merged: 285 of 300 right poses accepted and none of them refused; none of 1,200 wrong poses accepted even without the check.
+But the check took 2.4 to 15 s per pose (alone, x86 PC, five keyframes; 0.25 s in simulation), because these scans have 14,000 to 56,000 points and up to eight places are registered. While it runs, scans wait or are dropped.
+So the code changes now: the comparison uses at most 3,000 points of the scan (normals from all of them), registers only one of several keyframes at a place and none at the given pose itself. The margin stays 0.03.
+The same five keyframes take 0.8 to 1.8 s, and every count of the simulated buildings above, `branches2` and `long_loop2` included, is the same as before. The other three days are run with this code only, and the first one again. The criteria stay.
+
+**Result on real recordings (2026-12-27): criterion 1 passes; criterion 2 is not judged, too few cases.** Code as amended:
+
+| stored | query | right poses tried | accepted without the check | of these refused now | wrong poses tried | accepted without the check | of these refused now |
+|---|---|---|---|---|---|---|---|
+| 2012-01-15 | 2012-05-26 | 300 | 285 | 0 | 1,200 | 0 | - |
+| 2012-01-15 | 2012-06-15 | 300 | 252 | 0 | 1,200 | 3 | 2 |
+| 2012-02-18 | 2012-11-16 | 300 | 259 (and 14, see below) | 0 | 1,200 | 0 | - |
+| 2012-02-18 | 2012-11-04 | 300 | 293 | 0 | 1,200 | 0 | - |
+| together | | 1,200 | 1,089 | 0 | 4,800 | 3 | 2 |
+
+- Outdoors on this campus the check costs no right pose, four to nine months after the map was made. It also has next to nothing to do there: a wrong pose is hardly ever accepted, because the places do not look alike.
+  Whether it catches the wrong corridor in a real building is still open; only the simulated buildings speak for it.
+- 1,200 of the wrong poses (50 keyframes per day) belong to keyframes farther than 5 m from every stored one. None of them was accepted.
+- 97 of the 1,200 right poses (8 %) were not accepted by the registration itself, as before this check.
+- 14 right poses of 2012-11-16 were accepted 1.6 to 2.1 m from the reference. Along that street the offset shrinks evenly from 2.1 m to 0.1 m, and starting from the reference itself gives the same pose where it is
+  accepted. That points to the reference (one rigid placement of a whole map) and not to a wrong place. The check refused none of the 14.
+- Time of registration and check together, four processes at once on the x86 PC: median 1.3 to 1.8 s, at most 5.5 s; the first day took 7.0 s (at most 37 s) with the code before the change. The node's queue holds 50 scans, 5 s at 10 Hz:
+  before, scans would have been dropped while a pose was checked. On a slower computer that can still happen, so give the pose while the robot stands. Not measured on a Jetson or a robot.

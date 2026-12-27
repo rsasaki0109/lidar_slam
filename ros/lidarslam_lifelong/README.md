@@ -33,6 +33,9 @@ the stored points before it is used.
 | `first_submap` | the robot starts within 5 m of where the first run started, e.g. at a dock. Gives up after 10 s; `/initialpose` still works then. |
 | `anywhere` | searches the whole map while the robot moves. In simulation it found the place in 1 of 4 runs, so do not depend on it. |
 
+Give the pose while the robot stands: checking it takes 1 to 2 s outdoors on an x86 PC, longer on a
+smaller computer, and scans wait meanwhile (more than 50 are dropped).
+
 Choose a start with distinct geometry. In a bare simulated tunnel even a good initial pose was
 refused, because the scans do not fix the position along it.
 
