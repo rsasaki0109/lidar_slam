@@ -2082,3 +2082,18 @@ Now four nodes on the same kind of drive, two with the change (A, B) and two wit
 2. the peak while driving is at least 15 MiB lower on average, and that while finishing not higher,
 3. the CPU time for the drive is not higher on average,
 4. `odometry_tum.txt` is byte-identical in all four and all sessions finish without an error.
+
+**Result (2026-12-27): pass, 4 of 4.** 1,054 m, one arena. MiB unless stated:
+
+| | with, A | with, B | without, A | without, B |
+| --- | --- | --- | --- | --- |
+| mean RSS, last 10 minutes | 220 | 223 | 235 | 235 |
+| peak while driving | 235 | 238 | 277 | 279 |
+| peak while finishing | 278 | 280 | 314 | 311 |
+| CPU time for the drive, s | 207.4 | 207.1 | 213.0 | 213.1 |
+
+- 13 MiB less on average, 41 less at the peak while driving, 33 less while finishing, for 2.7 % less CPU time. The odometry is byte-identical in all four and every session was added.
+- The heap in use is about 7 MiB higher, the arrays that are kept. What glibc holds on top of it shrinks more.
+- With `MALLOC_MMAP_THRESHOLD_` at 128 KiB and `MALLOC_TRIM_THRESHOLD_` at 8 MiB as well (development run): mean 201, peaks 214 and 253, for 7 % more CPU time than the old code without it; 15 % before.
+- RKO-LIO's preprocessing makes room for a hash table of 1 MB for every scan. That is in its own repository and not changed.
+- 18 simulated minutes on an x86 PC, without Nav2. Not measured on a Jetson or a robot, nor over two hours.
