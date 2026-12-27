@@ -203,7 +203,8 @@ class Session:
     pose. ``commit``: ``always`` adds the finished session to the store, ``anchored`` only when
     its place in the store is known (a store with a session in its own frame cannot be
     exported), ``never`` leaves the store as it is. ``spill_clouds`` keeps the submap clouds,
-    and the live poses, in temporary files in ``out_dir`` instead of in memory. ``drop_covered`` keeps a place once: a
+    and the live poses, in temporary files in ``out_dir`` instead of in memory, and writes
+    ``odometry_tum.txt`` on the way. ``drop_covered`` keeps a place once: a
     submap that shows nothing the submaps driven earlier in this session do not show leaves the map
     and the pose graph (backend parameter ``drop_covered_submaps``). ``on_scan`` receives each
     odometry output with its deskewed scan, after the scan's pose.
@@ -378,6 +379,8 @@ class Session:
         self._odom_frame = str(odometry_params.get('odom_frame') or 'odom')
         self._lidar_frame = str(odometry_params.get('lidar_frame') or '')
         self._driver = make_driver(odometry_params)
+        if spill_clouds:  # RKO-LIO's own poses go to their file on the way
+            self._driver.stream_tum(str(self.out / 'odometry_tum.txt'), PoseLog._BLOCK)
         self._pipeline = _core.BackendPipeline(backend_params, log)
         if not self._pipeline.configure():
             raise RuntimeError('the backend could not be configured (see its log)')
