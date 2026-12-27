@@ -2214,3 +2214,14 @@ that would be accepted without the check, right meaning within 1.5 m and 10 degr
 - The place named in the log is one that fits better, in these three buildings the true one in only 146 of 939 cases (in `branches2` 345 of 380). The message says so.
 - A refused right pose is not lost: it is tried again at the next keyframe, or when it is sent again.
 - Simulation only. Not tested on recordings of a real site or on a robot.
+
+**On real recordings: rule, written before the runs (2026-12-27).** NCLT (University of Michigan, one campus outdoors, Velodyne HDL-32E on a Segway), the 150 m square and the windows of the map-update evaluation
+(`bench_report/data/long_term_2026-11/nclt/windows.json`). Days that evaluation had already used, so nothing kept back is spent, and none was looked at for this check. Stored: 2012-01-15 and 2012-02-18, one session each.
+Queries: 2012-05-26 (first, also to test the script) and 2012-06-15 against the first, 2012-11-16 and 2012-11-04 against the second, so four to nine months later. The code and its margin of 0.03 stay as merged.
+The true pose of a keyframe comes from NCLT's ground truth, refined by ICP of the two whole maps as in `registration_diagnosis.py`; right means within 1.5 m and 10 degrees of it.
+Right poses are tried for up to 150 keyframes that lie within 3 m of a stored one, 2 each, up to 1 m and 12 degrees off; wrong ones as before, 6 each, at least 4 m or 40 degrees off. It passes if
+
+1. of the right poses accepted without the check at most 3 % are refused over the four days, and at most 5 % on each,
+2. of the wrong ones accepted without it at least two thirds are refused over the four days, if there are at least 30; with fewer the number is only reported.
+
+Also reported: how many right poses are accepted at all, wrong poses for keyframes farther than 5 m from every stored one, and the time.
