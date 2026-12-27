@@ -2040,4 +2040,35 @@ tracemalloc, all at the same time. Growth from 20 to 90 minutes:
   The odometry is as accurate: 0.067 m rmse horizontally in both against the truth (recomputed from the drive's commands), 0.349 and 0.347 m in height. The two trajectories are not equal: up to 0.45 m
   apart, 0.04 m on average, where the rounding of the points grows into another height drift.
   So about 17 MiB less at any time; the growth is not measurably different. The two runs did not have the same load beside them, so the CPU times only say that it does not cost much. Not measured in the node.
-- The real node had an RSS of about 255 MiB at the end of its two hours, `Session` alone 171 after 90 minutes. The difference of some 85 MiB is not looked into: the node adds ROS, its messages and the level scan.
+- The real node had an RSS of about 255 MiB at the end of its two hours, `Session` alone 171 after 90 minutes. That comparison was wrong, see below.
+
+**What the node holds beyond the memory in use (2026-12-27).** The 171 MiB were read right after the free memory had been given back to the system, the node's 255 are a mean. At the same moment of the same drive
+(after about 10 minutes, neither just trimmed) the node had 236 MiB and `Session` without ROS 229:
+
+| RSS, MiB | node | without ROS |
+|---|---|---|
+| heap | 118 | 135 |
+| other anonymous memory | 30 | 24 |
+| libraries and Python, partly shared with other processes | 86 | 69 |
+| DDS shared memory | 1 | 0 |
+
+- ROS and DDS add little: 17 MiB of library pages, some of which other processes share.
+- Of the node's heap only about 73 MiB are in use (malloc's own count). The rest is freed memory that glibc keeps. The node gives it back every 30 s and every 10 submaps, but it is back within seconds:
+  `Session` allocates about 250 MB per simulated second, 200 of them in blocks of 128 KiB and more, mostly for single scans and for the scans around each keyframe.
+- glibc maps large blocks one by one and returns them at once, but raises the limit for "large" up to 32 MiB as soon as such a block is freed. From then on they come from the heap. A fixed limit stops that. Three runs
+  of four nodes at a time, 1,080 simulated seconds, one arena; the last 10 minutes, and the CPU time of the whole drive against the plain node of the same run:
+
+| `MALLOC_MMAP_THRESHOLD_` / `MALLOC_TRIM_THRESHOLD_` | mean RSS | peak while driving | peak while finishing | CPU time |
+|---|---|---|---|---|
+| not set (4 nodes) | 233 to 236 MiB | 274 to 283 | 303 to 311 | |
+| 128 KiB / 128 KiB | 194 | 222 | 250 | +18 % |
+| 128 KiB / 8 MiB | 197 | 226 | 252 | +15 % |
+| 256 KiB / 4 MiB | 204 | 249 | 273 | +9 % |
+| 512 KiB / 4 MiB | 219 | 271 | 299 | +4 % |
+| 1 MiB / 1 MiB | 222 | 276 | 307 | +4 % |
+| 128 KiB / 128 KiB and `local_map_compact_points` | 179 | 207 | 233 | +19 % |
+
+  So up to 40 MiB of the mean and 50 of the peaks can be had, but for CPU time: every block is mapped and its pages are cleared again each time. One node each, development runs without a rule.
+- *Tried and dropped:* the thinning of a keyframe's scans (`StoreRelocalizer.thin`) makes room for a normal, a covariance and two colours of each of 250,000 points, 64 MB it never uses. Without that the results are the same bit for bit,
+  but the memory was never touched, so neither its CPU time nor its peak changed, and two nodes with the change had 8 MiB *more* RSS than two without (244 against 236).
+- To save both, the large buffers would have to be used again instead of allocated for every scan. Not tried.
