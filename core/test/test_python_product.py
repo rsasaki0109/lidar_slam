@@ -105,3 +105,32 @@ def test_gravity_check_reads_the_imu_without_ros(tmp_path: Path) -> None:
     assert times[1] - times[0] == pytest.approx(0.005, abs=1e-6)
     assert accelerations.shape == (600, 3)
     assert accelerations[:, 2] == pytest.approx(9.81)
+
+
+def _in_scripts(code: str, path: str | None = None) -> subprocess.CompletedProcess:
+    env = dict(os.environ)
+    if path is not None:
+        env['PATH'] = path
+    return subprocess.run(
+        [sys.executable, '-c', code], check=False, capture_output=True, text=True, env=env,
+        cwd=SHARE / 'product' / 'scripts', timeout=120)
+
+
+def test_records_can_be_checked_against_their_schemas() -> None:
+    # Without the schema checker, `start` cannot read the receipt of a map that passed.
+    result = _in_scripts('import product_schema')
+    assert result.returncode == 0, result.stderr
+
+
+def test_start_runs_this_install_not_the_path(tmp_path: Path) -> None:
+    other = tmp_path / 'lidarslam-map'
+    other.write_text('#!/bin/sh\necho another install\n', encoding='utf-8')
+    other.chmod(0o755)
+    result = _in_scripts(
+        'import sensor_setup_wizard as wizard\n'
+        'raise SystemExit(wizard._run_delegated_session('
+        "['lidarslam-map', '--version']).returncode)",
+        path=f'{tmp_path}{os.pathsep}{os.environ["PATH"]}')
+    assert result.returncode == 0, result.stderr
+    assert 'another install' not in result.stdout
+    assert (REPO_ROOT / 'VERSION').read_text(encoding='utf-8').strip() in result.stdout

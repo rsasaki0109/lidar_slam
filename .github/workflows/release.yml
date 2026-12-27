@@ -431,12 +431,20 @@ jobs:
             --apply \
             --json > release-promotion.json
 
+      - name: Write the notes for the release page
+        shell: bash
+        run: |
+          python3 scripts/release_page_notes.py "${{ needs.metadata.outputs.release_notes }}" \
+            --repository "${GITHUB_REPOSITORY}" \
+            --tag "${{ needs.metadata.outputs.tag_name }}" \
+            --output release-page-notes.md
+
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.metadata.outputs.tag_name }}
           name: lidarslam_ros2 v${{ needs.metadata.outputs.version }}
-          body_path: ${{ needs.metadata.outputs.release_notes }}
+          body_path: release-page-notes.md
           prerelease: ${{ needs.metadata.outputs.prerelease == 'true' }}
           files: |
             ${{ needs.metadata.outputs.bundle_name }}
