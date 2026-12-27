@@ -9,8 +9,8 @@ Nav2. It wraps the Python `lidarslam.live.Session` and takes the place of the RK
   and only then broadcasts `map -> odom`, so Nav2 waits until the pose is known. At the end the run is
   added to the store. A run that was never located is not added.
 
-It needs the `lidarslam` Python package for the Python that ROS 2 uses (`pip install lidarslam`, or
-`pip install ./core` for this checkout).
+It needs the `lidarslam` Python package for the Python that ROS 2 uses (v0.14.0 or later, which is not on
+PyPI: `pip install ./core` for this checkout).
 
 ```bash
 ros2 launch lidarslam_lifelong lifelong.launch.py \
