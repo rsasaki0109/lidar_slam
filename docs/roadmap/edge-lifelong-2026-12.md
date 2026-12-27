@@ -2282,3 +2282,20 @@ It is few places: about 60 keyframes in three stretches of corridor.
 - Tried afterwards on the same data, so not a confirmation: with 20 instead of 8, 42 of 61 wrong poses are refused (69 %), but also 13 of 149 right ones (8.7 %), and it takes twice as long. The code stays at 8.
 - Registration and check together, four processes at once: median 0.5 s, at most 1.4 s.
 - Three stretches of corridor in one building, recorded within four weeks, handheld. No robot.
+
+**Prototype: decide over several keyframes when it is close (2026-12-28, exploratory).** Python only, nothing in the code. The place given and every look-alike found so far are kept as candidates for the whole session, and each is scored at
+every keyframe (about 2 m apart) by the share of points that fit. The given place is accepted as soon as it leads every other by 0.05 on average, refused as soon as it is behind by 0.05, and otherwise the next keyframe decides, up to five;
+if none of them refuses it, it is accepted. Cases are poses that registration accepts:
+
+| | today (one keyframe, margin 0.03) | several keyframes, only when close | always five keyframes, margin 0.03 |
+|---|---|---|---|
+| SLABIM, wrong refused | 36 of 61 (59 %) | 49 (80 %) | 56 (92 %) |
+| SLABIM, right refused | 8 of 149 (5.4 %) | 4 (2.7 %) | 23 (15 %) |
+| simulated buildings, wrong refused | 358 of 420 (85 %) | 371 (88 %) | 392 (93 %) |
+| simulated buildings, right refused | 1 of 180 | 0 | 1 |
+| SLABIM, true place not in the map, refused | 67 of 223 (30 %) | 92 (41 %) | 139 (62 %) |
+| right poses decided at once, SLABIM / simulated | all | 78 % / 29 % | almost none |
+
+- It gains most where today's check is weakest, and refuses fewer right poses. The price: when it is close, the robot is located only after it has been moved 2 to 8 m by hand. In the simulated corridors, which all look alike, that is the rule.
+- The two margins and the limit of five were picked from twelve settings on these same data. It has to be confirmed on a building not used here before it goes in.
+- Most wrong poses on SLABIM come from few places (22 starts for the other floors), and the overlaps are short: five keyframes often leave them. In simulation the truth served as odometry between keyframes.
