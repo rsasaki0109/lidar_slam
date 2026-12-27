@@ -2311,3 +2311,19 @@ Recording 4 of site 1 is left out (my map of it is wrong). Mapped with the Hilti
 - Reported: each site alone, wrong floors alone, and how many keyframes a right pose needs.
 - *Added after a first, invalid run.* The prototype script found no look-alike for 352 of 355 accepted poses, so it never refused. The scanner of this data is mounted upside down, and the script started its registrations from the stored body pose,
   upside down too, where the product starts from the level one. Only that line of the script is corrected; policy, poses and criteria stay. That run also showed that registration accepts only 9 of the 2,620 wrong poses, so (2) will not be judged.
+
+**Result in other buildings (2026-12-28): not confirmed; (1) passes, (2) cannot be judged.** With the corrected line; cases are poses that registration accepts:
+
+| | today's check | prototype |
+|---|---|---|
+| right refused, both sites | 0 of 342 | 2 (0.6 %, limit 5 %) |
+| wrong refused, both sites | 8 of 9 | 8 of 9 |
+| of these, site 1, same spot on another floor | 2 of 3 | 2 of 3 |
+| of these, site 3, random places | 6 of 6 | 6 of 6 |
+
+- Registration alone turns away 2,611 of the 2,620 wrong poses: these unfinished floors differ from each other. The 9 left are far below the 30 the rule asks for, and on them the prototype does no better than today's check.
+- 340 of the 342 right poses are accepted at the first keyframe, so the wait costs next to nothing here. The two refused ones are one place, refused at the third keyframe. Of 492 right poses tried, 146 get no registration, and 4, at one keyframe, end elsewhere; both checks accept those.
+- The wrong floor both let through fits 90 % of the points, and the prototype found no other place to compare it with.
+- The SLABIM scanner is tilted by 27 degrees, so the same fault touched the exploratory table above. Run again with the correction: wrong refused 48 of 61 (was 49), right refused 4 of 149 (same), place not in the map 93 of 223 (was 92). The simulated
+  scanner is level within 5 degrees; not run again.
+- So the gain seen on SLABIM (59 % to 79 % of the wrong ones) still rests on the data it was tuned on. Confirming it takes a finished building whose floors look alike.
