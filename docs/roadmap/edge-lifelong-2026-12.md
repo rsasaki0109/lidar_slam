@@ -1948,3 +1948,16 @@ and so are the replays with the loop search in line.
 
 The node still grows by 17 to 19 MiB per hour. Known parts: RKO-LIO's two pose lists (4.0) and the records of submaps (2.6). Not measured on a
 Jetson or a robot, and not with Nav2 connected.
+
+**RKO-LIO's poses.** Correction: the second list is empty unless `output_filter_position_sigma` is set, and the configuration of these runs does not set it. The 4.0 are one list, partly
+the room a growing vector keeps in reserve. With `spill_clouds`, `Session` now lets RKO-LIO write `odometry_tum.txt` while driving, 1,024 poses at a time, and drop them from memory
+(`OfflineDriver::stream_tum`, [rsasaki0109/rko_lio#65](https://github.com/rsasaki0109/rko_lio/pull/65)). What cannot be written stays in memory, and with `enable_kidnap_relocalization`, which searches every pose, all stay.
+
+Measured with RKO-LIO alone, 72,000 scans of a synthetic room (two hours at 10 Hz), one thread, one run each. The trajectory files are byte-identical.
+
+| | RSS after 12,000 scans | RSS after 72,000 scans | CPU time |
+| --- | --- | --- | --- |
+| all poses in memory | 6.5 MiB | 11.1 MiB | 16.8 s |
+| written on the way | 5.6 MiB | 5.7 MiB | 15.3 s |
+
+So about 2.8 MiB of RSS per hour, less than the 4.0 of heap, because the reserve is not touched. The CPU times differ by no more than the spread between such runs. Not measured in the lifelong node.

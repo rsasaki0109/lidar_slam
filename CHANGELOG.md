@@ -665,11 +665,7 @@ profiles were not measured (one-time exceptions; see the release notes).
   then a top view and an interactive 3-D view of the verified map and a
   download of the bundle. It ran end to end in a fresh Python 3.12 venv with
   no ROS 2 (VERIFIED, 2,233,762 map points, about 4.5 minutes).
-- macOS arm64 wheels (Apple Silicon, macOS 15+, Python 3.10-3.13): the wheels
-  workflow builds the same C++ dependencies from source on a macOS 15 runner
-  with Homebrew's libomp, bundles them with delocate, and installs and tests
-  the wheel on macOS 15 and the latest macOS runner. A release tag publishes
-  them to PyPI with the manylinux wheels. The map runner reserves its emergency evidence space by
+- The map runner reserves its emergency evidence space by
   writing zeros where `os.posix_fallocate` does not exist (macOS).
 - Long-term mapping plan ([roadmap](docs/roadmap/long-term-mapping-2026-11.md)):
   update a stored map live while driving, removing stale points automatically,
@@ -744,6 +740,7 @@ profiles were not measured (one-time exceptions; see the release notes).
 - `lidarslam_lifelong` (and `lidarslam.live.Session` with `spill_clouds`) keeps the poses of a long session in a temporary file in the
   output directory instead of in memory. Over two simulated hours the node's memory grows by 18 instead of 28 MiB per hour, for the same CPU
   time. Without room on the disk they stay in memory as before.
+  RKO-LIO's own copy of the poses goes to `odometry_tum.txt` while driving, which saves about 3 MiB more per hour (measured with RKO-LIO alone).
 - RKO-LIO fork: the twist covariance of `/rko_lio/odometry` is no longer all zero by default, which told filters that the velocity is
   exact. With `point_to_plane_diagnostics` it is `twist_covariance_scale` (now 1e-4) times the inverse Hessian, otherwise a fixed
   `twist_stddev_linear` (0.2 m/s) and `twist_stddev_angular` (0.01 rad/s), rough values from one car. Poses and maps do not change.

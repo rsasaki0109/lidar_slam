@@ -73,6 +73,19 @@ latest) and add it again with `--no-height-profile`. Of 27 updates scored agains
 were reported; the reported stretches were 0.2-1.3 m off (vertical RMSE), in four of the six less
 than without the offset.
 
+The warning asks for a look; it does not say which way the offset went. On Oxford Spires Keble 05 it
+made a correct stretch worse (vertical RMSE 0.05 to 0.70 m):
+
+![Oxford Spires Keble 05: the height profile lifts a stretch off the map by up to 1.2 m](assets/images/long_term_unverified_height_keble.gif)
+
+On NCLT 2012-05-26 the same warning covers a stretch it brought closer to the truth (0.55 to 0.22 m):
+
+![NCLT 2012-05-26: the height profile brings a stretch off the map closer to its true height](assets/images/long_term_unverified_height_nclt.gif)
+
+(MP4: [Keble 05](assets/images/long_term_unverified_height_keble.mp4),
+[NCLT](assets/images/long_term_unverified_height_nclt.mp4), 1280x720; made with
+`bench_report/data/long_term_2026-11/oxford/render_unverified_heights.py`)
+
 Each step needs at least 20 compared submaps, so a session that shares little with the store is
 added at its anchor transform, unchecked. The change evidence is traced where the session is
 finally placed, after these corrections.

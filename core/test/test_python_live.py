@@ -264,11 +264,13 @@ def test_a_session_keeps_its_poses_in_a_file_with_spill_clouds(
         session = live.Session(ODOMETRY_PARAMS, BACKEND_PARAMS, out, on_pose=poses.append,
                                store=tmp_path / f'store_{spill}', spill_clouds=spill)
         _feed(session, log)
+        assert (out / 'odometry_tum.txt').exists() == spill  # RKO-LIO's poses, block by block
         summary = session.finish()
         assert (len(session.poses._blocks) > 0) == spill and not any(session.poses._blocks)
         assert session.poses == poses and summary['live_poses'] == len(poses)
         live.write_trajectories(session, summary)
-        written.append((out / 'trajectory_live.tum').read_bytes())
+        written.append([(out / name).read_bytes()
+                        for name in ('trajectory_live.tum', 'odometry_tum.txt')])
     assert written[0] == written[1]
 
 
