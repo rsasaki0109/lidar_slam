@@ -2159,3 +2159,30 @@ the same sensors: node 1 like node 0, node 2 with the code before the reused arr
 - *Open:* a pose this far off is outside what the README allows (2 m, 20 degrees), but the node took it, reported `localized` and added the session to the store in the wrong place. Not looked into yet.
 - The goals, the store and the installed Nav2 are not those of the earlier runs, so the drop from their 339 to 343 MiB is not only the two savings.
 - Simulation on an x86 PC at twice real time. Not measured on a Jetson or a robot.
+
+**A wrong initial pose (2026-12-27).** A pose on `/initialpose` is accepted as soon as one keyframe of the running session fits the stored keyframes near it: at least 60 % of its points within 0.3 m of one of them, less than 2 m and 20
+degrees from the pose, and a second stored keyframe agrees. Nothing asks whether another place fits better. Replayed on `branches2`: the stored map of the two-hour run (238 keyframes) and, as
+queries, its 68 new keyframes, for which the true place is known, and the stored ones. Wrong poses are those of other stored keyframes, at least 4 m or 40 degrees off.
+
+| | accepted | share of points that fit, median (range) |
+|---|---|---|
+| right pose, up to 1.5 m and 15 degrees off | 204 of 204, all in the right place | 0.98 (0.92 to 0.99) |
+| wrong pose | **380 of 1,258**, all wrong (one only in its heading, by 180 degrees) | 0.73 (up to 0.95) |
+
+The case of the run is among them: a keyframe at (29.2, 2.6) was accepted at (15.6, -0.2) with 0.66, while its true place fits with 0.96.
+
+*A check that would have refused it.* Before a pose is accepted, the eight stored keyframes that look most alike (Scan Context, as in `relocalize_anywhere`) are registered too. If one of them, more than 1 m or 10 degrees away, fits by
+more than 0.03 better, the pose is refused, and tried again at the next keyframe as today. A prototype in Python, the margin chosen on the first row:
+
+| | right poses refused | wrong poses refused, of those accepted before |
+|---|---|---|
+| all of the above | 0 of 204 | 379 of 380 |
+| part of them, 20 % of the bearings hidden by boxes 2 to 5 m away | 1 of 68 | 52 of 52 |
+| 40 % hidden | 0 of 68 | 55 of 56 |
+| 60 % hidden | 1 of 68 | 55 of 56 |
+| the true place is not in the stored map | - | 60 of 93 |
+
+- A higher share alone would not do: with 60 % hidden a right pose fits with 0.80, a wrong one with up to 0.95 when nothing is hidden. The comparison does not depend on how much has changed.
+- It costs about 0.3 s once a place has been found (0.6 at most) and 0.15 s to describe the 238 stored keyframes, on an x86 PC.
+- It cannot tell when the true place is not in the map: then a third of the wrong places found would still be accepted.
+- One simulated building with corridors that look alike, which makes wrong places easy to accept. Not tested on recordings of a real site. Not implemented yet.
