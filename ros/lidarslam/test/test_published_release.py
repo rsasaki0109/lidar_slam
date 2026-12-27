@@ -38,6 +38,8 @@ import json
 from pathlib import Path
 import tarfile
 
+import pytest
+
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / 'scripts' / 'check_published_release.py'
@@ -336,6 +338,37 @@ def test_remote_inspection_uses_explicit_tag_404(monkeypatch):
         'ABSENT',
         'ABSENT',
     ]
+
+
+@pytest.mark.parametrize('extra, blocked', [
+    ([], False),
+    (['lidarslam-0.13.0-cp312-cp312-manylinux_2_28_x86_64.whl'], True),
+    (['lidarslam-0.14.0-cp312-cp312-win_amd64.whl'], True),
+])
+def test_attached_wheels_are_not_downloaded_but_others_are_checked(monkeypatch, extra, blocked):
+    """The wheels of this version may follow the audited assets; nothing else may."""
+    wheels = sorted(AUDIT.release_wheel_names('0.14.0'))
+    assert len(wheels) == 8
+    names = ['release-promotion.json', *wheels, *extra]
+    release = {'assets': [
+        {'name': name, 'size': 2 if name.endswith('.json') else 30_000_000,
+         'browser_download_url': f'https://example.invalid/{name}'} for name in names]}
+    downloaded = []
+
+    def fake_request(url, *, limit):
+        downloaded.append(url.rsplit('/', 1)[1])
+        return 200, b'{}'
+
+    monkeypatch.setattr(
+        AUDIT, '_request_json',
+        lambda url: (200, release) if '/releases/tags/' in url else (404, None))
+    monkeypatch.setattr(AUDIT, '_request', fake_request)
+    monkeypatch.setattr(AUDIT, '_inspect_image_tags', lambda version: ({}, [], []))
+
+    snapshot = AUDIT.inspect_remote('0.14.0')
+
+    assert downloaded == ['release-promotion.json']
+    assert bool(snapshot['errors']) == blocked
 
 
 def test_missing_release_reports_each_versioned_image_as_absent():

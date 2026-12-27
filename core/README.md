@@ -8,7 +8,7 @@ Status: preview (`docs/roadmap/ros-free-core-2026-11.md`). The Python package re
 backend, and installs the `lidarslam-map` product command. Maps of an RKO-LIO profile are
 byte-identical to the ROS 2 offline path. Install from source, or from a manylinux wheel that
 bundles every C++ library: `.github/workflows/wheels.yml` builds them for Python 3.10-3.13 on
-x86_64 and aarch64 (glibc 2.28+) as workflow artifacts (not published). The x86_64 wheel gives
+x86_64 and aarch64 (glibc 2.28+) as workflow artifacts, and a release attaches them to its GitHub Release. The x86_64 wheel gives
 the same map bytes as the source install; aarch64 maps differ in the last bits (GCC fuses
 multiply-adds there) and are checked by the test suite.
 

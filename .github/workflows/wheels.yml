@@ -5,13 +5,13 @@ name: wheels
 # are built from Ubuntu 24.04's sources (core/wheel/build_deps.sh), cached between runs,
 # and bundled by auditwheel. The wheels are workflow artifacts
 # (lidarslam-wheels-x86_64 and lidarslam-wheels-aarch64). A release
-# tag (v<VERSION>) publishes them to PyPI, and a manual run can publish them to TestPyPI; both
-# through PyPI's Trusted Publishing (no stored token), from the environments `pypi` and
-# `testpypi`.
+# tag (v<VERSION>) attaches them to its GitHub Release. PyPI and TestPyPI are reached only by a
+# manual run, through PyPI's Trusted Publishing (no stored token), from the environments `pypi`
+# and `testpypi`; PyPI has no publisher for this repository's current name yet (RELEASING.md).
 
 on:
   # Pushes to develop/main keep current wheels downloadable from the run's artifacts; release tags
-  # publish them (path filters do not apply to tag pushes).
+  # attach them to the release (path filters do not apply to tag pushes).
   push:
     branches:
       - develop
@@ -45,11 +45,12 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Upload the built wheels to TestPyPI (a trial; PyPI is reached by release tags)
+        description: Upload the built wheels to TestPyPI (a trial) or PyPI (run it on a release tag)
         type: choice
         options:
           - none
           - testpypi
+          - pypi
         default: none
 
 permissions:
@@ -184,10 +185,67 @@ jobs:
           ldd "${core}"
           ! ldd "${core}" | grep -q 'not found'
 
+  attach-to-release:
+    name: Attach the wheels to the GitHub Release
+    needs: [build, test]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out repository (VERSION)
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: VERSION
+          sparse-checkout-cone-mode: false
+
+      - name: Download wheels
+        uses: actions/download-artifact@v7
+        with:
+          pattern: lidarslam-wheels-*
+          merge-multiple: true
+          path: dist
+
+      - name: Check the tag, VERSION and the wheels agree
+        shell: bash
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          test "${GITHUB_REF_NAME}" = "v${version}" || {
+            echo "tag ${GITHUB_REF_NAME} does not match VERSION ${version}" >&2; exit 1; }
+          ls -l dist
+          linux=$(find dist -name "lidarslam-${version}-cp3*-manylinux_2_28_*.whl" | wc -l)
+          test "$(find dist -name '*.whl' | wc -l)" = "${linux}"
+          test "${linux}" = 8
+
+      # release.yml creates the release after its image checks, which can take longer than the
+      # wheels. Files that are already attached are never replaced.
+      - name: Wait for the release and attach the wheels
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          deadline=$((SECONDS + 5 * 3600))
+          # This address answers only for a published release, not for a draft.
+          until gh api "repos/${GH_REPO}/releases/tags/${GITHUB_REF_NAME}" >/dev/null 2>&1; do
+            ((SECONDS < deadline)) || { echo "no release ${GITHUB_REF_NAME} after 5 h" >&2; exit 1; }
+            sleep 60
+          done
+          attached=$(gh release view "${GITHUB_REF_NAME}" --json assets --jq '.assets[].name')
+          for wheel in dist/*.whl; do
+            if grep -Fxq "$(basename "${wheel}")" <<<"${attached}"; then
+              echo "already attached: ${wheel}"
+            else
+              gh release upload "${GITHUB_REF_NAME}" "${wheel}"
+            fi
+          done
+
   publish-pypi:
     name: Publish the wheels to PyPI
     needs: [build, test]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'workflow_dispatch' && inputs.publish == 'pypi'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment:

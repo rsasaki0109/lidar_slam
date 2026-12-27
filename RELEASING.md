@@ -227,14 +227,19 @@ publication:
 lidarslam-map rollback-plan release-image-jazzy.json
 ```
 
-### Python wheels on PyPI (`lidarslam`)
+### Python wheels (`lidarslam`)
 
 `.github/workflows/wheels.yml` runs on the same `v<version>` tag. It builds the
 manylinux (x86_64, aarch64) wheels for Python 3.10-3.13, tests them
 in the build container and on clean runners, checks that the tag, `VERSION` and the
-eight wheel file names agree, and uploads the wheels to <https://pypi.org/p/lidarslam>
-through PyPI's Trusted Publishing from the GitHub environment `pypi`; no token is
-stored in the repository. The package version is the `VERSION` file, read when
+eight wheel file names agree, waits until `release.yml` has created the GitHub Release,
+and attaches the wheels to it. The publication audit leaves these eight files out.
+
+PyPI is not part of a release. It holds v0.12.0; the maintainer decided on
+2026-12-27 to release v0.14.0 without it. To publish there later, set PyPI up as below
+and run the `wheels` workflow by hand on the release tag with `publish: pypi`. It uploads
+to <https://pypi.org/p/lidarslam> through PyPI's Trusted Publishing from the GitHub
+environment `pypi`; no token is stored in the repository. The package version is the `VERSION` file, read when
 the wheel is built. PyPI never accepts a version twice, so a bad upload is
 superseded by the next version, not replaced. No sdist is uploaded: the package
 builds from the repository tree (`pip install ./core`).
@@ -249,8 +254,8 @@ workflow by hand with `publish: testpypi`.
 
 The repository was renamed after v0.12.0, whose wheels PyPI records as published from
 `rsasaki0109/lidar_slam_ros2`. Trusted Publishing matches the repository name, so before the next
-tag the project owner adds a publisher for `rsasaki0109/lidar_slam` under
-*lidarslam → Manage → Publishing*. Otherwise the upload is refused after the tag is public.
+upload the project owner adds a publisher for `rsasaki0109/lidar_slam` under
+*lidarslam → Manage → Publishing*. Otherwise the upload is refused.
 
 ## Tagging
 
@@ -311,3 +316,12 @@ above for a later release.
   exited 2 with `NO_DATA` for this profile only. The
   [v0.13.0 release notes](docs/releases/v0.13.0.md) record the gap. This is
   the third release in a row without this profile.
+- **v0.14.0: `ntu_viral_tnp_01`, `leo_drive_applanix_velodyne_cross` and
+  `newer_college_math_hard` are not measured.** The NTU VIRAL host refused the
+  download (HTTP 403, 2026-12-25), the repository documents no download address
+  for the Leo Drive bag, and the Maths-Hard data is offered only through the
+  dataset's request form, which was not submitted. On 2026-12-27 the maintainer
+  chose to release without them. The two MID-360 profiles still have to pass on
+  the tagged commit. NTU VIRAL was 0.995 m against a 1.00 m threshold in
+  v0.13.0 and the default voxel sampler has changed since, so v0.14.0 may miss
+  it. The [v0.14.0 release notes](docs/releases/v0.14.0.md) record the gap.

@@ -94,6 +94,18 @@ STANDALONE_LAUNCHER_FIRST_VERSION = (0, 9, 1)
 IMAGE_DISTROS = ('humble', 'jazzy')
 
 
+def release_wheel_names(version: str) -> frozenset[str]:
+    """
+    Return the Python wheels that wheels.yml may attach to a release.
+
+    They arrive after the audited assets and are not part of this audit.
+    """
+    return frozenset(
+        f'lidarslam-{version}-cp{python}-cp{python}-manylinux_2_28_{arch}.whl'
+        for python in ('310', '311', '312', '313')
+        for arch in ('x86_64', 'aarch64'))
+
+
 class PublishedReleaseError(ValueError):
     """Remote publication evidence is invalid or cannot be inspected."""
 
@@ -305,6 +317,12 @@ def inspect_remote(version: str) -> dict[str, Any]:
 
     if release is not None:
         assets = release.get('assets')
+        if isinstance(assets, list):
+            wheels = release_wheel_names(version)
+            assets = [
+                asset for asset in assets
+                if not (isinstance(asset, dict) and asset.get('name') in wheels)
+            ]
         if not isinstance(assets, list):
             errors.append('release assets field is not an array')
         elif len(assets) > 12:
