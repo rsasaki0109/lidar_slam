@@ -272,9 +272,10 @@ class LifelongNode(Node):
             other = self._session.better_elsewhere
             if other is not None:
                 self.get_logger().warning(
-                    f'the pose ({x:.2f}, {y:.2f}, {heading:.2f}) is not used: the scan fits the '
-                    f'map better near ({other[0]:.2f}, {other[1]:.2f}, {other[2]:.2f}). Check '
-                    'where the robot is and give its pose again')
+                    f'the pose ({x:.2f}, {y:.2f}, {heading:.2f}) is not used: the scan fits '
+                    f'other places of the map better, one near ({other[0]:.2f}, {other[1]:.2f}, '
+                    f'{other[2]:.2f}). That need not be the right one: check where the robot is '
+                    'and give its pose again')
                 return
             self.get_logger().warning(
                 f'the scan does not confirm the pose ({x:.2f}, {y:.2f}, {heading:.2f}) yet; it '

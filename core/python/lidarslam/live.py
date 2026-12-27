@@ -470,7 +470,8 @@ class Session:
     @property
     def better_elsewhere(self) -> list[float] | None:
         """``[x, y, yaw]`` in the store where the robot's surroundings fit better than at the
-        given start pose, which was refused for it; None when that was not the reason."""
+        given start pose, which was refused for it; None when that was not the reason. Where
+        places look alike it need not be the right one."""
         place = self._startup.better_elsewhere if self._startup is not None else None
         if place is None:
             return None

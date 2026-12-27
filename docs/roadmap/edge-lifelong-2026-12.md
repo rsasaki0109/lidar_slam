@@ -2198,3 +2198,19 @@ that would be accepted without the check, right meaning within 1.5 m and 10 degr
 3. a real node on the stored map of `branches2`, first given the pose of another corridor and then the right one, refuses the first and is located within 0.3 m by the second.
 
 `ring`, whose halves are the same but for the boxes, is reported but not judged.
+
+**Result (2026-12-27): pass, 3 of 3.** Accepted without the check, and how many of these it refuses:
+
+| | right poses: refused | wrong poses tried | accepted without the check | refused now | still accepted |
+|---|---|---|---|---|---|
+| `grid` | 4 of 288 (1.4 %) | 864 | 372 | 324 (87 %) | 48 |
+| `mine_branches` | 0 of 298 | 900 | 364 | 320 (88 %) | 44 |
+| `ladder_tunnels` | 2 of 298 (0.7 %) | 900 | 402 | 295 (73 %) | 107 |
+| together | 6 of 884 (0.7 %) | 2,664 | 1,138 (43 %) | 939 (83 %) | 199 (7 % of those tried) |
+| `ring`, not judged | 0 of 276 | 828 | 235 | 232 | 3 |
+
+- The real node, standing in one corridor and given the pose of another three times: the code before accepted it and drove on with 24.8 m rmse. Now it refused all three, took the right pose at once and was 0.06 m off at most.
+- It is weakest in bare tunnels: there some wrong places fit as well as the right one, and no comparison of single scans can tell them apart.
+- The place named in the log is one that fits better, in these three buildings the true one in only 146 of 939 cases (in `branches2` 345 of 380). The message says so.
+- A refused right pose is not lost: it is tried again at the next keyframe, or when it is sent again.
+- Simulation only. Not tested on recordings of a real site or on a robot.
