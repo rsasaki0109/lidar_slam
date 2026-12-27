@@ -2109,3 +2109,20 @@ goes into the node's README as a recommended setting if in both runs
 5. all nodes finish and add their session.
 
 It stays off unless set, in every case.
+
+**Result (2026-12-27): pass, 5 of 5 in both runs, the CPU time narrowly.** Averages of two nodes each, MiB unless stated:
+
+| | laps, as now | laps, compact | side corridors, as now | side corridors, compact |
+| --- | --- | --- | --- | --- |
+| mean RSS, last 10 minutes | 221 | 206 | 240 | 220 |
+| peak while driving | 238 | 218 | 257 | 233 |
+| peak while finishing | 281 | 259 | 314 | 290 |
+| CPU time for the drive, s | 208.2 | 208.7 (+0.2 %) | 245.2 | 247.2 (+0.8 %) |
+| horizontal rmse, m | 0.078 | 0.077 | 0.053 | 0.053 |
+
+- 15 and 19 MiB less on average, 20 and 24 at the peak while driving, 22 to 24 while finishing. Every compact node is below every other one.
+- These are the second try. The first two runs were cut while the nodes finished, by a time limit in the measuring script, so they do not count. Their drives were complete, with 16 and 18 MiB less and +1.1 % and +0.5 % CPU time:
+  the first alone would have missed the 1 % of criterion 3. In all four the CPU time is slightly higher, by 0.6 % on average, unlike the run without ROS, whose load was not the same.
+- The poses are not the same bit for bit, only as accurate.
+- Simulation on an x86 PC, without Nav2. Not measured on a Jetson or a robot.
+- Now in the node's README; off unless set.

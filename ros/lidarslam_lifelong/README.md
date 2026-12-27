@@ -120,6 +120,11 @@ malloc arena, so that glibc keeps less freed memory. Off by default. Over two si
 drive of two hours with Nav2 connected it was 293 instead of 308 MiB on average, and adding the session at the end needed 11 MiB less. Not measured on
 a Jetson or a robot. `drop_covered` (above) matters far more on long runs.
 
+`local_map_compact_points: true` in the odometry's parameter file stores the points of its local map in half the space. Off by
+default, recommended on small computers: in two simulated drives of 18 minutes the node needed 206 and 220 instead of 221 and 240 MiB
+on average and 218 and 233 instead of 238 and 257 MiB at most while driving, for up to about 1 % more CPU time. The poses change slightly and were as
+accurate (0.08 and 0.05 m).
+
 The poses of the run are kept in a temporary file in `out_dir`, about 7 MB per hour at 10 scans a second. With one arena and `drop_covered`
 the node still grows by 17 to 19 MiB per hour (two simulated hours), to about 343 MiB at most.
 
