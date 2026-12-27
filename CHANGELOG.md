@@ -737,6 +737,8 @@ profiles were not measured (one-time exceptions; see the release notes).
 
 ### Changed
 
+- Releases attach the Python wheels to the GitHub Release instead of publishing them to PyPI, which stays at v0.12.0. Publishing to
+  PyPI is a manual run of the `wheels` workflow.
 - `lidarslam_lifelong` (and `lidarslam.live.Session` with `spill_clouds`) keeps the poses of a long session in a temporary file in the
   output directory instead of in memory. Over two simulated hours the node's memory grows by 18 instead of 28 MiB per hour, for the same CPU
   time. Without room on the disk they stay in memory as before.

@@ -227,14 +227,19 @@ publication:
 lidarslam-map rollback-plan release-image-jazzy.json
 ```
 
-### Python wheels on PyPI (`lidarslam`)
+### Python wheels (`lidarslam`)
 
 `.github/workflows/wheels.yml` runs on the same `v<version>` tag. It builds the
 manylinux (x86_64, aarch64) wheels for Python 3.10-3.13, tests them
 in the build container and on clean runners, checks that the tag, `VERSION` and the
-eight wheel file names agree, and uploads the wheels to <https://pypi.org/p/lidarslam>
-through PyPI's Trusted Publishing from the GitHub environment `pypi`; no token is
-stored in the repository. The package version is the `VERSION` file, read when
+eight wheel file names agree, waits until `release.yml` has created the GitHub Release,
+and attaches the wheels to it. The publication audit leaves these eight files out.
+
+PyPI is not part of a release. It holds v0.12.0; the maintainer decided on
+2026-12-27 to release v0.14.0 without it. To publish there later, set PyPI up as below
+and run the `wheels` workflow by hand on the release tag with `publish: pypi`. It uploads
+to <https://pypi.org/p/lidarslam> through PyPI's Trusted Publishing from the GitHub
+environment `pypi`; no token is stored in the repository. The package version is the `VERSION` file, read when
 the wheel is built. PyPI never accepts a version twice, so a bad upload is
 superseded by the next version, not replaced. No sdist is uploaded: the package
 builds from the repository tree (`pip install ./core`).
@@ -249,8 +254,8 @@ workflow by hand with `publish: testpypi`.
 
 The repository was renamed after v0.12.0, whose wheels PyPI records as published from
 `rsasaki0109/lidar_slam_ros2`. Trusted Publishing matches the repository name, so before the next
-tag the project owner adds a publisher for `rsasaki0109/lidar_slam` under
-*lidarslam → Manage → Publishing*. Otherwise the upload is refused after the tag is public.
+upload the project owner adds a publisher for `rsasaki0109/lidar_slam` under
+*lidarslam → Manage → Publishing*. Otherwise the upload is refused.
 
 ## Tagging
 
