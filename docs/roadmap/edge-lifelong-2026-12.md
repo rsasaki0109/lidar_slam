@@ -2072,3 +2072,13 @@ tracemalloc, all at the same time. Growth from 20 to 90 minutes:
 - *Tried and dropped:* the thinning of a keyframe's scans (`StoreRelocalizer.thin`) makes room for a normal, a covariance and two colours of each of 250,000 points, 64 MB it never uses. Without that the results are the same bit for bit,
   but the memory was never touched, so neither its CPU time nor its peak changed, and two nodes with the change had 8 MiB *more* RSS than two without (244 against 236).
 - To save both, the large buffers would have to be used again instead of allocated for every scan. Not tried.
+
+**Using the scans' arrays again: rule, written before the run (2026-12-27).** The windows of scans around each keyframe (`KeyframeWindows`) now reuse their arrays and take one scan after the other, the odometry's scan goes
+to numpy without a copy, and the backend's message without one of two. The windows are the same bit for bit (900 synthetic scans). In one development run of 1,080 simulated seconds the node had 223 instead of 233 MiB RSS on
+average over the last 10 minutes, a peak of 237 instead of 273 while driving and 276 instead of 301 while finishing, for 3 % less CPU time, with a byte-identical `odometry_tum.txt`.
+Now four nodes on the same kind of drive, two with the change (A, B) and two without. It is confirmed if
+
+1. the mean RSS of the last 10 minutes is lower on average, and that of both nodes with it below both without,
+2. the peak while driving is at least 15 MiB lower on average, and that while finishing not higher,
+3. the CPU time for the drive is not higher on average,
+4. `odometry_tum.txt` is byte-identical in all four and all sessions finish without an error.

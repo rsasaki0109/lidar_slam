@@ -204,11 +204,15 @@ public:
       item["sector_disagreement"] = output.sector_disagreement;
       item["rejected_sectors"] = output.rejected_sectors;
       if (!output.scan.empty()) {
-        py::array_t<double> scan({static_cast<py::ssize_t>(output.scan.size()), py::ssize_t{3}});
-        auto view = scan.mutable_unchecked<2>();
-        for (std::size_t i = 0; i < output.scan.size(); ++i) {
-          for (int k = 0; k < 3; ++k) {view(i, k) = output.scan[i](k);}
-        }
+        // The array takes the points over instead of copying them.
+        using Points = decltype(output.scan);
+        static_assert(sizeof(Points::value_type) == 3 * sizeof(double));
+        auto points = std::make_unique<Points>(std::move(output.scan));
+        const py::ssize_t count = static_cast<py::ssize_t>(points->size());
+        double * first = points->front().data();
+        const py::capsule owner(points.get(), [](void * p) {delete static_cast<Points *>(p);});
+        points.release();
+        py::array_t<double> scan({count, py::ssize_t{3}}, first, owner);
         item["deskewed_scan"] = scan;
       }
       result.append(item);
