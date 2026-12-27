@@ -2309,3 +2309,5 @@ Recording 4 of site 1 is left out (my map of it is wrong). Mapped with the Hilti
 - The prototype is frozen: accept at a lead of 0.05, refuse at 0.05 behind, up to five keyframes, eight look-alikes per keyframe. It is compared with today's check (one keyframe, 0.03) on the same poses.
 - It passes if, over both sites, (1) at most 5 % of the right poses are refused, and (2) at least two thirds of the wrong ones are, and more than today's check refuses. With fewer than 30 wrong poses accepted by registration, (2) is not judged.
 - Reported: each site alone, wrong floors alone, and how many keyframes a right pose needs.
+- *Added after a first, invalid run.* The prototype script found no look-alike for 352 of 355 accepted poses, so it never refused. The scanner of this data is mounted upside down, and the script started its registrations from the stored body pose,
+  upside down too, where the product starts from the level one. Only that line of the script is corrected; policy, poses and criteria stay. That run also showed that registration accepts only 9 of the 2,620 wrong poses, so (2) will not be judged.
