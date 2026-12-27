@@ -2126,3 +2126,14 @@ It stays off unless set, in every case.
 - The poses are not the same bit for bit, only as accurate.
 - Simulation on an x86 PC, without Nav2. Not measured on a Jetson or a robot.
 - Now in the node's README; off unless set.
+
+**Two hours with Nav2 and both savings: rule, written before the run (2026-12-27).** `branches2`, a stored map with one session, laps of five goals for 7,200 simulated seconds at twice real time with Nav2 in one process
+(`nav2_composed`, `bt_loop_ms:=100`), the options of "Two hours with the four settings" and one malloc arena. The exact command and store of the earlier runs are gone with their container: the goals are the four corners
+and the middle of one side of the same loop, the store is another first session, and Nav2 was installed again. Node 0 has the reused arrays and `local_map_compact_points` and serves Nav2. Two more nodes listen to
+the same sensors: node 1 like node 0, node 2 with the code before the reused arrays and without the compact map. When the drive is over they finish one after another. It passes if
+
+1. every goal is reached without a collision, nothing ends early, all three sessions are finished without an error,
+2. node 0's pose is within 0.5 m of the truth at its own stamp, its rmse at most 0.12 m, and the newest pose in TF never more than 0.5 simulated seconds old,
+3. node 1 is at least 20 MiB below node 2 in the mean RSS of the last eighth of the drive and at least 30 MiB at the peak while driving, and not above it at the peak while finishing,
+4. node 1 takes no more CPU time for the drive than node 2,
+5. node 0 stays below its earlier peak of 343 MiB, finishing included, node and Nav2 together below 436 MiB (PSS), and the mean RSS of node 0 in the last ten simulated minutes is at most 30 MiB above that at half time.
