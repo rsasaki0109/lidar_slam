@@ -2299,3 +2299,13 @@ if none of them refuses it, it is accepted. Cases are poses that registration ac
 - It gains most where today's check is weakest, and refuses fewer right poses. The price: when it is close, the robot is located only after it has been moved 2 to 8 m by hand. In the simulated corridors, which all look alike, that is the rule.
 - The two margins and the limit of five were picked from twelve settings on these same data. It has to be confirmed on a building not used here before it goes in.
 - Most wrong poses on SLABIM come from few places (22 starts for the other floors), and the overlaps are short: five keyframes often leave them. In simulation the truth served as odometry between keyframes.
+
+**The prototype in other buildings: rule, written before any pose was tried (2026-12-28).** [Hilti SLAM Challenge 2023](https://huggingface.co/datasets/Hilti-Research/hilti-slam-challenge-2023) (CC BY-NC-SA 3.0; Nair et al., 2024), handheld,
+Hesai PandarXT-32, buildings under construction. Site 1: floors 1 to 3, one recording each, and a fifth recording that passes all three, cut into two stretches after its stairs, where my odometry failed. Site 3: one floor, four recordings.
+Recording 4 of site 1 is left out (my map of it is wrong). Mapped with the Hilti 2022 parameters plus the walking preset's localizability settings, chosen by the control points alone, without loop closing; placed by the control points.
+
+- As on SLABIM: the map holds the other recordings of the site, never the query's own; the true pose is refined by ICP against the three nearest keyframes, and at least 75 % of the points must fit (123 keyframes: 93 on site 1, 30 on site 3).
+  4 right poses per keyframe; wrong ones at the same spot on the other floors of site 1 and 20 random ones. Judged are the poses registration accepts.
+- The prototype is frozen: accept at a lead of 0.05, refuse at 0.05 behind, up to five keyframes, eight look-alikes per keyframe. It is compared with today's check (one keyframe, 0.03) on the same poses.
+- It passes if, over both sites, (1) at most 5 % of the right poses are refused, and (2) at least two thirds of the wrong ones are, and more than today's check refuses. With fewer than 30 wrong poses accepted by registration, (2) is not judged.
+- Reported: each site alone, wrong floors alone, and how many keyframes a right pose needs.
