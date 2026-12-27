@@ -40,11 +40,7 @@ jobs:
 
       - name: Initialize rosdep
         shell: bash
-        run: |
-          if [[ ! -e /etc/ros/rosdep/sources.list.d/20-default.list ]]; then
-            rosdep init
-          fi
-          rosdep update --rosdistro jazzy
+        run: bash scripts/rosdep_update_with_retry.sh jazzy
 
       - name: Install product dependencies
         shell: bash

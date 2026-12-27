@@ -88,11 +88,7 @@ jobs:
 
       - name: Initialize rosdep
         shell: bash
-        run: |
-          if [[ ! -e /etc/ros/rosdep/sources.list.d/20-default.list ]]; then
-            rosdep init
-          fi
-          rosdep update --rosdistro "${{ matrix.ros_distro }}"
+        run: bash scripts/rosdep_update_with_retry.sh "${{ matrix.ros_distro }}"
 
       - name: Install product dependencies without source RKO-LIO
         shell: bash
