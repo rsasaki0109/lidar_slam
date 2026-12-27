@@ -699,19 +699,19 @@ def test_browser_failure_does_not_replace_verified_map_success(
     _enough_space(monkeypatch, module)
     work = tmp_path / 'work'
     _write_verified_output(work / 'output' / 'mid360_demo')
-    monkeypatch.setattr(
-        module.shutil,
-        'which',
-        lambda name: '/prefix/lidarslam-map',
-    )
-    monkeypatch.setattr(
-        module.subprocess,
-        'run',
-        lambda command, **kwargs: subprocess.CompletedProcess(command, 9),
-    )
+    commands = []
+
+    def fail(command, **kwargs):
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 9)
+
+    monkeypatch.setattr(module.subprocess, 'run', fail)
 
     assert module.main([str(work)]) == 0
     terminal = capsys.readouterr()
+    # This install's CLI, not the first lidarslam-map on the PATH.
+    assert commands[-1][:3] == [
+        module.sys.executable, str(SCRIPT.parent / 'lidarslam_cli.py'), 'view']
     assert '[demo-viewer-failed]' in terminal.err
     assert 'Verified demo output reused.' in terminal.out
 

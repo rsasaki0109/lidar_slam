@@ -25,6 +25,7 @@ classifiers = [
   "Topic :: Scientific/Engineering",
 ]
 dependencies = [
+  "jsonschema>=4",  # lidarslam-map checks its records (sessions, receipts) against their schemas
   "numpy>=1.24",
   "pyyaml>=6",
   "rosbags>=0.10",

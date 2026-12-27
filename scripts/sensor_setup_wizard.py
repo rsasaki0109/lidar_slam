@@ -3366,11 +3366,19 @@ def _render_session_completion_fallback(
     return '\n'.join(lines)
 
 
+def _this_install_command(command: list[str]) -> list[str]:
+    """Run this install's own CLI, not another lidarslam-map that PATH finds first."""
+    if SOURCE_LAYOUT or command[0] != 'lidarslam-map':
+        return command
+    return [sys.executable, str(SCRIPT_DIR / 'lidarslam_cli.py'), *command[1:]]
+
+
 def _run_delegated_session(
     command: list[str],
 ) -> subprocess.CompletedProcess:
     """Reap the delegated runner after Ctrl-C so it can seal evidence."""
     child_env = os.environ.copy()
+    child_env.setdefault('LIDARSLAM_CLI_NAME', _product_command())
     child_env[PRODUCT_SESSION_OUTPUT_ENV] = PRODUCT_SESSION_OUTPUT_CONCISE
     process: subprocess.Popen | None = None
 
@@ -3380,7 +3388,7 @@ def _run_delegated_session(
     previous_sigterm = signal.signal(signal.SIGTERM, request_termination)
     try:
         process = subprocess.Popen(
-            command,
+            _this_install_command(command),
             cwd=WORK_ROOT,
             env=child_env,
             start_new_session=True,

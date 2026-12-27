@@ -18,6 +18,15 @@
 - The README of `lidarslam_lifelong` recommends `local_map_compact_points: true` in the odometry's parameter file on small computers: 15 to 20 MiB less
   in simulation, for up to about 1 % more CPU time. It stays off by default.
 - The Colab example installs v0.14.0 from the GitHub Release.
+- README and guides use v0.14.0: the Docker images `ghcr.io/rsasaki0109/lidar_slam:v0.14.0-humble` and `-jazzy`, and the wheel.
+
+### Fixed
+
+- pip package: `lidarslam-map start` said "Verification: UNAVAILABLE" for a map that had passed, because `jsonschema`, which checks the
+  receipt, was not installed. It is now a dependency. Sessions, comparisons and support bundles check their records with it too.
+- `lidarslam-map start` runs the mapping with its own installation. Before, it ran the first `lidarslam-map` on the `PATH`, which without an
+  activated virtual environment could be another version. The browser view after `lidarslam-map demo` had the same fault.
+- The notes on a GitHub Release page link to the tagged files. Their relative links led nowhere.
 
 ## 0.14.0 - 2026-12-27
 
