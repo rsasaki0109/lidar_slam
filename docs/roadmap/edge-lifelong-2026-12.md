@@ -2263,3 +2263,22 @@ the transform the dataset gives; the floors are 10 m apart in height. `4F_Region
   nothing better to find. Also the time.
 
 It is few places: about 60 keyframes in three stretches of corridor.
+
+**Result in a real building (2026-12-28): fail, both criteria, narrowly.** 52 keyframes had a usable true pose. (A first start stopped before any pose was tried: the published transforms are rounded and had to be made exact rotations.)
+
+| | tried | accepted without the check | refused now |
+|---|---|---|---|
+| right poses | 208 | 149 | 8 (5.4 %; at most 5 % allowed) |
+| wrong, same spot on another floor | 88 | 37 (42 %) | 15 (41 %) |
+| wrong, another stored place | 1,040 | 24 (2 %) | 21 (88 %) |
+| wrong together | 1,128 | 61 | 36 (59 %; at least 67 % asked) |
+| not judged: true place not in the map, same spot on another floor | 662 | 223 (34 %) | 68 (30 %) |
+
+- The check helps in a real building, but less than in simulation (83 %). It is good against other stored places and weak against the same corridor on another floor:
+  there 22 of the 37 accepted wrong poses still pass, a quarter of the 88 tried.
+- A robot on a floor the map does not hold is located on another floor in a third of the tries, and the check refuses less than a third of those. With floors that look alike, the operator has to get the floor right.
+- The 8 refused right poses are two keyframes with 4 poses each. At both, another floor fits the scan better than the true place (0.99 against 0.96, and 0.87 against 0.82 of the points). Refused poses are tried again at the next keyframe.
+- Of the 25 wrong poses that still pass, 13 have a true place that registers and fits better by more than the margin of 0.03. It was not among the eight stored keyframes that are compared.
+- Tried afterwards on the same data, so not a confirmation: with 20 instead of 8, 42 of 61 wrong poses are refused (69 %), but also 13 of 149 right ones (8.7 %), and it takes twice as long. The code stays at 8.
+- Registration and check together, four processes at once: median 0.5 s, at most 1.4 s.
+- Three stretches of corridor in one building, recorded within four weeks, handheld. No robot.
