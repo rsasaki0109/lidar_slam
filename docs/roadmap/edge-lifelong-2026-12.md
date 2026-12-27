@@ -2137,3 +2137,25 @@ the same sensors: node 1 like node 0, node 2 with the code before the reused arr
 3. node 1 is at least 20 MiB below node 2 in the mean RSS of the last eighth of the drive and at least 30 MiB at the peak while driving, and not above it at the peak while finishing,
 4. node 1 takes no more CPU time for the drive than node 2,
 5. node 0 stays below its earlier peak of 343 MiB, finishing included, node and Nav2 together below 436 MiB (PSS), and the mean RSS of node 0 in the last ten simulated minutes is at most 30 MiB above that at half time.
+
+**Result (2026-12-27): pass, 5 of 5, but nodes 1 and 2 were in the wrong place of the stored map.** 6,682 m in 7,269 simulated seconds, one run. MiB unless stated:
+
+| | node 0, with Nav2 | node 1, both savings | node 2, code before, not compact |
+| --- | --- | --- | --- |
+| mean RSS, last eighth | 230 | 232 | 266 |
+| peak while driving | 245 | 245 | 323 |
+| peak while finishing | 290 | 293 | 342 |
+| mean RSS around half time -> last ten minutes | 222 -> 232 | 223 -> 232 | 259 -> 267 |
+| CPU time for the drive, s | 1,418 | 1,382 | 1,414 |
+
+1. 220 of 220 goals, no collision, all three sessions finished without an error. Nav2's container crashed at exit after the run had ended (known, in the installed packages).
+2. Node 0 at its own stamp: 0.08 m at most, 0.033 m rmse. The newest pose in TF was at most 0.22 simulated seconds old.
+3. Node 1 against node 2: 34 MiB less on average, 78 at the peak while driving, 49 while finishing. 4. 2.3 % less CPU time.
+5. Node 0: 290 MiB at most (343 allowed), node and Nav2 together 356 (PSS, 436 allowed), +11 MiB from half time to the end (30 allowed). Nav2 alone: 167 at most, 0.05 s of CPU per simulated second against 0.20 of the node.
+
+- *The wrong place.* The measuring script went on sending nodes 1 and 2 the pose of the start until they were located, but they were ready only after the robot had left. At 29.6 s they accepted it, 14 m and 90 degrees off, where another
+  stretch of corridor looks alike. Their trajectories have the right shape (0.03 m rmse once moved back), but lie elsewhere in the stored map, so `drop_stored` and `detect_changes` compared with the wrong part of it and their stores
+  have 55 MB afterwards, that of node 0 has 41. Both did the same work, so the comparison between them stands, though not for a node in the right place. Node 0 was in the right place and is 36 MiB below node 2 while it also serves Nav2.
+- *Open:* a pose this far off is outside what the README allows (2 m, 20 degrees), but the node took it, reported `localized` and added the session to the store in the wrong place. Not looked into yet.
+- The goals, the store and the installed Nav2 are not those of the earlier runs, so the drop from their 339 to 343 MiB is not only the two savings.
+- Simulation on an x86 PC at twice real time. Not measured on a Jetson or a robot.
