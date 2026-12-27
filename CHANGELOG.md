@@ -2,7 +2,25 @@
 
 ## Unreleased
 
-To be released as 0.14.0. 0.13.0 below was prepared but never tagged or published.
+### Changed
+
+- A given initial pose (`/initialpose` of `lidarslam_lifelong`, `initial_pose` and `set_initial_pose` of `lidarslam.live`) is refused while the scan fits
+  another place of the stored map better. Before, a pose in another corridor that looks alike was often accepted, and the run was added to the map in the wrong place.
+  In three simulated buildings 83 % of these are refused now, and 0.7 % of the right poses, which are tried again at the next submap.
+  On four real days of NCLT outdoors it refused none of 1,089 right poses; wrong ones were hardly ever accepted there before either. It takes 1 to 2 s on an x86 PC there.
+- `lidarslam_lifelong` (and `lidarslam.live.Session` with `spill_clouds`): the backend keeps smaller records of submaps that left the
+  map. Together with RKO-LIO's own copy of the poses going to `odometry_tum.txt`, which 0.14.0 already does, this saves about 6 MiB
+  per hour (two simulated hours on a new drive: 10 instead of 15 MiB per hour).
+- `lidarslam_lifelong` (and `lidarslam.live.Session` with a store) uses the arrays of the scans around each keyframe again. In simulation the
+  node's highest memory is about 40 MiB lower (237 instead of 278) and its CPU time 3 %, with the same results.
+- The README of `lidarslam_lifelong` recommends `local_map_compact_points: true` in the odometry's parameter file on small computers: 15 to 20 MiB less
+  in simulation, for up to about 1 % more CPU time. It stays off by default.
+- The Colab example installs v0.14.0 from the GitHub Release.
+
+## 0.14.0 - 2026-12-27
+
+0.13.0 below was prepared but never tagged or published; this release contains it. Three blocking release
+profiles were not measured (one-time exceptions; see the release notes).
 
 ### Security
 
@@ -741,16 +759,7 @@ To be released as 0.14.0. 0.13.0 below was prepared but never tagged or publishe
 - `lidarslam_lifelong` (and `lidarslam.live.Session` with `spill_clouds`) keeps the poses of a long session in a temporary file in the
   output directory instead of in memory. Over two simulated hours the node's memory grows by 18 instead of 28 MiB per hour, for the same CPU
   time. Without room on the disk they stay in memory as before.
-  RKO-LIO's own copy of the poses goes to `odometry_tum.txt` while driving, and the backend keeps smaller records of submaps that left the
-  map. Together these two save about 6 MiB more per hour (two simulated hours on a new drive: 10 instead of 15 MiB per hour).
-- `lidarslam_lifelong` (and `lidarslam.live.Session` with a store) uses the arrays of the scans around each keyframe again. In simulation the
-  node's highest memory is about 40 MiB lower (237 instead of 278) and its CPU time 3 %, with the same results.
-- The README of `lidarslam_lifelong` recommends `local_map_compact_points: true` in the odometry's parameter file on small computers: 15 to 20 MiB less
-  in simulation, for up to about 1 % more CPU time. It stays off by default.
-- A given initial pose (`/initialpose` of `lidarslam_lifelong`, `initial_pose` and `set_initial_pose` of `lidarslam.live`) is refused while the scan fits
-  another place of the stored map better. Before, a pose in another corridor that looks alike was often accepted, and the run was added to the map in the wrong place.
-  In three simulated buildings 83 % of these are refused now, and 0.7 % of the right poses, which are tried again at the next submap.
-  On four real days of NCLT outdoors it refused none of 1,089 right poses; wrong ones were hardly ever accepted there before either. It takes 1 to 2 s on an x86 PC there.
+  RKO-LIO's own copy of the poses goes to `odometry_tum.txt` while driving, which saves about 3 MiB more per hour (measured with RKO-LIO alone).
 - RKO-LIO fork: the twist covariance of `/rko_lio/odometry` is no longer all zero by default, which told filters that the velocity is
   exact. With `point_to_plane_diagnostics` it is `twist_covariance_scale` (now 1e-4) times the inverse Hessian, otherwise a fixed
   `twist_stddev_linear` (0.2 m/s) and `twist_stddev_angular` (0.01 rad/s), rough values from one car. Poses and maps do not change.
