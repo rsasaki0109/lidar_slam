@@ -1976,7 +1976,7 @@ Measured with the backend alone: 3,600 submaps (two hours at 1 m/s) on a synthet
 - The heap grows more slowly, but little of that reaches the RSS: 0.6 MiB per hour, and no difference in level after two hours. The 2.6 MiB per hour of the heap profile are not gone. With the search in line the
   trajectories and loop edges are byte-identical.
 - What is left takes a larger change: the dropped submaps would have to leave the list itself, whose positions the loop search, the edges and the descriptors use as numbers. Not done.
-- Not measured in the lifelong node.
+- In the lifelong node: see the run below.
 
 **Both changes in the real node: rule, written before the run (2026-12-27).** Four real nodes without Nav2 on one simulated sensor, 7,200 simulated seconds at twice real time, one malloc arena and the
 options of "Two hours with the four settings": two with the code before both changes (722c4eeb: the live poses are in a file already), two with the code after them (64458f3a: RKO-LIO's poses in its file, the
@@ -1991,3 +1991,25 @@ RSS and heap are therefore compared within this run only, not with the tables ab
 5. all four sessions finish without an error, no scan is dropped, `odometry_tum.txt` has the same number of lines in all four, and the rmse of the live pose against the truth is at most 0.02 m worse on average.
 
 Rates are per simulated hour, as above.
+
+**Result (2026-12-27): pass, 5 of 5.** 7,081 m, no collision. MiB unless stated:
+
+| | before, A | before, B | after, A | after, B |
+| --- | --- | --- | --- | --- |
+| live heap growth from 20 minutes on, per hour | 10.4 | 10.0 | 5.2 | 6.3 |
+| RSS growth, likewise | 13.9 | 16.6 | 9.4 | 9.8 |
+| mean RSS, last eighth of the drive | 265.8 | 270.7 | 254.9 | 254.6 |
+| highest RSS while driving | 322.6 | 327.9 | 309.4 | 314.5 |
+| CPU time for the drive, s | 1,485 | 1,485 | 1,486 | 1,488 |
+| peak while finishing | 325.3 | 344.2 | 329.6 | 331.3 |
+
+1. Pass: the closest pair is 3.7 MiB per hour apart (at least 3 asked), the means 4.4 (5.7 expected).
+2. Pass: 15.3 against 9.6 on average, 5.7 MiB per hour less. More than the 3.4 expected; equal nodes differ by up to 2.7, so the surplus is not a finding.
+3. Pass: CPU time 1.001 times the others'.
+4. Pass: 4.3 MiB lower on average, less than the 19 between the two equal nodes without the changes. So no difference shown.
+5. Pass: all four sessions added, no error, 71,999 live poses and 72,000 lines of odometry each, live pose rmse 0.079 m in all four (0.161 m at most).
+
+- A first run was cut off after 6,300 of 7,200 seconds when the container restarted. It is not used for the decision. Up to there its heap grew by 8.5 and 7.4 MiB per hour before
+  and 3.2 and 5.6 after the changes, its RSS by 14.7 and 14.5 against 10.7 and 8.7.
+- The nodes still grow by about 10 MiB per hour of RSS. At that rate 24 hours would add about 230 MiB; an extrapolation, not a measurement.
+- Without Nav2, on a steered drive on an x86 PC. Not measured on a Jetson or a robot.
