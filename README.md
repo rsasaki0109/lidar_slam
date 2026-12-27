@@ -8,7 +8,7 @@
 
 > **First, try it in your web browser, no install:** [**LiDAR SLAM in your browser**](https://rsasaki0109.github.io/lidar_slam/). The site opens on the app: drop in your own rosbag2 or map a demo drive (`.zip`, `.db3` or `.mcap`): a doctor checks it, odometry, loop closure and pose-graph optimization run on your device as WebAssembly, and you save the map as PCD, PLY, LAS or an Autoware `pointcloud_map/`. In English or Japanese ([日本語](https://rsasaki0109.github.io/lidar_slam/?lang=ja)). Nothing is uploaded. ([How it works](https://rsasaki0109.github.io/lidar_slam/browser-demo.html))
 
-**Runs on your own rosbag. When it doesn't, it tells you why.** Most maps that come out bent have a cause outside the SLAM: a unit, a clock, a mounting. `check-setup` (`python -m lidarslam check-setup /path/to/bag --params odometry.yaml`) finds it in the recording and names the value to set ([guide](docs/setup-check.md); from 0.14.0).
+**Runs on your own rosbag. When it doesn't, it tells you why.** Most maps that come out bent have a cause outside the SLAM: a unit, a clock, a mounting. `check-setup` (`python -m lidarslam check-setup /path/to/bag --params odometry.yaml`) finds it in the recording and names the value to set ([guide](docs/setup-check.md); from 0.14.0, which is not on PyPI yet: use a [`develop` wheel](#without-ros-2-pip-preview)).
 
 <img src="docs/assets/images/setup_check_demo.webp" alt="A map that broke because the IMU was mounted upside down: check-setup finds it, one line is changed, and the error against ground truth goes from 33 m to 0.34 m" width="98%">
 
@@ -81,7 +81,7 @@ pip install lidarslam && lidarslam-map doctor    # ready: map engine core, no RO
 lidarslam-map start /path/to/rosbag2             # verified Autoware map bundle, lanelet2, 3D preview
 ```
 
-The wheels (Linux with glibc 2.28+, x86_64 and aarch64, Python 3.10-3.13) bundle PCL, g2o and the other C++ libraries. For the current `develop`, take the `lidarslam-wheels-x86_64` (or `-aarch64`) artifact of the latest [wheels workflow](https://github.com/rsasaki0109/lidar_slam/actions/workflows/wheels.yml) run (GitHub sign-in needed) and install the wheel for your Python. On HILTI exp14 the x86_64 wheel writes the same map bytes as the source install below.
+The wheels (Linux with glibc 2.28+, x86_64 and aarch64, Python 3.10-3.13) bundle PCL, g2o and the other C++ libraries. PyPI has 0.12.0; 0.14.0 is not uploaded there yet. For it and the current `develop`, take the `lidarslam-wheels-x86_64` (or `-aarch64`) artifact of the latest [wheels workflow](https://github.com/rsasaki0109/lidar_slam/actions/workflows/wheels.yml) run (GitHub sign-in needed) and install the wheel for your Python. On HILTI exp14 the x86_64 wheel writes the same map bytes as the source install below.
 
 **From source** (Ubuntu packages, builds the C++ core):
 
