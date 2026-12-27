@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.0 - 2026-12-26
+## 0.14.0 - 2026-12-27
 
 0.13.0 below was prepared but never tagged or published; this release contains it. Three blocking release
 profiles were not measured (one-time exceptions; see the release notes).

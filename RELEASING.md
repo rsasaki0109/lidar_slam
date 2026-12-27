@@ -317,7 +317,7 @@ above for a later release.
   The host of NTU VIRAL refused the download (HTTP 403, 2026-12-25). The Leo
   Drive bag was not on the release machine and has no documented download
   address. The maintainer chose on 2026-12-26 to release with the two other
-  blocking profiles measured at the carrier commit `f65beab2`;
+  blocking profiles measured at the carrier commit `fb5b4485`;
   `run_release_readiness_checks.sh --fail-on-profiles` exited 2 with `NO_DATA`
   for these three. NTU VIRAL is the largest risk: its last value was within 5 mm
   of the threshold, and the default voxel sampler has changed since. Measure it
