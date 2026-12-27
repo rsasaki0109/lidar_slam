@@ -2097,3 +2097,15 @@ Now four nodes on the same kind of drive, two with the change (A, B) and two wit
 - With `MALLOC_MMAP_THRESHOLD_` at 128 KiB and `MALLOC_TRIM_THRESHOLD_` at 8 MiB as well (development run): mean 201, peaks 214 and 253, for 7 % more CPU time than the old code without it; 15 % before.
 - RKO-LIO's preprocessing makes room for a hash table of 1 MB for every scan. That is in its own repository and not changed.
 - 18 simulated minutes on an x86 PC, without Nav2. Not measured on a Jetson or a robot, nor over two hours.
+
+**The compact local map in the node: rule, written before the run (2026-12-27).** `local_map_compact_points: true` in the odometry's parameter file, on top of the change above. Two runs of four lifelong nodes at a
+time on one simulated drive of 1,080 simulated seconds, two with it and two without, one arena: once the laps from before, once a route that also turns into the side corridors, which was not driven with it before. It
+goes into the node's README as a recommended setting if in both runs
+
+1. the mean RSS of the last 10 minutes is at least 10 MiB lower on average, and that of both nodes with it below both without,
+2. neither the peak while driving nor that while finishing is higher on average,
+3. the CPU time for the drive is not more than 1 % higher on average,
+4. the horizontal rmse of the poses against the truth is not more than 0.02 m worse on average,
+5. all nodes finish and add their session.
+
+It stays off unless set, in every case.
