@@ -262,6 +262,7 @@ if(BUILD_TESTING)
     test_lidarslam_guided
     test_lidarslam_doctor
     test_install_source_dependencies
+    test_rosdep_update_with_retry
     test_source_quickstart
     test_install_upgrade_contract
     test_kitti_metrics

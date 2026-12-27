@@ -42,11 +42,11 @@ COPY ros/scanmatcher/package.xml ros/scanmatcher/package.xml
 COPY ros/graph_based_slam/package.xml ros/graph_based_slam/package.xml
 COPY Thirdparty/ndt_omp_ros2/package.xml Thirdparty/ndt_omp_ros2/package.xml
 COPY Thirdparty/rko_lio/package.xml Thirdparty/rko_lio/package.xml
+COPY scripts/rosdep_update_with_retry.sh scripts/rosdep_update_with_retry.sh
 
 # Same dependency set as .github/workflows/main.yml (default workflow).
 RUN apt-get update \
-  && if [ ! -e /etc/ros/rosdep/sources.list.d/20-default.list ]; then rosdep init; fi \
-  && rosdep update --rosdistro "${ROS_DISTRO}" \
+  && bash scripts/rosdep_update_with_retry.sh "${ROS_DISTRO}" \
   && . "/opt/ros/${ROS_DISTRO}/setup.sh" \
   && rosdep install -r -y \
     --from-paths \
