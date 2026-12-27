@@ -2249,3 +2249,17 @@ The same five keyframes take 0.8 to 1.8 s, and every count of the simulated buil
   accepted. That points to the reference (one rigid placement of a whole map) and not to a wrong place. The check refused none of the 14.
 - Time of registration and check together, four processes at once on the x86 PC: median 1.3 to 1.8 s, at most 5.5 s; the first day took 7.0 s (at most 37 s) with the code before the change. The node's queue holds 50 scans, 5 s at 10 Hz:
   before, scans would have been dropped while a pose was checked. On a slower computer that can still happen, so give the pose while the robot stands. Not measured on a Jetson or a robot.
+
+**In a real building: rule, written before any pose was tried (2026-12-28).** [SLABIM](https://huggingface.co/datasets/BobH62/SLABIM) (HKUST main building, handheld Livox MID-360; Huang et al., ICRA 2025, arXiv 2502.16856; no licence is stated, so
+nothing of it is copied here): nine recordings on floors 3 to 5, three per floor, whose corridors have nearly the same plan on every floor. Each was mapped alone with the walking preset and put into the frame of the building model with
+the transform the dataset gives; the floors are 10 m apart in height. `4F_Region1` is left out: my map of it is visibly bent. Recordings of one floor overlap only where two regions meet.
+
+- Map: the keyframes of all the other seven recordings together, all three floors. The query's own recording is never in it.
+- Queries: keyframes within 3 m of a keyframe of another recording of the same floor. The true pose is the building-model placement refined by ICP against the three nearest of those; only queries with at least 75 % of their points within 0.3 m
+  after it count (about 58 of 70). Right means within 1.5 m and 10 degrees.
+- Right poses: 4 per query, up to 1 m and 12 degrees off. Wrong ones: the same spot on the other two floors where the map has a keyframe within 3 m, and 20 random stored keyframes, half of them turned round, at least 4 m or 40 degrees off.
+- Code and margin as merged (#881). It passes if at most 5 % of the right poses accepted without the check are refused, and at least two thirds of the wrong ones accepted without it are (if there are at least 30, else only reported).
+- Reported, not judged: the wrong poses on another floor alone; and keyframes more than 5 m from every other recording of their floor, whose true place the map does not hold, with the pose of the same spot on another floor. There the check has
+  nothing better to find. Also the time.
+
+It is few places: about 60 keyframes in three stretches of corridor.
