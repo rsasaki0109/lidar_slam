@@ -2097,3 +2097,32 @@ Now four nodes on the same kind of drive, two with the change (A, B) and two wit
 - With `MALLOC_MMAP_THRESHOLD_` at 128 KiB and `MALLOC_TRIM_THRESHOLD_` at 8 MiB as well (development run): mean 201, peaks 214 and 253, for 7 % more CPU time than the old code without it; 15 % before.
 - RKO-LIO's preprocessing makes room for a hash table of 1 MB for every scan. That is in its own repository and not changed.
 - 18 simulated minutes on an x86 PC, without Nav2. Not measured on a Jetson or a robot, nor over two hours.
+
+**The compact local map in the node: rule, written before the run (2026-12-27).** `local_map_compact_points: true` in the odometry's parameter file, on top of the change above. Two runs of four lifelong nodes at a
+time on one simulated drive of 1,080 simulated seconds, two with it and two without, one arena: once the laps from before, once a route that also turns into the side corridors, which was not driven with it before. It
+goes into the node's README as a recommended setting if in both runs
+
+1. the mean RSS of the last 10 minutes is at least 10 MiB lower on average, and that of both nodes with it below both without,
+2. neither the peak while driving nor that while finishing is higher on average,
+3. the CPU time for the drive is not more than 1 % higher on average,
+4. the horizontal rmse of the poses against the truth is not more than 0.02 m worse on average,
+5. all nodes finish and add their session.
+
+It stays off unless set, in every case.
+
+**Result (2026-12-27): pass, 5 of 5 in both runs, the CPU time narrowly.** Averages of two nodes each, MiB unless stated:
+
+| | laps, as now | laps, compact | side corridors, as now | side corridors, compact |
+| --- | --- | --- | --- | --- |
+| mean RSS, last 10 minutes | 221 | 206 | 240 | 220 |
+| peak while driving | 238 | 218 | 257 | 233 |
+| peak while finishing | 281 | 259 | 314 | 290 |
+| CPU time for the drive, s | 208.2 | 208.7 (+0.2 %) | 245.2 | 247.2 (+0.8 %) |
+| horizontal rmse, m | 0.078 | 0.077 | 0.053 | 0.053 |
+
+- 15 and 19 MiB less on average, 20 and 24 at the peak while driving, 22 to 24 while finishing. Every compact node is below every other one.
+- These are the second try. The first two runs were cut while the nodes finished, by a time limit in the measuring script, so they do not count. Their drives were complete, with 16 and 18 MiB less and +1.1 % and +0.5 % CPU time:
+  the first alone would have missed the 1 % of criterion 3. In all four the CPU time is slightly higher, by 0.6 % on average, unlike the run without ROS, whose load was not the same.
+- The poses are not the same bit for bit, only as accurate.
+- Simulation on an x86 PC, without Nav2. Not measured on a Jetson or a robot.
+- Now in the node's README; off unless set.
