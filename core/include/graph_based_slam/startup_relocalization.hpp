@@ -164,21 +164,38 @@ public:
   // Whether the query fits another place of the store better than this pose of it: the eight stored
   // keyframes closest in Scan Context are registered, and the best fit more than 1 m or 10 degrees
   // away is returned if its share of fitting points is more than `margin` above that of the pose.
-  // Places that look alike pass match() one by one; only the comparison tells them apart.
+  // Places that look alike pass match() one by one; only the comparison tells them apart. It uses
+  // at most `max_points` of the query's points: eight places times all of them take long outdoors.
   std::optional<Match> betterElsewhere(
-    const Keyframe & query, const Eigen::Isometry3d & pose, double margin = 0.03)
+    const Keyframe & query, const Eigen::Isometry3d & pose, double margin = 0.03,
+    std::size_t max_points = 3000)
   {
-    const auto source = prepare(query);
-    if (query.points.empty() || source.cloud->empty()) {
+    if (query.points.empty()) {
+      return std::nullopt;
+    }
+    const auto source = thinned(prepare(query), max_points);
+    if (source.cloud->empty()) {
       return std::nullopt;
     }
     double best = fit(source, pose) + margin;
     std::optional<Match> result;
+    // Of several keyframes at one place only the first is registered, and none at the pose itself.
+    std::vector<Eigen::Isometry3d> known{pose};
+    const auto is_known = [&known](const Eigen::Isometry3d & place) {
+        return std::any_of(known.begin(), known.end(), [&place](const auto & other) {
+                   return agrees(other, place, 1.0, 10.0);
+          });
+      };
     for (const auto & [distance, i, shift] : rankAnywhere(query, 8)) {
-      const auto found = matchPrepared(source, seedPose(i, shift));
-      if (!found || agrees(pose, found->pose, 1.0, 10.0)) {
+      const Eigen::Isometry3d seed = seedPose(i, shift);
+      if (is_known(seed)) {
         continue;
       }
+      const auto found = matchPrepared(source, seed);
+      if (!found || is_known(found->pose)) {
+        continue;
+      }
+      known.push_back(found->pose);
       const double share = fit(source, found->pose);
       if (share > best) {
         best = share;
@@ -331,6 +348,25 @@ private:
     const auto prepared = small_gicp::preprocess_points(*thinned, config_.registration_voxel_m,
         10, 1);
     return {prepared.first, prepared.second};
+  }
+
+  // Evenly picked points of a prepared query, with the normals and covariances of the whole one.
+  // It has no search tree: it can be registered against a target, but not be one.
+  static detail::Prepared thinned(const detail::Prepared & source, std::size_t max_points)
+  {
+    const std::size_t size = source.cloud->size();
+    if (size <= max_points) {
+      return source;
+    }
+    auto cloud = std::make_shared<small_gicp::PointCloud>();
+    cloud->resize(max_points);
+    for (std::size_t i = 0; i < max_points; ++i) {
+      const std::size_t from = i * size / max_points;
+      cloud->point(i) = source.cloud->point(from);
+      cloud->normal(i) = source.cloud->normal(from);
+      cloud->cov(i) = source.cloud->cov(from);
+    }
+    return {cloud, nullptr};
   }
 
   static bool agrees(

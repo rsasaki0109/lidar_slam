@@ -2225,3 +2225,8 @@ Right poses are tried for up to 150 keyframes that lie within 3 m of a stored on
 2. of the wrong ones accepted without it at least two thirds are refused over the four days, if there are at least 30; with fewer the number is only reported.
 
 Also reported: how many right poses are accepted at all, wrong poses for keyframes farther than 5 m from every stored one, and the time.
+
+**Rule amended after the first day, before the other three (2026-12-27).** 2012-05-26 on 2012-01-15, code as merged: 285 of 300 right poses accepted and none of them refused; none of 1,200 wrong poses accepted even without the check.
+But the check took 2.4 to 15 s per pose (alone, x86 PC, five keyframes; 0.25 s in simulation), because these scans have 14,000 to 56,000 points and up to eight places are registered. While it runs, scans wait or are dropped.
+So the code changes now: the comparison uses at most 3,000 points of the scan (normals from all of them), registers only one of several keyframes at a place and none at the given pose itself. The margin stays 0.03.
+The same five keyframes take 0.8 to 1.8 s, and every count of the simulated buildings above, `branches2` and `long_loop2` included, is the same as before. The other three days are run with this code only, and the first one again. The criteria stay.
