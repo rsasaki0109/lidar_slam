@@ -2126,3 +2126,91 @@ It stays off unless set, in every case.
 - The poses are not the same bit for bit, only as accurate.
 - Simulation on an x86 PC, without Nav2. Not measured on a Jetson or a robot.
 - Now in the node's README; off unless set.
+
+**Two hours with Nav2 and both savings: rule, written before the run (2026-12-27).** `branches2`, a stored map with one session, laps of five goals for 7,200 simulated seconds at twice real time with Nav2 in one process
+(`nav2_composed`, `bt_loop_ms:=100`), the options of "Two hours with the four settings" and one malloc arena. The exact command and store of the earlier runs are gone with their container: the goals are the four corners
+and the middle of one side of the same loop, the store is another first session, and Nav2 was installed again. Node 0 has the reused arrays and `local_map_compact_points` and serves Nav2. Two more nodes listen to
+the same sensors: node 1 like node 0, node 2 with the code before the reused arrays and without the compact map. When the drive is over they finish one after another. It passes if
+
+1. every goal is reached without a collision, nothing ends early, all three sessions are finished without an error,
+2. node 0's pose is within 0.5 m of the truth at its own stamp, its rmse at most 0.12 m, and the newest pose in TF never more than 0.5 simulated seconds old,
+3. node 1 is at least 20 MiB below node 2 in the mean RSS of the last eighth of the drive and at least 30 MiB at the peak while driving, and not above it at the peak while finishing,
+4. node 1 takes no more CPU time for the drive than node 2,
+5. node 0 stays below its earlier peak of 343 MiB, finishing included, node and Nav2 together below 436 MiB (PSS), and the mean RSS of node 0 in the last ten simulated minutes is at most 30 MiB above that at half time.
+
+**Result (2026-12-27): pass, 5 of 5, but nodes 1 and 2 were in the wrong place of the stored map.** 6,682 m in 7,269 simulated seconds, one run. MiB unless stated:
+
+| | node 0, with Nav2 | node 1, both savings | node 2, code before, not compact |
+| --- | --- | --- | --- |
+| mean RSS, last eighth | 230 | 232 | 266 |
+| peak while driving | 245 | 245 | 323 |
+| peak while finishing | 290 | 293 | 342 |
+| mean RSS around half time -> last ten minutes | 222 -> 232 | 223 -> 232 | 259 -> 267 |
+| CPU time for the drive, s | 1,418 | 1,382 | 1,414 |
+
+1. 220 of 220 goals, no collision, all three sessions finished without an error. Nav2's container crashed at exit after the run had ended (known, in the installed packages).
+2. Node 0 at its own stamp: 0.08 m at most, 0.033 m rmse. The newest pose in TF was at most 0.22 simulated seconds old.
+3. Node 1 against node 2: 34 MiB less on average, 78 at the peak while driving, 49 while finishing. 4. 2.3 % less CPU time.
+5. Node 0: 290 MiB at most (343 allowed), node and Nav2 together 356 (PSS, 436 allowed), +11 MiB from half time to the end (30 allowed). Nav2 alone: 167 at most, 0.05 s of CPU per simulated second against 0.20 of the node.
+
+- *The wrong place.* The measuring script went on sending nodes 1 and 2 the pose of the start until they were located, but they were ready only after the robot had left. At 29.6 s they accepted it, 14 m and 90 degrees off, where another
+  stretch of corridor looks alike. Their trajectories have the right shape (0.03 m rmse once moved back), but lie elsewhere in the stored map, so `drop_stored` and `detect_changes` compared with the wrong part of it and their stores
+  have 55 MB afterwards, that of node 0 has 41. Both did the same work, so the comparison between them stands, though not for a node in the right place. Node 0 was in the right place and is 36 MiB below node 2 while it also serves Nav2.
+- *Open:* a pose this far off is outside what the README allows (2 m, 20 degrees), but the node took it, reported `localized` and added the session to the store in the wrong place. Not looked into yet.
+- The goals, the store and the installed Nav2 are not those of the earlier runs, so the drop from their 339 to 343 MiB is not only the two savings.
+- Simulation on an x86 PC at twice real time. Not measured on a Jetson or a robot.
+
+**A wrong initial pose (2026-12-27).** A pose on `/initialpose` is accepted as soon as one keyframe of the running session fits the stored keyframes near it: at least 60 % of its points within 0.3 m of one of them, less than 2 m and 20
+degrees from the pose, and a second stored keyframe agrees. Nothing asks whether another place fits better. Replayed on `branches2`: the stored map of the two-hour run (238 keyframes) and, as
+queries, its 68 new keyframes, for which the true place is known, and the stored ones. Wrong poses are those of other stored keyframes, at least 4 m or 40 degrees off.
+
+| | accepted | share of points that fit, median (range) |
+|---|---|---|
+| right pose, up to 1.5 m and 15 degrees off | 204 of 204, all in the right place | 0.98 (0.92 to 0.99) |
+| wrong pose | **380 of 1,258**, all wrong (one only in its heading, by 180 degrees) | 0.73 (up to 0.95) |
+
+The case of the run is among them: a keyframe at (29.2, 2.6) was accepted at (15.6, -0.2) with 0.66, while its true place fits with 0.96.
+
+*A check that would have refused it.* Before a pose is accepted, the eight stored keyframes that look most alike (Scan Context, as in `relocalize_anywhere`) are registered too. If one of them, more than 1 m or 10 degrees away, fits by
+more than 0.03 better, the pose is refused, and tried again at the next keyframe as today. A prototype in Python, the margin chosen on the first row:
+
+| | right poses refused | wrong poses refused, of those accepted before |
+|---|---|---|
+| all of the above | 0 of 204 | 379 of 380 |
+| part of them, 20 % of the bearings hidden by boxes 2 to 5 m away | 1 of 68 | 52 of 52 |
+| 40 % hidden | 0 of 68 | 55 of 56 |
+| 60 % hidden | 1 of 68 | 55 of 56 |
+| the true place is not in the stored map | - | 60 of 93 |
+
+- A higher share alone would not do: with 60 % hidden a right pose fits with 0.80, a wrong one with up to 0.95 when nothing is hidden. The comparison does not depend on how much has changed.
+- It costs about 0.3 s once a place has been found (0.6 at most) and 0.15 s to describe the 238 stored keyframes, on an x86 PC.
+- It cannot tell when the true place is not in the map: then a third of the wrong places found would still be accepted.
+- One simulated building with corridors that look alike, which makes wrong places easy to accept. Not tested on recordings of a real site. Not implemented yet.
+
+**The check implemented: rule, written before the confirming runs (2026-12-27).** It is in the core now (`StoreRelocalizer.better_elsewhere`, in C++) and always on for a given initial pose; `first_submap` and `anywhere` are as before. On the
+keyframes above it refuses 380 of the 380 wrong poses and none of the 204 right ones, in 0.25 s (0.47 at most). `long_loop2`, driven once to test the script: 6 of 280 right ones and 231 of 252 wrong ones.
+To confirm it, buildings this check has not seen: `grid`, `mine_branches` and `ladder_tunnels`, with the calibration route stored once and driven a second time the other way round, 0.3 m off the centre line and with other sensor noise.
+Up to 150 keyframes of the second drive, each with 2 right poses (up to 1 m and 12 degrees off) and 6 wrong ones (other stored keyframes, also turned round, at least 4 m or 40 degrees off). Judged are the poses
+that would be accepted without the check, right meaning within 1.5 m and 10 degrees of the truth. It passes if
+
+1. of the right ones at most 3 % are refused over all three buildings, and at most 5 % in each,
+2. of the wrong ones at least 80 % are refused over all three, and at least two thirds in each,
+3. a real node on the stored map of `branches2`, first given the pose of another corridor and then the right one, refuses the first and is located within 0.3 m by the second.
+
+`ring`, whose halves are the same but for the boxes, is reported but not judged.
+
+**Result (2026-12-27): pass, 3 of 3.** Accepted without the check, and how many of these it refuses:
+
+| | right poses: refused | wrong poses tried | accepted without the check | refused now | still accepted |
+|---|---|---|---|---|---|
+| `grid` | 4 of 288 (1.4 %) | 864 | 372 | 324 (87 %) | 48 |
+| `mine_branches` | 0 of 298 | 900 | 364 | 320 (88 %) | 44 |
+| `ladder_tunnels` | 2 of 298 (0.7 %) | 900 | 402 | 295 (73 %) | 107 |
+| together | 6 of 884 (0.7 %) | 2,664 | 1,138 (43 %) | 939 (83 %) | 199 (7 % of those tried) |
+| `ring`, not judged | 0 of 276 | 828 | 235 | 232 | 3 |
+
+- The real node, standing in one corridor and given the pose of another three times: the code before accepted it and drove on with 24.8 m rmse. Now it refused all three, took the right pose at once and was 0.06 m off at most.
+- It is weakest in bare tunnels: there some wrong places fit as well as the right one, and no comparison of single scans can tell them apart.
+- The place named in the log is one that fits better, in these three buildings the true one in only 146 of 939 cases (in `branches2` 345 of 380). The message says so.
+- A refused right pose is not lost: it is tried again at the next keyframe, or when it is sent again.
+- Simulation only. Not tested on recordings of a real site or on a robot.

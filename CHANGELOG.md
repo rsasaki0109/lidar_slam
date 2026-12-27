@@ -747,6 +747,9 @@ To be released as 0.14.0. 0.13.0 below was prepared but never tagged or publishe
   node's highest memory is about 40 MiB lower (237 instead of 278) and its CPU time 3 %, with the same results.
 - The README of `lidarslam_lifelong` recommends `local_map_compact_points: true` in the odometry's parameter file on small computers: 15 to 20 MiB less
   in simulation, for up to about 1 % more CPU time. It stays off by default.
+- A given initial pose (`/initialpose` of `lidarslam_lifelong`, `initial_pose` and `set_initial_pose` of `lidarslam.live`) is refused while the scan fits
+  another place of the stored map better. Before, a pose in another corridor that looks alike was often accepted, and the run was added to the map in the wrong place.
+  In three simulated buildings 83 % of these are refused now, and 0.7 % of the right poses, which are tried again at the next submap.
 - RKO-LIO fork: the twist covariance of `/rko_lio/odometry` is no longer all zero by default, which told filters that the velocity is
   exact. With `point_to_plane_diagnostics` it is `twist_covariance_scale` (now 1e-4) times the inverse Hessian, otherwise a fixed
   `twist_stddev_linear` (0.2 m/s) and `twist_stddev_angular` (0.01 rad/s), rough values from one car. Poses and maps do not change.

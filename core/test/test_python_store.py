@@ -442,6 +442,25 @@ def test_an_initial_pose_given_to_a_running_session_anchors_it(tmp_path: Path) -
     assert 'submap_cloud_spill_path' not in Store.open(path).backend_params('0001')
 
 
+def test_the_store_knows_when_another_place_fits_better(tmp_path: Path) -> None:
+    from lidarslam.relocalization import StartupRelocalization, unpack_window
+    log = tmp_path / 'log'
+    _write_log(log)
+    path = tmp_path / 'store'
+    live.replay(log, ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'base', store=path)
+    aligned = Store.open(path)._aligned_sessions()
+    matcher = StartupRelocalization(aligned, None, waiting=True).matcher
+    true = np.asarray(matcher.session_poses()[0][0])
+    with np.load(Path(aligned[0][0]) / 'keyframe_windows.npz') as windows:
+        points = np.asarray(unpack_window(windows['0']), dtype=np.float32)
+    assert matcher.better_elsewhere(points, true) is None
+    wrong = true.copy()
+    wrong[:3, 3] += [3., 0., 0.]
+    np.testing.assert_allclose(matcher.better_elsewhere(points, wrong)[:3, 3], true[:3, 3],
+                               atol=.3)
+    assert matcher.better_elsewhere(np.zeros((0, 3), np.float32), true) is None
+
+
 def test_the_height_reference_from_pieces_is_the_one_from_all_points(tmp_path: Path) -> None:
     from lidarslam import _core
     from lidarslam import height_check

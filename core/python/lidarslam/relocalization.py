@@ -353,15 +353,18 @@ class StartupRelocalization:
             unsearched = [_unsearched(*pair) for pair in zip(opened, directories)]
             self.matcher = _core.StoreRelocalizer(directories, transforms, unsearched, poses,
                                                   on_demand, loader)
-            if anywhere:
-                # Read and describe every stored keyframe before the session starts, as the
-                # search needs them all and should not spend its first search reading them.
+            if anywhere or waiting or initial_pose is not None:
+                # Read and describe every stored keyframe before the session starts: the search
+                # and the check of a given pose need them all and should not read them then.
                 self.matcher.describe_all()
             windows = []
         self._surfaces = None
         if shared_surfaces and sum(bool(window) for window in windows) >= 2:
             from lidarslam.shared_surfaces import SharedSurfaces
             self._surfaces = SharedSurfaces.from_windows(windows, self.matcher.session_poses())
+        # Where in the store the last keyframe fits better than at the given pose, which was
+        # refused for it (the keyframe's 4 x 4 pose), or None.
+        self.better_elsewhere = None
         self.first_stamp = None
         self.expired = False
         self.transform = None
@@ -397,6 +400,7 @@ class StartupRelocalization:
         self.anywhere = False
         self.waiting = True
         self.expired = False
+        self.better_elsewhere = None
         self.prior = np.asarray(store_from_odometry, dtype=np.float64).reshape(4, 4)
         if self._latest is not None:
             self.observe(*self._latest)
@@ -426,6 +430,11 @@ class StartupRelocalization:
         if result is None:
             return
         reference, proposal = result
+        if self.transform is None and prior is not None:
+            # A place that looks like the robot's fits too; its own fits better.
+            self.better_elsewhere = self.matcher.better_elsewhere(points, proposal)
+            if self.better_elsewhere is not None:
+                return
         if self.transform is not None:
             yaw = np.arctan2(proposal[1, 0], proposal[0, 0]) - np.arctan2(prior[1, 0], prior[0, 0])
             if (np.linalg.norm(prior[:3, 3] - proposal[:3, 3]) > .20 or
