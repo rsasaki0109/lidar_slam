@@ -1961,3 +1961,19 @@ Measured with RKO-LIO alone, 72,000 scans of a synthetic room (two hours at 10 H
 | written on the way | 5.6 MiB | 5.7 MiB | 15.3 s |
 
 So about 2.8 MiB of RSS per hour, less than the 4.0 of heap, because the reserve is not touched. The CPU times differ by no more than the spread between such runs. Not measured in the lifelong node.
+
+**The records of submaps that left the map.** Every submap keeps a `SubmapRecord`, also after `drop_covered_submaps` took it out of the map, and every background loop search copied all of them, twice when it optimized
+the graph. Now the odometry covariance and the place of a dropped submap are outside the record and shared by the copies, the covariance goes when the submap does, and the second copy is gone.
+Measured with the backend alone: 3,600 submaps (two hours at 1 m/s) on a synthetic 62 m loop, 3,537 of which left the map, background search, one malloc arena, two runs each, all four at the same time:
+
+| | before | after |
+| --- | --- | --- |
+| growth of the live heap from submap 600 on, per 1,800 submaps | 4.4 MiB | 2.7 MiB |
+| growth of the RSS, likewise | 4.65, 4.65 MiB | 4.18, 3.98 MiB |
+| mean RSS, last sixth | 96.5, 96.3 MiB | 96.4, 96.3 MiB |
+| CPU time | 182, 181 s | 180, 183 s |
+
+- The heap grows more slowly, but little of that reaches the RSS: 0.6 MiB per hour, and no difference in level after two hours. The 2.6 MiB per hour of the heap profile are not gone. With the search in line the
+  trajectories and loop edges are byte-identical.
+- What is left takes a larger change: the dropped submaps would have to leave the list itself, whose positions the loop search, the edges and the descriptors use as numbers. Not done.
+- Not measured in the lifelong node.
