@@ -46,7 +46,7 @@ def deskewed_cloud(output: dict[str, Any], lidar_frame: str) -> _core.PackedClou
     cloud.is_bigendian = False
     cloud.point_step = 16
     cloud.row_step = 16 * len(scan)
-    cloud.data = packed.tobytes()
+    cloud.data = packed
     cloud.is_dense = False
     return cloud
 

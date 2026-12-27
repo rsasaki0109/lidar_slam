@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 
 pytest.importorskip('lidarslam._core')
-from lidarslam import relocalization  # noqa: E402
+from lidarslam import _core, relocalization  # noqa: E402
 from lidarslam.relocalization import StartupRelocalization  # noqa: E402
 
 
@@ -121,3 +121,48 @@ def test_a_background_search_does_not_stall_keyframes() -> None:
     finally:
         search.close()
     assert search._executor is None
+
+
+def test_keyframe_windows_reuse_their_arrays_without_changing_a_window(tmp_path):
+    # The scans' arrays are used again: each window has to be what plain arithmetic gives, also
+    # with scans of other sizes in between, and stay so while later scans arrive.
+    random = np.random.default_rng(5)
+    extrinsic = [-.011, -.023, .044, .01, -.02, .03, .99935]
+    windows = relocalization.KeyframeWindows(extrinsic, tmp_path, compact=True)
+    base = relocalization.pose_matrix(extrinsic)
+    poses, scans, found, copies = {}, {}, [], []
+    for i in range(120):
+        turn = i * .01
+        pose = [i * .07, np.sin(turn), .1, 0., 0., np.sin(turn), np.cos(turn)]
+        scan = random.normal(size=(random.integers(1, 3000), 3)) * [25, 25, 1]
+        poses[i], scans[i] = pose, scan
+        given = scan.copy()
+        windows.add_scan({'deskewed_scan': given, 'pose': pose, 'time_ns': i * 10**8})
+        assert (given == scan).all()
+        if i % 17 == 0:
+            windows.add_keyframe({'odometry': pose, 'map': pose, 'submaps': i // 17 + 1,
+                                  'stamp_sec': i * .1 + .03})
+        for window in windows.advance(i * .1):
+            found.append(window)
+            copies.append([np.array(value) for value in window])
+    assert len(found) >= 5
+    for (index, frame, odometry, _, points, thinned), copy in zip(found, copies):
+        for value, then in zip((index, frame, odometry), copy):
+            assert np.array_equal(value, then)
+        assert np.array_equal(points, copy[4]) and np.array_equal(thinned, copy[5])
+        expected = []
+        for i in range(120):
+            if abs(i * .1 - (index * 17 * .1 + .03)) <= 1:
+                pose = relocalization.pose_matrix(poses[i])
+                scan = scans[i] @ base[:3, :3].T + base[:3, 3]
+                scan = scan @ pose[:3, :3].T + pose[:3, 3]
+                expected.append((scan - frame[:3, 3]) @ frame[:3, :3])
+        expected = np.concatenate(expected)
+        expected = expected[np.linalg.norm(expected, axis=1) < 40].astype('f4')
+        assert points.dtype == np.float32
+        np.testing.assert_allclose(points, expected, atol=1e-5)
+        body = np.linalg.inv(odometry) @ frame
+        local = (expected @ body[:3, :3].T + body[:3, 3]).astype('f4')
+        np.testing.assert_allclose(thinned, _core.StoreRelocalizer.thin(
+            np.ascontiguousarray(local)), atol=1e-4)
+    windows.flush()

@@ -2013,3 +2013,87 @@ Rates are per simulated hour, as above.
   and 3.2 and 5.6 after the changes, its RSS by 14.7 and 14.5 against 10.7 and 8.7.
 - The nodes still grow by about 10 MiB per hour of RSS. At that rate 24 hours would add about 230 MiB; an extrapolation, not a measurement.
 - Without Nav2, on a steered drive on an x86 PC. Not measured on a Jetson or a robot.
+
+**What still grows after both changes (2026-12-27).** The same kind of drive through `Session` without ROS, 5,400 simulated seconds, one plain run, one with jemalloc's heap profile and one with Python's
+tracemalloc, all at the same time. Growth from 20 to 90 minutes:
+
+| live heap | MB per hour |
+|---|---|
+| RKO-LIO's local map | 3.4 |
+| the backend: submap records and the like | 0.9 |
+| mostly small Python objects | 0.8 |
+| all | 5.1 |
+
+- *The local map* covers the whole building after one lap, nothing in it is farther than `max_range`, so nothing is removed. New points still find room: the odometry's height wanders by up to 0.6 m over the two
+  hours, so floor and walls are put into neighbouring voxels bit by bit. That is the likely cause, not a tested one. It slows down: 77,000 points were added between minutes 6 and 12, 8,000 in the
+  last 6 minutes. Every voxel is full at 20 points; the 53,000 voxels at the end would then hold 1.07 million, against room for 0.86 million now.
+- *Python:* 0.9 MiB per hour by tracemalloc, nearly all of it the table of contents of the zip file with the scans of each keyframe, one entry per submap.
+- `local_map_compact_points: true` (RKO-LIO, off by default, already used by the global presets since G22) stores the map's points in half the space. One more run with it:
+
+| | as now | compact |
+|---|---|---|
+| RSS after 20 minutes | 162.1 MiB | 144.9 MiB |
+| RSS after 90 minutes | 170.8 MiB | 153.4 MiB |
+| RSS growth in between, per hour | 7.9 MiB | 7.6 MiB |
+| CPU time | 1,132 s | 1,084 s |
+
+  The odometry is as accurate: 0.067 m rmse horizontally in both against the truth (recomputed from the drive's commands), 0.349 and 0.347 m in height. The two trajectories are not equal: up to 0.45 m
+  apart, 0.04 m on average, where the rounding of the points grows into another height drift.
+  So about 17 MiB less at any time; the growth is not measurably different. The two runs did not have the same load beside them, so the CPU times only say that it does not cost much. Not measured in the node.
+- The real node had an RSS of about 255 MiB at the end of its two hours, `Session` alone 171 after 90 minutes. That comparison was wrong, see below.
+
+**What the node holds beyond the memory in use (2026-12-27).** The 171 MiB were read right after the free memory had been given back to the system, the node's 255 are a mean. At the same moment of the same drive
+(after about 10 minutes, neither just trimmed) the node had 236 MiB and `Session` without ROS 229:
+
+| RSS, MiB | node | without ROS |
+|---|---|---|
+| heap | 118 | 135 |
+| other anonymous memory | 30 | 24 |
+| libraries and Python, partly shared with other processes | 86 | 69 |
+| DDS shared memory | 1 | 0 |
+
+- ROS and DDS add little: 17 MiB of library pages, some of which other processes share.
+- Of the node's heap only about 73 MiB are in use (malloc's own count). The rest is freed memory that glibc keeps. The node gives it back every 30 s and every 10 submaps, but it is back within seconds:
+  `Session` allocates about 250 MB per simulated second, 200 of them in blocks of 128 KiB and more, mostly for single scans and for the scans around each keyframe.
+- glibc maps large blocks one by one and returns them at once, but raises the limit for "large" up to 32 MiB as soon as such a block is freed. From then on they come from the heap. A fixed limit stops that. Three runs
+  of four nodes at a time, 1,080 simulated seconds, one arena; the last 10 minutes, and the CPU time of the whole drive against the plain node of the same run:
+
+| `MALLOC_MMAP_THRESHOLD_` / `MALLOC_TRIM_THRESHOLD_` | mean RSS | peak while driving | peak while finishing | CPU time |
+|---|---|---|---|---|
+| not set (4 nodes) | 233 to 236 MiB | 274 to 283 | 303 to 311 | |
+| 128 KiB / 128 KiB | 194 | 222 | 250 | +18 % |
+| 128 KiB / 8 MiB | 197 | 226 | 252 | +15 % |
+| 256 KiB / 4 MiB | 204 | 249 | 273 | +9 % |
+| 512 KiB / 4 MiB | 219 | 271 | 299 | +4 % |
+| 1 MiB / 1 MiB | 222 | 276 | 307 | +4 % |
+| 128 KiB / 128 KiB and `local_map_compact_points` | 179 | 207 | 233 | +19 % |
+
+  So up to 40 MiB of the mean and 50 of the peaks can be had, but for CPU time: every block is mapped and its pages are cleared again each time. One node each, development runs without a rule.
+- *Tried and dropped:* the thinning of a keyframe's scans (`StoreRelocalizer.thin`) makes room for a normal, a covariance and two colours of each of 250,000 points, 64 MB it never uses. Without that the results are the same bit for bit,
+  but the memory was never touched, so neither its CPU time nor its peak changed, and two nodes with the change had 8 MiB *more* RSS than two without (244 against 236).
+- To save both, the large buffers would have to be used again instead of allocated for every scan. Not tried.
+
+**Using the scans' arrays again: rule, written before the run (2026-12-27).** The windows of scans around each keyframe (`KeyframeWindows`) now reuse their arrays and take one scan after the other, the odometry's scan goes
+to numpy without a copy, and the backend's message without one of two. The windows are the same bit for bit (900 synthetic scans). In one development run of 1,080 simulated seconds the node had 223 instead of 233 MiB RSS on
+average over the last 10 minutes, a peak of 237 instead of 273 while driving and 276 instead of 301 while finishing, for 3 % less CPU time, with a byte-identical `odometry_tum.txt`.
+Now four nodes on the same kind of drive, two with the change (A, B) and two without. It is confirmed if
+
+1. the mean RSS of the last 10 minutes is lower on average, and that of both nodes with it below both without,
+2. the peak while driving is at least 15 MiB lower on average, and that while finishing not higher,
+3. the CPU time for the drive is not higher on average,
+4. `odometry_tum.txt` is byte-identical in all four and all sessions finish without an error.
+
+**Result (2026-12-27): pass, 4 of 4.** 1,054 m, one arena. MiB unless stated:
+
+| | with, A | with, B | without, A | without, B |
+| --- | --- | --- | --- | --- |
+| mean RSS, last 10 minutes | 220 | 223 | 235 | 235 |
+| peak while driving | 235 | 238 | 277 | 279 |
+| peak while finishing | 278 | 280 | 314 | 311 |
+| CPU time for the drive, s | 207.4 | 207.1 | 213.0 | 213.1 |
+
+- 13 MiB less on average, 41 less at the peak while driving, 33 less while finishing, for 2.7 % less CPU time. The odometry is byte-identical in all four and every session was added.
+- The heap in use is about 7 MiB higher, the arrays that are kept. What glibc holds on top of it shrinks more.
+- With `MALLOC_MMAP_THRESHOLD_` at 128 KiB and `MALLOC_TRIM_THRESHOLD_` at 8 MiB as well (development run): mean 201, peaks 214 and 253, for 7 % more CPU time than the old code without it; 15 % before.
+- RKO-LIO's preprocessing makes room for a hash table of 1 MB for every scan. That is in its own repository and not changed.
+- 18 simulated minutes on an x86 PC, without Nav2. Not measured on a Jetson or a robot, nor over two hours.
