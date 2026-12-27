@@ -74,14 +74,14 @@ The helper detects Humble/Jazzy, installs the dependencies, builds the six maint
 
 ROS 2 is becoming one option rather than a requirement. The pip package installs the `lidarslam-map` command with the RKO-LIO odometry and the graph_based_slam backend (loop closure, pose graph, refinement, Autoware map bundle) inside, and reads rosbag2 (MCAP, SQLite3) and ROS 1 bags without ROS 2 ([roadmap](docs/roadmap/ros-free-core-2026-11.md)).
 
-**From PyPI (no apt packages, no compiler):**
+**Prebuilt wheel (no apt packages, no compiler):**
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install lidarslam && lidarslam-map doctor    # ready: map engine core, no ROS 2 needed
 lidarslam-map start /path/to/rosbag2             # verified Autoware map bundle, lanelet2, 3D preview
 ```
 
-The wheels (Linux with glibc 2.28+, x86_64 and aarch64, Python 3.10-3.13) bundle PCL, g2o and the other C++ libraries. For the current `develop`, take the `lidarslam-wheels-x86_64` (or `-aarch64`) artifact of the latest [wheels workflow](https://github.com/rsasaki0109/lidar_slam/actions/workflows/wheels.yml) run (GitHub sign-in needed) and install the wheel for your Python. On HILTI exp14 the x86_64 wheel writes the same map bytes as the source install below.
+PyPI has v0.12.0. Later releases are not published there; their wheels are attached to the [GitHub Release](https://github.com/rsasaki0109/lidar_slam/releases). For v0.14.0, once it is released: `pip install "lidarslam==0.14.0" --find-links https://github.com/rsasaki0109/lidar_slam/releases/expanded_assets/v0.14.0`. The wheels (Linux with glibc 2.28+, x86_64 and aarch64, Python 3.10-3.13) bundle PCL, g2o and the other C++ libraries. For the current `develop`, take the `lidarslam-wheels-x86_64` (or `-aarch64`) artifact of the latest [wheels workflow](https://github.com/rsasaki0109/lidar_slam/actions/workflows/wheels.yml) run (GitHub sign-in needed) and install the wheel for your Python. On HILTI exp14 the x86_64 wheel writes the same map bytes as the source install below.
 
 **From source** (Ubuntu packages, builds the C++ core):
 

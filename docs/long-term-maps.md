@@ -3,7 +3,8 @@
 A long-term map store keeps the mapping sessions of one place. Each new session finds itself in
 the stored map without an initial pose, is added to it, and can remove what has gone. The store
 exports one Autoware map bundle (`pointcloud_map/`, `map_projector_info.yaml`) from all its
-sessions. It runs without ROS 2 (`pip install lidarslam`).
+sessions. It runs without ROS 2, with the Python wheel of v0.14.0 or later
+([how to install it](https://github.com/rsasaki0109/lidar_slam#without-ros-2-pip-preview); PyPI has only v0.12.0).
 
 The store is experimental. The results below are from NCLT (one campus, 20 sessions over
 fourteen months); the [long-term mapping plan](roadmap/long-term-mapping-2026-11.md) has every
