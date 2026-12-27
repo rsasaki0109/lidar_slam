@@ -1977,3 +1977,17 @@ Measured with the backend alone: 3,600 submaps (two hours at 1 m/s) on a synthet
   trajectories and loop edges are byte-identical.
 - What is left takes a larger change: the dropped submaps would have to leave the list itself, whose positions the loop search, the edges and the descriptors use as numbers. Not done.
 - Not measured in the lifelong node.
+
+**Both changes in the real node: rule, written before the run (2026-12-27).** Four real nodes without Nav2 on one simulated sensor, 7,200 simulated seconds at twice real time, one malloc arena and the
+options of "Two hours with the four settings": two with the code before both changes (722c4eeb: the live poses are in a file already), two with the code after them (64458f3a: RKO-LIO's poses in its file, the
+smaller submap records). The recorded drives are lost, so this is a new one: laps of 152 m of the same world (`branches2`) at up to 1 m/s, steered on the simulator's truth, on a store with one first session.
+RSS and heap are therefore compared within this run only, not with the tables above. In each node a thread also writes malloc's own count of the memory in use every 10 s, because equal nodes differed by up to
+4 MiB per hour in RSS, more than the RSS effect expected here. Then each is finished in turn. The changes count as confirmed in the node if
+
+1. the live heap of both nodes with them grows at least 3 MiB per hour slower than that of both without (straight-line fits from 20 minutes on; expected: 4.0 + 1.7 = 5.7),
+2. the RSS grows more slowly on average (expected: 2.8 + 0.6 = 3.4 MiB per hour; reported with the spread, not a proof by itself),
+3. the CPU time for the drive is at most 1.02 times the others' on average,
+4. the peak while finishing is on average at most 5 MiB higher,
+5. all four sessions finish without an error, no scan is dropped, `odometry_tum.txt` has the same number of lines in all four, and the rmse of the live pose against the truth is at most 0.02 m worse on average.
+
+Rates are per simulated hour, as above.
