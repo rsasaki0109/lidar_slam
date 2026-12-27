@@ -29,7 +29,7 @@ the stored points before it is used.
 
 | `start` | |
 | --- | --- |
-| `initial_pose` (default) | waits for `/initialpose` (RViz's "2D Pose Estimate"), within 2 m and 20 degrees. A refused pose is tried again at every new submap; send another at any time before the robot is located. |
+| `initial_pose` (default) | waits for `/initialpose` (RViz's "2D Pose Estimate"), within 2 m and 20 degrees. It is refused while the scan fits another place of the map better, such as another corridor that looks alike; the node's log says where. A refused pose is tried again at every new submap; send another at any time before the robot is located. |
 | `first_submap` | the robot starts within 5 m of where the first run started, e.g. at a dock. Gives up after 10 s; `/initialpose` still works then. |
 | `anywhere` | searches the whole map while the robot moves. In simulation it found the place in 1 of 4 runs, so do not depend on it. |
 

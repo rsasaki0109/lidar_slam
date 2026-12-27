@@ -487,6 +487,15 @@ public:
     return py::make_tuple(result->reference, Eigen::Matrix4d(result->pose.matrix()));
   }
 
+  // The pose of a place of the store where the points fit better than at this one, or None.
+  py::object betterElsewhere(const Eigen::Ref<const Eigen::MatrixX3f> & points,
+    const Eigen::Matrix4d & pose)
+  {
+    const auto result = matcher_.betterElsewhere(keyframe(points), rigidTransform(pose));
+    if (!result) {return py::none();}
+    return py::cast(Eigen::Matrix4d(result->pose.matrix()));
+  }
+
   // An absent reference denotes a registration to the joint shared-surface map.
   using Reference = std::optional<std::size_t>;
   using Observation = std::tuple<std::size_t, Reference, Eigen::Matrix4d>;
@@ -1260,6 +1269,7 @@ void bind_backend(py::module_ & m)
   .def("match_with_reference", &StoreRelocalizer::matchWithReference)
   .def("match_near_launch", &StoreRelocalizer::matchNearLaunch)
   .def("match_anywhere", &StoreRelocalizer::matchAnywhere)
+  .def("better_elsewhere", &StoreRelocalizer::betterElsewhere)
   .def("rank_anywhere", &StoreRelocalizer::rankAnywhere)
   .def("describe_all", &StoreRelocalizer::describeAll)
   .def("session_poses", &StoreRelocalizer::sessionPoses)

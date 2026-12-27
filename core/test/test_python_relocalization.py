@@ -123,6 +123,26 @@ def test_a_background_search_does_not_stall_keyframes() -> None:
     assert search._executor is None
 
 
+def test_a_given_pose_is_refused_while_another_place_fits_better() -> None:
+    search, matcher = searcher()
+    eye, points = np.eye(4), np.zeros((10, 3), np.float32)
+    other = np.eye(4)
+    other[:3, 3] = [14., 2., 0.]
+    better = [other, None]
+    matcher.match_with_reference = lambda points, prior: (0, prior)
+    matcher.better_elsewhere = lambda points, pose: better.pop(0)
+    search.observe(1.0, 0, eye, eye, eye, points, points)  # no pose yet: searches
+    given = np.eye(4)
+    given[:3, 3] = [1., 2., 0.]
+    # Refused for the other place, but not given up: the next keyframe settles it.
+    assert not search.set_prior(given)
+    assert search.transform is None and search.active
+    np.testing.assert_array_equal(search.better_elsewhere, other)
+    search.observe(2.0, 1, eye, eye, eye, points, points)
+    assert search.better_elsewhere is None and not better
+    np.testing.assert_allclose(search.transform, given)
+
+
 def test_keyframe_windows_reuse_their_arrays_without_changing_a_window(tmp_path):
     # The scans' arrays are used again: each window has to be what plain arithmetic gives, also
     # with scans of other sizes in between, and stay so while later scans arrive.

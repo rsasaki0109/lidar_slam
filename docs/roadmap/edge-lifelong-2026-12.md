@@ -2186,3 +2186,15 @@ more than 0.03 better, the pose is refused, and tried again at the next keyframe
 - It costs about 0.3 s once a place has been found (0.6 at most) and 0.15 s to describe the 238 stored keyframes, on an x86 PC.
 - It cannot tell when the true place is not in the map: then a third of the wrong places found would still be accepted.
 - One simulated building with corridors that look alike, which makes wrong places easy to accept. Not tested on recordings of a real site. Not implemented yet.
+
+**The check implemented: rule, written before the confirming runs (2026-12-27).** It is in the core now (`StoreRelocalizer.better_elsewhere`, in C++) and always on for a given initial pose; `first_submap` and `anywhere` are as before. On the
+keyframes above it refuses 380 of the 380 wrong poses and none of the 204 right ones, in 0.25 s (0.47 at most). `long_loop2`, driven once to test the script: 6 of 280 right ones and 231 of 252 wrong ones.
+To confirm it, buildings this check has not seen: `grid`, `mine_branches` and `ladder_tunnels`, with the calibration route stored once and driven a second time the other way round, 0.3 m off the centre line and with other sensor noise.
+Up to 150 keyframes of the second drive, each with 2 right poses (up to 1 m and 12 degrees off) and 6 wrong ones (other stored keyframes, also turned round, at least 4 m or 40 degrees off). Judged are the poses
+that would be accepted without the check, right meaning within 1.5 m and 10 degrees of the truth. It passes if
+
+1. of the right ones at most 3 % are refused over all three buildings, and at most 5 % in each,
+2. of the wrong ones at least 80 % are refused over all three, and at least two thirds in each,
+3. a real node on the stored map of `branches2`, first given the pose of another corridor and then the right one, refuses the first and is located within 0.3 m by the second.
+
+`ring`, whose halves are the same but for the boxes, is reported but not judged.
