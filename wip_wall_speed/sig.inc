@@ -1,0 +1,1 @@
+extern "C" { int slam_add_cloud(int32_t,uint32_t,uint32_t,uint32_t,uint32_t,const uint8_t*,uint32_t,const char*);int slam_output_count();const double* slam_output_pose(int);void slam_clear_outputs(); }
