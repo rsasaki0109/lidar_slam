@@ -2327,3 +2327,18 @@ Recording 4 of site 1 is left out (my map of it is wrong). Mapped with the Hilti
 - The SLABIM scanner is tilted by 27 degrees, so the same fault touched the exploratory table above. Run again with the correction: wrong refused 48 of 61 (was 49), right refused 4 of 149 (same), place not in the map 93 of 223 (was 92). The simulated
   scanner is level within 5 degrees; not run again.
 - So the gain seen on SLABIM (59 % to 79 % of the wrong ones) still rests on the data it was tuned on. Confirming it takes a finished building whose floors look alike.
+
+**Looking for floors that look alike (2026-12-28).** Two candidates, neither evaluated yet:
+
+- *Hilti 2023, site 2*, a three-storey underground car park under renovation, mostly recorded by a tracked robot (RoboSense BPearl). The floors do share their shape. Under the 2.5 m ceiling most points lie on the floor and the ceiling, and odometry slid until
+  its voxels were raised from 0.25 to 1 m and nine tenths of those points dropped; then five stretches on three floors fit the surveyed distances within 0.6 m (one passes a single point and cannot be checked).
+  But no floor is driven twice at one place, so right poses cannot be tested, and no pose was tried.
+- *[NUFR-M3F](https://github.com/neufieldrobotics/NUFR-M3F), ISEC building* (Kaveti et al., 2023): one robot with an Ouster OS-128 on five floors of an office building; its authors call the first loops on floors 5, 4 and 2 nearly identical. The host limits
+  downloads: about ten of the 45 files needed are here, floor 5 except its end, and 17 s of floor 4. Mapping works: after some 90 m the robot is back at its start within about 0.6 m, without loop closing, with the same trajectory from three settings.
+
+**NUFR-M3F: rule, written before any pose was tried and before most of the data was read.**
+
+- Scans thinned to every second point, the scanner's own IMU, the parameters of the Hilti run (site 1), no loop closing. Floor 5 (first loop; the rest; the return at the end), floor 4, and floor 2 (first loop, second loop) are separate recordings, with floor 3 if it can be read.
+- Recordings of one floor are joined by registering them to each other, floors are laid over each other by their common layout, 5 m apart. A true pose counts if ICP against another recording of the same floor fits at least 75 % of the points.
+- The poses tried, the frozen prototype, and the criteria are those of the Hilti rule: at most 5 % of the right poses refused; at least two thirds of the wrong ones refused, and more than today's check refuses; with fewer than 30 wrong poses accepted
+  by registration that part is not judged. If the host does not give the data for floor 5 and one more floor, there is no result.
