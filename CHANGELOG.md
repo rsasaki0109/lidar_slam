@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+To be released as 0.15.0.
+
 ### Added
 
 - `python -m lidarslam map` and `odometry`, and `lidarslam-map start` / `run` with the core engine, say at the end when the sensor setup looks wrong, with the `check-setup` command to paste.

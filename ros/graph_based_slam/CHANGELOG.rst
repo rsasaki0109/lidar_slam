@@ -2,6 +2,11 @@
 Changelog for package graph_based_slam
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.15.0 (2026-12-30)
+-------------------
+* The backend keeps smaller records of submaps that left the map.
+* Contributors: Ryohei Sasaki
+
 0.14.0 (2026-12-26)
 -------------------
 * Add ``slam_health_monitor_node``, which watches the LiDAR, IMU and odometry
