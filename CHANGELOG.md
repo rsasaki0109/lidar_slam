@@ -15,6 +15,9 @@
 
 ### Changed
 
+- `doctor --check-setup` / `check-setup` compares poses four scans apart instead of neighbours, and does not choose a stretch for turns faster than 1 rad/s, in which scans cannot be registered
+  without an IMU. Of the mistakes put into 12 recordings it finds 133 of 151 instead of 124; on 15 more stretches of two MID-360 recordings 152 of 180 instead of 117, without the 3 false
+  `SENSORS_DISAGREE` there ([how it was measured](docs/setup-check.md#measured)).
 - `rko_lio_urbannav_hk.yaml` turns `gravity_alignment_subtract_motion` on and turns the IMU by 0.32° in pitch. The largest height error of the 13 min drive falls from 13.3 to 6.1 m, the 3D ATE from 4.6 to 2.2 m, the 2D ATE from 2.99 to 1.99 m.
   The UrbanNav numbers in the other notes were measured with the earlier settings.
 - A given initial pose (`/initialpose` of `lidarslam_lifelong`, `initial_pose` and `set_initial_pose` of `lidarslam.live`) is refused while the scan fits

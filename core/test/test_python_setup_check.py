@@ -131,6 +131,39 @@ def test_point_times_missing_or_constant():
     assert check.check_point_times(scans_of(np.zeros(5)))['status'] == 'constant'
 
 
+def test_slow_motion_under_registration_noise():
+    """Half a degree of error per pose, as measured on a MID-360: more than the turn of one scan."""
+    times, poses, quality = motion_of()
+    slow = attitude(0.3 * times)
+    noise = Rotation.from_rotvec(np.random.default_rng(3).normal(0, np.radians(0.3), (len(times), 3)))
+    poses[:, :3, :3] = (slow * noise).as_matrix()
+    imu_times = np.arange(-1.0, 22.0, 0.005)
+    rate = (attitude(0.3 * (imu_times - 1e-3)).inv() * attitude(0.3 * (imu_times + 1e-3))).as_rotvec() / 2e-3
+    imu = check.Imu(imu_times, rate @ MOUNT, np.tile([0, 0, 9.81], (len(imu_times), 1)))
+    result = {'accel_unit': 'm/s^2', 'accel_median': 9.81, 'point_times': {'status': 'ok'},
+              **check.compare(times, poses, quality, imu)}
+    assert result['status'] == 'measured'
+    assert result['interval_scans'] == 4
+    assert codes(result) == []
+
+
+def test_few_connected_scans_are_compared_over_shorter_spans():
+    times, poses, quality = motion_of()
+    quality[::4] = 0.0  # never four scans in a row
+    result = check.compare(times, poses, quality, imu_of())
+    assert result['interval_scans'] == 2
+    assert result['status'] == 'measured'
+
+
+@pytest.mark.parametrize('unit', [1.0, 180 / np.pi])
+def test_the_window_avoids_turns_too_fast_to_register(unit):
+    times = np.arange(0.0, 200.0, 0.01)
+    turn = np.stack([np.sin(1.1 * times), np.sin(1.7 * times), np.sin(2.3 * times)], 1)
+    gyro = turn * np.where(times < 100, 3.0, np.where(times < 150, 0.4, 0.05))[:, None]
+    begin, end = check.choose_window(check.Imu(times, gyro * unit, np.zeros_like(gyro)), 40.0)
+    assert begin >= 100 and end <= 150
+
+
 def test_scans_of_a_room_registered_without_an_imu():
     """From points to the finding: a spinning LiDAR waved in a room, its IMU in g."""
     random = np.random.default_rng(2)
