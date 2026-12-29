@@ -12,6 +12,11 @@ cause and the fix: the HDL-32E's beams read about 0.7° high.
 [MP4, 32 s](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/ros/lidarslam/images/urbannav_height_drift.mp4)
 ([how it is made](../readme-media.md#urbannav-height-drift-roslidarslamimagesurbannav_height_driftmp4))
 
+**Later:** `rko_lio_urbannav_hk.yaml` now also sets `gravity_alignment_subtract_motion` and turns the IMU by 0.5° in
+pitch, which takes the largest height error from 13.3 to 6.1 m
+([why](tunnel-wall-speed-2026-12.md#why-the-height-is-off-braking-looks-like-a-slope)). The numbers below are from
+before that. The mounting was not the cause of the 70 m, but it has a share in what remained.
+
 ## What it is not: the IMU mounting
 
 The climb is steady, 2.1 % of the distance driven (1.2° on average), and it depends little on
