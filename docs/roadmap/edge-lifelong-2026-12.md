@@ -2385,3 +2385,17 @@ once the laps, once the route into the side corridors with `local_map_compact_po
 5. all four finish and add their session.
 
 It stays off by default in every case.
+
+**Result (2026-12-29): pass, 5 of 5 in both runs.** Averages of two nodes each, MiB unless stated:
+
+| | laps, off | laps, on | side corridors (compact map), off | on |
+| --- | --- | --- | --- | --- |
+| mean RSS, last 10 minutes | 222 | 202 | 220 | 196 |
+| peak while driving | 237 | 216 | 234 | 210 |
+| peak while finishing | 283 | 257 | 290 | 264 |
+| CPU time for the drive, s | 198.5 | 219.8 (+10.7 %) | 223.1 | 241.4 (+8.2 %) |
+
+- 20 and 24 MiB less on average, 21 to 26 at the peaks. Every node with it is below every node without it. That is less than the 40 MiB measured before the arrays were reused, as in the development run.
+- The odometry is byte-identical in all four nodes of each run, no scan was dropped, no collision (1,054 and 1,001 m).
+- In CPU time it is 0.02 s more per second of driving.
+- 18 simulated minutes on a first run (no stored map), on an x86 PC without Nav2. Not measured over two hours, on a Jetson or on a robot.
