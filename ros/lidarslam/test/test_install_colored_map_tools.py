@@ -70,8 +70,8 @@ def test_moved_modules_are_installed_whatever_the_file_times(tmp_path, shim_age)
     assert 'train_gsplat.py' in own - moved
     assert {path.name for path in (prefix / 'out').glob('*.py')} == moved | own
     for name in moved | own:
-        directory = 'colored_map' if name in moved else 'gaussian_splatting'
-        assert (prefix / 'out' / name).read_bytes() == (tools / directory / name).read_bytes(), name
+        original = tools / ('colored_map' if name in moved else 'gaussian_splatting') / name
+        assert (prefix / 'out' / name).read_bytes() == original.read_bytes(), name
 
 
 def test_package_uses_this_install_rule():
