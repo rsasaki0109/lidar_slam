@@ -2,6 +2,11 @@
 Changelog for package lidarslam_msgs
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.15.0 (2026-12-30)
+-------------------
+* No message definition changes; version aligned with the 0.15.0 candidate.
+* Contributors: Ryohei Sasaki
+
 0.14.0 (2026-12-26)
 -------------------
 * No message definition changes; version aligned with the 0.14.0 candidate.

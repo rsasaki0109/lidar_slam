@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+To be released as 0.15.0.
+
 ### Added
 
 - RKO-LIO: `wall_speed_correction` (off by default) takes a car's speed in a tunnel from the reflectivity of its walls where the registration stops. It follows stop-and-go traffic where the IMU shows a standstill.
