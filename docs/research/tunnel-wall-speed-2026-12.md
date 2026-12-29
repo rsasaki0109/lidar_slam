@@ -176,6 +176,34 @@ What this shows: the method recovers from stalls in tunnels it was not tuned on,
 LiDARs (VLP-16, OS1-128), and changed nothing in the city. On GEODE it does no better than
 `vehicle_stall_guard`. Stop-and-go traffic works on the one recording it was repaired on.
 
+## Why the height is off: braking looks like a slope
+
+`gravity_window_alignment` takes the mean of the last 20 s of the accelerometer as up. A car that brakes
+from 11 m/s to a stop leaves 0.55 m/s² in that mean, which is 3° of tilt. The pitch was 2.6–3.7° wrong just
+after the stops of Tunnel1 to Tunnel3, and the path climbed or sank with it.
+
+`gravity_alignment_subtract_motion: true` (off by default) takes the change of the car's registered velocity off
+the accelerometer first. Largest height error, with `wall_speed_correction` on everywhere:
+
+| Recording | Before | With `gravity_alignment_subtract_motion` | 2D ATE RMSE |
+|---|---|---|---|
+| Tunnel1 | 8.2 m | **2.0 m** | 3.9 → 3.7 m |
+| Tunnel2 | 4.1 m | **2.2 m** | 0.56 → 0.90 m |
+| Tunnel3 | 5.3 m | **1.3 m** | 1.25 → 0.89 m |
+| UrbanNav-HK TST, first 250 s | **13.3 m** | 23.6 m | 0.38 → 0.50 m |
+| UrbanNav-HK harbour tunnel | 159 m | 171 m | 8.6 → 8.9 m |
+| Harbour tunnel, height settings below | **4.5 m** | 14.5 m | 7.5 → 6.7 m |
+
+- **It makes UrbanNav-HK worse**, so `rko_lio_urbannav_hk.yaml` does not use it. In a prototype with the height
+  settings, the spread of the pitch error on TST fell from 1.4 to 0.5°, but the height got worse. We think errors
+  that cancelled before no longer do. The LiDAR elevation offset that would bring the height back is about −0.4° on TST
+  and +0.4° in the harbour tunnel, so no single value does. The rest of the cause is not known.
+- In Odyssey the IMU and the LiDAR differ by about 0.33° in pitch (from the reference, in standstills).
+  With that in the extrinsics as well, the largest height errors are 3.5, 1.0 and 3.0 m: better on Tunnel2 only. The 2D error of Tunnel1 then
+  is 5.5 m; it moves between 3.4 and 5.6 m with small changes such as these.
+- Tunnel1 starts while the car accelerates, so its first attitude is about 2° off. That is not fixed.
+- HighwayTunnel1 was not run with it.
+
 ## Using it
 
 Add one line to the RKO-LIO settings of a car. The point cloud needs an `intensity` (float) or
@@ -193,6 +221,9 @@ max_tilt_correction_deg: 0.01
 gyro_bias_start_sec: 20.0
 gyro_bias_time_constant_sec: 5.0
 ```
+
+Where a car brakes and accelerates often, try `gravity_alignment_subtract_motion: true`, and compare the height
+with something known: it helped on Odyssey and harmed on UrbanNav-HK.
 
 The first 20 s should be driven, or stood, where the registration sees well: not in the tunnel.
 
