@@ -12,7 +12,7 @@ cause and the fix: the HDL-32E's beams read about 0.7° high.
 [MP4, 32 s](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/ros/lidarslam/images/urbannav_height_drift.mp4)
 ([how it is made](../readme-media.md#urbannav-height-drift-roslidarslamimagesurbannav_height_driftmp4))
 
-**Later:** `rko_lio_urbannav_hk.yaml` now also sets `gravity_alignment_subtract_motion` and turns the IMU by 0.5° in
+**Later:** `rko_lio_urbannav_hk.yaml` now also sets `gravity_alignment_subtract_motion` and turns the IMU by 0.32° in
 pitch, which takes the largest height error from 13.3 to 6.1 m
 ([why](tunnel-wall-speed-2026-12.md#why-the-height-is-off-braking-looks-like-a-slope)). The numbers below are from
 before that. The mounting was not the cause of the 70 m, but it has a share in what remained.
@@ -74,7 +74,8 @@ python3 scripts/calibrate_lidar_elevation.py ~/urbannav_dl/bag \
   --params ros/lidarslam/param/rko_lio_urbannav_hk.yaml --out /tmp/elevation
 ```
 
-On this drive (7 min on 4 cores):
+Turn `gravity_alignment_subtract_motion` off in a copy of the parameters first: with it the offset hardly makes the
+path climb, and the tool refuses. On this drive (7 min on 4 cores), with the settings of the time:
 
 | Offset | Climb, median over about 918 revisits | 3D APE RMSE |
 |---|---|---|
