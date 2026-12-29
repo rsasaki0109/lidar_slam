@@ -172,14 +172,13 @@ def test_large_blocks_go_back_to_the_system_at_once():
         libc = ctypes.CDLL(None)
         libc.mallinfo2.restype = Info
         if sys.argv[1] == 'on':
-            from lidarslam_lifelong.node import return_large_blocks
+            from lidarslam_lifelong.memory import return_large_blocks
             assert return_large_blocks()
         np.ones(20_000_000, np.uint8)  # freed: raises glibc's own limit
         before = libc.mallinfo2().hblkhd
         kept = np.ones(10_000_000, np.uint8)
         print(int(libc.mallinfo2().hblkhd - before >= kept.nbytes))
     """
-    pytest.importorskip('rclpy')
     if not hasattr(ctypes.CDLL(None), 'mallinfo2'):
         pytest.skip('needs glibc 2.33 or later')
     mapped = {mode: subprocess.run([sys.executable, '-c', code, mode], check=True, text=True,

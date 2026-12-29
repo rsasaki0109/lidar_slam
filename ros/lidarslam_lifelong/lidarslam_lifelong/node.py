@@ -34,7 +34,6 @@ It takes the place of the RKO-LIO and graph_based_slam nodes. See README.md for 
 parameters and how a run starts and ends.
 """
 
-import ctypes
 import json
 from pathlib import Path
 import signal
@@ -50,6 +49,7 @@ from lidarslam.io import to_packed_cloud
 from lidarslam.live import Session, write_trajectories
 from lidarslam.params import load_parameters
 from lidarslam.store import Store
+from lidarslam_lifelong.memory import return_large_blocks
 from lidarslam_lifelong.transforms import (level_scan, map_to_odom, matrix, near_points,
                                            pose_list, yaw)
 from lidarslam_lifelong.worker import ImuBatches, Worker
@@ -72,22 +72,6 @@ LEVEL_SCAN_NS = 450_000_000  # about twice a second with a 10 Hz sensor
 FINISH_KEYS = ('store_session', 'store_nothing_new', 'store_refused', 'store_cover',
                'store_moving_voxels', 'store_removed_voxels', 'store_restored_voxels',
                'store_from_session', 'output_dir')
-
-
-def return_large_blocks():
-    """
-    Make glibc give freed blocks of 128 KiB and more back to the system at once.
-
-    By default it raises that limit up to 32 MiB as the program frees large blocks, and keeps
-    what is below. Fixed limits stop that: less memory, but the pages have to be made anew each
-    time. Returns False where the C library does not know these options.
-    """
-    try:
-        mallopt = ctypes.CDLL(None).mallopt
-    except (AttributeError, OSError):
-        return False
-    # M_MMAP_THRESHOLD and M_TRIM_THRESHOLD of <malloc.h>; mallopt returns 0 when it fails.
-    return all([mallopt(-3, 128 * 1024), mallopt(-1, 8 * 1024 * 1024)])
 
 
 def transform_message(stamp, parent, child, pose):
