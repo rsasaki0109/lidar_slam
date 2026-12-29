@@ -14,6 +14,9 @@
 
 ### Changed
 
+- `doctor --check-setup` / `check-setup` compares poses four scans apart instead of neighbours, and does not choose a stretch for turns faster than 1 rad/s, in which scans cannot be registered
+  without an IMU. Of the mistakes put into 12 recordings it finds 133 of 151 instead of 124; on 15 more stretches of two MID-360 recordings 152 of 180 instead of 117, without the 3 false
+  `SENSORS_DISAGREE` there ([how it was measured](docs/setup-check.md#measured)).
 - A given initial pose (`/initialpose` of `lidarslam_lifelong`, `initial_pose` and `set_initial_pose` of `lidarslam.live`) is refused while the scan fits
   another place of the stored map better. Before, a pose in another corridor that looks alike was often accepted, and the run was added to the map in the wrong place.
   In three simulated buildings 83 % of these are refused now, and 0.7 % of the right poses, which are tried again at the next submap.
