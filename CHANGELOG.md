@@ -31,6 +31,7 @@
 
 ### Fixed
 
+- `lidarslam_lifelong`: a scan that begins before the last one ended could wait for its IMU samples until the next scan came.
 - `ros/lidarslam` always installs the working modules of `tools/colored_map`. When the checkout had written the forwarding files of the same names in
   `tools/gaussian_splatting` in another second, those replaced them, and the installed coloring and Gaussian-splatting tools stopped with `FileNotFoundError`.
 - pip package: `lidarslam-map start` said "Verification: UNAVAILABLE" for a map that had passed, because `jsonschema`, which checks the

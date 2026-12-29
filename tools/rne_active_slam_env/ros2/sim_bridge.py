@@ -200,6 +200,13 @@ class SimBridge(Node):
             msg.linear_acceleration.y = ay
             msg.linear_acceleration.z = az
             self.imu_pub.publish(msg)
+        # The simulator's last returns come up to 0.3 ms after the frame's last IMU sample. A scan
+        # waits for a newer sample, which here comes a whole frame later, on a robot 5 ms. So these
+        # returns go into the next cloud, as a driver that cuts the stream by time does.
+        held = getattr(self, 'held_points', points[:0])
+        late = points['timestamp'] >= (float(imu['stamp'][-1]) if len(imu) else np.inf)
+        self.held_points = points[late]
+        points = np.concatenate([held, points[~late]])
         cloud = PointCloud2()
         # As the real driver stamps a frame: with its first point's time.
         first = int(points['timestamp'].min()) if len(points) else int(header['stamp_ns'])

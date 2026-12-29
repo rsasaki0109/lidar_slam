@@ -59,7 +59,8 @@ class ImuBatches:
     def scan(self, time_ns):
         """Send what is held: a scan with this header time follows."""
         self.send()
-        self._received = time_ns
+        # A scan can begin before the last one ended: it is waiting all the same.
+        self._received = max(time_ns, self._registered + 1)
 
     def registered(self, time_ns):
         """Note the time of the odometry's last output (from any thread)."""
