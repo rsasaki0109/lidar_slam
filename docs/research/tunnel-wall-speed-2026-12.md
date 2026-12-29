@@ -196,21 +196,19 @@ The accelerometer itself is fine: with the true speed taken off, its pitch agree
 registered velocity off the samples, lets the older samples follow the gyro where the registration departs from it, and
 learns the gyro's roll and pitch bias from what registration and levelling together undo (time constant 20 s,
 `gravity_alignment_gyro_bias_time_constant_sec`). The fourth is the extrinsic: `rko_lio_urbannav_hk.yaml` now
-turns the IMU by −0.5° about its x axis (pitch).
+turns the IMU by −0.32° about its x axis (pitch), found
+[without the ground truth](#the-imus-pitch-without-a-ground-truth).
 
 | Recording | Largest height error, off | on | 2D ATE RMSE, off → on |
 |---|---|---|---|
-| UrbanNav-HK TST, whole drive, 13 min, 3.5 km | 13.3 m | **6.1 m** | 2.99 → 1.95 m |
-| UrbanNav-HK harbour tunnel (with `wall_speed_correction`) | 159 m | **6.8 m** | 8.6 → 7.9 m |
+| UrbanNav-HK TST, whole drive, 13 min, 3.5 km | 13.3 m | **6.1 m** | 2.99 → 1.99 m |
+| UrbanNav-HK harbour tunnel (with `wall_speed_correction`) | 159 m | **7.9 m** (−0.8 m at the end) | 8.6 → 7.9 m |
 | Odyssey Tunnel1 (same) | 8.2 m | **2.0 m** | 4.6 → 4.3 m, mean of six voxel sizes |
 | Odyssey Tunnel2 (same) | 4.1 m | **1.0 m** | 0.56 → 0.45 m |
 | Odyssey Tunnel3 (same) | 5.3 m | **1.8 m** | 1.25 → 1.42 m |
 
-UrbanNav-HK "on" includes the extrinsic; Odyssey was run without any change of it. The 3D ATE of TST falls from 4.6 to 3.4 m.
+UrbanNav-HK "on" includes the extrinsic; Odyssey was run without any change of it. The 3D ATE of TST falls from 4.6 to 2.2 m.
 
-- **The 0.5° was fitted**, to the ground truth of TST's first 250 s. The harbour tunnel, a recording of the
-  same car, and the other 9 min of TST were not used. Without it the largest errors of a prototype were 26.6 m (TST) and
-  17.6 m (tunnel).
 - Treating only the first cause, as this option did at first, made TST worse (53.4 m): errors that had cancelled
   no longer did.
 - Keep `lidar_elevation_offset_deg` at 0.7: with 0 the car stops at the harbour tunnel's entrance again.
@@ -219,6 +217,35 @@ UrbanNav-HK "on" includes the extrinsic; Odyssey was run without any change of i
   (3.9 and 5.2 m at the usual 0.5 m; four of the six sizes are better on). The height error is the same with all of them.
 - Tunnel1 starts while the car accelerates, so its first attitude is about 2° off. That is not fixed.
 - HighwayTunnel1 was not run with it.
+
+### The IMU's pitch without a ground truth
+
+With the option on, an IMU that is not parallel to the LiDAR makes the path climb or sink in proportion to the
+distance: 18 m per km and degree on TST. Where the car comes back to a place, the two heights must agree.
+`scripts/calibrate_lidar_elevation.py` does for this angle what it does for the beams' elevation: it runs the odometry at two
+angles and solves for the one with no climb between the visits.
+
+```bash
+python3 scripts/calibrate_lidar_elevation.py BAG --what imu-pitch --forward y \
+  --params ros/lidarslam/param/rko_lio_urbannav_hk.yaml --out /tmp/pitch
+```
+
+`--forward` is the axis of the base frame that points ahead (`x` by default). It prints the angle to add and the whole
+`extrinsic_imu2base_quat_xyzw_xyz` to paste.
+
+| IMU pitch | TST: climb between visits | TST: 3D ATE, largest height error | Harbour tunnel: largest height error, at the end |
+|---|---|---|---|
+| 0 | −5.9 m/km | 6.1 m, 26.6 m | 17.6 m, −15.0 m |
+| −0.5° (fitted to the ground truth of TST's first 250 s) | +2.9 m/km | 3.4 m, 6.1 m | 6.8 m, 6.8 m |
+| **−0.32°** (no climb; now in the settings) | −0.1 m/km | **2.2 m**, 6.1 m | 7.9 m, **−0.8 m** |
+
+- The quarters of the revisits give −0.30 to −0.36°. The harbour tunnel was not used for the estimate.
+- It needs a drive that returns to its places on the same level, and was tried on this one only.
+- Calibrate `lidar_elevation_offset_deg` with the option off: with it on, that offset hardly makes the path
+  climb (1.8 m per km and degree), and the tool refuses.
+- **What did not work**: the pitch from turns alone, which would need no return. An IMU that is not parallel sees
+  a turn about another axis than the registration does. Over TST's 1,270° of turning the answer has a standard error of
+  about 0.2°, and moved from −0.2 to +0.1° with the length of the blocks (1 to 10 s).
 
 ## Using it
 
@@ -239,7 +266,8 @@ gyro_bias_time_constant_sec: 5.0
 ```
 
 Or, instead of these three, `gravity_alignment_subtract_motion: true` (above). It needs the pitch between IMU and
-LiDAR to a few tenths of a degree: 0.5° is 9 m of height per km.
+LiDAR to a few tenths of a degree, 0.5° is 9 m of height per km:
+[find it](#the-imus-pitch-without-a-ground-truth) with a drive that returns.
 
 With the three settings, the first 20 s should be driven, or stood, where the registration sees well: not in the tunnel.
 

@@ -10,11 +10,12 @@
   ([note](docs/research/tunnel-wall-speed-2026-12.md)). The note also gives three settings that bring the height error at the end of that tunnel from -159 to +0.3 m.
 - RKO-LIO: `gravity_alignment_subtract_motion` (off by default) takes the car's own acceleration off the accelerometer before levelling, levels without the 10 s lag, and learns the gyro's roll and pitch bias. The largest height error
   in three Odyssey tunnels falls from 8.2, 4.1 and 5.3 m to 2.0, 1.0 and 1.8 m ([note](docs/research/tunnel-wall-speed-2026-12.md#why-the-height-is-off-braking-looks-like-a-slope)).
+- `scripts/calibrate_lidar_elevation.py --what imu-pitch` finds the pitch between the IMU and the LiDAR without a ground truth, from a drive that returns to its places ([note](docs/research/tunnel-wall-speed-2026-12.md#the-imus-pitch-without-a-ground-truth)).
 - `lidarslam_lifelong`: `save_memory` (off by default) gives freed memory back to the system at once. In simulation the node needs 20 to 24 MiB less, for 8 to 11 % more CPU time.
 
 ### Changed
 
-- `rko_lio_urbannav_hk.yaml` turns `gravity_alignment_subtract_motion` on and turns the IMU by 0.5° in pitch. The largest height error of the 13 min drive falls from 13.3 to 6.1 m, the 2D ATE from 2.99 to 1.95 m.
+- `rko_lio_urbannav_hk.yaml` turns `gravity_alignment_subtract_motion` on and turns the IMU by 0.32° in pitch. The largest height error of the 13 min drive falls from 13.3 to 6.1 m, the 3D ATE from 4.6 to 2.2 m, the 2D ATE from 2.99 to 1.99 m.
   The UrbanNav numbers in the other notes were measured with the earlier settings.
 - A given initial pose (`/initialpose` of `lidarslam_lifelong`, `initial_pose` and `set_initial_pose` of `lidarslam.live`) is refused while the scan fits
   another place of the stored map better. Before, a pose in another corridor that looks alike was often accepted, and the run was added to the map in the wrong place.

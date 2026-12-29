@@ -100,3 +100,36 @@ def test_command_line_on_finished_runs(tmp_path, capsys):
     report = json.loads((tmp_path / 'out/report.json').read_text())
     assert report['lidar_elevation_offset_deg'] == pytest.approx(0.3, abs=0.01)
     assert tool.main(args + ['--min-revisits', '100000']) == 2
+
+
+def test_imu_pitch_on_finished_runs(tmp_path, capsys):
+    """The IMU's pitch from two runs of a vehicle that drives along y of its base frame."""
+    args = ['--what', 'imu-pitch', '--out', str(tmp_path / 'out')]
+    for degrees in (-0.5, 0.5):
+        path = drive(degrees, true_offset=-0.3, sensitivity=-0.018)
+        half = np.arange(len(path)) / 100.0 / 2.0  # x points out of the circle, y along it
+        level = np.zeros((len(path), 2))
+        tum = np.c_[np.arange(len(path)), path, level, np.sin(half), np.cos(half)]
+        np.savetxt(tmp_path / f'{degrees}.tum', tum)
+        args.append(f'--trajectory={degrees}={tmp_path / f"{degrees}.tum"}')
+    assert tool.main(args + ['--forward', 'y']) == 0
+    assert 'imu_pitch_deg: -0.30' in capsys.readouterr().out
+    assert tool.main(args) == 2
+    assert 'try --forward=y' in capsys.readouterr().err
+
+
+def test_pitched_extrinsic_lifts_the_nose():
+    """Nose-up in the base frame, on top of a mounting that is there, position kept."""
+    def matrix(q):
+        x, y, z, w = q
+        return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                         [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                         [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+    mounting = [0.0, 0.0, np.sin(0.4), np.cos(0.4), 0.1, 0.2, -0.28]
+    for forward, ahead in tool.FORWARD.items():
+        turned = tool.pitched_extrinsic(mounting, 2.0, forward)
+        change = matrix(turned[:4]) @ matrix(mounting[:4]).T
+        assert (change @ [*ahead, 0.0])[2] == pytest.approx(np.sin(np.radians(2.0)))
+        assert turned[4:] == mounting[4:]
+    assert tool.pitched_extrinsic([0, 0, 0, 1, 0, 0, 0], -0.5, 'y')[0] == \
+        pytest.approx(-0.004363, abs=1e-6)

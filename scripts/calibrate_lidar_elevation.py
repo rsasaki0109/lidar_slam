@@ -27,7 +27,7 @@
 # WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
 # OF SUCH DAMAGE.
 
-r"""Find a spinning LiDAR's elevation offset from a drive that returns to places it has been.
+r"""Find a LiDAR's elevation offset or its IMU's pitch from a drive that returns to its places.
 
 Beams that read high by a fraction of a degree make flat ground a shallow cone, and the
 odometry climbs in proportion to the distance driven (``docs/research/
@@ -50,7 +50,16 @@ odometry parameters the drive will run with; a tilting odometry frame also climb
     python3 scripts/calibrate_lidar_elevation.py ~/urbannav_dl/bag \
       --params ros/lidarslam/param/rko_lio_urbannav_hk.yaml --out /tmp/elevation
 
-``--trajectory OFFSET=TUM`` (twice) takes finished runs instead of a log. The exit code is 0 with
+``--what imu-pitch`` finds, the same way, the pitch between the IMU and the LiDAR instead, for an
+odometry that runs with ``gravity_alignment_subtract_motion``. That levels the IMU, so half a degree
+between the two makes the odometry climb 9 m per km; the elevation offset hardly matters then. The
+result is the angle to add and the ``extrinsic_imu2base_quat_xyzw_xyz`` that has it. ``--forward``
+is the axis of the base frame that points ahead::
+
+    python3 scripts/calibrate_lidar_elevation.py BAG --what imu-pitch --forward y \
+      --params ros/lidarslam/param/rko_lio_urbannav_hk.yaml --out /tmp/pitch
+
+``--trajectory=OFFSET=TUM`` (twice) takes finished runs instead of a log. The exit code is 0 with
 an estimate, 2 when the drive cannot give one (no revisits, or the offset has no effect).
 """
 
@@ -68,6 +77,13 @@ import numpy as np
 # A climb this insensitive to the offset (m per m driven, per degree) cannot be calibrated.
 # UrbanNav-HK's HDL-32E changes by 0.027.
 MIN_SENSITIVITY = 0.002
+
+ELEVATION, IMU_PITCH = 'elevation', 'imu-pitch'
+RESULT = {ELEVATION: 'lidar_elevation_offset_deg', IMU_PITCH: 'imu_pitch_deg'}
+PROBES = {ELEVATION: [0.0, 0.7], IMU_PITCH: [-0.5, 0.5]}
+IMU_EXTRINSIC = 'extrinsic_imu2base_quat_xyzw_xyz'
+SUBTRACT_MOTION = 'gravity_alignment_subtract_motion'
+FORWARD = {'x': (1.0, 0.0), '-x': (-1.0, 0.0), 'y': (0.0, 1.0), '-y': (0.0, -1.0)}
 
 
 class CannotCalibrate(RuntimeError):
@@ -101,17 +117,46 @@ def climbs(positions, radius, min_travel):
     return np.array([(positions[b, 2] - positions[a, 2]) / d for a, b, d in pairs])
 
 
+def pitched_extrinsic(extrinsic, degrees, forward):
+    """The IMU extrinsic with the IMU turned nose-up by ``degrees`` in the base frame.
+
+    ``extrinsic`` is a quaternion (xyzw) and a position; the axis is the base's right-hand side.
+    """
+    ahead = FORWARD[forward]
+    half = np.radians(degrees) / 2.0
+    ax, ay, az = np.sin(half) * np.array([ahead[1], -ahead[0], 0.0])
+    aw = np.cos(half)
+    x, y, z, w = extrinsic[:4]
+    turned = np.array([aw * x + ax * w + ay * z - az * y, aw * y - ax * z + ay * w + az * x,
+                       aw * z + ax * y - ay * x + az * w, aw * w - ax * x - ay * y - az * z])
+    return [*map(float, turned / np.linalg.norm(turned)), *map(float, extrinsic[4:])]
+
+
+def check_forward(rows, forward):
+    """Refuse a ``--forward`` that is not where the vehicle goes. ``rows``: x y z qx qy qz qw."""
+    xy, (qx, qy, qz, qw) = rows[:, :2], rows[:, 3:7].T
+    yaw = np.arctan2(2.0 * (qw * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz))[:-1]
+    step = np.diff(xy, axis=0)
+    body = np.array([np.sum(np.cos(yaw) * step[:, 0] + np.sin(yaw) * step[:, 1]),
+                     np.sum(np.cos(yaw) * step[:, 1] - np.sin(yaw) * step[:, 0])])
+    body /= max(np.linalg.norm(body), 1e-9)
+    if body @ np.array(FORWARD[forward]) < 0.9:
+        likely = max(FORWARD, key=lambda name: body @ np.array(FORWARD[name]))
+        raise CannotCalibrate(f'the vehicle does not go along {forward} of the base frame: '
+                              f'try --forward={likely}')
+
+
 def zero_crossing(offsets, values):
     """Offset where the line through two (offset, climb) points is zero, and its slope."""
     slope = (values[1] - values[0]) / (offsets[1] - offsets[0])
     if abs(slope) < MIN_SENSITIVITY:
         raise CannotCalibrate(
             f'the climb changes by only {slope:.5f} m/m per degree of offset: the course has no '
-            'ground in view, or the odometry does not read lidar_elevation_offset_deg')
+            'ground in view, or the odometry does not read the parameter')
     return offsets[0] - values[0] / slope, slope
 
 
-def calibrate(trajectories, radius, min_travel, min_revisits):
+def calibrate(trajectories, radius, min_travel, min_revisits, what=ELEVATION):
     """Offset estimate from two runs: ``{offset_deg: N x 3 positions}``."""
     offsets = sorted(trajectories)
     if len(offsets) != 2:
@@ -130,7 +175,7 @@ def calibrate(trajectories, radius, min_travel, min_revisits):
         except CannotCalibrate:
             pass
     return {
-        'lidar_elevation_offset_deg': round(float(estimate), 3),
+        RESULT[what]: round(float(estimate), 3),
         'range_deg': [round(float(min(quarters)), 3), round(float(max(quarters)), 3)]
         if quarters else None,
         'sensitivity_per_deg': round(float(slope), 5),
@@ -139,11 +184,14 @@ def calibrate(trajectories, radius, min_travel, min_revisits):
     }
 
 
-def run_odometry(log, params_path, offset, out):
-    """Run the odometry at one offset; returns its positions and writes ``out`` (TUM)."""
+def run_odometry(log, params_path, offset, out, what=ELEVATION, forward='x'):
+    """Run the odometry at one offset; returns its poses (x y z quaternion), written to ``out``."""
     from lidarslam.odometry import drive, load_parameters
     params = load_parameters(params_path)
-    params['lidar_elevation_offset_deg'] = offset
+    if what == IMU_PITCH:
+        params[IMU_EXTRINSIC] = pitched_extrinsic(params[IMU_EXTRINSIC], offset, forward)
+    else:
+        params['lidar_elevation_offset_deg'] = offset
     params.setdefault('base_frame', 'base_link')
     rows = []
     drive(log, params, lambda output, _: rows.append(
@@ -151,18 +199,22 @@ def run_odometry(log, params_path, offset, out):
     if not rows:
         raise RuntimeError(f'no odometry from {log}')
     np.savetxt(out, np.array(rows), fmt='%.9f')
-    return np.array(rows)[:, 1:4]
+    return np.array(rows)[:, 1:8]
 
 
-def summary(report):
+def summary(report, what=ELEVATION):
     """Lines to print for a report."""
+    name = RESULT[what]
     lines = [f"offset {p['offset_deg']:g} deg: climb {1000 * p['climb_m_per_m']:+.1f} m/km over "
              f"{p['revisits']} revisits" for p in report['probes']]
     low, high = report['range_deg'] or (float('nan'), float('nan'))
-    lines.append(f"lidar_elevation_offset_deg: {report['lidar_elevation_offset_deg']:.2f}   "
+    lines.append(f'{name}: {report[name]:.2f}   '
                  f'(quarters of the revisits: {low:.2f} to {high:.2f})')
     if report['range_deg'] and low <= 0.0 <= high:
         lines.append('The range contains 0: this drive does not show that an offset is needed.')
+    if IMU_EXTRINSIC in report:
+        values = ', '.join(f'{v:.7g}' for v in report[IMU_EXTRINSIC])
+        lines.append(f'{IMU_EXTRINSIC}: [{values}]')
     if 'verify' in report:
         v = report['verify']
         lines.append(f"at that offset: climb {1000 * v['climb_m_per_m']:+.1f} m/km over "
@@ -177,8 +229,12 @@ def main(argv=None):
     parser.add_argument('--params', help='RKO-LIO parameter file the drive will run with')
     parser.add_argument('--out', type=Path, required=True,
                         help='directory for report.json and the trajectories')
-    parser.add_argument('--probe', type=float, nargs=2, default=[0.0, 0.7], metavar='DEG',
-                        help='the two offsets to run (default 0 0.7)')
+    parser.add_argument('--what', choices=list(RESULT), default=ELEVATION,
+                        help="the LiDAR's elevation offset (default) or the IMU's pitch")
+    parser.add_argument('--forward', choices=list(FORWARD), default='x',
+                        help='axis of the base frame that points ahead, for imu-pitch (default x)')
+    parser.add_argument('--probe', type=float, nargs=2, metavar='DEG',
+                        help='the two offsets to run (default 0 0.7, for imu-pitch -0.5 0.5)')
     parser.add_argument('--trajectory', action='append', default=[], metavar='OFFSET=TUM',
                         help='a finished run at this offset (give two; no log is read)')
     parser.add_argument('--radius', type=float, default=10.0,
@@ -193,34 +249,53 @@ def main(argv=None):
         parser.error('give a log and --params, or two --trajectory')
     if args.trajectory and len({t.partition('=')[0] for t in args.trajectory}) != 2:
         parser.error('--trajectory is needed twice, at two offsets')
+    args.probe = args.probe or PROBES[args.what]
     if args.probe[0] == args.probe[1]:
         parser.error('--probe needs two different offsets')
+    extrinsic = None
+    if args.params:
+        from lidarslam.odometry import load_parameters
+        params = load_parameters(args.params)
+        extrinsic = params.get(IMU_EXTRINSIC)
+        subtracts = bool(params.get(SUBTRACT_MOTION, False))
+        if args.what == IMU_PITCH and not (subtracts and extrinsic):
+            parser.error(f'imu-pitch needs {SUBTRACT_MOTION}: true and {IMU_EXTRINSIC} in --params')
+        if args.what == ELEVATION and subtracts:
+            parser.error(f'with {SUBTRACT_MOTION} the elevation offset hardly makes the odometry '
+                         'climb: turn it off in --params for this')
     args.out.mkdir(parents=True, exist_ok=True)
 
     if args.trajectory:
         runs = {}
         for item in args.trajectory:
             offset, _, path = item.partition('=')
-            runs[float(offset)] = np.loadtxt(path)[:, 1:4]
+            runs[float(offset)] = np.loadtxt(path)[:, 1:8]
     else:
         with ProcessPoolExecutor(2, multiprocessing.get_context('spawn')) as pool:
             jobs = {o: pool.submit(run_odometry, args.log, args.params, o,
-                                   args.out / f'offset_{o:g}.tum') for o in args.probe}
+                                   args.out / f'offset_{o:g}.tum', args.what, args.forward)
+                    for o in args.probe}
             runs = {o: job.result() for o, job in jobs.items()}
     try:
-        report = calibrate(runs, args.radius, args.min_travel, args.min_revisits)
+        if args.what == IMU_PITCH:
+            for rows in runs.values():
+                check_forward(rows, args.forward)
+        report = calibrate({o: rows[:, :3] for o, rows in runs.items()}, args.radius,
+                           args.min_travel, args.min_revisits, args.what)
     except CannotCalibrate as error:
         print(f'cannot calibrate: {error}', file=sys.stderr)
         return 2
+    offset = report[RESULT[args.what]]
+    if args.what == IMU_PITCH and extrinsic:
+        report[IMU_EXTRINSIC] = pitched_extrinsic(extrinsic, offset, args.forward)
     if not args.trajectory and not args.no_verify:
-        offset = report['lidar_elevation_offset_deg']
-        left = climbs(run_odometry(args.log, args.params, offset,
-                                   args.out / f'offset_{offset:g}.tum'),
-                      args.radius, args.min_travel)
+        rows = run_odometry(args.log, args.params, offset, args.out / f'offset_{offset:g}.tum',
+                            args.what, args.forward)
+        left = climbs(rows[:, :3], args.radius, args.min_travel)
         report['verify'] = {'climb_m_per_m': round(float(np.median(left)), 5),
                             'revisits': len(left)}
     (args.out / 'report.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
-    print('\n'.join(summary(report)))
+    print('\n'.join(summary(report, args.what)))
     return 0
 
 
