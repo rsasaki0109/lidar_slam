@@ -30,11 +30,14 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 from types import SimpleNamespace
+
+import pytest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -485,3 +488,27 @@ def test_run_guided_forwards_only_the_interaction_layer(monkeypatch, tmp_path):
         '--dry-run',
         '--editable',
     ]]
+
+
+def test_completion_points_to_the_setup_check(tmp_path, capsys):
+    """The command names the final directory, which the run did not know yet."""
+    setup = {
+        'suspect': True, 'lines': ['the odometry and the gyro turned differently'],
+        'log': '/data/my bag', 'params_file': 'odometry_params_used.yaml'}
+    (tmp_path / 'odometry_run_report.json').write_text(
+        json.dumps({'issues': [], 'lines': [], 'setup': setup}), encoding='utf-8')
+    _load_module().print_completion(tmp_path)
+    shown = capsys.readouterr().out
+    assert 'Check the sensor setup:' in shown
+    assert ("python -m lidarslam check-setup '/data/my bag' --params "
+            f'{tmp_path}/odometry_params_used.yaml') in shown
+
+
+@pytest.mark.parametrize('report', [
+    None, 'not json', '[]', '{"issues": []}', '{"setup": {"suspect": false, "lines": []}}'])
+def test_completion_is_silent_without_a_setup_warning(report, tmp_path, capsys):
+    """Runs of the ROS 2 engine, older runs and right setups show nothing."""
+    if report is not None:
+        (tmp_path / 'odometry_run_report.json').write_text(report, encoding='utf-8')
+    _load_module().print_completion(tmp_path)
+    assert 'sensor setup' not in capsys.readouterr().out

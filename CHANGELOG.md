@@ -4,6 +4,10 @@
 
 ### Added
 
+- `python -m lidarslam map` and `odometry`, and `lidarslam-map start` / `run` with the core engine, say at the end when the sensor setup looks wrong, with the `check-setup` command to paste.
+  Of 47 runs that a setup mistake moved by more than 1 m it warns about 39, and about none of the 15 right runs whose odometry held
+  ([limits and how it was measured](docs/setup-check.md#when-a-run-points-here)).
+- `python -m lidarslam map` writes the run report too (`odometry_run_report.json`: gaps, jumps, stretches without structure), which only `odometry` did. Both print the first three issues.
 - RKO-LIO: `wall_speed_correction` (off by default) takes a car's speed in a tunnel from the reflectivity of its walls where the registration stops. It follows stop-and-go traffic where the IMU shows a standstill.
   In UrbanNav-HK's harbour tunnel, on which it was tuned, the 2D ATE falls from 733.7 to 8.6 m over 2.5 km. In three runs through city tunnels of the Odyssey dataset it falls from 49.6, 5.7 and 3.3 m to 3.9, 0.6 and 1.3 m; stop-and-go traffic was tuned on the first.
   In a GEODE tunnel it was not tuned on, its first version recovered from a stall as well as `vehicle_stall_guard` does; the first 250 s of UrbanNav-HK TST are unchanged
