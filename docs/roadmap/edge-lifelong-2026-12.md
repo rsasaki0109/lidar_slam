@@ -2479,3 +2479,7 @@ a second time. A run whose Nav2 does not start because it came up before the sim
 - Not as planned: in some runs Nav2 gave up at the start because it was up before the simulated clock (as foreseen), so it was then held until the clock ran, and node and Nav2 started with 0.5 of a core until the robot was located. A first series at 3, 4 and 6 times real time started
   like that as well, dropped 20 to 49 scans in its first 30 s for that reason and was repeated without it.
 - One simulated Livox Mid-360 (10 scans a second) in one building, 5 minutes per run, `odometry_threads: 1`. Memory speed, cache and instruction set of a small computer are not in it. Not measured on a Jetson or a robot.
+
+**All of it with one argument (2026-12-30).** `small_computer:=true` for `lifelong.launch.py` loads `config/small_computer.yaml` after the user's file and sets one malloc arena. `compact_local_map` is new, so that the
+odometry's file need not change. On one simulated drive of 150 s a node started like that and one with every setting given by hand wrote byte-identical odometry and had 185 and 184 MiB at most while driving. Without the argument all of
+these parameters are as before. `detect_changes`, which the two-hour runs had on, is not in the file: it changes the map and saves nothing.
