@@ -36,6 +36,10 @@ the stored points before it is used.
 Give the pose while the robot stands: checking it takes 1 to 2 s outdoors on an x86 PC, longer on a
 smaller computer, and scans wait meanwhile (more than 50 are dropped).
 
+Make sure of the floor yourself. The comparison with other places does not always tell floors of the same
+plan apart: in one real building a quarter of the poses given on the wrong floor still passed, in another 3 %.
+It cannot help on a floor that is not in the map yet: there two thirds of the poses given on another floor passed.
+
 Choose a start with distinct geometry. In a bare simulated tunnel even a good initial pose was
 refused, because the scans do not fix the position along it.
 

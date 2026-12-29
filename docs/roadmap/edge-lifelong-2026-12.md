@@ -2249,3 +2249,112 @@ The same five keyframes take 0.8 to 1.8 s, and every count of the simulated buil
   accepted. That points to the reference (one rigid placement of a whole map) and not to a wrong place. The check refused none of the 14.
 - Time of registration and check together, four processes at once on the x86 PC: median 1.3 to 1.8 s, at most 5.5 s; the first day took 7.0 s (at most 37 s) with the code before the change. The node's queue holds 50 scans, 5 s at 10 Hz:
   before, scans would have been dropped while a pose was checked. On a slower computer that can still happen, so give the pose while the robot stands. Not measured on a Jetson or a robot.
+
+**In a real building: rule, written before any pose was tried (2026-12-28).** [SLABIM](https://huggingface.co/datasets/BobH62/SLABIM) (HKUST main building, handheld Livox MID-360; Huang et al., ICRA 2025, arXiv 2502.16856; no licence is stated, so
+nothing of it is copied here): nine recordings on floors 3 to 5, three per floor, whose corridors have nearly the same plan on every floor. Each was mapped alone with the walking preset and put into the frame of the building model with
+the transform the dataset gives; the floors are 10 m apart in height. `4F_Region1` is left out: my map of it is visibly bent. Recordings of one floor overlap only where two regions meet.
+
+- Map: the keyframes of all the other seven recordings together, all three floors. The query's own recording is never in it.
+- Queries: keyframes within 3 m of a keyframe of another recording of the same floor. The true pose is the building-model placement refined by ICP against the three nearest of those; only queries with at least 75 % of their points within 0.3 m
+  after it count (about 58 of 70). Right means within 1.5 m and 10 degrees.
+- Right poses: 4 per query, up to 1 m and 12 degrees off. Wrong ones: the same spot on the other two floors where the map has a keyframe within 3 m, and 20 random stored keyframes, half of them turned round, at least 4 m or 40 degrees off.
+- Code and margin as merged (#881). It passes if at most 5 % of the right poses accepted without the check are refused, and at least two thirds of the wrong ones accepted without it are (if there are at least 30, else only reported).
+- Reported, not judged: the wrong poses on another floor alone; and keyframes more than 5 m from every other recording of their floor, whose true place the map does not hold, with the pose of the same spot on another floor. There the check has
+  nothing better to find. Also the time.
+
+It is few places: about 60 keyframes in three stretches of corridor.
+
+**Result in a real building (2026-12-28): fail, both criteria, narrowly.** 52 keyframes had a usable true pose. (A first start stopped before any pose was tried: the published transforms are rounded and had to be made exact rotations.)
+
+| | tried | accepted without the check | refused now |
+|---|---|---|---|
+| right poses | 208 | 149 | 8 (5.4 %; at most 5 % allowed) |
+| wrong, same spot on another floor | 88 | 37 (42 %) | 15 (41 %) |
+| wrong, another stored place | 1,040 | 24 (2 %) | 21 (88 %) |
+| wrong together | 1,128 | 61 | 36 (59 %; at least 67 % asked) |
+| not judged: true place not in the map, same spot on another floor | 662 | 223 (34 %) | 68 (30 %) |
+
+- The check helps in a real building, but less than in simulation (83 %). It is good against other stored places and weak against the same corridor on another floor:
+  there 22 of the 37 accepted wrong poses still pass, a quarter of the 88 tried.
+- A robot on a floor the map does not hold is located on another floor in a third of the tries, and the check refuses less than a third of those. With floors that look alike, the operator has to get the floor right.
+- The 8 refused right poses are two keyframes with 4 poses each. At both, another floor fits the scan better than the true place (0.99 against 0.96, and 0.87 against 0.82 of the points). Refused poses are tried again at the next keyframe.
+- Of the 25 wrong poses that still pass, 13 have a true place that registers and fits better by more than the margin of 0.03. It was not among the eight stored keyframes that are compared.
+- Tried afterwards on the same data, so not a confirmation: with 20 instead of 8, 42 of 61 wrong poses are refused (69 %), but also 13 of 149 right ones (8.7 %), and it takes twice as long. The code stays at 8.
+- Registration and check together, four processes at once: median 0.5 s, at most 1.4 s.
+- Three stretches of corridor in one building, recorded within four weeks, handheld. No robot.
+
+**Prototype: decide over several keyframes when it is close (2026-12-28, exploratory).** Python only, nothing in the code. The place given and every look-alike found so far are kept as candidates for the whole session, and each is scored at
+every keyframe (about 2 m apart) by the share of points that fit. The given place is accepted as soon as it leads every other by 0.05 on average, refused as soon as it is behind by 0.05, and otherwise the next keyframe decides, up to five;
+if none of them refuses it, it is accepted. Cases are poses that registration accepts:
+
+| | today (one keyframe, margin 0.03) | several keyframes, only when close | always five keyframes, margin 0.03 |
+|---|---|---|---|
+| SLABIM, wrong refused | 36 of 61 (59 %) | 49 (80 %) | 56 (92 %) |
+| SLABIM, right refused | 8 of 149 (5.4 %) | 4 (2.7 %) | 23 (15 %) |
+| simulated buildings, wrong refused | 358 of 420 (85 %) | 371 (88 %) | 392 (93 %) |
+| simulated buildings, right refused | 1 of 180 | 0 | 1 |
+| SLABIM, true place not in the map, refused | 67 of 223 (30 %) | 92 (41 %) | 139 (62 %) |
+| right poses decided at once, SLABIM / simulated | all | 78 % / 29 % | almost none |
+
+- It gains most where today's check is weakest, and refuses fewer right poses. The price: when it is close, the robot is located only after it has been moved 2 to 8 m by hand. In the simulated corridors, which all look alike, that is the rule.
+- The two margins and the limit of five were picked from twelve settings on these same data. It has to be confirmed on a building not used here before it goes in.
+- Most wrong poses on SLABIM come from few places (22 starts for the other floors), and the overlaps are short: five keyframes often leave them. In simulation the truth served as odometry between keyframes.
+
+**The prototype in other buildings: rule, written before any pose was tried (2026-12-28).** [Hilti SLAM Challenge 2023](https://huggingface.co/datasets/Hilti-Research/hilti-slam-challenge-2023) (CC BY-NC-SA 3.0; Nair et al., 2024), handheld,
+Hesai PandarXT-32, buildings under construction. Site 1: floors 1 to 3, one recording each, and a fifth recording that passes all three, cut into two stretches after its stairs, where my odometry failed. Site 3: one floor, four recordings.
+Recording 4 of site 1 is left out (my map of it is wrong). Mapped with the Hilti 2022 parameters plus the walking preset's localizability settings, chosen by the control points alone, without loop closing; placed by the control points.
+
+- As on SLABIM: the map holds the other recordings of the site, never the query's own; the true pose is refined by ICP against the three nearest keyframes, and at least 75 % of the points must fit (123 keyframes: 93 on site 1, 30 on site 3).
+  4 right poses per keyframe; wrong ones at the same spot on the other floors of site 1 and 20 random ones. Judged are the poses registration accepts.
+- The prototype is frozen: accept at a lead of 0.05, refuse at 0.05 behind, up to five keyframes, eight look-alikes per keyframe. It is compared with today's check (one keyframe, 0.03) on the same poses.
+- It passes if, over both sites, (1) at most 5 % of the right poses are refused, and (2) at least two thirds of the wrong ones are, and more than today's check refuses. With fewer than 30 wrong poses accepted by registration, (2) is not judged.
+- Reported: each site alone, wrong floors alone, and how many keyframes a right pose needs.
+- *Added after a first, invalid run.* The prototype script found no look-alike for 352 of 355 accepted poses, so it never refused. The scanner of this data is mounted upside down, and the script started its registrations from the stored body pose,
+  upside down too, where the product starts from the level one. Only that line of the script is corrected; policy, poses and criteria stay. That run also showed that registration accepts only 9 of the 2,620 wrong poses, so (2) will not be judged.
+
+**Result in other buildings (2026-12-28): not confirmed; (1) passes, (2) cannot be judged.** With the corrected line; cases are poses that registration accepts:
+
+| | today's check | prototype |
+|---|---|---|
+| right refused, both sites | 0 of 342 | 2 (0.6 %, limit 5 %) |
+| wrong refused, both sites | 8 of 9 | 8 of 9 |
+| of these, site 1, same spot on another floor | 2 of 3 | 2 of 3 |
+| of these, site 3, random places | 6 of 6 | 6 of 6 |
+
+- Registration alone turns away 2,611 of the 2,620 wrong poses: these unfinished floors differ from each other. The 9 left are far below the 30 the rule asks for, and on them the prototype does no better than today's check.
+- 340 of the 342 right poses are accepted at the first keyframe, so the wait costs next to nothing here. The two refused ones are one place, refused at the third keyframe. Of 492 right poses tried, 146 get no registration, and 4, at one keyframe, end elsewhere; both checks accept those.
+- The wrong floor both let through fits 90 % of the points, and the prototype found no other place to compare it with.
+- The SLABIM scanner is tilted by 27 degrees, so the same fault touched the exploratory table above. Run again with the correction: wrong refused 48 of 61 (was 49), right refused 4 of 149 (same), place not in the map 93 of 223 (was 92). The simulated
+  scanner is level within 5 degrees; not run again.
+- So the gain seen on SLABIM (59 % to 79 % of the wrong ones) still rests on the data it was tuned on. Confirming it takes a finished building whose floors look alike.
+
+**Looking for floors that look alike (2026-12-28).** Two candidates, neither evaluated yet:
+
+- *Hilti 2023, site 2*, a three-storey underground car park under renovation, mostly recorded by a tracked robot (RoboSense BPearl). The floors do share their shape. Under the 2.5 m ceiling most points lie on the floor and the ceiling, and odometry slid until
+  its voxels were raised from 0.25 to 1 m and nine tenths of those points dropped; then five stretches on three floors fit the surveyed distances within 0.6 m (one passes a single point and cannot be checked).
+  But no floor is driven twice at one place, so right poses cannot be tested, and no pose was tried.
+- *[NUFR-M3F](https://github.com/neufieldrobotics/NUFR-M3F), ISEC building* (Kaveti et al., 2023): one robot with an Ouster OS-128 on five floors of an office building; its authors call the first loops on floors 5, 4 and 2 nearly identical. The host limits
+  downloads: about ten of the 45 files needed are here, floor 5 except its end, and 17 s of floor 4. Mapping works: after some 90 m the robot is back at its start within about 0.6 m, without loop closing, with the same trajectory from three settings.
+
+**NUFR-M3F: rule, written before any pose was tried and before most of the data was read.**
+
+- Scans thinned to every second point, the scanner's own IMU, the parameters of the Hilti run (site 1), no loop closing. Floor 5 (first loop; the rest; the return at the end), floor 4, and floor 2 (first loop, second loop) are separate recordings, with floor 3 if it can be read.
+- Recordings of one floor are joined by registering them to each other, floors are laid over each other by their common layout, 5 m apart. A true pose counts if ICP against another recording of the same floor fits at least 75 % of the points.
+- The poses tried, the frozen prototype, and the criteria are those of the Hilti rule: at most 5 % of the right poses refused; at least two thirds of the wrong ones refused, and more than today's check refuses; with fewer than 30 wrong poses accepted
+  by registration that part is not judged. If the host does not give the data for floor 5 and one more floor, there is no result.
+
+**Result on NUFR-M3F (2026-12-29): fail; the prototype is no better than today's check, and does not go in.** Floors 5, 4 and 2 were read (24 files; the host's limit came again before the return to floor 5 and floor 3). Cases are poses that registration accepts:
+
+| | today's check | prototype | asked |
+|---|---|---|---|
+| right refused | 0 of 260 | 0 of 260 | at most 5 %: pass |
+| wrong refused | 66 of 71 (93 %) | 66 of 71 (93 %) | two thirds: pass; more than today's: **fail** |
+| of these, same spot on another floor | 59 of 63 | 59 of 63 | |
+| of these, random places | 7 of 8 | 7 of 8 | |
+| floor 4, which is not in the map (reported only) | 21 of 80 (26 %) | 16 of 80 (20 %) | |
+
+- The floors are as alike as hoped: half of the poses on a wrong floor (63 of 128) pass registration. Yet one keyframe tells them apart whenever the right floor is in the map: both checks decide all 331 of these cases at the first keyframe.
+- Of the five wrong poses kept, four belong to places where the other floor would lead from the second keyframe on; the prototype had already accepted. Tuning for that would be tuning on this data.
+- When the floor is not in the map, three of four wrong poses pass today's check, and waiting (3.2 keyframes on average) refuses fewer still. Comparing with other places cannot answer this; it needs a test of the fit itself, or the floor from elsewhere.
+- Flat floors came out flat (the scanner stays 1.47 to 1.58 m above the fitted floor in all six stretches). The true poses moved at most 0.17 m in the final ICP. 67 keyframes have one; all were recorded by the same robot within half an hour.
+- SLABIM remains the only data where several keyframes helped, and it is the data they were tuned on. Today's check stays as it is.
