@@ -241,13 +241,31 @@ python3 scripts/calibrate_lidar_elevation.py BAG --what imu-pitch --forward y \
 
 - The quarters of the revisits give −0.30 to −0.36°. The harbour tunnel was not used for the estimate.
 - The tool itself, run on a bag of the drive with a random half of the points, gives −0.37° (quarters −0.35 to −0.40°) in 4 min on
-  4 cores, and a 3D ATE of 1.8 m there. Read the answer as good to about 0.05°.
-- It needs a drive that returns to its places on the same level, and was tried on this one only.
+  4 cores, and a 3D ATE of 1.8 m there. The spread of the quarters does not
+  show the whole error: see the other car below.
+- It needs a drive that returns to its places on the same level.
 - Calibrate `lidar_elevation_offset_deg` with the option off: with it on, that offset hardly makes the path
   climb (1.8 m per km and degree), and the tool refuses.
 - **What did not work**: the pitch from turns alone, which would need no return. An IMU that is not parallel sees
   a turn about another axis than the registration does. Over TST's 1,270° of turning the answer has a standard error of
   about 0.2°, and moved from −0.2 to +0.1° with the length of the blocks (1 to 10 s).
+
+**On another car**: Odyssey CountryRoad2, 8.8 km through open fields in 11 min, half of it back along the same road; the settings
+of the Odyssey tunnels above, and `gravity_alignment_subtract_motion`. One drive.
+
+| | 2D ATE | Largest height error | Height error at the end |
+|---|---|---|---|
+| option off | 12.1 m | 55.9 m | +24.5 m |
+| option on, IMU taken as parallel (0°) | 14.4 m | 14.4 m | −14.4 m |
+| option on, IMU pitch from the revisits (−0.07°) | 16.0 m | **3.0 m** | −2.5 m |
+
+- The true angle is +0.04°, so the tool is 0.1° off here, while its quarters span −0.08 to −0.01° only. The angle it finds is the
+  one that keeps the height, which also makes up for what else tilts the path (here about 0.1°).
+- The true angle does not come straight from the dataset's reference: its LiDAR poses are in a frame pitched by 0.34° from the scans.
+  This was measured without IMU or odometry, by laying 75 pairs of scans from opposite passes on each other with
+  the reference poses (0.340 ± 0.001°, the same in each quarter of the drive). The IMU is pitched by 0.31° from the same reference frame, by
+  the accelerometer in a stop and by the gyro over the drive: IMU and scans are parallel, as the dataset says. Comparing the IMU with the
+  reference alone gives a wrong 0.3°, which would cost 5 m per km.
 
 ## Using it
 
