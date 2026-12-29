@@ -2342,3 +2342,19 @@ Recording 4 of site 1 is left out (my map of it is wrong). Mapped with the Hilti
 - Recordings of one floor are joined by registering them to each other, floors are laid over each other by their common layout, 5 m apart. A true pose counts if ICP against another recording of the same floor fits at least 75 % of the points.
 - The poses tried, the frozen prototype, and the criteria are those of the Hilti rule: at most 5 % of the right poses refused; at least two thirds of the wrong ones refused, and more than today's check refuses; with fewer than 30 wrong poses accepted
   by registration that part is not judged. If the host does not give the data for floor 5 and one more floor, there is no result.
+
+**Result on NUFR-M3F (2026-12-29): fail; the prototype is no better than today's check, and does not go in.** Floors 5, 4 and 2 were read (24 files; the host's limit came again before the return to floor 5 and floor 3). Cases are poses that registration accepts:
+
+| | today's check | prototype | asked |
+|---|---|---|---|
+| right refused | 0 of 260 | 0 of 260 | at most 5 %: pass |
+| wrong refused | 66 of 71 (93 %) | 66 of 71 (93 %) | two thirds: pass; more than today's: **fail** |
+| of these, same spot on another floor | 59 of 63 | 59 of 63 | |
+| of these, random places | 7 of 8 | 7 of 8 | |
+| floor 4, which is not in the map (reported only) | 21 of 80 (26 %) | 16 of 80 (20 %) | |
+
+- The floors are as alike as hoped: half of the poses on a wrong floor (63 of 128) pass registration. Yet one keyframe tells them apart whenever the right floor is in the map: both checks decide all 331 of these cases at the first keyframe.
+- Of the five wrong poses kept, three belong to places where the other floor would lead from the second keyframe on; the prototype had already accepted. Tuning for that would be tuning on this data.
+- When the floor is not in the map, three of four wrong poses pass today's check, and waiting (3.2 keyframes on average) refuses fewer still. Comparing with other places cannot answer this; it needs a test of the fit itself, or the floor from elsewhere.
+- Flat floors came out flat (the scanner stays 1.47 to 1.58 m above the fitted floor in all six stretches). The true poses moved at most 0.17 m in the final ICP. 67 keyframes have one; all were recorded by the same robot within half an hour.
+- SLABIM remains the only data where several keyframes helped, and it is the data they were tuned on. Today's check stays as it is.
