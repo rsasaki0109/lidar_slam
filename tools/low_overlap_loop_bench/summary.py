@@ -17,8 +17,11 @@ import sim
 NAMES = {'none': 'odometry only', 'lidar_slam': 'lidar_slam (walking preset)',
          'lidar_slam_ndt': 'lidar_slam (NDT 5 m)', 'icp_lio_sam': "LIO-SAM's ICP rule",
          'kiss': "KISS-Matcher, SAM's rule", 'kiss_open': 'KISS-Matcher, no overlap gate',
-         'new': 'lidar_slam (low-overlap)'}
+         'new': 'lidar_slam (low-overlap)',
+         'lidar_slam_open': 'lidar_slam, no fitness gate',
+         'new_prune': 'low-overlap + loop pruning'}
 LOW_OVERLAP = ('crossing', 'backside')
+FOLLOW_UP = ('lidar_slam_open', 'new_prune')  # not in plan.txt: no part in its reading
 
 
 def table(rows, families):
@@ -54,9 +57,9 @@ def bars(t, path):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
-    methods = [m for m in t if m != 'none']
+    methods = [m for m in t if m not in ('none', 'new', 'new_prune')] + ['new']
     total = t['new']['drives']
-    figure, axis = plt.subplots(figsize=(8, 4.2), dpi=200)
+    figure, axis = plt.subplots(figsize=(8, 4.6), dpi=200)
     for k, method in enumerate(methods):
         y = len(methods) - k
         for value, shift, color in ((t[method]['closed'], 0.18, '#257de0'),
@@ -89,7 +92,7 @@ def maps(rows, poses_dir, path, methods=('none', 'icp_lio_sam', 'kiss_open', 'ne
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
-    figure, axes = plt.subplots(len(LOW_OVERLAP), len(methods), figsize=(13, 7.2), dpi=160)
+    figure, axes = plt.subplots(len(LOW_OVERLAP), len(methods), figsize=(13, 8.0), dpi=160)
     for line, family in zip(axes, LOW_OVERLAP):
         of = {(r['seed'], r['method']): r for r in rows if r['family'] == family}
         closed = [s for s, m in of if m == 'new' and of[s, m]['loops'] and not of[s, m]['wrong']]
@@ -129,7 +132,8 @@ def maps(rows, poses_dir, path, methods=('none', 'icp_lio_sam', 'kiss_open', 'ne
                   frameon=False, fontsize=9)
     figure.suptitle('Simulated: the walls of the first and the last metres, 18 x 18 m from above',
                     x=0.02, ha='left', fontsize=11, color='#191919')
-    figure.tight_layout(rect=(0, 0.04, 1, 0.98))
+    figure.subplots_adjust(left=0.05, right=0.99, top=0.87, bottom=0.07, wspace=0.06,
+                           hspace=0.2)
     figure.savefig(path)
 
 
@@ -147,9 +151,11 @@ def main():
             show(f'{family}: overlap at the end {min(overlap):.2f} to {max(overlap):.2f}',
                  table(rows, (family,)))
     both = table(rows, LOW_OVERLAP)
+    if 'new' not in both:
+        return
     show('crossing + backside', both)
     control = table(rows, ('retrace',))
-    others = max(v['closed'] for m, v in both.items() if m != 'new')
+    others = max(v['closed'] for m, v in both.items() if m not in ('new', *FOLLOW_UP))
     print('\n1. closes at least 1.5 x the best other:', both['new']['closed'], 'against', others,
           both['new']['closed'] >= 1.5 * others and both['new']['closed'] > 0)
     print('2. at most 1 drive with a wrong loop:', both['new']['with_wrong'],

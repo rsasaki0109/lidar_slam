@@ -14,6 +14,9 @@ differs:
                  and 55 % of the source points matched within 1.5 m
   kiss_open      the same without the 55 %, which low overlap cannot reach
   new            low_overlap_loop_closure: true
+Added after the held-out runs:
+  lidar_slam_open  lidar_slam without the fitness gate; the drift gate stays
+  new_prune      new with loop_prune_inconsistent: true
 
   python run.py --families crossing backside --seeds 100-119 --out results.jsonl
 """
@@ -36,7 +39,7 @@ import sim
 ROOT = Path(__file__).resolve().parents[2]
 PRESET = ROOT / 'ros/lidarslam/param/lidarslam_mid360_rko_graph_walking.yaml'
 METHODS = ('none', 'lidar_slam', 'lidar_slam_ndt', 'icp_lio_sam', 'kiss', 'kiss_open',
-           'new')
+           'new', 'lidar_slam_open', 'new_prune')
 MIN_TRAVEL, RADIUS, CANDIDATES, WINDOW = 30.0, 20.0, 3, 3
 
 
@@ -200,7 +203,12 @@ def backend(drive, out, overrides):
     from scipy.spatial.transform import Rotation
     poses = np.tile(np.eye(4), (len(rows), 1, 1))
     poses[:, :3, :3], poses[:, :3, 3] = Rotation.from_quat(rows[:, 4:8]).as_matrix(), rows[:, 1:4]
-    return poses, read_edges(out / 'loop_edges.csv'), log
+    # loop_edges.csv also lists the loops that pruning left out of the last optimization.
+    final = log[max((k for k, m in enumerate(log) if m.startswith('Offline run complete')),
+                    default=0):]
+    pruned = {tuple(int(x) for x in m.split('loop edge ')[1].split()[0].split('-'))
+              for m in final if m.startswith('[loop_prune] loop edge')}
+    return poses, [e for e in read_edges(out / 'loop_edges.csv') if e[:2] not in pruned], log
 
 
 def ate(poses, truth):
@@ -238,6 +246,10 @@ def run_drive(job):
                 overrides = {}
                 if method == 'new':
                     overrides = {'low_overlap_loop_closure': True}
+                elif method == 'new_prune':
+                    overrides = {'low_overlap_loop_closure': True, 'loop_prune_inconsistent': True}
+                elif method == 'lidar_slam_open':
+                    overrides = {'threshold_loop_closure_score': 1e9}
                 elif method == 'lidar_slam_ndt':
                     overrides = {'registration_method': 'NDT', 'ndt_resolution': 5.0}
                 elif method != 'lidar_slam':

@@ -1,0 +1,10 @@
+Follow-up, written after the held-out results of plan.txt were seen and before these runs.
+
+1. A stronger opponent. With every gate removed, small_gicp (0.5 m) from the odometry's pose is right at the end of 14 of
+   15 crossing and 8 of 15 backside drives (without_gates.jsonl), so the present search loses its loops at the fitness gate
+   rather than in the alignment. lidar_slam_open is the walking preset without that gate (the drift gate stays).
+   Seeds as in plan.txt (seen for the other methods).
+2. In aisles_long the new search closed a wrong loop in 8 of 8 drives, worse than the walking preset (3 of 8), after two
+   right ones each. new_prune adds the existing loop_prune_inconsistent (default limits), which drops a loop the others
+   disagree with. Tried on development seed 0 only. Fresh seeds 200 to 207 of aisles_long; the seeds of plan.txt for the
+   rest, to see whether it drops right loops.
