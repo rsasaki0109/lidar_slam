@@ -2399,3 +2399,13 @@ It stays off by default in every case.
 - The odometry is byte-identical in all four nodes of each run, no scan was dropped, no collision (1,054 and 1,001 m).
 - In CPU time it is 0.02 s more per second of driving.
 - 18 simulated minutes on a first run (no stored map), on an x86 PC without Nav2. Not measured over two hours, on a Jetson or on a robot.
+
+**Two hours with Nav2 and every memory setting: rule, written before the run (2026-12-29).** The drive, store, goals and settings of "Two hours with Nav2 and both savings", with the code of today (b1a28b07). All three nodes have
+`local_map_compact_points` and one malloc arena; node 0 (serves Nav2) and node 1 have `save_memory: true` as well, node 2 has not. The script now gives nodes 1 and 2 the pose node 0 has at that moment, so that they start in the
+right place of the stored map. A trial of 295 simulated seconds passed. It passes if
+
+1. every goal is reached without a collision, no scan is dropped, all three sessions finish without an error and are added,
+2. the poses each of the three nodes stores are within 0.5 m of the truth, their rmse at most 0.12 m, and after the first 10 seconds the newest pose in TF is never more than 0.5 simulated seconds old,
+3. node 1 is at least 15 MiB below node 2 in the mean RSS of the last eighth of the drive, and lower at the peaks while driving and while finishing,
+4. node 1 takes at most 12 % more CPU time for the drive than node 2,
+5. node 0 stays below its earlier peak of 290 MiB, finishing included, node and Nav2 together below 356 MiB (PSS), and the mean RSS of node 0 in the last ten simulated minutes is at most 20 MiB above that at half time.
