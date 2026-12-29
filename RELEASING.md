@@ -52,6 +52,11 @@ and the exact current commit, builds the curated archive twice, runs the same
 complete manifest/hash verification used by the post-publication audit, and
 only then writes the requested candidate artifact. It refuses to overwrite an
 existing file. Main CI runs it before creating synthetic benchmark fixtures.
+Between two releases `VERSION` still names the last one, whose tag exists. Main
+CI therefore passes `--allow-released-version`: a commit that descends from the
+tag is checked in the same way, but no candidate is written. Do not pass it
+when preparing a release: without it, an existing tag on another commit is an
+error.
 
 The benchmark command is fail-closed: `--ape-threshold` and
 `--fail-on-profiles` require at least one `metrics.json` below
