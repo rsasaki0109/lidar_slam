@@ -80,6 +80,40 @@ such scenes: this one, braking at 4 m/s², a 60 s stop with a start at 3 m/s², 
 the stop, and another place in the tunnel. With a registration that is always right it corrected
 nothing over the whole recording, the traffic jam before the tunnel included.
 
+### The height, and three settings that hold it
+
+The errors above are horizontal. The height of the harbour run was wrong: at the end it was
+**159 m too low**. The accelerometer, less the car's own acceleration, gives the road's slope to about
+0.5° there, but the estimated pitch was up to 5° nose-down. Two causes:
+
+- In the tunnel the registration keeps turning the pitch. `gravity_window_alignment` levels the
+  *mean* of the last 20 s, so a steady pull leaves the present attitude tilted.
+- The gyro bias is the mean of the first 0.1 s, here taken from a moving car: 12 mrad/s about the
+  vertical, where the mean rate over the next 180 s of driving is −1.7 mrad/s.
+
+`max_tilt_correction_deg` lets the gyro hold roll and pitch, and `gyro_bias_start_sec` learns the
+bias again from the first 20 s. Both exist already; no code changed.
+
+| `max_tilt_correction_deg` (with the bias learned again) | Height error at the end | Worst | 2D ATE |
+|---|---|---|---|
+| 0 (no limit), bias not learned again | −159.3 m | −159.3 m | 8.6 m |
+| 0 (no limit) | −157.1 m | −157.1 m | 8.4 m |
+| 0.05 | −93.8 m | −93.8 m | 7.8 m |
+| 0.02 | −28.4 m | −29.7 m | 8.1 m |
+| 0.015 | −15.7 m | −17.6 m | 8.4 m |
+| **0.01** | **+0.3 m** | **−4.5 m** | 7.5 m |
+| 0.005 | +25.6 m | +25.6 m | 6.8 m |
+
+0.01 was chosen on this run. The height error passes through zero there, so expect tens of metres
+over such a tunnel elsewhere, not 0.3 m. The limit needs the bias: with 0.02 and the first 0.1 s's
+bias, the run lost the tunnel again (2D ATE 721 m). Without `wall_speed_correction` the car still
+stops at the entrance (740 m).
+
+With 0.01, the first 250 s of UrbanNav-HK TST stay as they were (2D ATE 0.38 → 0.35 m, height at the
+end −12.8 → −13.3 m), and the stop above is still followed (167.8 m of 168.9 m after driving off).
+What is left in the city is not explained by this. `rko_lio_urbannav_hk.yaml` is unchanged: its
+published numbers would have to be measured again.
+
 What this shows: the method recovers from a stall in a tunnel it was not tuned on, with another
 LiDAR (VLP-16), and changed nothing in the city. On GEODE it does no better than
 `vehicle_stall_guard`. The harbour tunnel is the only sequence here that needs it, and also the
@@ -93,6 +127,17 @@ Add one line to the RKO-LIO settings of a car. The point cloud needs an `intensi
 ```yaml
 wall_speed_correction: true
 ```
+
+For the height in a long tunnel, with an IMU whose gyro is good for some minutes (here an Xsens
+MTi-10), add:
+
+```yaml
+max_tilt_correction_deg: 0.01
+gyro_bias_start_sec: 20.0
+gyro_bias_time_constant_sec: 5.0
+```
+
+The first 20 s should be driven, or stood, where the registration sees well: not in the tunnel.
 
 With `dump_results: true`, `online_node` and `offline_node` print how many scans were corrected when they stop.
 
@@ -108,5 +153,6 @@ With `dump_results: true`, `online_node` and `offline_node` print how many scans
   suits a LiDAR on a car's roof. Handheld and small robots are untested.
 - The version of #66 cost about 6 ms per scan in the city run (43.8 → 35.1 Hz on average on a 4-core cloud
   machine, both runs at once); #67 was not timed.
+- The height settings are tested with one car and one IMU. A consumer IMU may need a larger limit.
 - 8.6 m over 2.5 km is no map-grade accuracy; loop closure or GNSS outside the tunnel is still
   needed.

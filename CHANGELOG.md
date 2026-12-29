@@ -7,7 +7,7 @@
 - RKO-LIO: `wall_speed_correction` (off by default) takes a car's speed in a tunnel from the reflectivity of its walls where the registration stops.
   In UrbanNav-HK's harbour tunnel, on which it was tuned, the 2D ATE falls from 733.7 to 8.6 m over 2.5 km. It follows a stop in the tunnel and the start after it (semi-synthetic scene).
   In a GEODE tunnel it was not tuned on, its first version recovered from a stall as well as `vehicle_stall_guard` does; the first 250 s of UrbanNav-HK TST are unchanged
-  ([note](docs/research/tunnel-wall-speed-2026-12.md)).
+  ([note](docs/research/tunnel-wall-speed-2026-12.md)). The note also gives three settings that bring the height error at the end of that tunnel from -159 to +0.3 m.
 
 ### Changed
 
