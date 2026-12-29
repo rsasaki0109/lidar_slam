@@ -34,6 +34,7 @@ It takes the place of the RKO-LIO and graph_based_slam nodes. See README.md for 
 parameters and how a run starts and ends.
 """
 
+import ctypes
 import json
 from pathlib import Path
 import signal
@@ -73,6 +74,22 @@ FINISH_KEYS = ('store_session', 'store_nothing_new', 'store_refused', 'store_cov
                'store_from_session', 'output_dir')
 
 
+def return_large_blocks():
+    """
+    Make glibc give freed blocks of 128 KiB and more back to the system at once.
+
+    By default it raises that limit up to 32 MiB as the program frees large blocks, and keeps
+    what is below. Fixed limits stop that: less memory, but the pages have to be made anew each
+    time. Returns False where the C library does not know these options.
+    """
+    try:
+        mallopt = ctypes.CDLL(None).mallopt
+    except (AttributeError, OSError):
+        return False
+    # M_MMAP_THRESHOLD and M_TRIM_THRESHOLD of <malloc.h>; mallopt returns 0 when it fails.
+    return all([mallopt(-3, 128 * 1024), mallopt(-1, 8 * 1024 * 1024)])
+
+
 def transform_message(stamp, parent, child, pose):
     """Return the TransformStamped of a pose list."""
     message = TransformStamped()
@@ -102,6 +119,9 @@ class LifelongNode(Node):
     def __init__(self):
         """Read the parameters, open the store and start the session."""
         super().__init__('lidarslam_lifelong')
+        if (self.declare_parameter('save_memory', False).value and
+                not return_large_blocks()):
+            self.get_logger().warning('save_memory has no effect with this C library')
         text = {name: self.declare_parameter(name, default).value for name, default in (
             ('store', ''), ('out_dir', ''), ('odometry_params_file', ''),
             ('lidar_topic', '/livox/lidar'), ('imu_topic', '/livox/imu'),

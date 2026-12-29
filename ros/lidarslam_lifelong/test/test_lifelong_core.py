@@ -29,7 +29,10 @@
 
 """The parts of the lifelong node that need neither ROS nor the lidarslam core."""
 
+import ctypes
 from pathlib import Path
+import subprocess
+import sys
 import threading
 from types import SimpleNamespace
 
@@ -156,3 +159,30 @@ def test_launch_file_loads_and_gives_the_backend_files_as_a_list(monkeypatch):
     values = evaluate_parameters(context, node._Node__parameters)[1]
     assert values['backend_params_files'] == ('/tmp/backend_params_file',)
     assert values['use_sim_time'] is False
+
+
+def test_large_blocks_go_back_to_the_system_at_once():
+    code = """if True:
+        import ctypes, sys
+        import numpy as np
+        class Info(ctypes.Structure):
+            _fields_ = [(n, ctypes.c_size_t) for n in (
+                'arena', 'ordblks', 'smblks', 'hblks', 'hblkhd', 'usmblks', 'fsmblks',
+                'uordblks', 'fordblks', 'keepcost')]
+        libc = ctypes.CDLL(None)
+        libc.mallinfo2.restype = Info
+        if sys.argv[1] == 'on':
+            from lidarslam_lifelong.node import return_large_blocks
+            assert return_large_blocks()
+        np.ones(20_000_000, np.uint8)  # freed: raises glibc's own limit
+        before = libc.mallinfo2().hblkhd
+        kept = np.ones(10_000_000, np.uint8)
+        print(int(libc.mallinfo2().hblkhd - before >= kept.nbytes))
+    """
+    pytest.importorskip('rclpy')
+    if not hasattr(ctypes.CDLL(None), 'mallinfo2'):
+        pytest.skip('needs glibc 2.33 or later')
+    mapped = {mode: subprocess.run([sys.executable, '-c', code, mode], check=True, text=True,
+                                   capture_output=True).stdout.split()[-1]
+              for mode in ('off', 'on')}
+    assert mapped == {'off': '0', 'on': '1'}

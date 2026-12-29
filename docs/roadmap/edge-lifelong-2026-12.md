@@ -2373,3 +2373,15 @@ Recording 4 of site 1 is left out (my map of it is wrong). Mapped with the Hilti
 - Points of the map the scan sees through, and the reverse, say little (AUC 0.53 to 0.65): the walls of these floors stand in the same places.
 - The mean over 3 to 8 keyframes helps little (NUFR-M3F 0.91 to 0.93). All eight measures together, fitted on one building, refuse 49 to 70 % in the other at 5 % loss there, and then 53 to 76 % of the right poses on NCLT.
 - NCLT is outdoors; no indoor data with months between runs was tried. Reading a floor needs something else: the person, a lift, a sign. The README now advises one store per floor and names the command that takes a wrong run off again.
+
+**`save_memory`: rule, written before the run (2026-12-29).** A parameter of the node, off by default, sets glibc's two limits itself when it starts: `M_MMAP_THRESHOLD` 128 KiB, `M_TRIM_THRESHOLD` 8 MiB, the pair of the
+development run after the arrays were reused. Two runs of four real nodes on one simulated drive of 1,080 simulated seconds at twice real time (`branches2`, no Nav2, one arena), two with it and two without:
+once the laps, once the route into the side corridors with `local_map_compact_points: true` in all four. The node's README recommends it for computers short of memory if in both runs
+
+1. the mean RSS of the last 10 minutes is at least 15 MiB lower on average, and that of both nodes with it below both without,
+2. the peaks while driving and while finishing are both lower on average,
+3. the CPU time for the drive is at most 12 % higher on average,
+4. `odometry_tum.txt` is byte-identical in all four,
+5. all four finish and add their session.
+
+It stays off by default in every case.
