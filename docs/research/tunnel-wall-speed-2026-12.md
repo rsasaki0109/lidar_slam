@@ -240,6 +240,8 @@ python3 scripts/calibrate_lidar_elevation.py BAG --what imu-pitch --forward y \
 | **−0.32°** (no climb; now in the settings) | −0.1 m/km | **2.2 m**, 6.1 m | 7.9 m, **−0.8 m** |
 
 - The quarters of the revisits give −0.30 to −0.36°. The harbour tunnel was not used for the estimate.
+- The tool itself, run on a bag of the drive with a random half of the points, gives −0.37° (quarters −0.35 to −0.40°) in 4 min on
+  4 cores, and a 3D ATE of 1.8 m there. Read the answer as good to about 0.05°.
 - It needs a drive that returns to its places on the same level, and was tried on this one only.
 - Calibrate `lidar_elevation_offset_deg` with the option off: with it on, that offset hardly makes the path
   climb (1.8 m per km and degree), and the tool refuses.
