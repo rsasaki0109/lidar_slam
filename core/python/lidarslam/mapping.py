@@ -11,6 +11,7 @@ they are read, as the ROS 2 offline node republishes them; so do the FluidPressu
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any, Callable
 
@@ -19,7 +20,7 @@ import numpy as np
 from lidarslam import _core
 from lidarslam.backend import barometer_handlers
 from lidarslam.io import NAV_SAT_FIX, SensorLog
-from lidarslam.odometry import drive
+from lidarslam.odometry import drive, write_run_report
 from lidarslam.params import overridden_names, warn_unread_overrides
 
 _XYZ_FIELDS = [('x', 0), ('y', 4), ('z', 8)]
@@ -164,7 +165,8 @@ def run(log_path: str | Path, odometry_params: dict[str, Any], backend_params: d
     As the ROS 2 launch file does, the backend takes ``extrinsic_lidar2base_quat_xyzw_xyz`` from
     the odometry parameters. Writes the backend's files and, unless ``offline_map_bundle`` is
     false, the Autoware map bundle to ``out_dir``, and the odometry trajectory (TUM) to
-    ``out_dir/odometry_tum.txt``.
+    ``out_dir/odometry_tum.txt``. What may have gone wrong goes to ``out_dir/odometry_run_report.json``
+    and to stderr.
     """
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -193,6 +195,8 @@ def run(log_path: str | Path, odometry_params: dict[str, Any], backend_params: d
     base_frame = str(odometry_params.get('base_frame', ''))
     odom_frame = str(odometry_params.get('odom_frame') or 'odom')
     frames = {'count': 0}
+    rows: list[list[Any]] = []
+    speeds: list[float] = []
     recorder = BackendInputWriter(backend_input) if backend_input is not None else None
 
     def on_output(output: dict[str, Any], state: dict[str, Any]) -> None:
@@ -207,6 +211,8 @@ def run(log_path: str | Path, odometry_params: dict[str, Any], backend_params: d
         pipeline.add_cloud(cloud)
         pipeline.add_odometry(odom)
         frames['count'] += 1
+        rows.append([output['time_ns'], *output['pose']])
+        speeds.append(math.hypot(*output.get('velocity', (0.0, 0.0, 0.0))))
 
     passthrough = {}
     gnss_fixes = {'count': 0}
@@ -237,6 +243,8 @@ def run(log_path: str | Path, odometry_params: dict[str, Any], backend_params: d
     state['driver'].write_tum(str(out / 'odometry_tum.txt'))
     if not pipeline.finish():
         raise RuntimeError('the backend failed (see its log)')
+    # Last, so that it is not lost among the backend's lines.
+    report_path, issues, hint = write_run_report(out, 'odometry', log_path, rows, speeds, state['setup'])
     return {
         'output_dir': str(out),
         'frames': frames['count'],
@@ -245,4 +253,7 @@ def run(log_path: str | Path, odometry_params: dict[str, Any], backend_params: d
         'gnss_fixes': gnss_fixes['count'],
         'barometer_messages': pressures['count'],
         'dropped_trailing_frames': state['driver'].pending_lidar_frames,
+        'run_report': str(report_path),
+        'issues': len(issues),
+        'setup_suspect': hint['suspect'],
     }

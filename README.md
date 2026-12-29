@@ -8,7 +8,7 @@
 
 > **First, try it in your web browser, no install:** [**LiDAR SLAM in your browser**](https://rsasaki0109.github.io/lidar_slam/). The site opens on the app: drop in your own rosbag2 or map a demo drive (`.zip`, `.db3` or `.mcap`): a doctor checks it, odometry, loop closure and pose-graph optimization run on your device as WebAssembly, and you save the map as PCD, PLY, LAS or an Autoware `pointcloud_map/`. In English or Japanese ([日本語](https://rsasaki0109.github.io/lidar_slam/?lang=ja)). Nothing is uploaded. ([How it works](https://rsasaki0109.github.io/lidar_slam/browser-demo.html))
 
-**Runs on your own rosbag. When it doesn't, it tells you why.** Most maps that come out bent have a cause outside the SLAM: a unit, a clock, a mounting. `check-setup` (`python -m lidarslam check-setup /path/to/bag --params odometry.yaml`) finds it in the recording and names the value to set ([guide](docs/setup-check.md); from 0.14.0, whose [wheel](#without-ros-2-pip-preview) is on the GitHub Release, not on PyPI).
+**Runs on your own rosbag. When it doesn't, it tells you why.** Most maps that come out bent have a cause outside the SLAM: a unit, a clock, a mounting. `check-setup` (`python -m lidarslam check-setup /path/to/bag --params odometry.yaml`) finds it in the recording and names the value to set ([guide](docs/setup-check.md); from 0.14.0, whose [wheel](#without-ros-2-pip-preview) is on the GitHub Release, not on PyPI). On `develop`, a run without ROS 2 whose odometry and gyro disagree ends with that command, ready to paste.
 
 <img src="docs/assets/images/setup_check_demo.webp" alt="A map that broke because the IMU was mounted upside down: check-setup finds it, one line is changed, and the error against ground truth goes from 33 m to 0.34 m" width="98%">
 
@@ -108,9 +108,9 @@ python -m lidarslam backend /path/to/backend_input \
 `lidarslam-map` is the same product command as the ROS 2 install (`run`, `start`, `view`, `sessions`, `report`, ...). Its map engine is chosen by `--engine auto`, the default: ROS 2 when the `ros2` command is found, else the pip package (`--engine core`). With the core engine the maps of an RKO-LIO profile are byte-identical to the ROS 2 offline path, and `--join-map` / `merge --place-recognition` run the multi-session join from the package. With a graph parameter file that sets `use_gnss` (e.g. `--lidarslam-param lidarslam_rtk_gnss.yaml`) the core engine anchors the map to the bag's RTK GNSS (RTK-SLAM Stadtgarten: 0.100 / 0.067 m absolute, the same as the ROS 2 `--bag-gnss` benchmark path). A Velodyne packet bag (VelodyneScan + Imu) maps with the RKO-LIO profile on the packets when you pass `--engine core` (with ROS 2 found, `auto` keeps the ROS 2 profiles); pass the bag's extrinsics as for any RKO-LIO bag. The classic GNSS and packet profiles still need ROS 2.
 
 Like the browser app, the pip package also:
-- writes a run report (`<run>_run_report.json`, also printed). It lists gaps in the data, sudden
-  jumps of the position, and stretches where the scans could not tell how far the sensor moved,
-  such as a corridor or open field (`lidarslam/run_report.py`);
+- writes a run report (`<run>_run_report.json`, also printed): gaps in the data, sudden jumps of the
+  position, stretches where the scans could not tell how far the sensor moved (`lidarslam/run_report.py`),
+  and whether the [sensor setup looks wrong](docs/setup-check.md#when-a-run-points-here);
 - takes an Ouster bag's extrinsics from its own `/ouster/metadata` when the parameter file gives
   neither extrinsic (`lidarslam/ouster.py`);
 - reads Livox `livox_ros_driver2/msg/CustomMsg` clouds, with their per-point `offset_time`;

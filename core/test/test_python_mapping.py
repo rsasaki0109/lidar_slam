@@ -48,6 +48,9 @@ def test_one_pass_map(tmp_path: Path) -> None:
                  'pointcloud_map/pointcloud_map_metadata.yaml'):
         assert (out / name).is_file(), name
     assert (out / 'map_projector_info.yaml').read_text() == 'projector_type: Local\n'
+    # The run report of ``lidarslam odometry``, for the map as well.
+    assert Path(summary['run_report']).read_bytes() == Path(alone['run_report']).read_bytes()
+    assert summary['setup_suspect'] is False
 
 
 def test_one_pass_map_takes_the_barometer(tmp_path: Path) -> None:
