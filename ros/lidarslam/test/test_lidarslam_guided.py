@@ -492,9 +492,11 @@ def test_run_guided_forwards_only_the_interaction_layer(monkeypatch, tmp_path):
 
 def test_completion_points_to_the_setup_check(tmp_path, capsys):
     """The command names the final directory, which the run did not know yet."""
-    (tmp_path / 'odometry_run_report.json').write_text(json.dumps({'issues': [], 'lines': [], 'setup': {
+    setup = {
         'suspect': True, 'lines': ['the odometry and the gyro turned differently'],
-        'log': '/data/my bag', 'params_file': 'odometry_params_used.yaml'}}), encoding='utf-8')
+        'log': '/data/my bag', 'params_file': 'odometry_params_used.yaml'}
+    (tmp_path / 'odometry_run_report.json').write_text(
+        json.dumps({'issues': [], 'lines': [], 'setup': setup}), encoding='utf-8')
     _load_module().print_completion(tmp_path)
     shown = capsys.readouterr().out
     assert 'Check the sensor setup:' in shown
