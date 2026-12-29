@@ -2399,3 +2399,56 @@ It stays off by default in every case.
 - The odometry is byte-identical in all four nodes of each run, no scan was dropped, no collision (1,054 and 1,001 m).
 - In CPU time it is 0.02 s more per second of driving.
 - 18 simulated minutes on a first run (no stored map), on an x86 PC without Nav2. Not measured over two hours, on a Jetson or on a robot.
+
+**Two hours with Nav2 and every memory setting: rule, written before the run (2026-12-29).** The drive, store, goals and settings of "Two hours with Nav2 and both savings", with the code of today (b1a28b07). All three nodes have
+`local_map_compact_points` and one malloc arena; node 0 (serves Nav2) and node 1 have `save_memory: true` as well, node 2 has not. The script now gives nodes 1 and 2 the pose node 0 has at that moment, so that they start in the
+right place of the stored map. A trial of 295 simulated seconds passed. It passes if
+
+1. every goal is reached without a collision, no scan is dropped, all three sessions finish without an error and are added,
+2. the poses each of the three nodes stores are within 0.5 m of the truth, their rmse at most 0.12 m, and after the first 10 seconds the newest pose in TF is never more than 0.5 simulated seconds old,
+3. node 1 is at least 15 MiB below node 2 in the mean RSS of the last eighth of the drive, and lower at the peaks while driving and while finishing,
+4. node 1 takes at most 12 % more CPU time for the drive than node 2,
+5. node 0 stays below its earlier peak of 290 MiB, finishing included, node and Nav2 together below 356 MiB (PSS), and the mean RSS of node 0 in the last ten simulated minutes is at most 20 MiB above that at half time.
+
+**Result (2026-12-29): pass, 5 of 5.** 6,687 m in 7,286 simulated seconds, one run. MiB unless stated:
+
+| | node 0, with Nav2 | node 1, `save_memory` | node 2, without |
+| --- | --- | --- | --- |
+| mean RSS, last eighth | 204 | 204 | 231 |
+| peak while driving | 219 | 220 | 245 |
+| peak while finishing | 268 | 268 | 300 |
+| mean RSS around half time -> last ten minutes | 200 -> 204 | 198 -> 205 | 227 -> 231 |
+| CPU time for the drive, s | 1,782 | 1,710 | 1,593 |
+| stored poses against the truth, rmse / max, m | 0.034 / 0.08 | 0.059 / 0.14 | 0.045 / 0.11 |
+
+1. 220 of 220 goals, no collision, no scan dropped, all three sessions added without an error. Nav2's container crashed at exit again after the run had ended (known).
+2. All three nodes were in the right place, from 9 s on. After the first 10 s the newest pose in TF was at most 0.30 simulated seconds old (0.22 in the run of 2026-12-27).
+3. Node 1 against node 2: 27 MiB less on average, 25 at the peak while driving, 32 while finishing. 4. 7.4 % more CPU time.
+5. Node 0: 268 MiB at most (290 before), node and Nav2 together 298 (PSS, 356 before), +4 MiB from half time to the end. Nav2 alone: 173 at most (RSS). From 20 minutes on
+   the RSS of nodes 0, 1 and 2 grew by 5, 6 and 9 MiB per hour (straight lines).
+
+- Three times in the two hours the pose came too late for Nav2's collision monitor: it stopped the robot and let it go on within 0.1 to 0.2 s where the log shows it. That did not happen on 2026-12-27. Whether the load of the computer or
+  `save_memory` is behind it, this run cannot say, because only node 0 serves Nav2. See "Why Nav2's collision monitor stopped" below.
+- The poses of the nodes differ a little because each located itself in the stored map at its own moment. One run does not say that either setting is more accurate.
+- All CPU times are higher than in the run of 2026-12-27, Nav2's too (0.073 instead of 0.052 s per simulated second), so they compare only within this run. PSS shares the libraries among the three nodes; a node alone has more.
+- Simulation on an x86 PC at twice real time. Not measured on a Jetson or a robot.
+
+**Why Nav2's collision monitor stopped the robot three times (2026-12-29).** Mostly the simulation, not `save_memory`. Exploratory, no rule. Four nodes on one drive without Nav2, two with `save_memory` and two without; for each scan the wall
+time from its arrival to that of its odometry, after the first 60 s:
+
+| | median, ms | 99 %, ms | over 50 ms |
+|---|---|---|---|
+| twice real time, `save_memory` off / on | 18 / 20 | 86 / 89 | 20 / 22 % |
+| real time, off / on | 15 / 17 | 123 / 124 | 27 / 27 % |
+| twice real time, simulator corrected, off / on | 12 / 14 | 37 / 40 | 0.06 / 0.3 % |
+
+- At real time the late scans were late by one whole scan period, in all four nodes the same ones. The odometry registers a scan once an IMU sample newer than its last point has come. The simulator sends the IMU samples of 0.1 s
+  at once, and in a quarter of its scans the last points came up to 0.3 ms after the last sample. These scans waited for the next 0.1 s: 725 of the 730 late ones, and the other five were at the check of the initial pose. A robot's IMU
+  with 200 samples a second sends the next one within 5 ms.
+- The pose normally is up to 0.2 simulated seconds old and the monitor waits for 0.3. In each of the three stops it was missed by less than 1 ms of the scan's stamp, so a late scan and some work of the node at twice real time are enough.
+- *Corrected:* `sim_bridge.py` puts points after the last IMU sample into the next scan, as a driver that cuts the stream by time does. With Nav2 (720 m, 25 of 25 goals) the oldest pose of each 10 s was then 0.12 instead of 0.20 s old on average
+  and 0.20 instead of 0.30 at most, compared with the same stretch of the two-hour run, and the monitor did not stop the robot. That was 13 minutes; three stops in two hours would not have to show up in it.
+- `save_memory` adds 1 to 2 ms to the median and about 3 ms to the 99 %.
+- *Found on the way, not the cause here (the last row of the table has this correction too):* the node holds IMU messages back while no scan waits, and took a scan that begins before the last one ended for already registered. On a robot whose scans overlap, the IMU samples it needs would have
+  been held until the next scan. Corrected, with a test.
+- The CPU times and poses of earlier simulated runs include these waits; they are not measured again. Not measured on a Jetson or a robot.

@@ -128,6 +128,23 @@ def test_imu_is_held_until_a_scan_needs_it():
     assert sent[4:] == [[9]]
 
 
+def test_imu_passes_while_a_scan_waits_that_overlaps_the_last_one():
+    sent = []
+    imu = ImuBatches(sent.append)
+    imu.scan(1000)
+    imu.registered(1103)
+    imu.scan(1100)  # begins before the last scan ended
+    imu.add(0)
+    assert sent == [[0]]
+    imu.registered(1203)
+    imu.add(1)
+    assert sent == [[0]]
+    imu.scan(1300)
+    imu.registered(1300)  # a sensor that stamps its scans at their end
+    imu.add(2)
+    assert sent == [[0], [1]]
+
+
 def test_worker_reports_errors_and_goes_on():
     errors = []
     worker = Worker(errors.append)
