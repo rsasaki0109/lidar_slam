@@ -1,7 +1,9 @@
 # RKO-LIO settings for UrbanNav-HK Medium-Urban-1 (TST): a car in Hong Kong traffic with a
 # Velodyne HDL-32E on the roof and an Xsens MTi-10 IMU (see scripts/download_urbannav_hk.py).
 # Base frame = the LiDAR; UrbanNav's extrinsic gives the IMU axes parallel to the LiDAR's
-# with the IMU 0.28 m below it.
+# with the IMU 0.28 m below it. Its pitch (about x) is off by about 0.5 deg: fitted to the ground
+# truth of the drive's first 250 s, checked on the rest and on the harbour tunnel
+# (docs/research/tunnel-wall-speed-2026-12.md).
 /**:
   ros__parameters:
     lidar_topic: /velodyne_points
@@ -9,7 +11,7 @@
     # Needed by python3 -m lidarslam; the ROS 2 launch file passes its own.
     base_frame: base_link
     extrinsic_lidar2base_quat_xyzw_xyz: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
-    extrinsic_imu2base_quat_xyzw_xyz: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -0.28]
+    extrinsic_imu2base_quat_xyzw_xyz: [-0.004363, 0.0, 0.0, 0.9999905, 0.0, 0.0, -0.28]
     initialization_phase: true
     deskew: true
     # Point times are seconds after the stamp (0-0.1 s). Said explicitly: a scan whose first
@@ -27,6 +29,9 @@
     # (2D APE RMSE 5.18 -> 2.34 m; docs/research/odometry-covariance-scale-2026-12.md).
     gravity_window_alignment: true
     gravity_alignment_relevel_map: true
+    # Braking is no slope: takes the car's own acceleration off first and learns the gyro bias. With
+    # the extrinsic above the largest height error of the drive falls from 13.3 to 6.1 m.
+    gravity_alignment_subtract_motion: true
     # The HDL-32E's beams read about 0.7 deg high: flat ground looks like a shallow cone and the
     # odometry climbed steadily while driving (+70 m over the 3.5 km loop). 0.7 is the value at
     # which the loop ends at its starting height, chosen without the ground truth (3D APE RMSE
