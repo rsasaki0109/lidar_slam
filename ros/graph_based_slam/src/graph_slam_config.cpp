@@ -80,6 +80,7 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(loop_max_drift_rotation_lever_, "loop_max_drift_rotation_lever");
   LOAD(loop_max_drift_rotation_deg_per_m_, "loop_max_drift_rotation_deg_per_m");
   LOAD(loop_max_drift_rotation_offset_deg_, "loop_max_drift_rotation_offset_deg");
+  LOAD(low_overlap_loop_closure_, "low_overlap_loop_closure");
   LOAD(loop_min_translation_information_ratio_, "loop_min_translation_information_ratio");
   LOAD(loop_max_translation_delta_descriptor_, "loop_max_translation_delta_descriptor");
   LOAD(loop_max_rotation_delta_deg_descriptor_, "loop_max_rotation_delta_deg_descriptor");
