@@ -39,6 +39,9 @@ smaller computer, and scans wait meanwhile (more than 50 are dropped).
 Make sure of the floor yourself. The comparison with other places does not always tell floors of the same
 plan apart: in one real building a quarter of the poses given on the wrong floor still passed, in another 3 %.
 It cannot help on a floor that is not in the map yet: there two thirds of the poses given on another floor passed.
+Nor can the scan alone: months later the right place can fit worse than another floor does today. So keep one store
+per floor, and map a new floor into an empty one. A run added in the wrong place can be taken off again while it is
+the latest one, with the node stopped: `python3 -m lidarslam store rollback STORE`.
 
 Choose a start with distinct geometry. In a bare simulated tunnel even a good initial pose was
 refused, because the scans do not fix the position along it.
