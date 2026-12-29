@@ -3715,6 +3715,9 @@ def _run_session(args: argparse.Namespace, manifest: dict[str, Any]) -> int:
             verification_mode,
             map_output,
         ))
+    guided = _load_script_module('lidarslam_guided.py', 'sensor_setup_guided_warning')
+    for line in guided.setup_warning(map_output):
+        print(line)
 
     if viewer_returncode != 0:
         print(

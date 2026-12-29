@@ -29,6 +29,35 @@ Without `--params` it assumes no rotation between LiDAR and IMU, and none of the
 | `IMU_AXIS_FLIPPED` | a gyro axis with the wrong sign, or two swapped | IMU driver |
 | `SENSORS_DISAGREE` | gyro and LiDAR do not see the same rotation | check topics and stamps |
 
+## When a run points here
+
+`python -m lidarslam odometry` and `map`, and so `lidarslam-map start` and `run` with the core engine,
+compare the rotation of the finished odometry with the gyro's. When they differ too much, the run ends with
+
+```text
+[lidarslam] check: the odometry and the gyro turned differently; the map may be bent. A wrong IMU mounting, clock or axis does that, and so do scans without enough structure
+[lidarslam] check: find the cause: python -m lidarslam check-setup /path/to/bag --params map/odometry_params_used.yaml
+```
+
+This takes one to two seconds and does not change the map. It says that something is wrong, not what: the
+odometry follows a wrong gyro part of the way, so a mounting off by 90 deg can look like 20. Wrong units
+(acceleration, gyro, point times) are read off the messages and named at once. The result is also in
+`odometry_run_report.json`, under `setup`. The ROS 2 engine and `live` do not have it yet.
+
+It warns when the rotation over four scans differs from the gyro's by more than 3 deg (RMS), or by more than
+1 deg and 35 % of the rotation, or when the comparison of `check-setup` finds something.
+
+| First 120 s of | Mistake put in | Runs warned about |
+|---|---|---|
+| 9 recordings the limits were set on | ten kinds (as below, clock +50 and +100 ms) | 70 / 90; 39 / 47 of those that moved the trajectory by more than 1 m |
+| 6 NCLT drives not used before | upside down, 90 deg, 15 deg, clock +100 ms, flipped axis | 6 / 6, 6 / 6, 5 / 6, 5 / 6, 1 / 6 |
+
+Mostly missed are a clock 50 ms off (1 of 9) and a flipped axis (2 of 9). With the right setup none of the
+9 and none of the 6 was warned about. A tenth recording was: the odometry failed on it with the settings used. So was a
+stretch of the fast MID-360 recording that starts in motion, where the odometry was lost too. The 1 deg
+limit was raised from 0.5 after one false warning, on a MID-360 stretch with most scans covered.
+Two recordings are too short to compare.
+
 ## How it works
 
 It takes the 40 s with the most rotation about several axes, leaving out turns faster than 1 rad/s,

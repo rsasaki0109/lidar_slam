@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime
 import importlib.util
+import json
 import math
 import os
 from pathlib import Path
@@ -353,6 +354,22 @@ def _verify_result(output_dir: Path) -> str:
     return 'unknown'
 
 
+def setup_warning(output_dir: Path) -> list[str]:
+    """Lines saying that the sensor setup looks wrong, from the run report of the core engine."""
+    try:
+        report = json.loads((output_dir / 'odometry_run_report.json').read_text(encoding='utf-8'))
+        setup = report['setup']
+        lines = [f'  {line}' for line in setup['lines']]
+        if lines and 'log' in setup:
+            # Built here: the output directory was renamed after the run wrote its report.
+            lines.append('  Find the cause: python -m lidarslam check-setup '
+                         f"{shlex.quote(setup['log'])} --params "
+                         f"{shlex.quote(str(output_dir / setup['params_file']))}")
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    return ['', 'Check the sensor setup:', *lines] if lines else []
+
+
 def print_completion(output_dir: Path) -> None:
     """Print a compact completion card with copy-ready follow-up commands."""
     map_dir = output_dir / 'pointcloud_map'
@@ -367,6 +384,8 @@ def print_completion(output_dir: Path) -> None:
         output_dir / 'graph_params.ros.yaml'
     ).is_file():
         print('Later edits: accepted-loop replay is ready in this output')
+    for line in setup_warning(output_dir):
+        print(line)
     print('')
     print('Next steps:')
     print(f'  Inspect: lidarslam-map inspect {shlex.quote(str(output_dir))} --write')

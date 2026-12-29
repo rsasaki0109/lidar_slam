@@ -16,7 +16,7 @@ import sys
 from typing import Any, Callable
 
 from lidarslam import _core
-from lidarslam import ouster, run_report, velodyne
+from lidarslam import ouster, run_report, setup_hint, velodyne
 from lidarslam.io import IMU, LIDAR_TYPES, POINT_CLOUD2, SensorLog
 from lidarslam.params import load_parameters as _load_parameters
 
@@ -25,6 +25,8 @@ OFFLINE_NODE_ONLY = {
     'bag_path', 'gnss_topic', 'output_subscriber_timeout_sec', 'publisher_queue_depth',
     'async.max_lidar_buffer_size', 'async.output_publish_delay_ms', 'use_sim_time',
 }
+
+MAX_PRINTED_ISSUES = 3
 
 
 def load_parameters(path: str | Path) -> dict[str, Any]:
@@ -60,11 +62,12 @@ def drive(log_path: str | Path, params: dict[str, Any],
     """Runs the odometry over a log and hands each output to ``on_output(output, state)`` in order.
 
     ``state`` (also returned) holds the driver and counters: ``{'driver', 'imu_messages',
-    'lidar_messages', 'lidar_frame_id'}`` (``lidar_frame_id``: the header frame of the first LiDAR
-    message). ``passthrough`` maps other topics of the log to a callable that gets each of their
-    messages as it is read, as the ROS 2 offline node republishes ``gnss_topic`` (topics the log
-    lacks are skipped). A ``velodyne_msgs/msg/VelodyneScan`` lidar_topic is decoded as
-    velodyne_transform_node does, with the ``velodyne.*`` parameters (:mod:`lidarslam.velodyne`).
+    'lidar_messages', 'lidar_frame_id', 'setup'}`` (``lidar_frame_id``: the header frame of the first
+    LiDAR message; ``setup``: the :class:`lidarslam.setup_hint.Monitor` of the run). ``passthrough``
+    maps other topics of the log to a callable that gets each of their messages as it is read, as
+    the ROS 2 offline node republishes ``gnss_topic`` (topics the log lacks are skipped). A
+    ``velodyne_msgs/msg/VelodyneScan`` lidar_topic is decoded as velodyne_transform_node does, with
+    the ``velodyne.*`` parameters (:mod:`lidarslam.velodyne`).
     """
     velodyne_settings, params = velodyne.split_parameters(params)
     skip_to_time = float(params.pop('skip_to_time', 0.0) or 0.0)
@@ -75,13 +78,15 @@ def drive(log_path: str | Path, params: dict[str, Any],
               f'lidar {found["lidar"]}, imu {found["imu"]} (about {found["base"]})', file=sys.stderr)
     with SensorLog(log_path) as probe:
         types = {t.name: t.msgtype for t in probe.topics()}
+    setup = setup_hint.Monitor(params)
     driver = make_driver(params, types.get(params.get('lidar_topic')) == velodyne.VELODYNE_SCAN)
 
     result: dict[str, Any] = {'driver': driver, 'imu_messages': 0, 'lidar_messages': 0,
-                              'lidar_frame_id': None}
+                              'lidar_frame_id': None, 'setup': setup}
     decoder = None
     if types.get(driver.lidar_topic) == velodyne.VELODYNE_SCAN:
         decoder = velodyne.Decoder.from_settings(velodyne_settings)
+        setup.packets = True
         result['velodyne_calibration'] = str(decoder.calibration_path)
     with SensorLog(log_path, velodyne=decoder) as log:
         for topic, expected in ((driver.lidar_topic, POINT_CLOUD2), (driver.imu_topic, IMU)):
@@ -102,16 +107,44 @@ def drive(log_path: str | Path, params: dict[str, Any],
                 passthrough[record.topic](record)
                 continue
             if record.topic == driver.imu_topic:
+                setup.add_imu(record.message)
                 driver.add_imu(record.message)
                 result['imu_messages'] += 1
             else:
                 if result['lidar_frame_id'] is None:
                     result['lidar_frame_id'] = record.message.header.frame_id
+                setup.add_lidar(record.message)
                 driver.add_lidar(record.message)
                 result['lidar_messages'] += 1
             for output in driver.take_outputs():
+                setup.add_output(output)
                 on_output(output, result)
     return result
+
+
+def write_run_report(out: Path, run_name: str, log_path: str | Path, rows: list[list[Any]], speeds: list[float],
+                     setup: setup_hint.Monitor) -> tuple[Path, list[dict[str, Any]], dict[str, Any]]:
+    """What may have gone wrong: to ``<run_name>_run_report.json`` and, in plain words, to stderr.
+
+    The issues of :mod:`lidarslam.run_report` (the browser app's run report) and whether the sensor
+    setup looks wrong (:mod:`lidarslam.setup_hint`). ``rows``: ``[time_ns, *pose]`` per output.
+    """
+    times = [row[0] * 1e-9 for row in rows]
+    issues = run_report.analyze(times, [row[1:4] for row in rows], [row[4:8] for row in rows], speeds)
+    lines = [run_report.describe(i, times[0]) for i in issues]
+    hint, hint_lines = setup_hint.report(setup, log_path, out)
+    report_path = out / f'{run_name}_run_report.json'
+    report_path.write_text(json.dumps({'issues': issues, 'lines': lines, 'setup': {**hint, 'lines': hint_lines}},
+                                      indent=2) + '\n', encoding='utf-8')
+    shown = lines[:MAX_PRINTED_ISSUES]
+    if len(lines) > len(shown):
+        shown.append(f'{len(lines) - len(shown)} more in {report_path}')
+    command = setup_hint.command(hint, out)
+    if command:
+        hint_lines = [*hint_lines, f'find the cause: {command}']
+    for line in shown + hint_lines:
+        print(f'[lidarslam] check: {line}', file=sys.stderr)
+    return report_path, issues, hint
 
 
 def run(log_path: str | Path, params: dict[str, Any], out_dir: str | Path,
@@ -133,19 +166,12 @@ def run(log_path: str | Path, params: dict[str, Any], out_dir: str | Path,
         writer.writerow(['time_ns', 'x', 'y', 'z', 'qx', 'qy', 'qz', 'qw'])
         for row in rows:
             writer.writerow([row[0], *(repr(float(v)) for v in row[1:])])
-    # What may have gone wrong (lidarslam.run_report: the browser app's run report).
-    times = [row[0] * 1e-9 for row in rows]
-    issues = run_report.analyze(times, [row[1:4] for row in rows], [row[4:8] for row in rows], speeds)
-    report_path = out / f'{run_name}_run_report.json'
-    report_path.write_text(json.dumps({
-        'issues': issues, 'lines': [run_report.describe(i, times[0]) for i in issues]}, indent=2) + '\n',
-        encoding='utf-8')
-    for issue in issues:
-        print(f'[lidarslam] check: {run_report.describe(issue, times[0])}', file=sys.stderr)
+    report_path, issues, hint = write_run_report(out, run_name, log_path, rows, speeds, result['setup'])
     return {
         'tum': str(tum),
         'run_report': str(report_path),
         'issues': len(issues),
+        'setup_suspect': hint['suspect'],
         'poses': len(rows),
         'imu_messages': result['imu_messages'],
         'lidar_messages': result['lidar_messages'],

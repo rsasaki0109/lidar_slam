@@ -1243,6 +1243,9 @@ def maybe_verify_map(output_dir: Path, enabled: bool) -> None:
 
 
 def print_next_steps(args: argparse.Namespace, output_dir: Path) -> None:
+    guided = _load_script_module('lidarslam_guided.py', 'lidarslam_guided')
+    for line in guided.setup_warning(output_dir):
+        print(line)
     print('Next steps:')
     print(
         '  Diagnosis: '

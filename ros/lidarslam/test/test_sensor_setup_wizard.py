@@ -2482,10 +2482,13 @@ def test_success_session_links_generated_3d_preview(
             opened.append(uri)
             return True
 
+    load = module._load_script_module
     monkeypatch.setattr(
         module,
         '_load_script_module',
-        lambda *_args: Browser,
+        lambda name, module_name: Browser
+        if name == 'view_autoware_map.py'
+        else load(name, module_name),
     )
 
     result = module._run_session(
