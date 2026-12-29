@@ -2452,3 +2452,30 @@ time from its arrival to that of its odometry, after the first 60 s:
 - *Found on the way, not the cause here (the last row of the table has this correction too):* the node holds IMU messages back while no scan waits, and took a scan that begins before the last one ended for already registered. On a robot whose scans overlap, the IMU samples it needs would have
   been held until the next scan. Corrected, with a test.
 - The CPU times and poses of earlier simulated runs include these waits; they are not measured again. Not measured on a Jetson or a robot.
+
+**How little CPU is enough? Definition, written before the runs (2026-12-29).** The node with every memory setting and Nav2, on the stored map of `branches2`, now at real time, 240 s of goals and the rest of the lap. The node and Nav2 share one
+cgroup that gets a fixed CPU time per 10 ms: 0.5, 0.35, 0.3, 0.25 and 0.2 of one core of this PC (Xeon, 2.3 GHz), and no limit. Simulator and measuring scripts are outside it. A level *keeps up* if every goal is reached without a
+collision, no scan is dropped, the collision monitor never stops the robot for a missing pose, and after 10 s the newest pose in TF is never more than 0.3 s old. The lowest level that keeps up and the highest that does not are driven
+a second time. A run whose Nav2 does not start because it came up before the simulated clock is repeated. Below one core this is about a slower core, but not a slower memory or another processor: it shows the margin, not that a certain board is enough.
+
+**Result (2026-12-29): 0.6 of a core is enough here, 0.5 only sometimes.** Two runs at a time, about 285 simulated seconds and 260 m each. Every level defined before failed at first, so 0.6, 0.75 and 1 were added:
+
+| CPU time for node and Nav2 together | goals | stops by the monitor | scans dropped | newest pose, oldest value, s | adding the session, s | keeps up |
+|---|---|---|---|---|---|---|
+| no limit | 10 of 10 | 0 | 0 | 0.12 | 8 | yes |
+| 1 core | 10 of 10 | 0 | 0 | 0.12 | 9 | yes |
+| 0.75, two runs | 10, 10 | 0, 0 | 0, 0 | 0.12, 0.12 | 11, 10 | yes, yes |
+| 0.6, two runs | 10, 10 | 0, 0 | 0, 0 | 0.20, 0.20 | 16, 14 | yes, yes |
+| 0.5, two runs | 9, 10 | 4, 0 | 0, 0 | 0.40, 0.22 | 19, 17 | **no**, yes |
+| 0.35 | 6 of 10 | 38 | 0 | 0.80 | 29 | no |
+| 0.3 | 6 of 10 | 80 | 0 | 1.51 | 35 | no |
+| 0.25 | 5 of 10 | 94 | 0 | 4.70 | 34 | no |
+| 0.2 | 0 of 20 | 19 | 60 | 6.00 | 18 | no |
+
+- Without a limit node and Nav2 take 0.27 s of CPU time per second (0.17 and 0.09). They need about twice that to be in time, because the work comes in bursts. There was no collision at any level: with too little the robot stops and stands.
+- *Every core slower, but four of them:* the same drive without a limit, simulated faster. At 3 and 4 times real time, simulator on the same four cores, it keeps up (10 of 10 goals, no stop, no scan dropped, poses at most 0.12 and
+  0.21 simulated seconds old). Asked for 5 times real time the simulator reached 4.4, still without a stop. So four cores with a quarter of the speed of these should do for this sensor. Nav2 took less CPU time per simulated second in these runs
+  (0.03), as part of its work goes by the real clock.
+- Not as planned: in some runs Nav2 gave up at the start because it was up before the simulated clock (as foreseen), so it was then held until the clock ran, and node and Nav2 started with 0.5 of a core until the robot was located. A first series at 3, 4 and 6 times real time started
+  like that as well, dropped 20 to 49 scans in its first 30 s for that reason and was repeated without it.
+- One simulated Livox Mid-360 (10 scans a second) in one building, 5 minutes per run, `odometry_threads: 1`. Memory speed, cache and instruction set of a small computer are not in it. Not measured on a Jetson or a robot.
