@@ -2409,3 +2409,26 @@ right place of the stored map. A trial of 295 simulated seconds passed. It passe
 3. node 1 is at least 15 MiB below node 2 in the mean RSS of the last eighth of the drive, and lower at the peaks while driving and while finishing,
 4. node 1 takes at most 12 % more CPU time for the drive than node 2,
 5. node 0 stays below its earlier peak of 290 MiB, finishing included, node and Nav2 together below 356 MiB (PSS), and the mean RSS of node 0 in the last ten simulated minutes is at most 20 MiB above that at half time.
+
+**Result (2026-12-29): pass, 5 of 5.** 6,687 m in 7,286 simulated seconds, one run. MiB unless stated:
+
+| | node 0, with Nav2 | node 1, `save_memory` | node 2, without |
+| --- | --- | --- | --- |
+| mean RSS, last eighth | 204 | 204 | 231 |
+| peak while driving | 219 | 220 | 245 |
+| peak while finishing | 268 | 268 | 300 |
+| mean RSS around half time -> last ten minutes | 200 -> 204 | 198 -> 205 | 227 -> 231 |
+| CPU time for the drive, s | 1,782 | 1,710 | 1,593 |
+| stored poses against the truth, rmse / max, m | 0.034 / 0.08 | 0.059 / 0.14 | 0.045 / 0.11 |
+
+1. 220 of 220 goals, no collision, no scan dropped, all three sessions added without an error. Nav2's container crashed at exit again after the run had ended (known).
+2. All three nodes were in the right place, from 9 s on. After the first 10 s the newest pose in TF was at most 0.30 simulated seconds old (0.22 in the run of 2026-12-27).
+3. Node 1 against node 2: 27 MiB less on average, 25 at the peak while driving, 32 while finishing. 4. 7.4 % more CPU time.
+5. Node 0: 268 MiB at most (290 before), node and Nav2 together 298 (PSS, 356 before), +4 MiB from half time to the end. Nav2 alone: 173 at most (RSS). From 20 minutes on
+   the RSS of nodes 0, 1 and 2 grew by 5, 6 and 9 MiB per hour (straight lines).
+
+- Three times in the two hours the pose came too late for Nav2's collision monitor: it stopped the robot and let it go on within 0.1 to 0.2 s where the log shows it. That did not happen on 2026-12-27. Whether the load of the computer or
+  `save_memory` is behind it, this run cannot say, because only node 0 serves Nav2.
+- The poses of the nodes differ a little because each located itself in the stored map at its own moment. One run does not say that either setting is more accurate.
+- All CPU times are higher than in the run of 2026-12-27, Nav2's too (0.073 instead of 0.052 s per simulated second), so they compare only within this run. PSS shares the libraries among the three nodes; a node alone has more.
+- Simulation on an x86 PC at twice real time. Not measured on a Jetson or a robot.

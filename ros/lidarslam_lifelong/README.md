@@ -137,10 +137,14 @@ accurate (0.08 and 0.05 m).
 
 `save_memory: true` in `config/lifelong.yaml` gives freed memory back to the system at once. Off by default: use it only where memory is
 shorter than CPU time. In two simulated drives of 18 minutes the node needed 202 and 196 instead of 222 and 220 MiB on average, and 21 to 26 MiB
-less at its peaks, for 8 to 11 % more CPU time (0.02 s per second), with the same odometry. Not measured on a Jetson or a robot.
+less at its peaks, for 8 to 11 % more CPU time (0.02 s per second), with the same odometry. Over two simulated hours on a stored map it needed 204
+instead of 231 MiB, for 7 % more CPU time. Not measured on a Jetson or a robot.
+
+With all of these settings and `drop_covered`, `drop_stored`, `compact_windows` and `window_sessions: 3`, the node that served Nav2 in that drive needed 219 MiB at most
+while driving and 268 MiB while adding the session at the end.
 
 The poses of the run are kept in a temporary file in `out_dir`, about 7 MB per hour at 10 scans a second. With one arena and `drop_covered`
-the node still grows by 17 to 19 MiB per hour (two simulated hours), to about 343 MiB at most.
+the node still grows by 5 to 9 MiB per hour (two simulated hours).
 
 ## CPU time
 
