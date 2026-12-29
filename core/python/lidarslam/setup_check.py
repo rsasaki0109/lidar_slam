@@ -40,6 +40,11 @@ USABLE_ROTATION_SIGMA_DEG = 5.0
 MAX_CLOCK_SIGMA_S = 0.010
 SEARCH_S = 0.5
 JACKKNIFE_BLOCKS = 8
+# Scans between the poses compared, the first that leaves enough intervals. The error of a pose
+# does not grow with the distance to the other, the rotation does.
+SPANS = (4, 2, 1)
+MIN_INTERVALS = 50
+MAX_TURN_RAD_S = 1.0  # scan registration without an IMU mostly fails in faster turns
 
 _DTYPES = {1: 'i1', 2: 'u1', 3: 'i2', 4: 'u2', 5: 'i4', 6: 'u4', 7: 'f4', 8: 'f8'}
 
@@ -105,17 +110,27 @@ def read_imu(log: Any, topic: str) -> tuple[Imu, int]:
 
 
 def choose_window(imu: Imu, length: float) -> tuple[float, float]:
-    """The stretch of ``length`` seconds with the most rotation about its least excited axes."""
+    """The stretch of ``length`` seconds with the most rotation about its least excited axes.
+
+    Turns too fast to register scans in, and the half second around them, do not count.
+    """
     start, end = imu.times[0], imu.times[-1]
     if end - start <= length:
         return float(start), float(end)
-    best, choice = -1.0, float(start)
+    rate = np.linalg.norm(imu.gyro, axis=1)
+    if np.percentile(rate, 95) > 10.0:  # rad/s would be a spin, so these are deg/s
+        rate = np.radians(rate)
     scale = np.median(np.linalg.norm(imu.gyro, axis=1)) + 1e-9
+    fast = np.r_[0, np.cumsum(rate > MAX_TURN_RAD_S)]
+    near = np.searchsorted(imu.times, [imu.times - 0.5, imu.times + 0.5])
+    slow = fast[near[1]] == fast[near[0]]
+    best, choice = -1.0, float(start)
     for begin in np.arange(start, end - length + 1e-6, length / 8):
-        part = imu.gyro[(imu.times >= begin) & (imu.times < begin + length)] / scale
+        inside = (imu.times >= begin) & (imu.times < begin + length)
+        part = imu.gyro[inside & slow] / scale
         if len(part) < 50:
             continue
-        values = np.linalg.eigvalsh(np.cov(part.T))
+        values = np.linalg.eigvalsh(np.cov(part.T) * len(part) / inside.sum())
         # The error about an axis falls with the rotation about the two others.
         score = math.sqrt(max(values[0] + values[1], 0.0)) + 0.2 * math.sqrt(max(values[2], 0.0))
         if score > best:
@@ -329,22 +344,27 @@ def _cost(residual: np.ndarray) -> float:
 def compare(times: np.ndarray, poses: np.ndarray, quality: np.ndarray, imu: Imu) -> dict[str, Any]:
     """Unit, clock offset and mounting rotation from the LiDAR's poses and the gyro."""
     rotations = Rotation.from_matrix(poses[:, :3, :3])
-    lidar = (rotations[:-1].inv() * rotations[1:]).as_rotvec()
-    begin, end = times[:-1], times[1:]
-    period = float(np.median(end - begin))
+    period = float(np.median(np.diff(times)))
     # Against the log's usual share: sparse or cluttered scans match less without being wrong.
     aligned = quality[1:] > max(0.1, 0.6 * float(np.median(quality[1:])))
-    good = aligned & (end - begin < 2.5 * period)
-    good &= (begin > imu.times[0] + SEARCH_S) & (end < imu.times[-1] - SEARCH_S)
-    lidar, begin, end = lidar[good], begin[good], end[good]
-    result: dict[str, Any] = {'intervals': int(good.sum()), 'registered': float(np.mean(aligned)), 'matched_share': float(np.median(quality[1:]))}
-    if len(lidar) < 50:
+    usable = aligned & (np.diff(times) < 2.5 * period)
+    usable &= (times[:-1] > imu.times[0] + SEARCH_S) & (times[1:] < imu.times[-1] - SEARCH_S)
+    result: dict[str, Any] = {'registered': float(np.mean(aligned)), 'matched_share': float(np.median(quality[1:]))}
+    broken = np.r_[0, np.cumsum(~usable)]
+    for scans in SPANS:
+        good = broken[scans:] == broken[:-scans]
+        if good.sum() >= MIN_INTERVALS:
+            break
+    result.update(intervals=int(good.sum()), interval_scans=scans)
+    if good.sum() < MIN_INTERVALS:
         return {**result, 'status': 'too_few_scans'}
+    steps = (rotations[:-1].inv() * rotations[1:]).as_rotvec()[usable] / np.diff(times)[usable, None]
+    rate_lidar = np.sqrt(np.mean(np.sum(steps ** 2, axis=1)))
+    lidar = (rotations[:-scans].inv() * rotations[scans:]).as_rotvec()[good]
+    begin, end = times[:-scans][good], times[scans:][good]
     part = (imu.times > begin[0] - SEARCH_S - 0.1) & (imu.times < end[-1] + SEARCH_S + 0.1)
-    span = (end - begin)[:, None]
-    rate_lidar = np.sqrt(np.mean(np.sum((lidar / span) ** 2, axis=1)))
     result['rotation_rate_rad_s'] = float(rate_lidar)
-    result['fast_turn_rad_s'] = float(np.percentile(np.linalg.norm(lidar / span, axis=1), 95))
+    result['fast_turn_rad_s'] = float(np.percentile(np.linalg.norm(steps, axis=1), 95))
     if rate_lidar < 0.03:
         return {**result, 'status': 'no_rotation'}
     gyro = imu.gyro[part]
@@ -382,7 +402,7 @@ def compare(times: np.ndarray, poses: np.ndarray, quality: np.ndarray, imu: Imu)
     # scans, such as a wall seen at a slant or a bend in the scan.
     blocks = np.array_split(np.arange(len(lidar)), JACKKNIFE_BLOCKS)
     turns, shifts = [], []
-    reach = np.arange(-0.012, 0.0121, 0.004)
+    reach = np.arange(-0.03, 0.0301, 0.01)
     tried = shift + reach
     near_steps = [gyro.steps(begin + s, end + s) for s in tried]
     for block in blocks:
@@ -411,7 +431,7 @@ def compare(times: np.ndarray, poses: np.ndarray, quality: np.ndarray, imu: Imu)
         'rotation_imu_to_lidar': rotation.tolist(),
         'rotation_sigma_deg': sigma.tolist(),
         'rotation_axes_lidar': axes.T.tolist(),
-        'gyro_bias_rad_s': (-rotation.T @ offset / period).tolist(),
+        'gyro_bias_rad_s': (-rotation.T @ offset / float(np.mean(end - begin))).tolist(),
         'noise_deg': math.degrees(noise),
     })
     return result
