@@ -101,6 +101,28 @@ Run with every second column of the scans, points stored at 2.5 mm, the IMU take
 same place, and the settings of `rko_lio_urbannav_hk.yaml` with `lidar_elevation_offset_deg` at 0. Do not
 compare with the paper's table.
 
+### A drive it was not tuned on: Odyssey HighwayTunnel1
+
+19.4 km in 937 s at up to 30 m/s, with a tunnel of about 550 m (at 509–551 s). Chosen before looking at the data, and run once
+with everything as in #68.
+
+- The registration does not stall here, and nothing was corrected in 9,371 scans: the output is
+  byte-identical with the option off, on, and with #67 (2D ATE 58.5 m, 0.3 % of the distance, no loop closure).
+- With the height settings below, the 2D ATE is 60.6 m and the height error at the end +19.7 instead of +7.3 m: do not
+  set them where they are not needed.
+- To test the measurement, the recorded registration was replaced by a standing car from one moment on. The measurement ran
+  alone, with the attitude, the direction of travel and the accelerometer of the good run:
+
+| Registration held at zero | Correcting after | Speed error, RMS | Distance, true | Distance while correcting |
+|---|---|---|---|---|
+| in the tunnel, 510–551 s | 0.6 s | 0.03 m/s | 536 m | 529 m |
+| in the tunnel, 525–551 s | 0.5 s | 0.04 m/s | 333 m | 327 m |
+| under cover for most of it, 396–434 s | 1.6 s | 0.42 m/s | 785 m | 753 m |
+| open motorway, 640–690 s | 0.6 s | 0.12 m/s | 1,351 m | 1,334 m |
+
+Most of the missing distance is the time before the correction starts. In the third row the speed was up to
+1.5 m/s too high, and more than 0.5 m/s off for 6 s. This is a made-up stall: a real one also disturbs the attitude and the map.
+
 ### A stop in the harbour tunnel
 
 The harbour recording has no stop inside the tunnel, so one was made: real scans of the harbour tunnel up
