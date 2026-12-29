@@ -428,6 +428,72 @@ def test_main_ci_rehearses_bundle_before_generating_fixture():
     assert workflow.index(rehearsal) < workflow.index(fixture)
     assert 'lidarslam_ros2_v${VERSION}_release_bundle.tar.gz' in workflow
     assert 'output/ci_release_bundle' in workflow
+    assert '--allow-released-version' in workflow
+
+
+def test_release_bundle_rehearsal_can_keep_no_candidate(tmp_path: Path):
+    """Without an output path the bundle is checked and nothing is kept."""
+    module = _load_module(
+        'check_release_bundle_reproducibility.py',
+        'check_release_bundle_reproducibility_no_output',
+    )
+    report = module.rehearse_release_bundle(
+        REPO_ROOT,
+        None,
+        tag=CURRENT_TAG,
+        git_commit='d' * 40,
+    )
+
+    assert report['status'] == 'PASS'
+    assert report['bundle'] is None
+
+
+def test_release_bundle_rehearsal_tells_development_from_a_moved_tag(
+    tmp_path: Path,
+):
+    """Only a commit after the release may share its version, on request."""
+    module = _load_module(
+        'check_release_bundle_reproducibility.py',
+        'check_release_bundle_reproducibility_tags',
+    )
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            [
+                'git', '-c', 'user.name=t', '-c', 'user.email=t@example.com',
+                '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', *args,
+            ],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    def past(commit: str, allow: bool, tag: str = 'v1.0.0') -> bool:
+        return module.is_past_release(
+            tmp_path,
+            tag=tag,
+            git_commit=commit,
+            allow_released_version=allow,
+        )
+
+    git('init', '-q')
+    git('commit', '-q', '--allow-empty', '-m', 'before')
+    before = git('rev-parse', 'HEAD')
+    git('commit', '-q', '--allow-empty', '-m', 'release')
+    release = git('rev-parse', 'HEAD')
+    git('tag', '-a', 'v1.0.0', '-m', 'release')
+    git('commit', '-q', '--allow-empty', '-m', 'after')
+    after = git('rev-parse', 'HEAD')
+
+    for allow in (False, True):
+        assert not past(release, allow)
+        assert not past(after, allow, tag='v1.1.0')
+    assert past(after, True)
+    with pytest.raises(ValueError, match='already names'):
+        past(after, False)
+    with pytest.raises(ValueError, match='does not descend from'):
+        past(before, True)
 
 
 def test_release_bundle_refuses_version_mismatch_and_overwrite(tmp_path: Path):
