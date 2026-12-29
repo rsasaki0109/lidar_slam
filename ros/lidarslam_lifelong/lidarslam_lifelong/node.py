@@ -49,6 +49,7 @@ from lidarslam.io import to_packed_cloud
 from lidarslam.live import Session, write_trajectories
 from lidarslam.params import load_parameters
 from lidarslam.store import Store
+from lidarslam_lifelong.memory import return_large_blocks
 from lidarslam_lifelong.transforms import (level_scan, map_to_odom, matrix, near_points,
                                            pose_list, yaw)
 from lidarslam_lifelong.worker import ImuBatches, Worker
@@ -102,6 +103,9 @@ class LifelongNode(Node):
     def __init__(self):
         """Read the parameters, open the store and start the session."""
         super().__init__('lidarslam_lifelong')
+        if (self.declare_parameter('save_memory', False).value and
+                not return_large_blocks()):
+            self.get_logger().warning('save_memory has no effect with this C library')
         text = {name: self.declare_parameter(name, default).value for name, default in (
             ('store', ''), ('out_dir', ''), ('odometry_params_file', ''),
             ('lidar_topic', '/livox/lidar'), ('imu_topic', '/livox/imu'),

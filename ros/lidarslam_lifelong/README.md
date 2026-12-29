@@ -135,6 +135,10 @@ default, recommended on small computers: in two simulated drives of 18 minutes t
 on average and 218 and 233 instead of 238 and 257 MiB at most while driving, for up to about 1 % more CPU time. The poses change slightly and were as
 accurate (0.08 and 0.05 m).
 
+`save_memory: true` in `config/lifelong.yaml` gives freed memory back to the system at once. Off by default: use it only where memory is
+shorter than CPU time. In two simulated drives of 18 minutes the node needed 202 and 196 instead of 222 and 220 MiB on average, and 21 to 26 MiB
+less at its peaks, for 8 to 11 % more CPU time (0.02 s per second), with the same odometry. Not measured on a Jetson or a robot.
+
 The poses of the run are kept in a temporary file in `out_dir`, about 7 MB per hour at 10 scans a second. With one arena and `drop_covered`
 the node still grows by 17 to 19 MiB per hour (two simulated hours), to about 343 MiB at most.
 
