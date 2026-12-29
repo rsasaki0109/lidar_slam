@@ -31,6 +31,8 @@
 import importlib.util
 import json
 from pathlib import Path
+import sys
+import types
 
 import numpy as np
 
@@ -133,3 +135,21 @@ def test_pitched_extrinsic_lifts_the_nose():
         assert turned[4:] == mounting[4:]
     assert tool.pitched_extrinsic([0, 0, 0, 1, 0, 0, 0], -0.5, 'y')[0] == \
         pytest.approx(-0.004363, abs=1e-6)
+
+
+def test_refuses_an_odometry_that_does_not_know_the_option(tmp_path, monkeypatch):
+    """An older lidarslam drops the option with a warning; its climb gives a wrong angle."""
+    def fake_drive(_, params, on_output):
+        on_output({'time_ns': 0, 'pose': [0, 0, 0, 0, 0, 0, 1]}, {})
+        driver = types.SimpleNamespace(unused_parameters=[tool.SUBTRACT_MOTION])
+        return {'driver': driver}
+    odometry = types.ModuleType('lidarslam.odometry')
+    odometry.drive = fake_drive
+    odometry.load_parameters = lambda _: {tool.IMU_EXTRINSIC: [0, 0, 0, 1, 0, 0, 0]}
+    monkeypatch.setitem(sys.modules, 'lidarslam', types.ModuleType('lidarslam'))
+    monkeypatch.setitem(sys.modules, 'lidarslam.odometry', odometry)
+    out = tmp_path / 'run.tum'
+    with pytest.raises(RuntimeError, match='does not know'):
+        tool.run_odometry('log', 'params', 0.5, out, tool.IMU_PITCH, 'y')
+    assert not out.exists()
+    assert tool.run_odometry('log', 'params', 0.5, out).shape == (1, 7)

@@ -194,8 +194,11 @@ def run_odometry(log, params_path, offset, out, what=ELEVATION, forward='x'):
         params['lidar_elevation_offset_deg'] = offset
     params.setdefault('base_frame', 'base_link')
     rows = []
-    drive(log, params, lambda output, _: rows.append(
+    state = drive(log, params, lambda output, _: rows.append(
         [output['time_ns'] * 1e-9, *map(float, output['pose'][:7])]))
+    needed = SUBTRACT_MOTION if what == IMU_PITCH else 'lidar_elevation_offset_deg'
+    if needed in state['driver'].unused_parameters:
+        raise RuntimeError(f'the installed lidarslam does not know {needed}: update it')
     if not rows:
         raise RuntimeError(f'no odometry from {log}')
     np.savetxt(out, np.array(rows), fmt='%.9f')
