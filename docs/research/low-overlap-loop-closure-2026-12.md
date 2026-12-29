@@ -16,7 +16,8 @@ In 30 simulated drives whose only loop shares 12 to 50 % of the view:
 - **The gain is in the acceptance, not in finding the pose.** The present search without its fitness gate closes 20 of
   30, and in the junctions more than the new one (12 against 7 of 15). But it also closes a wrong loop in the other 10.
 - **Look-alike aisles defeat it.** After a longer drive through equal aisles it closed a wrong loop in 8 of 8 drives,
-  worse than the present search ([below](#look-alike-aisles)).
+  worse than the present search. With `loop_prune_inconsistent` it was 2 of 8 on fresh drives, as many as the present
+  search ([below](#look-alike-aisles)).
 - All of this is simulated. It has not been tried on a recording, nor have the complete systems been compared.
 
 ![Walls of the first and last metres of two drives, per method](../assets/images/low_overlap_loops_maps.png)
@@ -90,9 +91,20 @@ them apart.
 | KISS-Matcher-SAM's rule | 0 of 8 | 0 | 0 / 0 |
 | **low overlap** | 0 of 8 | **8** | 17 / 8 |
 
-Do not turn the option on in such places. Whether the existing `loop_prune_inconsistent`, which drops a loop the others
-disagree with, prevents this is being measured on fresh seeds (`plan_followup.txt`); there is no result yet. In the
-other drives of the table above it changed nothing.
+The existing `loop_prune_inconsistent` drops a loop the others disagree with. On eight fresh drives (seeds 200 to 207,
+run after the results above were seen):
+
+| | drives closed | drives with a wrong loop | right / wrong loops | median position error |
+|---|---|---|---|---|
+| odometry | 0 of 8 | 0 | 0 / 0 | 0.25 m |
+| present search | 6 of 8 | 2 | 6 / 2 | 0.16 m |
+| present, no fitness gate | 0 of 8 | 8 | 14 / 23 | 0.28 m |
+| low overlap | 1 of 8 | 7 | 14 / 11 | 0.82 m |
+| low overlap + pruning | 6 of 8 | 2 | 14 / 3 | 0.11 m |
+
+Pruning lost no right loop here and changed nothing in the other drives of the first table. It fails where wrong loops
+are as many as the right ones or more, and it cannot help a drive with a single loop. So turn it on together with
+`low_overlap_loop_closure`, and even then expect wrong loops among look-alike aisles.
 
 ## Limits
 
@@ -112,6 +124,8 @@ python run.py --families crossing backside --seeds 100-114 --keep-poses poses --
 python run.py --families aisles aisles_long retrace --seeds 100-107 --out b.jsonl
 python run.py --families opposite --seeds 100-102 --out c.jsonl
 python summary.py a.jsonl b.jsonl c.jsonl --poses poses --figures figures
+python run.py --families aisles_long --seeds 200-207 --out d.jsonl \
+    --methods none lidar_slam lidar_slam_open new new_prune
 python without_gates.py --families crossing backside --seeds 100-114 > without_gates.jsonl
 ```
 
