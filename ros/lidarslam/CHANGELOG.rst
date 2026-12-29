@@ -8,6 +8,8 @@ Changelog for package lidarslam
   that forward to them.
 * ``rko_lio_urbannav_hk.yaml`` turns ``gravity_alignment_subtract_motion`` on and
   turns the IMU by 0.32 deg in pitch.
+* ``rko_lio_ntu_viral.yaml`` sets ``centered_voxel_downsample: false``, which its
+  voxel size was tuned with.
 * Contributors: Ryohei Sasaki
 
 0.14.0 (2026-12-26)
