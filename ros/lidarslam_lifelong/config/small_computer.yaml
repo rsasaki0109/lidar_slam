@@ -1,0 +1,17 @@
+# lidarslam_lifelong on a computer with little memory and CPU time (README.md, "Small computers").
+# small_computer:=true in the launch file loads this after params_file, so these values win.
+lidarslam_lifelong:
+  ros__parameters:
+    # Memory of the node.
+    save_memory: true
+    compact_local_map: true
+    # A place driven again is kept once, within a run and across runs.
+    drop_covered: true
+    drop_stored: true
+    # Size of the store. Versions before 0.14.0 cannot read a store with compact windows.
+    compact_windows: true
+    window_sessions: 3
+    # CPU time. A sensor with many more points than a Livox Mid-360 may need more threads: the node
+    # warns when it drops scans. rclpy still calls the events executor experimental.
+    odometry_threads: 1
+    events_executor: true

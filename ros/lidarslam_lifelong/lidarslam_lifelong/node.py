@@ -127,6 +127,7 @@ class LifelongNode(Node):
         reliable = self.declare_parameter('sensor_qos_reliable', False).value
         rate = self.declare_parameter('map_to_odom_tf_rate', 20.0).value
         threads = self.declare_parameter('odometry_threads', 0).value
+        compact_map = self.declare_parameter('compact_local_map', False).value
         self.events_executor = self.declare_parameter('events_executor', False).value
         self._closest = float(self.declare_parameter('scan_min_range', 0.0).value)
         self._grid_options = {name: self.declare_parameter(f'grid.{name}', default).value
@@ -172,6 +173,8 @@ class LifelongNode(Node):
                     'imu_topic': text['imu_topic']}
         if threads > 0:
             odometry['max_num_threads'] = threads
+        if compact_map:
+            odometry['local_map_compact_points'] = True
         for sensor in ('lidar', 'imu'):
             name = f'extrinsic_{sensor}2base_quat_xyzw_xyz'
             if name not in odometry and text[f'{sensor}_frame'] != text['base_frame']:

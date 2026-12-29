@@ -34,15 +34,21 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
-from launch.substitutions import EnvironmentVariable, LaunchConfiguration
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
     """Return the node with its files and store as launch arguments."""
-    config = os.path.join(get_package_share_directory('lidarslam_lifelong'), 'config',
-                          'lifelong.yaml')
+    directory = os.path.join(get_package_share_directory('lidarslam_lifelong'), 'config')
+    config = os.path.join(directory, 'lifelong.yaml')
+    small = os.path.join(directory, 'small_computer.yaml')
+
+    def if_small(value, otherwise):
+        return PythonExpression(['r"', value, '" if "', LaunchConfiguration('small_computer'),
+                                 '".lower() in ("true", "1") else r"', otherwise, '"'])
+
     return LaunchDescription([
         DeclareLaunchArgument('store', description='store directory (made when missing)'),
         DeclareLaunchArgument('out_dir', description="directory for this run's own files"),
@@ -51,16 +57,21 @@ def generate_launch_description():
         DeclareLaunchArgument('params_file', default_value=config),
         DeclareLaunchArgument('start', default_value='initial_pose'),
         DeclareLaunchArgument('use_sim_time', default_value='false'),
+        DeclareLaunchArgument('small_computer', default_value='false',
+                              description='true: less memory and CPU time (README.md, '
+                                          '"Small computers")'),
         DeclareLaunchArgument('malloc_arenas',
-                              default_value=EnvironmentVariable('MALLOC_ARENA_MAX',
-                                                                default_value='0'),
+                              default_value=if_small('1', EnvironmentVariable(
+                                  'MALLOC_ARENA_MAX', default_value='0')),
                               description='1: less memory (README.md, "Memory"); 0: off'),
         Node(package='lidarslam_lifelong', executable='lifelong_node', name='lidarslam_lifelong',
              output='screen',
              additional_env={'MALLOC_ARENA_MAX': LaunchConfiguration('malloc_arenas')},
              # Ctrl-C finishes the session and adds it to the store before the node leaves.
              sigterm_timeout='600', sigkill_timeout='30',
-             parameters=[LaunchConfiguration('params_file'), {
+             parameters=[LaunchConfiguration('params_file'),
+                         # Without small_computer the same file again, which changes nothing.
+                         if_small(small, LaunchConfiguration('params_file')), {
                  'store': LaunchConfiguration('store'),
                  'out_dir': LaunchConfiguration('out_dir'),
                  'odometry_params_file': LaunchConfiguration('odometry_params_file'),

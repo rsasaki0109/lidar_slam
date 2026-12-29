@@ -47,6 +47,9 @@ lidarslam_lifelong:
     sensor_qos_reliable: false
     # Give freed memory back to the system sooner: less memory for more CPU time (README.md, "Memory").
     save_memory: false
+    # Store the points of the odometry's local map in half the space, for about 1 % more CPU time. The
+    # same as local_map_compact_points: true in the odometry's parameter file.
+    compact_local_map: false
     # Less CPU time (README.md, "CPU time"). odometry_threads: threads of the odometry (0: as its
     # parameter file says, or all cores). events_executor: receive messages with rclpy's executor
     # written in C++, which rclpy still calls experimental.

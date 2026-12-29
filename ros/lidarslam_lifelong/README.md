@@ -18,6 +18,8 @@ ros2 launch lidarslam_lifelong lifelong.launch.py \
   odometry_params_file:=/path/to/rko_lio.yaml backend_params_file:=/path/to/preset.yaml
 ```
 
+On a computer with little memory and CPU time add `small_computer:=true` ("Small computers").
+
 `out_dir` receives this run's own files; use a new one for each run. The RKO-LIO file must hold the
 sensor extrinsics (`extrinsic_lidar2base_quat_xyzw_xyz`, `extrinsic_imu2base_quat_xyzw_xyz`): the
 node does not read them from TF.
@@ -122,6 +124,21 @@ adjust them when that frame is not at the sensor. The same grid as files for `ma
 python3 -m lidarslam.nav_grid $HOME/maps/site --out /tmp/grid
 ```
 
+## Small computers
+
+`small_computer:=true` for the launch file turns on the settings of the next two sections together: `config/small_computer.yaml` is loaded after `params_file`, and `malloc_arenas`
+is 1. Off by default. It also changes what is stored: `drop_covered`, `drop_stored`, `compact_windows` and `window_sessions: 3` (above). For other values change a copy of
+the file and give it as `params_file` without `small_computer`, together with your own settings. Without the launch file, give the node both files, in this order,
+and set `MALLOC_ARENA_MAX=1`; `store`, `out_dir`, `odometry_params_file` and `backend_params_files` belong in the first one:
+
+```bash
+MALLOC_ARENA_MAX=1 ros2 run lidarslam_lifelong lifelong_node --ros-args \
+  --params-file lifelong.yaml --params-file small_computer.yaml
+```
+
+Nav2 has two settings of its own, see "CPU time". With all of them the node needed at most 268 MiB in two simulated hours, and node and Nav2 0.6 of one core of a 2.3 GHz Xeon to
+keep up. Not measured on a Jetson or a robot.
+
 ## Memory
 
 `malloc_arenas:=1` for the launch file (or `MALLOC_ARENA_MAX=1` in the node's environment) makes all threads of the node share one
@@ -130,7 +147,7 @@ malloc arena, so that glibc keeps less freed memory. Off by default. Over two si
 drive of two hours with Nav2 connected it was 293 instead of 308 MiB on average, and adding the session at the end needed 11 MiB less. Not measured on
 a Jetson or a robot. `drop_covered` (above) matters far more on long runs.
 
-`local_map_compact_points: true` in the odometry's parameter file stores the points of its local map in half the space. Off by
+`local_map_compact_points: true` in the odometry's parameter file (or `compact_local_map: true` in `config/lifelong.yaml`) stores the points of its local map in half the space. Off by
 default, recommended on small computers: in two simulated drives of 18 minutes the node needed 206 and 220 instead of 221 and 240 MiB
 on average and 218 and 233 instead of 238 and 257 MiB at most while driving, for up to about 1 % more CPU time. The poses change slightly and were as
 accurate (0.08 and 0.05 m).
