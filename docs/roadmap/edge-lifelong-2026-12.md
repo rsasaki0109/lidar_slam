@@ -2452,3 +2452,8 @@ time from its arrival to that of its odometry, after the first 60 s:
 - *Found on the way, not the cause here (the last row of the table has this correction too):* the node holds IMU messages back while no scan waits, and took a scan that begins before the last one ended for already registered. On a robot whose scans overlap, the IMU samples it needs would have
   been held until the next scan. Corrected, with a test.
 - The CPU times and poses of earlier simulated runs include these waits; they are not measured again. Not measured on a Jetson or a robot.
+
+**How little CPU is enough? Definition, written before the runs (2026-12-29).** The node with every memory setting and Nav2, on the stored map of `branches2`, now at real time, 240 s of goals and the rest of the lap. The node and Nav2 share one
+cgroup that gets a fixed CPU time per 10 ms: 0.5, 0.35, 0.3, 0.25 and 0.2 of one core of this PC (Xeon, 2.3 GHz), and no limit. Simulator and measuring scripts are outside it. A level *keeps up* if every goal is reached without a
+collision, no scan is dropped, the collision monitor never stops the robot for a missing pose, and after 10 s the newest pose in TF is never more than 0.3 s old. The lowest level that keeps up and the highest that does not are driven
+a second time. A run whose Nav2 does not start because it came up before the simulated clock is repeated. Below one core this is about a slower core, but not a slower memory or another processor: it shows the margin, not that a certain board is enough.
