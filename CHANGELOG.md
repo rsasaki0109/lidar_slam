@@ -30,6 +30,8 @@
 
 ### Fixed
 
+- `ros/lidarslam` always installs the working modules of `tools/colored_map`. When the checkout had written the forwarding files of the same names in
+  `tools/gaussian_splatting` in another second, those replaced them, and the installed coloring and Gaussian-splatting tools stopped with `FileNotFoundError`.
 - pip package: `lidarslam-map start` said "Verification: UNAVAILABLE" for a map that had passed, because `jsonschema`, which checks the
   receipt, was not installed. It is now a dependency. Sessions, comparisons and support bundles check their records with it too.
 - `lidarslam-map start` runs the mapping with its own installation. Before, it ran the first `lidarslam-map` on the `PATH`, which without an

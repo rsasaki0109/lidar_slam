@@ -95,6 +95,11 @@ if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
   ament_lint_auto_find_test_dependencies()
   ament_add_pytest_test(
+    test_install_colored_map_tools
+    test/test_install_colored_map_tools.py
+    TIMEOUT 120
+  )
+  ament_add_pytest_test(
     test_rko_lio_launch_config
     test/test_rko_lio_launch_config.py
     TIMEOUT 120
@@ -439,21 +444,10 @@ install(
   FILES_MATCHING
   PATTERN "*.py"
 )
-install(
-  DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/colored_map/
-  DESTINATION ${_BENCHMARK_PYTHON_DIR}/lidarslam_benchmark_tools/gaussian_splatting
-  FILES_MATCHING
-  PATTERN "*.py"
-)
-# tools/gaussian_splatting/ owns the render/training/compositing helpers that
-# the colored_map projection does not provide.  Install them after colored_map
-# so the gaussian_splatting copies win name collisions, matching the source
-# package __init__ search order (gaussian_splatting before colored_map).
-install(
-  DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/gaussian_splatting/
-  DESTINATION ${_BENCHMARK_PYTHON_DIR}/lidarslam_benchmark_tools/gaussian_splatting
-  FILES_MATCHING
-  PATTERN "*.py"
+include(cmake/install_colored_map_tools.cmake)
+lidarslam_install_colored_map_tools(
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../tools
+  ${_BENCHMARK_PYTHON_DIR}/lidarslam_benchmark_tools/gaussian_splatting
 )
 install(
   FILES
