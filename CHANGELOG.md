@@ -8,6 +8,8 @@
   In UrbanNav-HK's harbour tunnel, on which it was tuned, the 2D ATE falls from 733.7 to 8.6 m over 2.5 km. In three runs through city tunnels of the Odyssey dataset it falls from 49.6, 5.7 and 3.3 m to 3.9, 0.6 and 1.3 m; stop-and-go traffic was tuned on the first.
   In a GEODE tunnel it was not tuned on, its first version recovered from a stall as well as `vehicle_stall_guard` does; the first 250 s of UrbanNav-HK TST are unchanged
   ([note](docs/research/tunnel-wall-speed-2026-12.md)). The note also gives three settings that bring the height error at the end of that tunnel from -159 to +0.3 m.
+- RKO-LIO: `gravity_alignment_subtract_motion` (off by default) takes the car's own acceleration off the accelerometer before levelling. The largest height error in three Odyssey tunnels falls
+  from 8.2, 4.1 and 5.3 m to 2.0, 2.2 and 1.3 m. On UrbanNav-HK it makes the height worse, so its settings do not use it ([note](docs/research/tunnel-wall-speed-2026-12.md#why-the-height-is-off-braking-looks-like-a-slope)).
 - `lidarslam_lifelong`: `save_memory` (off by default) gives freed memory back to the system at once. In simulation the node needs 20 to 24 MiB less, for 8 to 11 % more CPU time.
 
 ### Changed
