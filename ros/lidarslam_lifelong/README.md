@@ -158,6 +158,10 @@ Two settings in `config/lifelong.yaml` lower the node's CPU time on small comput
 In the simulation (10 scans and 200 IMU messages a second, on a desktop CPU) the node takes about 0.22 instead of 0.31 s of CPU time
 per second with both. Not measured on a Jetson or a robot.
 
+How much is enough? With these settings, those under "Memory" and the two of Nav2 below, node and Nav2 together kept up in simulation with 0.6 of one core of a 2.3 GHz Xeon,
+but not always with 0.5; with less the robot stops often. Four cores a quarter as fast also kept up. That is one Mid-360 in one building, not a test of a certain computer. If the node
+warns about dropped scans, or Nav2's collision monitor stops the robot for a missing transform, the computer is too slow or too busy.
+
 Nav2 then takes as much as this node. Two settings of Nav2 halve that (0.25 to 0.13 s per second in the simulation, with the same goals
 reached among people): load its servers into one `component_container_isolated`, and raise the BT navigator's `bt_loop_duration`
 from 10 to 100 ms. In one process a crash of any server also stops the collision monitor.
