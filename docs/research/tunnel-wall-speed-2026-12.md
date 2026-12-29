@@ -202,7 +202,7 @@ turns the IMU by −0.5° about its x axis (pitch).
 |---|---|---|---|
 | UrbanNav-HK TST, whole drive, 13 min, 3.5 km | 13.3 m | **6.1 m** | 2.99 → 1.95 m |
 | UrbanNav-HK harbour tunnel (with `wall_speed_correction`) | 159 m | **6.8 m** | 8.6 → 7.9 m |
-| Odyssey Tunnel1 (same) | 8.2 m | @T1Z@ | 3.9 → @T1D@ m |
+| Odyssey Tunnel1 (same) | 8.2 m | **2.0 m** | 4.6 → 4.3 m, mean of six voxel sizes |
 | Odyssey Tunnel2 (same) | 4.1 m | **1.0 m** | 0.56 → 0.45 m |
 | Odyssey Tunnel3 (same) | 5.3 m | **1.8 m** | 1.25 → 1.42 m |
 
@@ -215,6 +215,8 @@ UrbanNav-HK "on" includes the extrinsic; Odyssey was run without any change of i
   no longer did.
 - Keep `lidar_elevation_offset_deg` at 0.7: with 0 the car stops at the harbour tunnel's entrance again.
 - The height settings below reach 4.5 m in the harbour tunnel, on which they were tuned. They are not needed with this option.
+- The 2D error of Tunnel1 moves with any small change: 3.9–5.7 m off and 3.5–5.2 m on with voxels of 0.35 to 0.6 m
+  (3.9 and 5.2 m at the usual 0.5 m; four of the six sizes are better on). The height error is the same with all of them.
 - Tunnel1 starts while the car accelerates, so its first attitude is about 2° off. That is not fixed.
 - HighwayTunnel1 was not run with it.
 
