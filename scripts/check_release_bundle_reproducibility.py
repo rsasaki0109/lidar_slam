@@ -24,15 +24,22 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 def rehearse_release_bundle(
     root: Path,
-    output: Path,
+    output: Path | None,
     *,
     tag: str,
     git_commit: str,
 ) -> dict[str, Any]:
-    """Build twice, verify both archives, and publish one checked candidate."""
-    output = output.resolve()
-    if output.exists():
-        raise ValueError(f'refusing to overwrite release bundle: {output}')
+    """
+    Build twice, verify both archives, and publish one checked candidate.
+
+    Without an output path the archives are only checked and none is kept.
+    """
+    if output is not None:
+        output = output.resolve()
+        if output.exists():
+            raise ValueError(
+                f'refusing to overwrite release bundle: {output}'
+            )
 
     version = (root / 'VERSION').read_text(encoding='utf-8').strip()
     with tempfile.TemporaryDirectory(
@@ -72,23 +79,24 @@ def rehearse_release_bundle(
                 'repeated release-bundle builds are not byte-identical'
             )
 
-        output.parent.mkdir(parents=True, exist_ok=True)
-        temporary_output = output.with_name(
-            f'.{output.name}.{uuid.uuid4().hex}.tmp'
-        )
-        try:
-            shutil.copyfile(first, temporary_output)
-            os.link(temporary_output, output)
-        except FileExistsError as exc:
-            raise ValueError(
-                f'refusing to overwrite release bundle: {output}'
-            ) from exc
-        finally:
-            temporary_output.unlink(missing_ok=True)
+        if output is not None:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            temporary_output = output.with_name(
+                f'.{output.name}.{uuid.uuid4().hex}.tmp'
+            )
+            try:
+                shutil.copyfile(first, temporary_output)
+                os.link(temporary_output, output)
+            except FileExistsError as exc:
+                raise ValueError(
+                    f'refusing to overwrite release bundle: {output}'
+                ) from exc
+            finally:
+                temporary_output.unlink(missing_ok=True)
 
     return {
         'status': 'PASS',
-        'bundle': str(output),
+        'bundle': None if output is None else str(output),
         'sha256': hashlib.sha256(first_payload).hexdigest(),
         'size_bytes': len(first_payload),
         'files': len(first_manifest['files']),
@@ -107,12 +115,61 @@ def _git_output(root: Path, *args: str) -> str:
     ).stdout.strip()
 
 
+def is_past_release(
+    root: Path,
+    *,
+    tag: str,
+    git_commit: str,
+    allow_released_version: bool,
+) -> bool:
+    """
+    Tell whether the commit is development after the release of its version.
+
+    Any other commit that differs from an existing tag is refused.
+    """
+    tagged = subprocess.run(
+        ['git', 'rev-parse', '--verify', f'refs/tags/{tag}^{{commit}}'],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    tagged_commit = tagged.stdout.strip()
+    if tagged.returncode != 0 or tagged_commit == git_commit:
+        return False
+    if not allow_released_version:
+        raise ValueError(
+            f'tag {tag} already names {tagged_commit}, not HEAD {git_commit}'
+        )
+    descends = subprocess.run(
+        ['git', 'merge-base', '--is-ancestor', tagged_commit, git_commit],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if descends.returncode != 0:
+        raise ValueError(
+            f'tag {tag} names {tagged_commit}, which HEAD {git_commit} '
+            'does not descend from'
+        )
+    return True
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         'output',
         type=Path,
         help='Path for the verified candidate .tar.gz (must not exist)',
+    )
+    parser.add_argument(
+        '--allow-released-version',
+        action='store_true',
+        help=(
+            'If the tag of VERSION exists and HEAD descends from it, check '
+            'the bundle but keep none (for CI between two releases)'
+        ),
     )
     return parser.parse_args(argv)
 
@@ -129,29 +186,15 @@ def main(argv: list[str] | None = None) -> int:
         ).strip()
         tag = f'v{version}'
         git_commit = _git_output(REPO_ROOT, 'rev-parse', 'HEAD')
-        tagged_commit = subprocess.run(
-            [
-                'git',
-                'rev-parse',
-                '--verify',
-                f'refs/tags/{tag}^{{commit}}',
-            ],
-            cwd=REPO_ROOT,
-            check=False,
-            capture_output=True,
-            text=True,
+        past_release = is_past_release(
+            REPO_ROOT,
+            tag=tag,
+            git_commit=git_commit,
+            allow_released_version=args.allow_released_version,
         )
-        if (
-            tagged_commit.returncode == 0
-            and tagged_commit.stdout.strip() != git_commit
-        ):
-            raise ValueError(
-                f'tag {tag} already names {tagged_commit.stdout.strip()}, '
-                f'not HEAD {git_commit}'
-            )
         report = rehearse_release_bundle(
             REPO_ROOT,
-            args.output,
+            None if past_release else args.output,
             tag=tag,
             git_commit=git_commit,
         )

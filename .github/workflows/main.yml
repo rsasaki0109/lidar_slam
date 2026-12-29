@@ -301,7 +301,10 @@ jobs:
         run: |
           python3 -m pip install --upgrade jsonschema
           VERSION="$(tr -d '\n' < VERSION)"
+          # Between two releases VERSION still names the last one: the bundle is
+          # checked then, but no candidate of a released version is kept.
           python3 scripts/check_release_bundle_reproducibility.py \
+            --allow-released-version \
             "output/ci_release_bundle/lidarslam_ros2_v${VERSION}_release_bundle.tar.gz"
 
       - name: Generate synthetic benchmark fixture
