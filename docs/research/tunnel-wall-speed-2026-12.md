@@ -218,6 +218,24 @@ UrbanNav-HK "on" includes the extrinsic; Odyssey was run without any change of i
 - Tunnel1 starts while the car accelerates, so its first attitude is about 2° off. That is not fixed.
 - HighwayTunnel1 was not run with it.
 
+### What it does to the horizontal error
+
+Tunnel3 and CountryRoad2 (see [below](#the-imus-pitch-without-a-ground-truth)) had a larger 2D error with the option. To tell chance from effect, both
+were run in pairs, off and on, with slightly different voxel sizes and ranges:
+
+| Recording | Pairs | 2D ATE off, mean (range) | on, mean (range) | Better on |
+|---|---|---|---|---|
+| Odyssey Tunnel3 | 8 | 0.93 m (0.66–1.25) | 0.85 m (0.34–1.42) | 5 of 8 |
+| Odyssey CountryRoad2, 8.8 km | 5 | 13.7 m (12.1–15.4) | 15.8 m (14.4–18.0) | 0 of 5 |
+
+- **Tunnel3 is chance.** Its error is the distance along the tunnel, and it moves as much with the voxel size.
+- **CountryRoad2 is repeatable, but not general.** Over stretches of 1 km the mean 2D error there is 0.40 m off and 0.43 m on; on UrbanNav-HK
+  TST it is 0.62 m off and 0.52 m on (one pair). In 3D the option is better on every 1 km stretch of both.
+- **The 2D error of CountryRoad2 is heading drift**, up to about 1.4° in 11 min with and without the option. With the reference's heading, 0.5 m of
+  the 12–18 m are left. The option changes the heading by up to 0.4°, to either side along the road; why it adds up here was not found.
+- The tilt is where the option acts: off, pitch and roll are up to 5° wrong on CountryRoad2; on, both scatter by 0.2° (standard
+  deviation) around a constant, which for the pitch is −0.4° and mostly that of the reference frame.
+
 ### The IMU's pitch without a ground truth
 
 With the option on, an IMU that is not parallel to the LiDAR makes the path climb or sink in proportion to the
