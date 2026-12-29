@@ -2358,3 +2358,18 @@ Recording 4 of site 1 is left out (my map of it is wrong). Mapped with the Hilti
 - When the floor is not in the map, three of four wrong poses pass today's check, and waiting (3.2 keyframes on average) refuses fewer still. Comparing with other places cannot answer this; it needs a test of the fit itself, or the floor from elsewhere.
 - Flat floors came out flat (the scanner stays 1.47 to 1.58 m above the fitted floor in all six stretches). The true poses moved at most 0.17 m in the final ICP. 67 keyframes have one; all were recorded by the same robot within half an hour.
 - SLABIM remains the only data where several keyframes helped, and it is the data they were tuned on. Today's check stays as it is.
+
+**Is the robot on a floor that is not in the map? The scan alone does not say (2026-12-29, exploratory, nothing in the code).** Poses that registration accepts, compared with the three nearest stored keyframes:
+65 right and 231 on another floor at the same spot (NUFR-M3F), 149 right, 37 on another floor and 223 absent ones (SLABIM), and 293 right ones on NCLT outdoors, 4 to 9 months after the map was made.
+
+| refused if | NUFR-M3F other floor | SLABIM other floor / not in the map | right: NUFR-M3F / SLABIM / NCLT |
+|---|---|---|---|
+| under 75 % of the points within 0.3 m | 14 % | 5 % / 6 % | 0 / 0 / 1 % |
+| under 85 % within 0.3 m | 59 % | 24 % / 27 % | 6 / 1 / 31 % |
+| under 50 % within 0.1 m | 19 % | 0 % / 3 % | 0 / 0 / 40 % |
+| under 65 % within 0.1 m | 76 % | 14 % / 18 % | 8 / 0 / 57 % |
+
+- The share within 0.1 m separates best on one day (AUC 0.92 on NUFR-M3F, 0.80 and 0.86 on SLABIM), but after months a right pose often fits worse than another floor does on the same day. No threshold serves both.
+- Points of the map the scan sees through, and the reverse, say little (AUC 0.53 to 0.65): the walls of these floors stand in the same places.
+- The mean over 3 to 8 keyframes helps little (NUFR-M3F 0.91 to 0.93). All eight measures together, fitted on one building, refuse 49 to 70 % in the other at 5 % loss there, and then 53 to 76 % of the right poses on NCLT.
+- NCLT is outdoors; no indoor data with months between runs was tried. Reading a floor needs something else: the person, a lift, a sign. The README now advises one store per floor and names the command that takes a wrong run off again.
