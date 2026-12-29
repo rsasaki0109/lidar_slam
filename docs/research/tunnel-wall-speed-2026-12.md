@@ -169,8 +169,8 @@ stops at the entrance (740 m).
 
 With 0.01, the first 250 s of UrbanNav-HK TST stay as they were (2D ATE 0.38 → 0.35 m, height at the
 end −12.8 → −13.3 m), and the stop above is still followed (167.8 m of 168.9 m after driving off; both with #67).
-What is left in the city is not explained by this. `rko_lio_urbannav_hk.yaml` is unchanged: its
-published numbers would have to be measured again.
+What is left in the city is not explained by this. `rko_lio_urbannav_hk.yaml` does not have these
+settings; the [next section](#why-the-height-is-off-braking-looks-like-a-slope) finds what was left.
 
 What this shows: the method recovers from stalls in tunnels it was not tuned on, with two other
 LiDARs (VLP-16, OS1-128), and changed nothing in the city. On GEODE it does no better than
@@ -178,29 +178,45 @@ LiDARs (VLP-16, OS1-128), and changed nothing in the city. On GEODE it does no b
 
 ## Why the height is off: braking looks like a slope
 
-`gravity_window_alignment` takes the mean of the last 20 s of the accelerometer as up. A car that brakes
-from 11 m/s to a stop leaves 0.55 m/s² in that mean, which is 3° of tilt. The pitch was 2.6–3.7° wrong just
-after the stops of Tunnel1 to Tunnel3, and the path climbed or sank with it.
+`gravity_window_alignment` takes the mean of the last 20 s of the accelerometer as up. Four things put the
+pitch, and with it the path, off:
 
-`gravity_alignment_subtract_motion: true` (off by default) takes the change of the car's registered velocity off
-the accelerometer first. Largest height error, with `wall_speed_correction` on everywhere:
+1. **The car's own acceleration.** Braking from 11 m/s to a stop leaves 0.55 m/s² in the mean, which is 3° of
+   tilt. The pitch was 2.6–3.7° wrong just after the stops of Tunnel1 to Tunnel3.
+2. **A lag of about 10 s.** While driving, the registration keeps pulling the pitch a little; a mean over the last
+   20 s shows the tilt of 10 s ago. This is why a wrong `lidar_elevation_offset_deg` tilts the path.
+3. **The gyro's bias**, taken from the first 0.1 s only. In the harbour tunnel it is several mrad/s off.
+4. **The mounting.** In both UrbanNav-HK runs the path runs 0.3–0.5° below the pitch of the estimate, whatever the
+   settings: the IMU and the LiDAR are not quite parallel, as the dataset's extrinsic says they are.
 
-| Recording | Before | With `gravity_alignment_subtract_motion` | 2D ATE RMSE |
+The accelerometer itself is fine: with the true speed taken off, its pitch agrees with the SPAN's within
+0.1–0.3° on average, standing and at every speed.
+
+`gravity_alignment_subtract_motion: true` (off by default) treats the first three: it takes the change of the
+registered velocity off the samples, lets the older samples follow the gyro where the registration departs from it, and
+learns the gyro's roll and pitch bias from what registration and levelling together undo (time constant 20 s,
+`gravity_alignment_gyro_bias_time_constant_sec`). The fourth is the extrinsic: `rko_lio_urbannav_hk.yaml` now
+turns the IMU by −0.5° about its x axis (pitch).
+
+| Recording | Largest height error, off | on | 2D ATE RMSE, off → on |
 |---|---|---|---|
-| Tunnel1 | 8.2 m | **2.0 m** | 3.9 → 3.7 m |
-| Tunnel2 | 4.1 m | **2.2 m** | 0.56 → 0.90 m |
-| Tunnel3 | 5.3 m | **1.3 m** | 1.25 → 0.89 m |
-| UrbanNav-HK TST, first 250 s | **13.3 m** | 23.6 m | 0.38 → 0.50 m |
-| UrbanNav-HK harbour tunnel | 159 m | 171 m | 8.6 → 8.9 m |
-| Harbour tunnel, height settings below | **4.5 m** | 14.5 m | 7.5 → 6.7 m |
+| UrbanNav-HK TST, whole drive, 13 min, 3.5 km | 13.3 m | **6.1 m** | 2.99 → 1.95 m |
+| UrbanNav-HK harbour tunnel (with `wall_speed_correction`) | 159 m | **6.8 m** | 8.6 → 7.9 m |
+| Odyssey Tunnel1 (same) | 8.2 m | **2.0 m** | 4.6 → 4.3 m, mean of six voxel sizes |
+| Odyssey Tunnel2 (same) | 4.1 m | **1.0 m** | 0.56 → 0.45 m |
+| Odyssey Tunnel3 (same) | 5.3 m | **1.8 m** | 1.25 → 1.42 m |
 
-- **It makes UrbanNav-HK worse**, so `rko_lio_urbannav_hk.yaml` does not use it. In a prototype with the height
-  settings, the spread of the pitch error on TST fell from 1.4 to 0.5°, but the height got worse. We think errors
-  that cancelled before no longer do. The LiDAR elevation offset that would bring the height back is about −0.4° on TST
-  and +0.4° in the harbour tunnel, so no single value does. The rest of the cause is not known.
-- In Odyssey the IMU and the LiDAR differ by about 0.33° in pitch (from the reference, in standstills).
-  With that in the extrinsics as well, the largest height errors are 3.5, 1.0 and 3.0 m: better on Tunnel2 only. The 2D error of Tunnel1 then
-  is 5.5 m; it moves between 3.4 and 5.6 m with small changes such as these.
+UrbanNav-HK "on" includes the extrinsic; Odyssey was run without any change of it. The 3D ATE of TST falls from 4.6 to 3.4 m.
+
+- **The 0.5° was fitted**, to the ground truth of TST's first 250 s. The harbour tunnel, a recording of the
+  same car, and the other 9 min of TST were not used. Without it the largest errors of a prototype were 26.6 m (TST) and
+  17.6 m (tunnel).
+- Treating only the first cause, as this option did at first, made TST worse (53.4 m): errors that had cancelled
+  no longer did.
+- Keep `lidar_elevation_offset_deg` at 0.7: with 0 the car stops at the harbour tunnel's entrance again.
+- The height settings below reach 4.5 m in the harbour tunnel, on which they were tuned. They are not needed with this option.
+- The 2D error of Tunnel1 moves with any small change: 3.9–5.7 m off and 3.5–5.2 m on with voxels of 0.35 to 0.6 m
+  (3.9 and 5.2 m at the usual 0.5 m; four of the six sizes are better on). The height error is the same with all of them.
 - Tunnel1 starts while the car accelerates, so its first attitude is about 2° off. That is not fixed.
 - HighwayTunnel1 was not run with it.
 
@@ -222,10 +238,10 @@ gyro_bias_start_sec: 20.0
 gyro_bias_time_constant_sec: 5.0
 ```
 
-Where a car brakes and accelerates often, try `gravity_alignment_subtract_motion: true`, and compare the height
-with something known: it helped on Odyssey and harmed on UrbanNav-HK.
+Or, instead of these three, `gravity_alignment_subtract_motion: true` (above). It needs the pitch between IMU and
+LiDAR to a few tenths of a degree: 0.5° is 9 m of height per km.
 
-The first 20 s should be driven, or stood, where the registration sees well: not in the tunnel.
+With the three settings, the first 20 s should be driven, or stood, where the registration sees well: not in the tunnel.
 
 With `dump_results: true`, `online_node` and `offline_node` print how many scans were corrected when they stop.
 

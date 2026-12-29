@@ -8,8 +8,8 @@
   In UrbanNav-HK's harbour tunnel, on which it was tuned, the 2D ATE falls from 733.7 to 8.6 m over 2.5 km. In three runs through city tunnels of the Odyssey dataset it falls from 49.6, 5.7 and 3.3 m to 3.9, 0.6 and 1.3 m; stop-and-go traffic was tuned on the first.
   In a GEODE tunnel it was not tuned on, its first version recovered from a stall as well as `vehicle_stall_guard` does; the first 250 s of UrbanNav-HK TST are unchanged
   ([note](docs/research/tunnel-wall-speed-2026-12.md)). The note also gives three settings that bring the height error at the end of that tunnel from -159 to +0.3 m.
-- RKO-LIO: `gravity_alignment_subtract_motion` (off by default) takes the car's own acceleration off the accelerometer before levelling. The largest height error in three Odyssey tunnels falls
-  from 8.2, 4.1 and 5.3 m to 2.0, 2.2 and 1.3 m. On UrbanNav-HK it makes the height worse, so its settings do not use it ([note](docs/research/tunnel-wall-speed-2026-12.md#why-the-height-is-off-braking-looks-like-a-slope)).
+- RKO-LIO: `gravity_alignment_subtract_motion` (off by default) takes the car's own acceleration off the accelerometer before levelling, levels without the 10 s lag, and learns the gyro's roll and pitch bias. The largest height error
+  in three Odyssey tunnels falls from 8.2, 4.1 and 5.3 m to 2.0, 1.0 and 1.8 m ([note](docs/research/tunnel-wall-speed-2026-12.md#why-the-height-is-off-braking-looks-like-a-slope)).
 - `lidarslam_lifelong`: `save_memory` (off by default) gives freed memory back to the system at once. In simulation the node needs 20 to 24 MiB less, for 8 to 11 % more CPU time.
 
 ### Changed
@@ -17,6 +17,8 @@
 - `doctor --check-setup` / `check-setup` compares poses four scans apart instead of neighbours, and does not choose a stretch for turns faster than 1 rad/s, in which scans cannot be registered
   without an IMU. Of the mistakes put into 12 recordings it finds 133 of 151 instead of 124; on 15 more stretches of two MID-360 recordings 152 of 180 instead of 117, without the 3 false
   `SENSORS_DISAGREE` there ([how it was measured](docs/setup-check.md#measured)).
+- `rko_lio_urbannav_hk.yaml` turns `gravity_alignment_subtract_motion` on and turns the IMU by 0.5° in pitch. The largest height error of the 13 min drive falls from 13.3 to 6.1 m, the 2D ATE from 2.99 to 1.95 m.
+  The UrbanNav numbers in the other notes were measured with the earlier settings.
 - A given initial pose (`/initialpose` of `lidarslam_lifelong`, `initial_pose` and `set_initial_pose` of `lidarslam.live`) is refused while the scan fits
   another place of the stored map better. Before, a pose in another corridor that looks alike was often accepted, and the run was added to the map in the wrong place.
   In three simulated buildings 83 % of these are refused now, and 0.7 % of the right poses, which are tried again at the next submap.
