@@ -505,8 +505,11 @@ GraphBasedSlamComponent::Impl::searchPendingLoopQueries(GraphStateStore::Snapsho
       if (!rclcpp::ok() || backend_worker_.stopRequested()) {
         return LoopSearchDrain::kInterrupted;
       }
-      const std::vector<backend_core::SubmapMeta> query_prefix_submaps(
+      std::vector<backend_core::SubmapMeta> query_prefix_submaps(
         ordered_submaps.begin(), ordered_submaps.begin() + query_index + 1);
+      if (config_.loop_search_from_optimized_poses_) {
+        loop_search_poses_.apply(query_prefix_submaps);
+      }
       const auto events = backend_->application->processSubmaps(
         query_prefix_submaps, raw_cloud_provider);
       for (const auto & event : events) {
@@ -699,6 +702,9 @@ void GraphBasedSlamComponent::Impl::doPoseAdjustment(
     backend_->application->optimizeAndSerialize(
     optimization_request, artifact_timestamps);
   const pose_graph::OptimizationResult & opt_result = application_result.optimization;
+  if (config_.loop_search_from_optimized_poses_) {
+    loop_search_poses_.update(opt_result.poses);
+  }
   {
     std::lock_guard<std::mutex> lock(pruned_loop_log_mtx_);
     if (opt_result.pruned_loop_pairs != last_pruned_loop_pairs_) {

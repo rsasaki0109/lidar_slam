@@ -155,6 +155,7 @@ backend_core::LoopSearchConfig makeLoopSearchConfig(const GraphSlamConfig & conf
   gates.generic_score_threshold = config.threshold_loop_closure_score_;
   gates.scan_context_score_threshold = config.scan_context_loop_closure_score_threshold_;
   gates.max_translation_m = config.loop_max_translation_delta_;
+  gates.translation_at_query = config.loop_translation_delta_at_query_;
   gates.max_rotation_deg = config.loop_max_rotation_delta_deg_;
   gates.min_overlap_ratio = config.loop_min_overlap_ratio_;
   gates.min_overlap_ratio_large_correction = config.loop_min_overlap_ratio_large_correction_;
