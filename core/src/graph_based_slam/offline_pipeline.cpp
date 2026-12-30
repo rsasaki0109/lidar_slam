@@ -1255,6 +1255,7 @@ void readLoopSearchConfig(const RunnerParameters & node, RunnerConfig & config)
     "loop_search_from_optimized_poses", config.loop_search_from_optimized_poses, false);
   node.get_parameter_or(
     "prefer_scan_context_candidates", search_config.prefer_scan_context_candidates, false);
+  node.get_parameter_or("loop_coarse_alignment", search_config.coarse_alignment, false);
   node.get_parameter_or(
     "use_3d_bbs_for_scan_context", search_config.use_3d_bbs_for_scan_context, false);
   node.get_parameter_or(

@@ -63,6 +63,7 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(scan_context_loop_closure_score_threshold_, "scan_context_loop_closure_score_threshold");
   LOAD(distance_loop_closure_, "distance_loop_closure");
   LOAD(range_of_searching_loop_closure_, "range_of_searching_loop_closure");
+  LOAD(loop_coarse_alignment_, "loop_coarse_alignment");
   LOAD(search_submap_num_, "search_submap_num");
   LOAD(loop_search_query_stride_, "loop_search_query_stride");
   LOAD(loop_search_from_optimized_poses_, "loop_search_from_optimized_poses");

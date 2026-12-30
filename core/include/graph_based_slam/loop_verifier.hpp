@@ -77,6 +77,9 @@ struct LoopCandidate
   // and is gated like a descriptor candidate; its clouds stay the distance
   // search's.
   bool descriptor_guess {false};
+  // A DISTANCE candidate tried again from a search over nearby shifts (coarse_alignment.hpp),
+  // when no other candidate gave a loop.
+  bool coarse_start {false};
 };
 
 // Before each candidate with a descriptor guess, a copy that registers from the stored poses.

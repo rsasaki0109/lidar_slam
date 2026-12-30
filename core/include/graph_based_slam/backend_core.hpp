@@ -61,6 +61,7 @@
 #include <lidarslam_plugin_interfaces/registration.hpp>
 
 #include "graph_based_slam/candidate_aggregator.hpp"
+#include "graph_based_slam/coarse_alignment.hpp"
 #include "graph_based_slam/floor_segmentation.hpp"
 #include "graph_based_slam/loop_edge_information.hpp"
 #include "graph_based_slam/loop_edge_set.hpp"
@@ -221,6 +222,10 @@ struct LoopSearchConfig
   // voxel_leaf_size parameter without changing its default behavior.
   double target_voxel_leaf_size{0.2};
   bool prefer_scan_context_candidates{false};
+  // When no candidate gives a loop, search the shifts within
+  // aggregator.range_of_searching_loop_closure for the nearest distance candidate's place and
+  // register again from there (coarse_alignment.hpp).
+  bool coarse_alignment{false};
   bool use_3d_bbs_for_scan_context{false};
   // Off by default. With ScanContext on, each DISTANCE candidate takes its
   // heading from the two submaps' ScanContext alignment and registers from it
@@ -665,6 +670,18 @@ public:
       candidates.swap(same_floor);
     }
     loop_verifier::addStoredPoseStarts(candidates);
+    if (search_config.coarse_alignment) {
+      const auto nearest = std::find_if(
+        candidates.begin(), candidates.end(), [](const LoopCandidate & candidate) {
+          return candidate.source == LoopCandidate::Source::DISTANCE &&
+                 !candidate.descriptor_guess;
+        });
+      if (nearest != candidates.end()) {
+        LoopCandidate coarse = *nearest;
+        coarse.coarse_start = true;
+        candidates.push_back(coarse);
+      }
+    }
     if (candidates.empty()) {
       return output;
     }
@@ -760,6 +777,9 @@ public:
         continue;
       }
       if (candidate.descriptor_guess && candidate.index == stored_pose_valid_index) {
+        continue;
+      }
+      if (candidate.coarse_start && selection.best_valid.valid) {
         continue;
       }
 
@@ -925,6 +945,26 @@ public:
           }
         }
       }
+      if (candidate.coarse_start) {
+        coarse_alignment::Config coarse_config;
+        coarse_config.search_range_m =
+          search_config.aggregator.range_of_searching_loop_closure;
+        const coarse_alignment::Result coarse = coarse_alignment::align(
+          *registration_source, latest_submap_pos, *registration_target,
+          candidate_affine.translation(), coarse_config);
+        if (debug) {
+          std::snprintf(
+            log_buffer, sizeof(log_buffer),
+            "Coarse alignment of loop candidate %d -> %d: %s (score %.2f, elsewhere %.2f of it)",
+            candidate.index, latest_idx, coarse.found ? "found" : "no clear answer", coarse.score,
+            coarse.second_ratio);
+          output.logs.push_back({true, std::string(log_buffer)});
+        }
+        if (!coarse.found) {
+          continue;
+        }
+        initial_guess = coarse.correction;
+      }
       attempted_registration = true;
       std::string target_error;
       // The cloud cache is deliberately below the plugin boundary.  Every
@@ -948,7 +988,7 @@ public:
       alignment_request.source = registration_source;
       alignment_request.initial_guess_enabled =
         loop_verifier::shouldUseInitialGuess(candidate.source, used_3d_bbs) ||
-        candidate.descriptor_guess;
+        candidate.descriptor_guess || candidate.coarse_start;
       if (alignment_request.initial_guess_enabled) {
         alignment_request.initial_guess = initial_guess;
       }
