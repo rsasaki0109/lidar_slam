@@ -10,6 +10,9 @@
   8.8 km drive falls from 14.7 to 1.6 m, and on UrbanNav-HK the 2D ATE from 0.69 to 0.60 m and the 3D ATE from 1.00 to 0.83 m.
   On a third drive the settings were not chosen on (UrbanNav-HK Whampoa, 4.5 km) the 2D ATE falls from 5.0 to 1.0 m. The causal trajectory and `loop_search_from_optimized_poses` now apply `gravity_prior_info` as well
   ([note](docs/research/urbannav-height-drift-2026-12.md#longer-drives-loops-that-were-thrown-away)).
+- `graph_based_slam`: `loop_coarse_alignment` (off by default, on in `lidarslam_urbannav_hk.yaml`) finds the loops of a drive that comes back with more drift than the registration can correct. When every loop candidate fails, it compares the
+  walls around both places from above and registers again from the best match, if that is clear. On UrbanNav-HK Whampoa, replayed with eight slightly different odometries, three runs lost the loops at the end and had a 2D error of 4.0 to 4.4 m;
+  now all eight have 0.8 to 1.2 m ([note](docs/research/urbannav-height-drift-2026-12.md#coming-back-with-too-much-drift)).
 
 ### Changed
 
