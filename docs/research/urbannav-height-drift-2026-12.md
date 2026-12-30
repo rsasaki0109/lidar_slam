@@ -232,8 +232,19 @@ The optimization after each loop now goes on from the solution before it. That a
 
 - With the same loops the two solutions differ by at most 1.4 mm (UrbanNav-HK with the preset's and with the default weights, and the last graph of CountryRoad2).
 - The optimization that writes the map still starts from the odometry with the old damping, so the result does not depend on the path to it.
-- With GNSS anchors every optimization still starts from the odometry: the yaw alignment moves the graph between them. Such a long drive still falls behind.
 - One live run each, with scans thinned to 0.2 m as `download_urbannav_hk.py` writes them. The live runs lost the first 2 to 11 scans while the nodes started.
+
+**With a GNSS receiver** the same holds. The yaw alignment gives each optimization the odometry in a slightly different frame, but the last solution is already where the anchors want it, so the next one
+goes on from there. UrbanNav-HK, live, with the recorded fixes of the F9P (`gnss_robust_kernel_delta: 2.0`, the default `gnss_info_weight`), one run each:
+
+| | From the odometry | From the last solution |
+|---|---|---|
+| Loop search behind the live scans, largest (95 % of the submaps) | 7.4 s (4.2 s) | 3.6 s (1.1 s) |
+| CPU time of `graph_based_slam_node` | 300 s | 199 s |
+| 2D / 3D ATE | 1.11 / 1.15 m | 1.10 / 1.14 m |
+
+With the same loops the two solutions differ by at most 3.3 mm, for the F9P and the M8T, on UrbanNav-HK and on CountryRoad2 (simulated fixes; only the last graph compared). `gnss_info_weight: 0.03`, below, gives a better
+trajectory than the default used here.
 
 ## Adding a GNSS receiver
 

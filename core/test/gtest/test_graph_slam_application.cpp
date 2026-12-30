@@ -726,4 +726,65 @@ TEST(LoopSearchPoses, StartFromKeepsTheFirstSubmapAndCarriesOnTheOdometry)
   EXPECT_TRUE(nodes[2].estimate.translation().isApprox(Eigen::Vector3d(5.0, 2.0, 0.0)));
 }
 
+TEST(LoopSearchPoses, StartFromKeepsWhereTheAnchorsPutAFreeGraph)
+{
+  std::vector<pose_graph::SubmapNode> nodes(2);
+  nodes[0].pose.translation() = Eigen::Vector3d(5.0, 0.0, 0.0);
+  nodes[1].pose.translation() = Eigen::Vector3d(6.0, 0.0, 0.0);
+  const std::vector<Eigen::Isometry3d> optimized(1, Eigen::Isometry3d::Identity());
+  LoopSearchPoses poses;
+  poses.update(optimized, false);
+  ASSERT_TRUE(poses.startFrom(nodes, false));
+  EXPECT_TRUE(nodes[0].estimate.isApprox(optimized[0]));
+  EXPECT_TRUE(nodes[1].estimate.translation().isApprox(Eigen::Vector3d(1.0, 0.0, 0.0)));
+
+  // The solution before was held at its first submap, so it is not where the anchors are.
+  poses.update(optimized, true);
+  ASSERT_TRUE(poses.startFrom(nodes, false));
+  EXPECT_TRUE(nodes[0].estimate.isApprox(nodes[0].pose));
+  EXPECT_TRUE(nodes[1].estimate.translation().isApprox(Eigen::Vector3d(6.0, 0.0, 0.0)));
+}
+
+// With anchors the whole graph is free, and each optimization gets the odometry in another frame
+// (GNSS yaw alignment). The first one here has no anchors yet.
+TEST(LoopSearchPoses, ResumedWithAnchorsReachesTheSolutionFromTheOdometry)
+{
+  const std::vector<pose_graph::SubmapNode> laps = makeBentLaps();
+  LoopSearchPoses latest;
+  for (int count = 1; count <= 15; ++count) {
+    const std::vector<pose_graph::LoopConstraint> loops = makeLapLoops(count);
+    std::vector<pose_graph::SubmapNode> submaps(laps.begin(), laps.begin() + loops.back().to + 1);
+    const bool anchored = count > 1;
+    std::vector<pose_graph::GnssConstraint> anchors;
+    if (anchored) {
+      // On the bent path of the odometry, so that they disagree with the loops.
+      for (std::size_t i = 0; i < submaps.size(); i += 5) {
+        pose_graph::GnssConstraint anchor;
+        anchor.submap_index = static_cast<int>(i);
+        anchor.position = submaps[i].pose.translation() +
+          Eigen::Vector3d(100.0, 50.0 + static_cast<double>(i % 3), 0.0);
+        anchor.info_diag = Eigen::Vector3d(0.04, 0.04, 0.004);
+        anchor.robust_kernel_delta = 2.0;
+        anchors.push_back(anchor);
+      }
+      const Eigen::Isometry3d frame = Eigen::Translation3d(100.0 + count, 50.0, 0.0) *
+        Eigen::Isometry3d(Eigen::AngleAxisd(0.01 * count, Eigen::Vector3d::UnitZ()));
+      for (pose_graph::SubmapNode & node : submaps) {
+        node.pose = frame * node.pose;
+      }
+    }
+    const auto solve = [&](const pose_graph::SolverConfig & solver) {
+        return pose_graph::optimizePoseGraph(
+          submaps, loops, {}, anchors, pose_graph::AdjacentEdgeConfig{},
+          pose_graph::LoopEdgeConfig{}, pose_graph::ImuEdgeConfig{},
+          pose_graph::Chi2Collection::NONE, !anchored, 100, {}, 0, false, solver).poses;
+      };
+    const std::vector<Eigen::Isometry3d> from_odometry = solve({});
+    latest.startFrom(submaps, !anchored);
+    const std::vector<Eigen::Isometry3d> resumed = solve(pose_graph::resumedSolverConfig());
+    EXPECT_LT(largestDistance(from_odometry, resumed), 0.005) << "loop " << count;
+    latest.update(resumed, !anchored);
+  }
+}
+
 }  // namespace graphslam
