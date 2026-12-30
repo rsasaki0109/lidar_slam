@@ -4368,3 +4368,20 @@ session as placed that is off. The rule, all of:
 A session that does not anchor is counted as missing. If all hold, `store repair` is added as an
 experimental command for a session that is off. If not, nothing is added. The made errors are smooth and
 start from a good placement; real drift may not be, and only the sessions as placed can speak to it.
+
+**Result: all four hold; `store repair` is added.** All 16 sessions anchored; scored once
+(`lifelong/alignment/holdout_repair_I`, `holdout_repair_J`).
+
+| | off | repaired | median RMSE | within 1 m | worst change taken |
+|---|---|---|---|---|---|
+| bent 3 m | 14 of 14 | 14 | 2.119 -> 0.654 m | 0 -> 11 | -0.73 m |
+| turned 3 m | 14 of 14 | 14 | 1.851 -> 0.424 m | 0 -> 14 | -0.94 m |
+
+- **(a) holds:** 31% (bent) and 23% (turned) of the error before; at most 50% was asked for.
+- **(b) holds:** no repair taken made a session worse.
+- **(c) holds:** 25 of the 28 end within 1.0 m (89%).
+- **(d) holds:** 24 of the 25 no longer called off are within 1.0 m (96%); the other is at 1.015 m.
+
+None of the 14 sessions as placed was off (0.18-0.74 m), so none was touched, and **the holdout says
+nothing about real drift**: every error repaired in it was made. The one real case remains F
+2012-11-16 (1.23 m), in development, of which one round made 0.46 m.
