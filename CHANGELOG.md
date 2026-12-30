@@ -49,6 +49,8 @@ To be released as 0.15.0.
 
 ### Fixed
 
+- `store displacement`: volumes on slopes no longer come out 10-20% short. They use the vertical change, and the tile-wise re-alignment no
+  longer slides the later map sideways where nothing fixes it (up to 0.7 m on open ground).
 - `rko_lio_ntu_viral.yaml` keeps the first point of each voxel again (`centered_voxel_downsample: false`). Its voxel size was tuned with that, and the default changed in
   0.14.0, which was released without measuring this recording. On NTU VIRAL `tnp_01` the APE is 0.995 m again instead of 1.458 m.
 - `lidarslam_lifelong`: a scan that begins before the last one ended could wait for its IMU samples until the next scan came.

@@ -40,3 +40,33 @@ def test_a_shifted_session_is_realigned_per_tile() -> None:
     result = displacement.displacement(before, after)
     assert np.percentile(np.abs(result['distance']), 95) < 0.05
     assert result['significant'].mean() < 0.05
+
+
+def _heap(rng, height, half=20.0, sides=True):
+    """Open ground, 40 m x 40 m, with a cone of ``height`` whose sides are at 30 degrees."""
+    points = np.c_[rng.uniform(-half, half, (200000, 2)), np.zeros(200000)]
+    radius = np.linalg.norm(points[:, :2], axis=1)
+    points[:, 2] = np.clip(height - np.tan(np.radians(30)) * radius, 0, None)
+    return points + rng.normal(0, 0.01, points.shape)
+
+
+def test_the_volume_of_a_heap_that_grows_is_not_short_on_its_sides() -> None:
+    rng = np.random.default_rng(2)
+    result = displacement.displacement(_heap(rng, 2.5), _heap(rng, 3.2))
+    # A cone's volume is pi / 3 * radius ** 2 * height, its radius the height over tan 30.
+    true = np.pi / 3 * 3 * (3.2 ** 3 - 2.5 ** 3)
+    fill = displacement.summarize(result)['fill_m3']
+    assert fill == pytest.approx(true, rel=0.07)
+
+
+def test_open_ground_is_not_realigned_sideways() -> None:
+    # Nothing fixes a sideways movement here but the heap, whose sides moved because it grew.
+    rng = np.random.default_rng(3)
+    before, after = _heap(rng, 1.0) + [9.0, 9.0, 0.0], _heap(rng, 2.0) + [9.0, 9.0, 0.03]
+    _, transforms = displacement.realign(before, after)
+    for entry in transforms:
+        moved = np.asarray(entry['transform'])
+        centre = np.r_[(np.asarray(entry['tile']) + 0.5) * displacement.ICP_TILE_M, 0.0, 1.0]
+        shift = (moved @ centre - centre)[:3]
+        assert np.abs(shift[:2]).max() < 0.03, entry
+        assert shift[2] == pytest.approx(-0.03, abs=0.02), entry
