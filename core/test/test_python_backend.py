@@ -195,7 +195,7 @@ def test_loop_search_from_optimized_poses(tmp_path: Path) -> None:
 
 
 def test_pose_graph_iterations(tmp_path: Path) -> None:
-    """Ten steps are the default; the second lap's drift of 0.4 m takes more than one."""
+    """A hundred steps are the default; the second lap's drift of 0.4 m takes more than one."""
     log = tmp_path / 'backend_input'
     _write_input(log, drift=lambda lap: 0.4 * max(0.0, lap - 1.0))
     params_file = tmp_path / 'params.yaml'
@@ -209,14 +209,14 @@ def test_pose_graph_iterations(tmp_path: Path) -> None:
         '    submap_distance_threshold: 1.5\n',
         encoding='utf-8')
     digests = {}
-    for name, overrides in (('default', []), ('ten', ['pose_graph_iterations:=10']),
+    for name, overrides in (('default', []), ('hundred', ['pose_graph_iterations:=100']),
                             ('one', ['pose_graph_iterations:=1'])):
         run(log, apply_overrides(load_parameters(params_file), overrides), tmp_path / name,
             log=lambda level, msg: None)
         digests[name] = _digests(tmp_path / name)
-    assert digests['default'] == digests['ten']
-    assert digests['one']['trajectory_optimized.tum'] != digests['ten']['trajectory_optimized.tum']
-    assert digests['one']['loop_edges.csv'] == digests['ten']['loop_edges.csv']
+    assert digests['default'] == digests['hundred']
+    assert digests['one']['trajectory_optimized.tum'] != digests['hundred']['trajectory_optimized.tum']
+    assert digests['one']['loop_edges.csv'] == digests['hundred']['loop_edges.csv']
 
 
 def test_pose_uncertainty_outputs(tmp_path: Path) -> None:

@@ -137,7 +137,7 @@ correcting the drive:
   pass, although the loops so far have already tied the two passes together.
   `loop_search_from_optimized_poses: true` optimizes the graph after every loop and looks around the corrected position.
 - **The optimizer stopped too early.** Every pose graph got 10 steps; this one needs about 30. `pose_graph_iterations: 100` lets it converge
-  (it stops by itself), with `gravity_prior_info: 1000.0` against the height error that alone brings (below).
+  (it stops by itself; since then the default), with `gravity_prior_info: 1000.0` against the height error that alone brings (below).
 
 | CountryRoad2 | Loops | Last loop at | 2D ATE | Median distance between the two passes, 7.0–8.8 km |
 |---|---|---|---|---|
@@ -164,7 +164,7 @@ correcting the drive:
   `gravity_prior_info` of 100 to 10000 gives the same 2D error to 0.02 m.
 - The preset's two registration threads do not repeat exactly here: two runs of the same build pick a neighbouring submap for some loops. With
   `ndt_num_threads: 1` they repeat. Each row of the table is one run with two threads.
-- All of these keep their old values by default and are set in `lidarslam_urbannav_hk.yaml`. [More drives](#drives-the-settings-were-not-chosen-on) are below; the reference LiDAR and IMU settings are in
+- The two search settings and the gravity prior are off by default and set in `lidarslam_urbannav_hk.yaml`. [More drives](#drives-the-settings-were-not-chosen-on) are below; the reference LiDAR and IMU settings are in
   [the tunnel note](tunnel-wall-speed-2026-12.md#the-imus-pitch-without-a-ground-truth).
 
 ## Drives the settings were not chosen on
@@ -187,6 +187,28 @@ with `rko_lio_urbannav_hk.yaml`. One run each.
 
 **Odyssey InnerCity1 and Suburb1** never come back to a place, so they say nothing about loops, only that none is made up: 0 loops in both, and the same
 trajectory as with the old settings. The odometry's 2D ATE is 0.50 m over 1.3 km and 9.28 m over 4.5 km; the latter is mostly heading, about 1.5°.
+
+## Why 100 steps are the default
+
+`pose_graph_iterations` was raised from 10 to 100 for every configuration. It is a limit: the optimizer stops when it has converged. The gravity prior stays off,
+as it needs an odometry that an IMU keeps level. All rows below are without it.
+
+| 3D ATE | Configuration | Loops | Odometry | 10 steps | 100 steps |
+|---|---|---|---|---|---|
+| RTK-SLAM construction 1 (handheld MID-360) | `lidarslam_mid360_rko_graph` | 6 | 0.206 m | 0.239 m | 0.208 m |
+| RTK-SLAM construction 2 (handheld MID-360) | `lidarslam_mid360_rko_graph` | 5 | 0.061 m | 0.068 m | 0.064 m |
+| NTU VIRAL tnp_01 (drone) | `lidarslam_ntu_viral` | 9 | 1.566 m | 1.592 m | 1.592 m |
+| HILTI exp01 (handheld, building site) | `lidarslam` | 0 | 0.060 m | 0.060 m | 0.060 m |
+| UrbanNav-HK (car, 3.6 km) | `lidarslam_urbannav_hk` | 84 | 2.18 m | 1.00 m | 0.73 m |
+| CountryRoad2 (car, 8.8 km) | `lidarslam_urbannav_hk` | 206 | 14.7 m (2D) | 6.42 m | 1.64 m |
+
+- The four short recordings have the same loops in both columns, found with one registration thread. The building sites are judged on 16 and 13 surveyed points, so millimetres mean nothing.
+  tnp_01 converges within 10 steps. HILTI closes no loop here and says nothing.
+- **On the two long drives the largest height error grows** (4.8 to 7.6 m and 0.7 to 6.5 m) unless `gravity_prior_info` is set. Set it for long drives with an IMU.
+- **With a GNSS receiver tens of metres off and no gravity prior** (the M8T below, in UrbanNav-HK) more steps make the 2D ATE worse, 1.25 to 2.50 m.
+- Time: no difference on the short recordings. One optimization of the 8.8 km graph takes about 2 s more; the preset, which optimizes after every loop, took 1007 instead of 818 s for that drive
+  (one run each).
+- The browser backend, `lidarslam`'s Python pose graph function and the tool that joins recordings of several days keep 10 steps; they were not measured.
 
 ## Adding a GNSS receiver
 
