@@ -4185,3 +4185,10 @@ layer alike.
   the free votes add.
 - **What it does not show:** whether a drive localizes better on the layer. That needs a check of
   its own, if this holds.
+
+**Amendment (2026-12-30, before any development or holdout score).** A trial of the script on K = 3,
+which is in neither set, found 197,725 of the map's voxels seen through and 181,619 standing: 91% of
+those seen through (179,437) have a surface of the judge itself within 0.3 m. They are the same
+walls a little off, not what has gone, as `store assess` already holds ("shifted"). They are no
+longer scored; G is over the voxels gone and those standing. The sets, candidates and thresholds
+are unchanged.

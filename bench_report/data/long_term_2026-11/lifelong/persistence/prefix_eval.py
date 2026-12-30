@@ -6,7 +6,8 @@ roadmap "A persistent layer from the votes of all sessions").
 
 For judge K the map is that of sessions 0..K-1: their points less the removals decided by then. The
 votes are those of sessions 0..K-1. Session K's own change evidence, from its live scans, then
-decides the map's voxels: seen through (2) or standing (1); others are not scored. For every
+decides the map's voxels: seen through (2) or standing (1); others are not scored, nor is a voxel
+seen through with a surface of K within 0.3 m of it (shifted, not gone). For every
 layer: G, the share of the decided voxels it holds that K sees through; S, the share of the
 standing voxels of the live map it keeps. No ground truth is read.
 """
@@ -78,9 +79,13 @@ def score(store, counted, k):
     at = np.searchsorted(counted['keys'], live)
     if not np.array_equal(counted['keys'][at], live):
         raise ValueError('the votes are not of this store')
+    # The judge's own points, where its occupied vote is.
+    shifted = through & ((counted['occupied'][at] >> np.uint64(k)) & np.uint64(1)).astype(bool)
+    through &= ~shifted
     before = np.uint64((1 << k) - 1)
     keep = layers(counted['occupied'][at] & before, counted['free'][at] & before)
-    row = {'k': k, 'live_voxels': int(len(live)), 'seen_through': int(through.sum()),
+    row = {'k': k, 'live_voxels': int(len(live)), 'gone': int(through.sum()),
+           'shifted': int(shifted.sum()),
            'standing': int(standing.sum()), 'layers': {}}
     for name, kept in keep.items():
         gone, stays = int((kept & through).sum()), int((kept & standing).sum())
