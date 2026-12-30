@@ -384,6 +384,8 @@ registration near a wrong place agrees with it. A session that is not off is lef
 - Only the latest session can be repaired, and not one stored with `drop_stored` (`lidarslam_lifelong`).
 - It takes minutes: about 2 on a store of 3 sessions and 16 on one of 17 (NCLT, one core of a cloud
   machine).
+- **Its heading can stay off.** In the bent cases below the positions came back but the submaps stayed
+  turned by about 0.8° (0.4 m at 30 m), which no check here sees; in the turned cases by about 0.1°.
 - `still_off` in the output says that the result is still off: roll it back.
 
 On two NCLT areas not used to build it, 14 sessions were displaced by 3 m in two ways (28 cases).

@@ -4451,8 +4451,18 @@ If all hold, `store repair` writes this evidence. If not, it goes on removing no
 - **(d) holds:** 0.003 below live's.
 
 The stored submaps stand in for the scans well enough: (d) held on both areas, and on G and H in
-development. What is not good enough is the placement: a bent session comes back to about 0.65 m at the median, and
-the offset of a 20 m cell does not tell all of its misplaced stretches apart. All cells of the turned cases, whose
-repair ends nearer the truth, have 0.114 and 0.91 of the right removals, without a limit; that is
-seen after the fact and was not the rule. A better repair of the bent ones should come before
-another try at their removals.
+development. What is not good enough is the placement, and
+not only across.
+
+**What the repair leaves (post hoc, `repair_residual.py`).** I 2012-02-18 and 2012-11-17 bent end 0.18 and
+0.23 m from the truth across, and still have the more wrong removals. Against where the sessions were
+committed, the bent ones of I and J end **turned by 0.8 degrees at the median session (up to 3.0 at the 95th percentile of
+a session's submaps)**, the turned ones by 0.1. One degree is 0.5 m at 30 m. Every check so far, (a) to (d) of
+the repair included, looked at positions only, and missed it.
+
+A likely reason, not tested: the made bend shifts the submaps without turning them, and the solver
+takes the motion between neighbours from the placement it starts from, so it keeps that shear and
+turns the submaps to get the positions back. Real drift comes with its own turn, as the turned cases
+do, so it may be spared; the one real case has not been measured for it. Taking the motion between
+neighbours from the session's own pose graph would remove the question. That should come before another
+try at the removals.
