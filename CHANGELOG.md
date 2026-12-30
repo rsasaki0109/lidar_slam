@@ -49,6 +49,8 @@ To be released as 0.15.0.
 
 ### Fixed
 
+- `rko_lio_ntu_viral.yaml` keeps the first point of each voxel again (`centered_voxel_downsample: false`). Its voxel size was tuned with that, and the default changed in
+  0.14.0, which was released without measuring this recording. On NTU VIRAL `tnp_01` the APE is 0.995 m again instead of 1.458 m.
 - `lidarslam_lifelong`: a scan that begins before the last one ended could wait for its IMU samples until the next scan came.
 - `ros/lidarslam` always installs the working modules of `tools/colored_map`. When the checkout had written the forwarding files of the same names in
   `tools/gaussian_splatting` in another second, those replaced them, and the installed coloring and Gaussian-splatting tools stopped with `FileNotFoundError`.
