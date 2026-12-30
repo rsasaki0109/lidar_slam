@@ -210,6 +210,31 @@ as it needs an odometry that an IMU keeps level. All rows below are without it.
   (one run each).
 - The browser backend, `lidarslam`'s Python pose graph function and the tool that joins recordings of several days keep 10 steps; they were not measured.
 
+## Keeping up in the live node
+
+Everything above was run offline. Played in real time into the ROS 2 nodes (RKO-LIO's `online_node` and `graph_based_slam_node`, 4 cores), UrbanNav-HK gives the same loops and the same
+trajectory as offline, and no scan is lost after the start-up. But the loop search fell up to 11.7 s behind, more the longer the drive: every loop solved the whole graph again from the odometry.
+
+The optimization after each loop now goes on from the solution before it. That alone saves nothing (2718 instead of 2775 steps over the drive), for two reasons, so two more things changed with it:
+
+- **The first damping.** The optimizer began so cautiously that the long bends of the graph did not move for the first 10 to 20 steps. It now begins with 1e-4.
+- **When to stop.** It went on until no digit changed. It now stops when a step improves the error by less than 1e-9 of it. Stopping early without the smaller damping would be wrong: on CountryRoad2 it ended up
+  to 0.97 m from the solution.
+
+| | From the odometry | From the last solution |
+|---|---|---|
+| UrbanNav-HK, 83 optimizations together | 119 s, 2775 steps | 21 s, 581 steps |
+| The longest of them | 3.5 s | 0.65 s |
+| Loop search behind the live scans, largest (95 % of the submaps) | 11.7 s (6.3 s) | 3.1 s (1.1 s) |
+| CPU time of `graph_based_slam_node` | 305 s | 186 s |
+| UrbanNav-HK offline, 2D / 3D ATE | 0.62 / 0.83 m | 0.62 / 0.83 m |
+| CountryRoad2 offline, 2D / 3D ATE | 1.62 / 1.64 m | 1.63 / 1.65 m |
+
+- With the same loops the two solutions differ by at most 1.4 mm (UrbanNav-HK with the preset's and with the default weights, and the last graph of CountryRoad2).
+- The optimization that writes the map still starts from the odometry with the old damping, so the result does not depend on the path to it.
+- With GNSS anchors every optimization still starts from the odometry: the yaw alignment moves the graph between them. Such a long drive still falls behind.
+- One live run each, with scans thinned to 0.2 m as `download_urbannav_hk.py` writes them. The live runs lost the first 2 to 11 scans while the nodes started.
+
 ## Adding a GNSS receiver
 
 `use_gnss` was measured on the same two drives, with the loops of the runs above and `gnss_robust_kernel_delta: 2.0`.
