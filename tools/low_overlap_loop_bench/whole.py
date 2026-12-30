@@ -35,6 +35,10 @@ MIN_TRAVEL = 130.0  # m; twice RADIUS and a bit: the street just walked is not a
 STRIDE = 4          # every 4th submap, 6 m, looks for loops
 NEAR = 8            # chunks of about 8 m
 WRONG = (2.0, 5.0)  # m, deg
+# The rules outside graph_based_slam, with the published fitness limit and the one from 0013.
+EXTERNAL = {'icp_lio_sam': lambda d, q: run.icp_lio_sam(d, q, 0.3),
+            'icp_lio_sam_tuned': lambda d, q: run.icp_lio_sam(d, q, 1.2156),
+            'kiss': run.kiss, 'kiss_open': lambda d, q: run.kiss(d, q, 0.0)}
 OVERRIDES = {**real.OVERRIDES,
              # The fitness limit chosen on 0013 with real_summary.py (thresholds.json).
              'lidar_slam_tuned': {'threshold_loop_closure_score': 16.8983},
@@ -88,6 +92,46 @@ def ate(poses, truth):
     return float(np.sqrt(np.mean(np.sum(((a - a.mean(0)) @ r.T + b.mean(0) - b) ** 2, axis=1))))
 
 
+def optimize(odometry, edges, start):
+    """The chain of the odometry and the loops, weighted as run.backend does."""
+    import gtsam
+    noise = gtsam.noiseModel.Diagonal.Sigmas(np.repeat([1e-3, 1e-2], 3))
+    graph, values = gtsam.NonlinearFactorGraph(), gtsam.Values()
+    graph.add(gtsam.PriorFactorPose3(0, gtsam.Pose3(start[0]), noise))
+    for k, pose in enumerate(start):
+        values.insert(k, gtsam.Pose3(pose))
+        if k:
+            step = np.linalg.inv(odometry[k - 1]) @ odometry[k]
+            graph.add(gtsam.BetweenFactorPose3(k - 1, k, gtsam.Pose3(step), noise))
+    for i, q, _, t in edges:
+        graph.add(gtsam.BetweenFactorPose3(i, q, gtsam.Pose3(t), noise))
+    result = gtsam.LevenbergMarquardtOptimizer(graph, values).optimize()
+    return np.array([result.atPose3(k).matrix() for k in range(len(start))])
+
+
+def external_edges(drive, step):
+    """run.external_edges, but every new loop corrects the poses the next one starts from."""
+    run.MIN_TRAVEL, run.RADIUS = MIN_TRAVEL, real.RADIUS
+    now = SimpleNamespace(odometry=np.array(drive.odometry), scans=drive.scans,
+                          travel=real.distance_walked(drive.odometry))
+    edges = []
+    for query in range(0, len(drive.odometry), STRIDE):
+        found = step(now, query) if run.candidates(now, query) else None
+        if found is None:
+            continue
+        index, t, fitness = found
+        before = list(edges)
+        run._add_edge(edges, (index, query, fitness,
+                              np.linalg.inv(now.odometry[index]) @ t @ now.odometry[query]))
+        if len(before) == len(edges) and all(a is b for a, b in zip(before, edges)):
+            continue
+        solved = optimize(drive.odometry[:query + 1], edges, now.odometry[:query + 1])
+        now.odometry[query + 1:] = (solved[-1] @ np.linalg.inv(drive.odometry[query])
+                                    @ drive.odometry[query + 1:])
+        now.odometry[:query + 1] = solved
+    return edges
+
+
 def run_whole(job):
     root, method, cache, (first, last), poses_to = job
     name, folder = Path(root).name, real.session(root)
@@ -100,7 +144,11 @@ def run_whole(job):
     loops = real.read_loops(folder, real.read_poses(folder / 'session-mlc_poses.mrp'))
     loops = [p for p in loops if p[0] >= chunks[0] and p[1] <= chunks[-1]]
     start, edges, poses, log = time.perf_counter(), [], odometry, []
-    if method != 'none':
+    if method in EXTERNAL:
+        edges = external_edges(drive, EXTERNAL[method])
+        if edges:
+            poses = optimize(odometry, edges, odometry)
+    elif method != 'none':
         with tempfile.TemporaryDirectory(dir=cache) as tmp:
             poses, edges, log = run.backend(drive, Path(tmp), {
                 'range_of_searching_loop_closure': real.RADIUS,
@@ -133,7 +181,7 @@ def run_whole(job):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('roots', nargs='+')
-    parser.add_argument('--methods', nargs='+', default=['none', *OVERRIDES])
+    parser.add_argument('--methods', nargs='+', default=['none', *OVERRIDES, *EXTERNAL])
     parser.add_argument('--cache', type=Path, required=True, help='directory for the submaps')
     parser.add_argument('--chunks', nargs=2, type=int, default=(0, 10 ** 6), help='only these')
     parser.add_argument('--keep-poses', help='directory for the trajectories')
