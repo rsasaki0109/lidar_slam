@@ -27,3 +27,7 @@ Changes, before any evaluation recording was run (2026-12-30):
   other and counted as right ones. It now comes back another way (checked for every drive). The runs on 0013 before that
   are discarded, and the fitness limits are chosen on new ones. new_outdoor's two values came from a direct probe of the
   loop module without that stand-in and stay as they are.
+- The stand-in's submaps now hold one point each. With more, KISS-Matcher (which adds up neighbouring submaps) matched
+  them with each other: errors of 120 m that were not its fault. Runs on 0013 with them are discarded too.
+- Many loops start off by some 0.1 m only, since the loops before them count as closed: an alignment that hardly moves
+  is right there. The table is also split at a drift of 0.5 m. The criteria above stay as they are.

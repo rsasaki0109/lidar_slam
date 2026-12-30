@@ -50,14 +50,16 @@ def show(rows, limits):
     entries += [(m, limits[m], f'{m[:-5]}, limit {limits[m]:.3g}') for m in names if m in limits]
     groups = {'overlap < 0.5': lambda r: not r['elsewhere'] and r['overlap'] < 0.5,
               'overlap >= 0.5': lambda r: not r['elsewhere'] and r['overlap'] >= 0.5,
+              'and drift >= 0.5 m': lambda r: (not r['elsewhere'] and r['overlap'] < 0.5
+                                               and r['drift_m'] >= 0.5),
               'elsewhere': lambda r: r['elsewhere']}
-    print(f"{'closed / with a wrong loop':32}" + ''.join(f'{g:>18}' for g in groups)
+    print(f"{'closed / with a wrong loop':32}" + ''.join(f'{g:>21}' for g in groups)
           + f"{'wrong > 1 m':>14}")
     for method, limit, name in entries:
         line = f'{name:32}'
         for test in groups.values():
             of = [outcome(r, limit) for r in rows if r['method'] == method and test(r)]
-            line += f'{sum(o[0] for o in of):>7} /{sum(o[1] for o in of):>3} of{len(of):>3}'
+            line += f'{sum(o[0] for o in of):>10} /{sum(o[1] for o in of):>3} of{len(of):>3}'
         far = sum(outcome(r, limit, 1.0)[1] for r in rows if r['method'] == method)
         print(line + f'{far:>14}')
 

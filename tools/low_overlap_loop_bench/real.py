@@ -124,12 +124,11 @@ def make_drive(folder, loops, number, elsewhere=False):
     out_way = [there - aside + [0, 0, k * STEP] for k in range(1, steps + 1)]
     home_way = [back + aside + [0, 0, k * STEP] for k in range(steps, 0, -1)]
     top = 0.5 * (out_way[-1] + home_way[0]) + [0, 0, 0.75 * STEP]
-    ball = np.random.default_rng(0).normal(size=(2000, 3))
-    ball *= 8.0 / np.linalg.norm(ball, axis=1, keepdims=True)
     for place in [*out_way, top, *home_way]:
         detour = np.eye(4)
         detour[:3, 3] = place
-        add(detour, detour, ball)
+        # One point: with more, the methods that add up neighbouring submaps match these.
+        add(detour, detour, np.zeros((1, 3)))
     drive.later = len(drive.truth)
     for k in range(-AROUND, AROUND + 1):
         if not (0 <= shown + k < len(truth) and 0 <= second + k < len(truth)
