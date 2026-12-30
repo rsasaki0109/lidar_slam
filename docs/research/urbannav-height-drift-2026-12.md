@@ -328,6 +328,9 @@ drift of 0, 0.05, 0.1 or 0.2° per √m, 11 runs a drive, and the trajectory wit
 
 Odyssey InnerCity1 and Suburb1 never come back to a place, so they were not run again.
 
+UrbanNav-HK played in real time into the ROS 2 nodes, one run with the search on: it started 17 times, the loop search was at most 3.0 s behind the live scans (95 % within 1.2 s; 3.1 and 1.1 s before), `graph_based_slam_node` used 207 s of CPU instead of 186 s, and the error stays 0.62 m
+(2D) and 0.83 m (3D).
+
 ## Reproduce
 
 ```bash
