@@ -21,7 +21,9 @@ In 30 simulated drives whose only loop shares 12 to 50 % of the view:
 - **On whole real recordings it is not better than LIO-SAM's rule** ([below](#whole-recordings)). Over five, 5 to 7 km each,
   it closes 60 of 73 loops the odometry leaves open, LIO-SAM's rule 54 with a retuned and 52 with its published
   limit, and this repository's present search 19. One recording came out worse than the odometry alone, because of wrong
-  loops; `loop_prune_inconsistent` repairs that one. Of the three criteria set beforehand one is met.
+  loops. Of the three criteria set beforehand one is met.
+- **No street settings can be recommended without checking the result.** The set this note first recommended was run as a
+  whole afterwards ([below](#the-recommended-settings-together)): 56 of 73, and one recording worse than its odometry.
 - Loop modules were compared, not the complete systems.
 
 ![Walls of the first and last metres of two drives, per method](../assets/images/low_overlap_loops_maps.png)
@@ -182,7 +184,7 @@ Judged for the street limits without pruning, as the plan says:
 
 - Two wrong loops bend 0022 from 6.0 to 20.5 m. In the run with the pruning
   both are gone. Over the five recordings 31 edges of the runs without it are, 27 of them good ones; one closed loop is
-  lost and five are won. So turn it on with the street limits, as among look-alike aisles.
+  lost and five are won. It is no safeguard, as the runs [below](#the-recommended-settings-together) show.
 - The default limits accepted nothing clearly wrong, but in 0016 and 0019 they close hardly anything: a first loop that
   is refused leaves the drift to grow beyond the 8 m the search covers.
 - No method closes the two outermost loops of 0011, where the odometry is 16 and 27 m off.
@@ -192,6 +194,38 @@ Judged for the street limits without pruning, as the plan says:
 **The limits for streets are not for look-alike places.** On the simulated drives above they close wrong loops in 6 of 8
 drives of equal aisles (default: 0) and 4 of 15 junctions (default: 0). The defaults stay as they are.
 
+### The recommended settings together
+
+The runs above look for loops at the corrected poses by way of `drop_covered_submaps`, set so that nothing is dropped.
+The option made for that, `loop_search_from_optimized_poses`, came to `develop` meanwhile. This note recommended it with
+the street limits and the pruning, without having run the three together. The
+[expectations](https://github.com/rsasaki0109/lidar_slam/blob/develop/bench_report/data/low_overlap_loops_2026-12-29/plan_street.txt)
+were written before these runs, but the recordings are the same five, so this is no fresh test.
+
+| | closed (of 73) | clearly wrong edges | ATE 0011 | 0014 | 0016 | 0019 | 0022 |
+|---|---|---|---|---|---|---|---|
+| odometry alone | 0 | | 8.4 | 5.5 | 4.4 | 23.0 | 6.0 |
+| street limits, pruning, as above | 64 | 5 of 207 | 8.5 | 1.0 | 1.6 | 1.6 | 0.8 |
+| **the recommended settings** | 56 | 8 of 186 | 8.0 | **6.4** | 0.7 | 1.5 | 2.5 |
+| present search as set for a car | 28 | 0 of 31 | 8.4 | 3.7 | 4.4 | 22.9 | 0.4 |
+
+1. At least 60 loops closed: **not met**, 56.
+2. At most 5 % clearly wrong edges: met, 4.3 %.
+3. No ATE more than 10 % above the odometry's: **not met**, 0014 is 18 % above.
+
+**So the recommendation is withdrawn.** The acceptance rule and its limits are the same in both rows; only the poses the
+searches start from differ slightly. In 0014 the first loops came out better than before (three right ones, where the
+earlier run had two that are 4 and 6 m off). Then one loop 20 m off was accepted, and seven annotated loops the
+earlier run closed end up 9 to 24 m apart, farther than the 8 m the search covers. In 0022 four wrong loops, each 3 to
+4 m off, agree with each other, so the pruning keeps them. One accepted loop decides much of a recording, and
+the 64 above is as much one draw as the 56 here.
+
+The last row is a fairer rival than "present search" above: the loop search of `lidarslam_urbannav_hk.yaml`, with coarse
+alignment, 3 m GICP correspondences, a fitness limit of 1.0, and the correction limited where the robot is instead of
+at the map origin. The limit at the origin is the default and can refuse right loops far away from it. It closes half as
+many loops as the recommended settings, but accepts nothing clearly wrong and is never worse than the odometry. The new
+search has the smaller ATE in 3 of 5; 4 were asked for to call it better.
+
 ## Limits
 
 - The simulation has no real frontend, moving objects, vegetation, sloping ground or glass, and its odometry drifts at a
@@ -199,9 +233,8 @@ drives of equal aisles (default: 0) and 4 of 15 junctions (default: 0). The defa
 - The recordings are one city centre and one sensor. Their loops are not surveyed (good to 0.1 to 0.3 m), and they are
   the ones the annotators chose.
 - By default the backend looks for loops at the odometry's poses, not the corrected ones, and would miss most of the loops
-  of the whole recordings. For such drives set `loop_search_from_optimized_poses`. It came after these runs, for which
-  `whole.py` uses `causal_trajectory_output`, `drop_covered_submaps` and a `drop_covered_window` so large
-  that nothing is dropped. On a short stretch of 0013 both close the loop alike (0.08 m).
+  of the whole recordings. `loop_search_from_optimized_poses` changes that.
+- Every method ran once per recording. How far the numbers move with small changes was seen only for the street limits.
 - Views that share nothing cannot be closed by any rule on the two clouds.
 - The clouds must have the sensor at their origin, one view per submap, or the free space is wrong.
 - It takes longer: a median of 11 s against 5 s per junction drive of about 60 submaps, and 32 s against 4 s in the
