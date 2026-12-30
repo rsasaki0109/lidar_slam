@@ -1,0 +1,21 @@
+Low-overlap loops on a real recording (2026-12-30). Written before any evaluation recording was looked at.
+
+Data: "Annotated ground truth for LiDAR SLAM loop closures", https://zenodo.org/records/18527593 (CC BY 4.0): a handheld
+MID-360 in a city centre, loops aligned by hand and refined by ICP. No survey: a truth good to some 0.1 to 0.3 m here.
+Development: continousScanning_0013. Evaluation: the next four by size, 0014, 0022, 0011 and 0000, all their annotated
+loops with at least 30 m of walking in between.
+Drives: tools/low_overlap_loop_bench/real.py. Around each annotated loop, 15 s of walking at either end, submaps of 0.3 s
+every 1.5 m; the later end starts off by the drift the recording's own odometry gathered since the last annotated loop.
+Same submaps, candidates (within 60 m) and pose graph for all methods. "Elsewhere": the later end is the walk around
+another loop's place, at least 100 m away, so any loop is wrong.
+Seen on 0013: with the simulation's thresholds (new) the pose is mostly right but refused as contradicted (people, trees,
+cars) or as too weakly constrained (one long facade). new_outdoor lowers low_overlap_min_explained to 0.75 and
+low_overlap_min_information_ratio to 0.03, chosen on 0013: there right in 11 of 14 loops and nothing wrong accepted.
+For fairness the others get a threshold chosen on 0013 too: the fitness limit of lidar_slam_open and icp_lio_sam_open
+with the most closed less wrong drives there, elsewhere included (written to thresholds.json before the evaluation), beside their
+published values.
+Scores, as in the simulation: a loop is wrong if more than 0.5 m or 5 deg from the truth; a drive is closed if it has a
+right loop and no wrong one. Reported by overlap, below and above 0.5, and for elsewhere the drives with a loop.
+Reading. "Closes low-overlap loops on real data that the others do not" holds only if, over the evaluation loops:
+  1. new_outdoor closes at least 1.5 times as many drives with an overlap below 0.5 as the best other method;
+  2. it has a wrong loop in at most 5 % of the drives, elsewhere included.

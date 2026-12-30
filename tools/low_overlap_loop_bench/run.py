@@ -48,7 +48,8 @@ def quaternion(r):
     return Rotation.from_matrix(r).as_quat()
 
 
-def candidates(drive, query, radius=RADIUS):
+def candidates(drive, query, radius=None):
+    radius = radius or RADIUS
     position = drive.odometry[:, :3, 3]
     distance = np.linalg.norm(position - position[query], axis=1)
     near = [i for i in range(query)
@@ -66,10 +67,10 @@ def cloud(drive, indices, leaf):
     return sim.voxel_down(sim.merged(drive.scans, drive.odometry, indices), leaf)
 
 
-def icp_lio_sam(drive, query):
+def icp_lio_sam(drive, query, max_fitness=0.3):
     import open3d as o3d
     from scipy.spatial import cKDTree
-    near = candidates(drive, query, 15.0)
+    near = candidates(drive, query, min(RADIUS, 15.0) if RADIUS <= 20.0 else RADIUS)
     if not near:
         return None
     index = near[0]
@@ -83,7 +84,7 @@ def icp_lio_sam(drive, query):
         o3d.pipelines.registration.ICPConvergenceCriteria(1e-6, 1e-6, 100))
     t = np.asarray(result.transformation)
     fitness = float(np.mean(cKDTree(a).query(b @ t[:3, :3].T + t[:3, 3])[0] ** 2))
-    return (index, t, fitness) if fitness <= 0.3 else None
+    return (index, t, fitness) if fitness <= max_fitness else None
 
 
 def _vgicp(target, source, init):
@@ -121,6 +122,7 @@ def kiss(drive, query, min_matched=0.55):
 
 def external_edges(drive, method):
     step = {'icp_lio_sam': icp_lio_sam, 'kiss': kiss,
+            'icp_lio_sam_open': lambda d, q: icp_lio_sam(d, q, np.inf),
             'kiss_open': lambda d, q: kiss(d, q, 0.0)}[method]
     edges = []
     for query in range(len(drive.truth)):
