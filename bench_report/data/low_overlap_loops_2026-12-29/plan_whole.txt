@@ -1,0 +1,24 @@
+Whole recordings (2026-12-30). Written after 0013 was run and before any other recording was.
+
+Data as in plan_real.txt. Development: 0013. Evaluation: 0014, 0022 and 0011, whose loops were seen in the short drives,
+and 0016 and 0019, not looked at before beyond their length and number of loops. 97 annotated loops.
+Runs: tools/low_overlap_loop_bench/whole.py. The recording's own odometry from start to end, a submap every 1.5 m; every
+4th looks for loops within 60 m among places left at least 130 m of walking ago. For every method the graph is optimized
+after each loop and the next search starts from the corrected poses.
+Methods: new (default limits), new_outdoor (0.75 / 0.03) without and with loop_prune_inconsistent, lidar_slam with its
+preset's fitness limit and with the one from 0013, LIO-SAM's rule with its published limit and with the one from 0013,
+KISS-Matcher without its overlap gate. The limits are those of thresholds.json; none was changed for the whole runs.
+On 0013 (12 annotated loops open): new_outdoor closed 7, LIO-SAM's rule with the limit from 0013 one, the others 0; no wrong loop in 24. It stopped closing
+after a stretch where 25 m of drift built up without a loop, beyond its 8 m search window. LIO-SAM's rule with the limit
+from 0013 had the smaller ATE, 5.1 m against 10.5 m. The default limits closed none.
+
+Scores. An annotated loop is closed if its two ends are within 0.5 m and 5 deg of the annotators' relative pose in the
+final trajectory. Counted are those the odometry alone leaves open. A loop edge is clearly wrong if more than 2 m or
+5 deg off, judged only within 8 chunks (some 65 m) of an annotated loop at both ends. ATE against the annotators'
+trajectory between the first and the last annotated loop; it is not surveyed.
+Reading. "Closes loops over whole real recordings that the others leave open" holds only if, over the five recordings:
+  1. new_outdoor closes at least 1.5 times as many open loops as the best other method;
+  2. at most 5 % of its judged loop edges are clearly wrong;
+  3. its ATE is lower than that of the best other method (the one of criterion 1; if tied, the one with the lower
+     median ATE) in at least 4 of the 5.
+All are reported whichever way they go.

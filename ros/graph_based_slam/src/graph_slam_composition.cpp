@@ -101,6 +101,10 @@ backend_core::LoopSearchConfig makeLoopSearchConfig(const GraphSlamConfig & conf
   result.floor_segmentation.plateau_travel_m = config.floor_plateau_travel_m_;
   result.floor_segmentation.min_transition_slope = config.floor_min_transition_slope_;
 
+  result.low_overlap_loop_closure = config.low_overlap_loop_closure_;
+  result.low_overlap.min_explained = config.low_overlap_min_explained_;
+  result.low_overlap.min_information_ratio = config.low_overlap_min_information_ratio_;
+
   candidate_aggregator::Config & aggregator = result.aggregator;
   aggregator.debug = config.debug_flag_;
   aggregator.max_loop_candidate_count = config.max_loop_candidate_count_;

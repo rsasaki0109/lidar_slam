@@ -1,0 +1,75 @@
+
+crossing: overlap at the end 0.12 to 0.20
+method                             closed  with wrong  right/wrong loops  median ATE  worst ATE  median gap
+odometry only                        0/15           0            0/0           0.201      0.300       0.519
+lidar_slam (walking preset)          0/15           0            0/0           0.201      0.300       0.519
+lidar_slam (NDT 5 m)                 0/15           0            0/0           0.201      0.300       0.519
+LIO-SAM's ICP rule                   0/15           0            0/0           0.201      0.300       0.519
+KISS-Matcher, SAM's rule             0/15           2            0/2           0.222      2.559       0.656
+KISS-Matcher, no overlap gate        0/15           2            0/2           0.222      2.559       0.656
+lidar_slam (low-overlap)             7/15           0            7/0           0.137      0.300       0.151
+
+backside: overlap at the end 0.22 to 0.50
+method                             closed  with wrong  right/wrong loops  median ATE  worst ATE  median gap
+odometry only                        0/15           0            0/0           0.146      0.343       0.372
+lidar_slam (walking preset)          0/15           0            0/0           0.146      0.343       0.372
+lidar_slam (NDT 5 m)                 0/15           0            0/0           0.146      0.343       0.372
+LIO-SAM's ICP rule                   1/15           7            1/7           0.285      2.963       1.109
+KISS-Matcher, SAM's rule             0/15           0            0/0           0.146      0.343       0.372
+KISS-Matcher, no overlap gate        0/15           0            0/0           0.146      0.343       0.372
+lidar_slam (low-overlap)            15/15           0           22/0           0.076      0.245       0.038
+
+opposite: overlap at the end 0.00 to 0.00
+method                             closed  with wrong  right/wrong loops  median ATE  worst ATE  median gap
+odometry only                        0/3            0            0/0           0.849      1.135       3.458
+lidar_slam (walking preset)          0/3            0            0/0           0.849      1.135       3.458
+lidar_slam (NDT 5 m)                 0/3            0            0/0           0.849      1.135       3.458
+LIO-SAM's ICP rule                   0/3            0            0/0           0.849      1.135       3.458
+KISS-Matcher, SAM's rule             0/3            0            0/0           0.849      1.135       3.458
+KISS-Matcher, no overlap gate        0/3            0            0/0           0.849      1.135       3.458
+lidar_slam (low-overlap)             0/3            0            0/0           0.849      1.135       3.458
+
+aisles: overlap at the end 0.15 to 0.19
+method                             closed  with wrong  right/wrong loops  median ATE  worst ATE  median gap
+odometry only                        0/8            0            0/0           0.080      0.133       0.162
+lidar_slam (walking preset)          0/8            0            0/0           0.080      0.133       0.162
+lidar_slam (NDT 5 m)                 0/8            0            0/0           0.080      0.133       0.162
+LIO-SAM's ICP rule                   0/8            8            0/8           1.045      1.171       3.574
+KISS-Matcher, SAM's rule             0/8            0            0/0           0.080      0.133       0.162
+KISS-Matcher, no overlap gate        0/8            0            0/0           0.080      0.133       0.162
+lidar_slam (low-overlap)             1/8            0            1/0           0.080      0.133       0.143
+
+aisles_long: overlap at the end 0.14 to 0.26
+method                             closed  with wrong  right/wrong loops  median ATE  worst ATE  median gap
+odometry only                        0/8            0            0/0           0.245      0.480       0.571
+lidar_slam (walking preset)          5/8            3            5/3           0.152      0.408       0.338
+lidar_slam (NDT 5 m)                 1/8            7            2/9           0.501      1.101       0.979
+LIO-SAM's ICP rule                   0/8            8            7/24          2.327      3.319       0.788
+KISS-Matcher, SAM's rule             0/8            0            0/0           0.245      0.480       0.571
+KISS-Matcher, no overlap gate        0/8            0            0/0           0.245      0.480       0.571
+lidar_slam (low-overlap)             0/8            8           17/8           0.738      1.083       3.092
+
+retrace: overlap at the end 0.90 to 0.95
+method                             closed  with wrong  right/wrong loops  median ATE  worst ATE  median gap
+odometry only                        0/8            0            0/0           0.274      0.410       0.797
+lidar_slam (walking preset)          8/8            0            8/0           0.057      0.221       0.029
+lidar_slam (NDT 5 m)                 6/8            2            6/2           0.125      0.527       0.301
+LIO-SAM's ICP rule                   8/8            0            8/0           0.055      0.251       0.078
+KISS-Matcher, SAM's rule             4/8            3            7/3           0.249      0.753       0.376
+KISS-Matcher, no overlap gate        4/8            3            7/3           0.249      0.753       0.376
+lidar_slam (low-overlap)             8/8            0            8/0           0.057      0.227       0.019
+
+crossing + backside
+method                             closed  with wrong  right/wrong loops  median ATE  worst ATE  median gap
+odometry only                        0/30           0            0/0           0.156      0.343       0.495
+lidar_slam (walking preset)          0/30           0            0/0           0.156      0.343       0.495
+lidar_slam (NDT 5 m)                 0/30           0            0/0           0.156      0.343       0.495
+LIO-SAM's ICP rule                   1/30           7            1/7           0.203      2.963       0.616
+KISS-Matcher, SAM's rule             0/30           2            0/2           0.168      2.559       0.518
+KISS-Matcher, no overlap gate        0/30           2            0/2           0.168      2.559       0.518
+lidar_slam (low-overlap)            22/30           0           29/0           0.082      0.300       0.081
+
+1. closes at least 1.5 x the best other: 22 against 1 True
+2. at most 1 drive with a wrong loop: 0 True
+3. median gap below half the odometry's: 0.081 against 0.495 True
+4. control: 8 against 8 True
