@@ -4,7 +4,7 @@ name: sim-variants
 # exactly known ground truth (scripts/sim_variants/README.md). The variants are packed in this repository
 # (configs/sim_variants/kitti0018_e/, 25 MB); each goes through the ROS-free `python3 -m lidarslam map`, and its
 # odometry ATE against the truth must stay within the contract's tolerance and within 1 cm of the baseline, better or
-# worse. After an intended SLAM change, update the baselines from this job's summary.
+# worse; its mean heading must stay within 0.2 degrees of the truth. After an intended SLAM change, update the baselines from this job's summary.
 
 on:
   schedule:
