@@ -33,6 +33,10 @@ graph_based_slam:
     adjacent_edge_info_weight_rot: 1000000.0
     loop_edge_info_constant_trans: 200.0
     loop_edge_info_constant_rot: 100000.0
+    # Kilometres of road need 20-35 steps to converge, not the default 10. Holding each submap level
+    # as its odometry keeps the height from getting worse meanwhile.
+    pose_graph_iterations: 100
+    gravity_prior_info: 1000.0
     # Rewriting the whole map after every loop is slow for a map this long.
     use_save_map_in_loop: false
     map_leaf_size: 0.2

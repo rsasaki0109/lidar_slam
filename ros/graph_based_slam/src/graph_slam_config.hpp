@@ -129,6 +129,10 @@ struct GraphSlamConfig
   // Each submap gets odometry edges to its previous N submaps; an edge across k submaps has 1/k of
   // the information.
   int num_adjacent_pose_cnstraints_ {5};
+  // The most steps of each pose graph optimization; it stops earlier once converged. 10 is too few
+  // for a drive of kilometres (20 to 35 steps): the loops then correct only part of the drift. Raise
+  // it together with gravity_prior_info, or the height gets worse.
+  int pose_graph_iterations_ {10};
   // Write the whole map bundle (map, pose graph, trajectory, loop edges) to map_save_dir after
   // every accepted loop edge, not only on the map_save service. The cost grows with the map: turn
   // it off for long runs.
