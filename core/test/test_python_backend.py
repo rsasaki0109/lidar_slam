@@ -163,6 +163,7 @@ def test_loop_search_from_optimized_poses(tmp_path: Path) -> None:
 
     The odometry drifts 0.4 m over the second lap and 1.6 m over the third. The loops up to there
     tie the laps together, but only loop_search_from_optimized_poses looks where they put the robot.
+    With the gravity prior, as in the car preset that turns the search on.
     """
     log = tmp_path / 'backend_input'
     _write_input(log, frames=240, laps=3, drift=lambda lap: float(
@@ -177,6 +178,7 @@ def test_loop_search_from_optimized_poses(tmp_path: Path) -> None:
         '    voxel_leaf_size: 0.2\n'
         '    submap_distance_threshold: 1.0\n'
         '    distance_loop_closure: 15.0\n'
+        '    gravity_prior_info: 1000.0\n'
         '    range_of_searching_loop_closure: 0.8\n',
         encoding='utf-8')
     last_query, end_error = {}, {}
