@@ -138,6 +138,11 @@ struct GraphSlamConfig
   // If above 0, rejects a loop whose registration constrains its weakest translation direction
   // less than this fraction of its strongest (loop_verifier GateConfig, the degeneracy gate).
   double loop_min_translation_information_ratio_ {0.0};
+  // If above 0, rejects a loop unless this share of the upright things around the robot (1 m cells
+  // with points at three heights or more: walls, trees, poles) stands on those of the candidate
+  // after the registration, 0.02 less for each metre beyond 5 m between the two. The ground and a
+  // row of houses fit a parallel street as well.
+  double loop_min_upright_overlap_ {0.0};
   double loop_max_translation_delta_descriptor_ {-1.0};
   double loop_max_rotation_delta_deg_descriptor_ {-1.0};
 

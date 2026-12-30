@@ -1248,6 +1248,29 @@ public:
         continue;
       }
 
+      if (search_config.gates.min_upright_overlap > 0.0) {
+        const Eigen::Vector3d aligned_pos =
+          (final_transformation.cast<double>() * latest_submap_pos.homogeneous()).head<3>();
+        const double upright_overlap = coarse_alignment::uprightOverlap(
+          *output_cloud_ptr, aligned_pos, *registration_target);
+        const double loop_distance =
+          (aligned_pos - candidate_affine.translation()).head<2>().norm();
+        const double required =
+          loop_verifier::requiredUprightOverlap(search_config.gates, loop_distance);
+        const bool rejected = upright_overlap < required;
+        if (debug) {
+          std::snprintf(
+            log_buffer, sizeof(log_buffer),
+            "%s loop candidate %d -> %d: upright overlap %.3f (at least %.3f) at %.1f m",
+            rejected ? "Rejected" : "Kept", candidate.index, latest_idx, upright_overlap,
+            required, loop_distance);
+          output.logs.push_back({true, std::string(log_buffer)});
+        }
+        if (rejected) {
+          continue;
+        }
+      }
+
       candidate_result.valid = true;
       selection.considerValid(candidate_result);
       if (candidate.source == LoopCandidate::Source::DISTANCE && !candidate.descriptor_guess) {

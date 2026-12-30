@@ -16,6 +16,8 @@
 - `graph_based_slam`: `loop_coarse_alignment` (off by default, on in `lidarslam_urbannav_hk.yaml`) finds the loops of a drive that comes back with more drift than the registration can correct. When every loop candidate fails, it compares the
   walls around both places from above and registers again from the best match, if that is clear. On UrbanNav-HK Whampoa, replayed with eight slightly different odometries, three runs lost the loops at the end and had a 2D error of 4.0 to 4.4 m;
   now all eight have 0.8 to 1.2 m ([note](docs/research/urbannav-height-drift-2026-12.md#coming-back-with-too-much-drift)).
+- `graph_based_slam`: `loop_min_upright_overlap` (off by default, 0.8 in `lidarslam_urbannav_hk.yaml`) rejects a loop whose walls, trees and poles do not lie on those of the candidate. It throws out the wrong loops of a KITTI replay that took a
+  parallel street for the same one, and left the other 58 replays of car drives as they were ([note](docs/research/urbannav-height-drift-2026-12.md#a-parallel-street-taken-for-the-same-one)).
 
 ### Changed
 

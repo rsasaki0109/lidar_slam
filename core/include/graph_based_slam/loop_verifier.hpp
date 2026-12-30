@@ -271,6 +271,12 @@ struct GateConfig
   // there can slide by metres while reporting a good fitness. A non-positive ratio disables the
   // gate; registrations that report no covariance are not judged by it.
   double min_translation_information_ratio {0.0};
+  // Place gate: coarse_alignment::uprightOverlap() of the registered clouds must reach this for a
+  // loop that puts the two sensors within a few metres (requiredUprightOverlap()). The ground and
+  // the fronts along a street give a parallel street a good fitness and overlap; the walls, trees
+  // and poles around it do not match. A non-positive value disables the gate, and a place with too
+  // few upright things is not judged by it.
+  double min_upright_overlap {0.0};
 };
 
 enum class GateRejection
@@ -374,6 +380,16 @@ inline GateResult evaluateGates(
     return result;
   }
   return result;
+}
+
+// GateConfig::min_upright_overlap for a loop that puts the sensors distance_m apart. From another
+// lane other sides of things are seen: right loops 17 m apart share 0.62 to 0.74 of them, those
+// within 8 m 0.85 or more (KITTI).
+inline double requiredUprightOverlap(const GateConfig & config, double distance_m)
+{
+  constexpr double kSamePlaceM = 5.0;
+  constexpr double kLessPerMetre = 0.02;
+  return config.min_upright_overlap - kLessPerMetre * std::max(0.0, distance_m - kSamePlaceM);
 }
 
 // min / max eigenvalue of the translation block of a 6x6 registration covariance's inverse

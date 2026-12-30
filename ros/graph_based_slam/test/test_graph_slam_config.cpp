@@ -137,7 +137,7 @@ TEST_F(GraphSlamConfigTest, LoaderAppliesRosOverridesAndDeclaresCompleteSurface)
   EXPECT_TRUE(config.barometer_topic_.empty());
   EXPECT_FALSE(config.barometer_height_correction_);
   EXPECT_FALSE(config.barometer_climb_correction_);
-  EXPECT_EQ(node->list_parameters({}, 0).names.size() - parameters_before_load, 212U);
+  EXPECT_EQ(node->list_parameters({}, 0).names.size() - parameters_before_load, 213U);
 }
 
 TEST_F(GraphSlamConfigTest, HeightCorrectionNeedsABarometer)
@@ -209,6 +209,7 @@ TEST_F(GraphSlamConfigTest, NormalizationRepairsDependentAndBoundedValues)
   config.loop_max_drift_rotation_deg_per_m_ = -0.1;
   config.loop_max_drift_rotation_offset_deg_ = -1.0;
   config.loop_min_translation_information_ratio_ = -0.5;
+  config.loop_min_upright_overlap_ = 80.0;
   config.map_to_odom_tf_rate_ = 0.0;
   config.loop_edge_info_constant_trans_ = -1.0;
   config.loop_edge_info_constant_rot_ = -1.0;
@@ -230,6 +231,7 @@ TEST_F(GraphSlamConfigTest, NormalizationRepairsDependentAndBoundedValues)
   EXPECT_DOUBLE_EQ(config.loop_max_drift_rotation_deg_per_m_, 0.0);
   EXPECT_DOUBLE_EQ(config.loop_max_drift_rotation_offset_deg_, 5.0);
   EXPECT_DOUBLE_EQ(config.loop_min_translation_information_ratio_, 0.0);
+  EXPECT_DOUBLE_EQ(config.loop_min_upright_overlap_, 0.0);
   EXPECT_DOUBLE_EQ(config.map_to_odom_tf_rate_, 20.0);
   EXPECT_DOUBLE_EQ(config.loop_edge_info_constant_trans_, 0.0);
   EXPECT_DOUBLE_EQ(config.loop_edge_info_constant_rot_, 0.0);

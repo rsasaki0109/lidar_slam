@@ -1422,6 +1422,7 @@ void readLoopSearchConfig(const RunnerParameters & node, RunnerConfig & config)
     "loop_max_drift_rotation_offset_deg", gates.max_drift_rotation_offset_deg, 5.0);
   node.get_parameter_or(
     "loop_min_translation_information_ratio", gates.min_translation_information_ratio, 0.0);
+  node.get_parameter_or("loop_min_upright_overlap", gates.min_upright_overlap, 0.0);
   node.get_parameter_or(
     "loop_max_translation_delta_descriptor", gates.max_translation_descriptor_m, -1.0);
   node.get_parameter_or(
