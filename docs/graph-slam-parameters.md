@@ -42,6 +42,7 @@ the header, then run the script; a test fails while the page is out of date.
 | `loop_max_drift_rotation_deg_per_m` | `double` | `0.0` | If above 0, rejects a loop whose correction rotates by more than loop_max_drift_rotation_offset_deg + this (deg/m) x the distance travelled between the two submaps: an odometry's heading drifts by a few degrees, a match between look-alike places often needs a half turn. |
 | `loop_max_drift_rotation_offset_deg` | `double` | `5.0` | Constant term (deg) of the rotation drift check (loop_max_drift_rotation_deg_per_m). |
 | `loop_min_translation_information_ratio` | `double` | `0.0` | If above 0, rejects a loop whose registration constrains its weakest translation direction less than this fraction of its strongest (loop_verifier GateConfig, the degeneracy gate). |
+| `loop_min_upright_overlap` | `double` | `0.0` | If above 0, rejects a loop unless this share of the upright things around the robot (1 m cells with points at three heights or more: walls, trees, poles) stands on those of the candidate after the registration, 0.02 less for each metre beyond 5 m between the two. The ground and a row of houses fit a parallel street as well. |
 | `loop_max_translation_delta_descriptor` | `double` | `-1.0` |  |
 | `loop_max_rotation_delta_deg_descriptor` | `double` | `-1.0` |  |
 
@@ -263,4 +264,4 @@ the header, then run the script; a test fails while the page is out of date.
 | `degeneracy_diagnostics_csv_path` | `std::string` | `""` |  |
 | `save_degeneracy_report` | `bool` | `false` |  |
 
-209 parameters.
+210 parameters.
