@@ -14,6 +14,7 @@ cell (update_assessment.horizontal_offsets), before and after; and, only for sco
 horizontal RMSE against the ground truth before and after, with one store-to-truth transform.
 """
 import argparse
+from concurrent.futures import as_completed, ProcessPoolExecutor
 import json
 import multiprocessing
 from pathlib import Path
@@ -132,7 +133,8 @@ def main():
         parser.add_argument(name)
     parser.add_argument('ks', nargs='*', type=int)
     parser.add_argument('--variants', default='natural,bend1.5,bend3')
-    parser.add_argument('--jobs', type=int, default=4)
+    parser.add_argument('--jobs', type=int, default=2,
+                        help='a late session takes over 5 GB')
     args = parser.parse_args()
     store = Store.open(args.store)
     entries = store.map_sessions
@@ -152,10 +154,12 @@ def main():
                                    np.concatenate([v['truth'] for v in data.values()])))
     jobs = [(k, variant) for k in (args.ks or range(1, len(ids)))
             for variant in args.variants.split(',')]
-    # spawn, not fork: the parent's native threads deadlock forked workers (reopt_loo.py).
-    with multiprocessing.get_context('spawn').Pool(args.jobs, _init, (shared,)) as pool:
-        for _ in pool.imap_unordered(case, jobs, chunksize=1):
-            pass
+    # spawn, not fork: the parent's native threads deadlock forked workers (reopt_loo.py). An
+    # executor, not a Pool: a Pool waits for ever for a worker killed for memory, this raises.
+    with ProcessPoolExecutor(args.jobs, multiprocessing.get_context('spawn'), _init, (shared,),
+                             max_tasks_per_child=1) as pool:
+        for done in as_completed([pool.submit(case, job) for job in jobs]):
+            done.result()
 
 
 if __name__ == '__main__':
