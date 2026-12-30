@@ -34,6 +34,7 @@ import sim
 RADIUS = 60.0      # m: the two sides of a street, plus the drift
 SPACING = 1.5      # m between submaps
 SLICE = 0.3        # s of points per submap, about 0.4 m of walking
+STEP = 80.0        # m, see make_drive
 AROUND = 1         # chunks of 5 s before and after the annotated one
 OVERRIDES = {'lidar_slam': {}, 'lidar_slam_open': {'threshold_loop_closure_score': 1e9},
              'new': {'low_overlap_loop_closure': True},
@@ -112,12 +113,17 @@ def make_drive(folder, loops, number, elsewhere=False):
     for chunk in range(max(0, first - AROUND), first + AROUND + 1):
         for pose, scan in chunk_submaps(folder, chunk):
             add(truth[chunk] @ pose, truth[chunk] @ pose, scan)
-    earlier = len(drive.truth)
-    # The way between, out and back, up in the air: far from both places.
-    half = 0.5 * max(walked[second] - walked[first], 2.5 * RADIUS)
-    detour = np.array(truth[first])
-    detour[2, 3] += half
-    add(detour, detour, np.random.default_rng(0).uniform(-1, 1, (300, 3)))
+    drive.earlier = len(drive.truth)
+    # The way between, out and back, up in the air: beyond RADIUS of both places, in steps the
+    # backend does not take for a jump of the odometry (100 m).
+    steps = int(np.ceil(0.5 * (walked[second] - walked[first]) / STEP))
+    ball = np.random.default_rng(0).normal(size=(2000, 3))
+    ball *= 8.0 / np.linalg.norm(ball, axis=1, keepdims=True)
+    for height in [*range(1, steps + 1), *range(steps - 1, 0, -1)]:
+        detour = np.array(truth[first])
+        detour[2, 3] += height * STEP
+        add(detour, detour, ball)
+    drive.later = len(drive.truth)
     for k in range(-AROUND, AROUND + 1):
         if not (0 <= shown + k < len(truth) and 0 <= second + k < len(truth)
                 and second + k > first + AROUND):
@@ -128,7 +134,6 @@ def make_drive(folder, loops, number, elsewhere=False):
                 @ pose, scan)
     drive.truth, drive.odometry = np.array(drive.truth), np.array(drive.odometry)
     drive.travel = distance_walked(drive.odometry)
-    drive.later = earlier + 1
     drive.drift = run.pose_error(np.linalg.inv(truth[first]) @ start @ odometry[second], truth,
                                  first, second)
     return drive
@@ -145,10 +150,10 @@ def run_loop(job):
         return []
     last = len(drive.truth) - 1
     middle = (drive.later + last) // 2
-    nearest = min(range(drive.later - 1), key=lambda i: np.linalg.norm(
+    nearest = min(range(drive.earlier), key=lambda i: np.linalg.norm(
         (drive.truth[i] - drive.truth[middle])[:3, 3]))
     window = [k for k in range(nearest - run.WINDOW, nearest + run.WINDOW + 1)
-              if 0 <= k < drive.later - 1]
+              if 0 <= k < drive.earlier]
     overlap = sim.true_overlap(drive, window, range(middle, middle - run.WINDOW, -1))
     rows = []
     for method in methods:
