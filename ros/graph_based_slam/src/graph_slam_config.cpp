@@ -271,6 +271,7 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(gnss_antenna_offset_xyz_, "gnss_antenna_offset_xyz");
   LOAD(gnss_interpolation_max_gap_sec_, "gnss_interpolation_max_gap_sec");
   LOAD(gnss_robust_kernel_delta_, "gnss_robust_kernel_delta");
+  LOAD(gnss_correlation_time_sec_, "gnss_correlation_time_sec");
   LOAD(gnss_subscriber_qos_reliable_, "gnss_subscriber_qos_reliable");
   LOAD(gravity_prior_info_, "gravity_prior_info");
   LOAD(use_imu_preintegration_, "use_imu_preintegration");
@@ -690,6 +691,11 @@ std::vector<std::string> validateGraphSlamConfig(const GraphSlamConfig & config)
   }
   if (!std::isfinite(config.gnss_robust_kernel_delta_) || config.gnss_robust_kernel_delta_ < 0.0) {
     errors.emplace_back("gnss_robust_kernel_delta must be finite and >= 0");
+  }
+  if (!std::isfinite(config.gnss_correlation_time_sec_) ||
+    config.gnss_correlation_time_sec_ < 0.0)
+  {
+    errors.emplace_back("gnss_correlation_time_sec must be finite and >= 0");
   }
   if (!std::isfinite(config.gravity_prior_info_) || config.gravity_prior_info_ < 0.0) {
     errors.emplace_back("gravity_prior_info must be finite and >= 0");

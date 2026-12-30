@@ -394,7 +394,10 @@ struct GraphSlamConfig
   double gnss_interpolation_max_gap_sec_ {0.0};
   // > 0: Huber kernel on each GNSS anchor, in sigmas of its covariance (a wrong
   // fix then pulls linearly instead of quadratically); 0 = no kernel.
-  double gnss_robust_kernel_delta_ {0.0};
+  double gnss_robust_kernel_delta_ {2.0};
+  // Fixes without RTK accuracy: the anchors within this time (s) share the weight of one, as the
+  // error of a receiver hardly changes from fix to fix. RTK fixes keep their weight; 0 = off.
+  double gnss_correlation_time_sec_ {30.0};
   // Subscribe to the GNSS topic with reliable QoS; false: best effort, which also matches
   // best-effort drivers. The offline bag pass-through publishes reliably and fast, and a
   // best-effort reader can lose its first fixes, so the offline launch turns this on.

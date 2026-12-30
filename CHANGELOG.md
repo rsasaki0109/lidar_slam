@@ -34,6 +34,10 @@ To be released as 0.15.0.
 - `graph_based_slam` goes on from the last solution after each loop instead of solving the pose graph from the odometry again. Played live, the loop search of a 13 min drive falls at most 3.1 s behind instead of 11.7 s; the accuracy is the
   same. With the fixes of a GNSS receiver it is 3.6 instead of 7.4 s. The final optimization, which writes the map, still starts from the odometry
   ([note](docs/research/urbannav-height-drift-2026-12.md#keeping-up-in-the-live-node)).
+- `use_gnss` with a receiver without RTK no longer makes a drive that closes loops worse by default. Such a receiver's error lasts for many seconds, so the fixes within `gnss_correlation_time_sec` (new, 30 s) now share the weight of one,
+  and `gnss_robust_kernel_delta` is 2.0 instead of 0. With a u-blox F9P the 2D ATE falls from 1.11 to 0.61 m on UrbanNav-HK and from 1.42 to 0.97 m on Whampoa, which was not used for tuning. RTK fixes keep their weight and
+  `lidarslam_rtk_gnss.yaml` its results. If you lowered `gnss_info_weight` for this, set it back to 1; both at 0 bring the old behaviour back
+  ([note](docs/research/urbannav-height-drift-2026-12.md#fixes-share-their-weight)).
 - `doctor --check-setup` / `check-setup` compares poses four scans apart instead of neighbours, and does not choose a stretch for turns faster than 1 rad/s, in which scans cannot be registered
   without an IMU. Of the mistakes put into 12 recordings it finds 133 of 151 instead of 124; on 15 more stretches of two MID-360 recordings 152 of 180 instead of 117, without the 3 false
   `SENSORS_DISAGREE` there ([how it was measured](docs/setup-check.md#measured)).

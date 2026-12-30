@@ -243,8 +243,8 @@ goes on from there. UrbanNav-HK, live, with the recorded fixes of the F9P (`gnss
 | CPU time of `graph_based_slam_node` | 300 s | 199 s |
 | 2D / 3D ATE | 1.11 / 1.15 m | 1.10 / 1.14 m |
 
-With the same loops the two solutions differ by at most 3.3 mm, for the F9P and the M8T, on UrbanNav-HK and on CountryRoad2 (simulated fixes; only the last graph compared). `gnss_info_weight: 0.03`, below, gives a better
-trajectory than the default used here.
+With the same loops the two solutions differ by at most 3.3 mm, for the F9P and the M8T, on UrbanNav-HK and on CountryRoad2 (simulated fixes; only the last graph compared). These runs
+predate the [shared weight](#fixes-share-their-weight) below, with which the trajectory is better.
 
 ## Adding a GNSS receiver
 
@@ -262,13 +262,39 @@ trajectory than the default used here.
 
 (`gravity_prior_info: 1000.0`, `gnss_info_weight: 0.03`.)
 
-- **Turn `gnss_info_weight` down.** The backend takes the fixes as independent, but the F9P's error hardly changes within 10 s (correlation 0.9).
-  At the default weight of 1 it makes UrbanNav-HK worse, 1.15 m; 0.03 to 0.1 does no harm.
+- **`gnss_info_weight: 0.03` was needed here**: at the default weight of 1 the F9P made UrbanNav-HK worse, 1.15 m. [Since then](#fixes-share-their-weight) the backend does this itself; leave the weight at 1.
 - A better receiver adds little to the shape of a drive that closes loops. It does place the map on the earth, to about 2 m here.
 - **Without loops** the F9P takes CountryRoad2 from 14.7 to 2.4 m (simulated; no gravity prior), but only when the optimizer converges: 10 steps leave 12.8 m.
 - **A receiver that is tens of metres off in a city does harm**, also with the low weight and the robust kernel: the M8T gives its error as 7 m (median)
   where it is 36 m.
 - GNSS is off in the preset. With RTK fixes use `lidarslam_rtk_gnss.yaml`'s weights instead.
+
+### Fixes share their weight
+
+The backend took the fixes as independent, but a receiver's error lasts: in the Whampoa recordings its correlation is still 0.4 to 0.8 after 30 s. A minute of fixes then pulled like 60 measurements. Now the anchors within
+`gnss_correlation_time_sec` (30 s) share the weight of one. The robust kernel, on by default (`gnss_robust_kernel_delta: 2.0`, was 0), keeps its limit in metres; with the limit left in units of the
+lowered weight, the M8T gives 0.73 instead of 0.60 m on UrbanNav-HK. RTK-like fixes keep their weight.
+
+2D ATE with the default GNSS settings before and after:
+
+| Receiver (median error) | Drive | No GNSS | Before | After | No loops, no GNSS | Before | After |
+|---|---|---|---|---|---|---|---|
+| F9P (2.4 m) | UrbanNav-HK | 0.62 m | 1.11 m | **0.61 m** | 2.12 m | 1.88 m | **1.56 m** |
+| Mi 8 phone | UrbanNav-HK | 0.62 m | 2.16 m | **0.62 m** | 2.12 m | 4.23 m | **2.18 m** |
+| M8T (36 m) | UrbanNav-HK | 0.62 m | 44.8 m | **0.60 m** | 2.12 m | 54.1 m | **3.48 m** |
+| F9P, simulated | CountryRoad2 | 1.62 m | 1.51 m | 1.55 m | 14.7 m | 3.25 m | **2.10 m** |
+| Mi 8, simulated | CountryRoad2 | 1.62 m | 3.11 m | **1.82 m** | 14.7 m | 5.79 m | **3.39 m** |
+| M8T, simulated | CountryRoad2 | 1.62 m | 76.9 m | **4.43 m** | 14.7 m | 96.4 m | **25.6 m** |
+| F9P (2.4 m) | Whampoa | 0.99 m | 1.42 m | **0.97 m** | 5.19 m | 1.77 m | **1.19 m** |
+| Mi 8 phone (8.9 m) | Whampoa | 0.99 m | 3.47 m | **1.77 m** | 5.19 m | 4.39 m | **2.03 m** |
+| M8T (35 m) | Whampoa | 0.99 m | 26.0 m | **1.12 m** | 5.19 m | 28.1 m | **2.81 m** |
+
+- The 30 s were chosen on the first two drives (10 and 100 s are nearly as good) and fixed before Whampoa was looked at. A fourth recording, the F9P behind a splitter, behaves like the F9P.
+- The table solves only the pose graph, with the submaps and loops of the runs above. The whole offline pipeline, run for the F9P on both drives and the M8T on UrbanNav-HK, agrees to 0.04 m (0.2 m for the 44.8 m).
+- **RTK**: on RTK-SLAM Stadtgarten 2 (recorded RTK fixes, 19 surveyed points, SE3-aligned) `lidarslam_rtk_gnss.yaml` gives the same trajectory byte for byte, 0.072 m. The default backend with `use_gnss`, whose robust kernel was off,
+  improves from 1.23 to 0.44 m, still worse than 0.30 m without GNSS: use the preset.
+- **A receiver that claims 5 to 7 m and is off by 35 m still does harm** on a long drive, though much less.
+- Whoever lowered `gnss_info_weight` for this reason should set it back to 1. `gnss_correlation_time_sec: 0.0` and `gnss_robust_kernel_delta: 0.0` bring the old behaviour back.
 
 ## Reproduce
 
