@@ -585,7 +585,7 @@ struct RunnerConfig
   double gravity_prior_info = 0.0;
   // The most Levenberg-Marquardt steps of each pose-graph optimization; it stops earlier once
   // converged. A drive of kilometres needs 20 to 35.
-  int pose_graph_iterations = 10;
+  int pose_graph_iterations = 100;
   graphslam::map_export::MapExportConfig map_export;
   std::string bag_path;
   std::string output_dir;
@@ -1524,7 +1524,7 @@ bool readGnssConfig(const RunnerParameters & node, const RunnerLog & logger, Run
     "gnss_interpolation_max_gap_sec", gnss.interpolation_max_gap_sec, 0.0);
   node.get_parameter_or("gnss_robust_kernel_delta", gnss.robust_kernel_delta, 0.0);
   node.get_parameter_or("gravity_prior_info", config.gravity_prior_info, 0.0);
-  node.get_parameter_or("pose_graph_iterations", config.pose_graph_iterations, 10);
+  node.get_parameter_or("pose_graph_iterations", config.pose_graph_iterations, 100);
 
   const auto warn = [&logger](const char * name, const char * action) {
       GRAPHSLAM_LOG_WARN(logger, "%s %s", name, action);
