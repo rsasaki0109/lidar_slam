@@ -82,6 +82,11 @@ struct GraphSlamConfig
   // odometry, instead of the odometry poses. For drives long enough that the odometry ends up
   // farther than range_of_searching_loop_closure from an earlier pass.
   bool loop_search_from_optimized_poses_ {false};
+  // When the registration of every loop candidate fails, compare the upright things around the
+  // robot with those around the nearest distance candidate, seen from above, at every shift within
+  // range_of_searching_loop_closure, and register again from the best one if it is clear. For
+  // drives that come back with more drift than the registration can correct (a few metres).
+  bool loop_coarse_alignment_ {false};
   // Nearest distance candidates registered per query (also the ScanContext query's top-K; BEV and
   // SOLiD rerank the nearest 4 x this).
   int max_loop_candidate_count_ {3};
