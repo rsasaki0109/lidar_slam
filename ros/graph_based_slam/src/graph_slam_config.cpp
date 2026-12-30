@@ -65,9 +65,11 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(range_of_searching_loop_closure_, "range_of_searching_loop_closure");
   LOAD(search_submap_num_, "search_submap_num");
   LOAD(loop_search_query_stride_, "loop_search_query_stride");
+  LOAD(loop_search_from_optimized_poses_, "loop_search_from_optimized_poses");
   LOAD(max_loop_candidate_count_, "max_loop_candidate_count");
   LOAD(loop_edge_dedup_index_window_, "loop_edge_dedup_index_window");
   LOAD(loop_max_translation_delta_, "loop_max_translation_delta");
+  LOAD(loop_translation_delta_at_query_, "loop_translation_delta_at_query");
   LOAD(loop_max_rotation_delta_deg_, "loop_max_rotation_delta_deg");
   LOAD(loop_min_overlap_ratio_, "loop_min_overlap_ratio");
   LOAD(loop_min_overlap_ratio_large_correction_, "loop_min_overlap_ratio_large_correction");

@@ -1,0 +1,78 @@
+// Copyright 2026 Sasaki
+// All rights reserved.
+//
+// Software License Agreement (BSD 2-Clause Simplified License)
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions
+// are met:
+//
+//  * Redistributions of source code must retain the above copyright
+//    notice, this list of conditions and the following disclaimer.
+//  * Redistributions in binary form must reproduce the above
+//    copyright notice, this list of conditions and the following disclaimer
+//    in the documentation and/or other materials provided with the
+//    distribution.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+// FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+// COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+// INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+// BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+// LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+// CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+// LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+// ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+// POSSIBILITY OF SUCH DAMAGE.
+
+#ifndef GRAPH_BASED_SLAM__LOOP_SEARCH_POSES_HPP_
+#define GRAPH_BASED_SLAM__LOOP_SEARCH_POSES_HPP_
+
+#include <algorithm>
+#include <cstddef>
+#include <utility>
+#include <vector>
+
+#include <Eigen/Geometry>
+
+#include "graph_based_slam/backend_core.hpp"
+
+namespace graphslam
+{
+
+// The poses a loop search works on when loop_search_from_optimized_poses is on: those of the
+// latest pose-graph optimization, carried on by the odometry for the submaps after it. The
+// odometry of a drive that comes back on its own road ends up tens of metres away from the first
+// pass, out of the search range, although the loops found so far have already tied the two passes
+// together. Before the first optimization the poses stay as they are.
+class LoopSearchPoses
+{
+public:
+  // The optimized poses of submaps 0 .. n-1.
+  void update(std::vector<Eigen::Isometry3d> optimized) {optimized_ = std::move(optimized);}
+
+  // Turns the odometry poses of `submaps` into the poses to search on.
+  void apply(std::vector<backend_core::SubmapMeta> & submaps) const
+  {
+    const std::size_t solved = std::min(optimized_.size(), submaps.size());
+    if (solved == 0U) {
+      return;
+    }
+    const Eigen::Isometry3d last_odometry(submaps[solved - 1U].pose.matrix());
+    const Eigen::Isometry3d map_from_odom = optimized_[solved - 1U] * last_odometry.inverse();
+    for (std::size_t i = 0; i < submaps.size(); ++i) {
+      const Eigen::Isometry3d pose = i < solved ?
+        optimized_[i] : map_from_odom * Eigen::Isometry3d(submaps[i].pose.matrix());
+      submaps[i].pose = Eigen::Affine3d(pose.matrix());
+    }
+  }
+
+private:
+  std::vector<Eigen::Isometry3d> optimized_;
+};
+
+}  // namespace graphslam
+
+#endif  // GRAPH_BASED_SLAM__LOOP_SEARCH_POSES_HPP_

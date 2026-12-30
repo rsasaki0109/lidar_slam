@@ -120,9 +120,39 @@ odometry pose of every scan, so both rows are scored on the same 786 ground-trut
   `loop_max_translation_delta` is the translation of a transform about the map origin, so 2–3° of
   rotation exceeds it at 500 m from the origin. Lifting it gives 77 loops instead of 69 and the
   same trajectory error.
+  On an 8.8 km drive it does harm: [below](#longer-drives-loops-that-were-thrown-away).
 - The window refinement after the pose graph changes neither error (3D 2.44 m, 2D 0.59 m).
 - One and two registration threads give the same loops, byte for byte. Odometry, backend and the
   map bundle take 9 min for the 13 min drive (4 cores).
+
+## Longer drives: loops that were thrown away
+
+On Odyssey CountryRoad2 (car, 8.8 km through open fields, the second half back along the same road) the same settings closed only 31 loops,
+none after 5.2 km, and the result was no better than the odometry. Two things stopped them:
+
+- **The 15 m limit.** 0.6° of rotation moves the map origin by 30 m when the car is 3 km away. 72 loops with a good fit were rejected for it.
+  `loop_translation_delta_at_query: true` measures the correction at the submap.
+- **The search range.** Loops were looked for around the odometry's position. On the way back that ends up more than 20 m away from the first
+  pass, although the loops so far have already tied the two passes together.
+  `loop_search_from_optimized_poses: true` optimizes the graph after every loop and looks around the corrected position.
+
+| CountryRoad2 | Loops | Last loop at | 2D ATE | Median distance between the two passes, 7.0–8.8 km |
+|---|---|---|---|---|
+| Odometry | | | 14.7 m | 31.0 m |
+| Both off | 31 | 5.2 km | 14.7 m | 31.0 m |
+| No translation limit (100 km) | 104 | 6.9 km | 13.9 m | 26.2 m |
+| **Both on** | 206 | 8.8 km (the end) | **6.4 m** | **0.5 m** |
+
+- "Distance between the two passes" is the error of the submap's position relative to the closest submap of the first pass.
+- The reference agrees with every loop to within 0.9 m and 0.34° (median 0.20 m and 0.14°): no wrong loop was let in.
+- The 6.4 m left are the first pass's heading drift. Loops tell that the passes agree, not which one is right: each half of the drive alone fits
+  the reference less well than before (2D 3.0 → 5.0 m and 2.1 → 4.8 m).
+- **On UrbanNav-HK nothing changes**: the odometry already stays within the search range on the second lap.
+  With today's odometry settings, 2D 0.69 m and 3D 1.00 m with both off (85 loops) and with both on (84 loops); the odometry alone has 2.01 and 2.18 m.
+- The preset's two registration threads do not repeat exactly here: two runs of the same build pick a neighbouring submap for some loops. With
+  `ndt_num_threads: 1` they repeat. Each row of the table is one run with two threads.
+- Both settings are off by default and on in `lidarslam_urbannav_hk.yaml`. This is one long drive; the reference LiDAR and IMU settings are in
+  [the tunnel note](tunnel-wall-speed-2026-12.md#the-imus-pitch-without-a-ground-truth).
 
 ## Reproduce
 

@@ -79,6 +79,7 @@
 #include "graph_based_slam/map_point.hpp"
 #include "graph_based_slam/odometry_health_gate.hpp"
 #include "graph_based_slam/loop_edge_set.hpp"
+#include "graph_based_slam/loop_search_poses.hpp"
 
 namespace graphslam
 {
@@ -305,6 +306,8 @@ private:
     // drain, so a long registration no longer stalls the executor until the
     // bounded odom/cloud histories overwrite unread pairs. Declared last so
     // that it is constructed after, and stopped before, everything it uses.
+  // loop_search_from_optimized_poses: the latest optimization. Only backend_worker_ touches it.
+  LoopSearchPoses loop_search_poses_;
   scheduling::BackgroundWorkDrain backend_worker_;
 };
 }  // namespace graphslam

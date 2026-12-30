@@ -218,6 +218,11 @@ struct GateConfig
   // <= 0 falls back to the generic one.
   double scan_context_score_threshold {0.0};
   double max_translation_m {0.0};
+  // Measure the translation of the correction (the caps, and
+  // overlap_large_correction_translation_m) at the query submap instead of at
+  // the world origin, where a rotation of half a degree already moves a submap
+  // 3 km away by 26 m.
+  bool translation_at_query {false};
   double max_rotation_deg {0.0};
   // Descriptor-sourced candidates (TRIANGLE / SCAN_CONTEXT / BEV / SOLID)
   // already passed a place-recognition gate, so they can accept a larger
@@ -290,6 +295,12 @@ struct GateResult
   double overlap_ratio {0.0};
 };
 
+// The translation of the correction as the gates measure it.
+inline double correctionTranslation(const RegistrationDelta & delta, const GateConfig & config)
+{
+  return config.translation_at_query ? delta.query_displacement_m : delta.translation_m;
+}
+
 // Acceptance gates in their historical order: fitness (>= rejects, so a
 // score exactly at the threshold is rejected), then the translation and
 // rotation caps (> rejects, so a correction exactly at the cap passes), then
@@ -305,9 +316,10 @@ inline GateResult evaluateGates(
   GateResult result;
   result.min_overlap_ratio = config.min_overlap_ratio;
   result.overlap_ratio = overlap_ratio;
+  const double translation_m = correctionTranslation(delta, config);
   if (
     config.overlap_large_correction_translation_m > 0.0 &&
-    delta.translation_m >= config.overlap_large_correction_translation_m &&
+    translation_m >= config.overlap_large_correction_translation_m &&
     config.min_overlap_ratio_large_correction > 0.0)
   {
     result.min_overlap_ratio = config.min_overlap_ratio_large_correction;
@@ -328,7 +340,7 @@ inline GateResult evaluateGates(
     result.rejection = GateRejection::FITNESS;
     return result;
   }
-  if (delta.translation_m > result.translation_cap_m) {
+  if (translation_m > result.translation_cap_m) {
     result.rejection = GateRejection::TRANSLATION;
     return result;
   }

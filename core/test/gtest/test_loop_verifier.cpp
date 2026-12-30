@@ -315,6 +315,35 @@ TEST(LoopVerifierGates, DescriptorCapsApplyOnlyToDescriptorSourcesAndWhenPositiv
   EXPECT_DOUBLE_EQ(fallback.translation_cap_m, 5.0);
 }
 
+TEST(LoopVerifierGates, TranslationCapCanBeMeasuredAtTheQuerySubmap)
+{
+  // 0.6 degrees about a submap 3 km from the world origin: the submap stays, the origin moves 31 m.
+  const Eigen::Vector3d query(3000.0, 0.0, 0.0);
+  Eigen::Affine3f turn = Eigen::Translation3f(query.cast<float>()) *
+    Eigen::AngleAxisf(static_cast<float>(0.6 * M_PI / 180.0), Eigen::Vector3f::UnitZ()) *
+    Eigen::Translation3f(-query.cast<float>());
+  const auto delta = loop_verifier::computeRegistrationDelta(turn.matrix(), query, 5000.0);
+  auto config = makeGateConfig();
+  EXPECT_EQ(
+    loop_verifier::evaluateGates(Source::DISTANCE, 0.1, delta, config).rejection,
+    GateRejection::TRANSLATION);
+  EXPECT_NEAR(loop_verifier::correctionTranslation(delta, config), 31.4, 0.1);
+
+  config.translation_at_query = true;
+  EXPECT_EQ(
+    loop_verifier::evaluateGates(Source::DISTANCE, 0.1, delta, config).rejection,
+    GateRejection::NONE);
+  EXPECT_NEAR(loop_verifier::correctionTranslation(delta, config), 0.0, 1e-2);
+
+  // The cap still holds there.
+  turn.pretranslate(Eigen::Vector3f(0.0F, 6.0F, 0.0F));
+  EXPECT_EQ(
+    loop_verifier::evaluateGates(
+      Source::DISTANCE, 0.1,
+      loop_verifier::computeRegistrationDelta(turn.matrix(), query, 5000.0), config).rejection,
+    GateRejection::TRANSLATION);
+}
+
 TEST(LoopVerifierGates, GateOrderIsFitnessThenTranslationThenRotation)
 {
   const auto config = makeGateConfig();
