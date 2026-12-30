@@ -66,6 +66,7 @@
 #include "graph_based_slam/loop_edge_information.hpp"
 #include "graph_based_slam/loop_edge_set.hpp"
 #include "graph_based_slam/loop_verifier.hpp"
+#include "graph_based_slam/low_overlap_loop.hpp"
 #include "graph_based_slam/scan_context.hpp"
 #include "graph_based_slam/solid_descriptor.hpp"
 #include "graph_based_slam/submap_bev_descriptor.hpp"
@@ -251,6 +252,11 @@ struct LoopSearchConfig
   double three_d_bbs_translation_search_margin_m{15.0};
   double three_d_bbs_roll_pitch_search_deg{10.0};
   double three_d_bbs_yaw_search_deg{180.0};
+  // Off by default. Registers and verifies the candidates with low_overlap_loop.hpp instead of the
+  // registration plugin and the gates: for places seen again from where little of the view is
+  // shared. The submap clouds must have the sensor at their origin (its rays are the evidence).
+  bool low_overlap_loop_closure{false};
+  low_overlap_loop::Config low_overlap;
   candidate_aggregator::Config aggregator;
   loop_verifier::GateConfig gates;
   RelocalizationConfig relocalization;
@@ -492,6 +498,80 @@ public:
     }
   }
 
+  // The candidates judged by low_overlap_loop.hpp (LoopSearchConfig::low_overlap_loop_closure);
+  // the accepted one with the highest score becomes the proposal.
+  static void searchLowOverlapLoop(
+    const std::vector<SubmapMeta> & submaps, int latest_idx,
+    const std::vector<loop_verifier::LoopCandidate> & candidates,
+    const LoopSearchConfig & search_config, const LocalSubmapProvider & raw_cloud_provider,
+    LoopSearchOutput & output)
+  {
+    const auto addScan = [&](int index, std::vector<low_overlap_loop::Scan> & scans) {
+        const CloudPtr cloud = raw_cloud_provider(index);
+        if (!cloud || cloud->empty()) {
+          return;
+        }
+        low_overlap_loop::Scan scan;
+        scan.pose = Eigen::Isometry3d(submaps[index].pose.matrix());
+        scan.points.reserve(cloud->size());
+        for (const auto & p : *cloud) {
+          scan.points.emplace_back(p.x, p.y, p.z);
+        }
+        scans.push_back(std::move(scan));
+      };
+    std::vector<low_overlap_loop::Scan> source;
+    std::vector<int> tried;
+    low_overlap_loop::Result best;
+    for (const auto & candidate : candidates) {
+      if (candidate.index < 0 || candidate.index >= latest_idx ||
+        std::find(tried.begin(), tried.end(), candidate.index) != tried.end())
+      {
+        continue;
+      }
+      tried.push_back(candidate.index);
+      const int first_source = std::max(0, latest_idx - search_config.search_submap_num + 1);
+      if (source.empty()) {
+        addScan(latest_idx, source);
+        if (source.empty()) {
+          return;
+        }
+        for (int i = latest_idx - 1; i >= first_source; --i) {
+          addScan(i, source);
+        }
+      }
+      std::vector<low_overlap_loop::Scan> target;
+      for (int i = std::max(0, candidate.index - search_config.search_submap_num);
+        i <= std::min(first_source - 1, candidate.index + search_config.search_submap_num); ++i)
+      {
+        addScan(i, target);
+      }
+      const double travel =
+        submaps[latest_idx].travel_distance - submaps[candidate.index].travel_distance;
+      const low_overlap_loop::Result result =
+        low_overlap_loop::closeLoop(source, target, travel, search_config.low_overlap);
+      std::ostringstream line;
+      line << "low_overlap_loop " << candidate.index << " -> " << latest_idx << ": "
+           << low_overlap_loop::verdictName(result.verdict) << " matched:" << result.matched
+           << " contradicted:" << result.contradicted << " explained:" << result.explained
+           << " runner_up:" << result.runner_up_ratio << " information_ratio:"
+           << result.information_ratio << " rmse_m:" << result.rmse_m;
+      output.logs.push_back({false, line.str()});
+      if (!result.accepted() || (output.proposal.found && result.score <= best.score)) {
+        continue;
+      }
+      best = result;
+      output.proposal.found = true;
+      output.proposal.pair_id = std::pair<int, int>(candidate.index, latest_idx);
+      output.proposal.relative_pose = loop_verifier::composeLoopRelativePose(
+        submaps[candidate.index].pose, submaps[latest_idx].pose,
+        result.correction.matrix().cast<float>());
+      // The graph weights a loop by 1 / fitness and replaces it by a neighbour with a lower one:
+      // more shared surface makes a stronger edge.
+      output.proposal.fitness_score = result.rmse_m * result.rmse_m + 20.0 / result.score;
+      output.proposal.source = candidate.source;
+    }
+  }
+
   // The complete loop search for one query submap: candidate generation
   // (pure aggregator calls over the descriptor databases), registration
   // verification and best-candidate selection. Raw submap clouds come
@@ -668,6 +748,11 @@ public:
         output.logs.push_back(candidate_aggregator::LogLine{true, oss.str()});
       }
       candidates.swap(same_floor);
+    }
+    if (search_config.low_overlap_loop_closure) {
+      searchLowOverlapLoop(
+        submaps, latest_idx, candidates, search_config, raw_cloud_provider, output);
+      return output;
     }
     loop_verifier::addStoredPoseStarts(candidates);
     if (search_config.coarse_alignment) {

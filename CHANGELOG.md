@@ -4,6 +4,9 @@
 
 ### Added
 
+- `low_overlap_loop_closure` (off by default) closes loops where the two views share little, such as a junction entered from the other corridor. It accepts a loop by the surfaces both views share and the free space of their rays.
+  In simulation, at 12 to 50 % overlap, it closes 22 of 30 drives with no wrong loop; the present search closes none, and without its fitness gate 20, with a wrong loop in the other 10.
+  Turn on `loop_prune_inconsistent` with it: among look-alike aisles it closes wrong loops in 7 of 8 drives without and 2 of 8 with it. On five whole street recordings of 5 to 7 km, with `low_overlap_min_explained` 0.75, `low_overlap_min_information_ratio` 0.03 and the pruning, it closes 64 of 73 loops, the present search 19 and LIO-SAM's rule 52 ([note](docs/research/low-overlap-loop-closure-2026-12.md)).
 - `graph_based_slam`: `loop_translation_delta_at_query` measures the limit on a loop's correction where the robot is instead of at the map origin, and `loop_search_from_optimized_poses` looks for loops around the
   corrected position. Both are off by default and on in `lidarslam_urbannav_hk.yaml`. On an 8.8 km drive out and back on the same road they find 206 loops instead of 31, up to its end ([note](docs/research/urbannav-height-drift-2026-12.md#longer-drives-loops-that-were-thrown-away)).
 - `graph_based_slam`: `pose_graph_iterations` lets the pose graph of a long drive converge (see Changed for its default). With `gravity_prior_info`, now set in `lidarslam_urbannav_hk.yaml`, the 2D ATE of that

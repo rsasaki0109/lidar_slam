@@ -1,0 +1,26 @@
+Loop closure where the views share little: simulated comparison (2026-12-29). Written before the held-out runs.
+
+Question: does low_overlap_loop_closure close loops that LIO-SAM's rule, KISS-Matcher(-SAM's rule) and this
+repository's present loop search miss or close wrongly, without closing wrong ones itself?
+
+Simulation: tools/low_overlap_loop_bench/sim.py. Upright boxes and cylinders, a MID-360-like field of view, 2 cm range
+noise, perfectly deskewed scans; the odometry is the truth plus drift (per drive: scale 1 %, heading 0.03 deg/m, height
+0.3 %, all 1 sigma), not a real frontend. No moving objects, no vegetation.
+Methods, settings: tools/low_overlap_loop_bench/run.py. Same odometry, clouds, candidate places and pose graph for all;
+only alignment and acceptance differ. icp_lio_sam and kiss follow the rules and values of the published code
+(LIO-SAM params.yaml: 15 m, +-25 keyframes, fitness 0.3; KISS-Matcher slam_config.yaml: 0.3 m, 50 inliers, 55 %), not
+the complete systems.
+Development: seeds 0 to 7. The thresholds of low_overlap_loop.hpp, the graph weights and the drives were settled there.
+Seen there: no wrong loop in crossing, backside and aisles; wrong ones in aisles_long (equal aisles, more drift), which
+no evidence of the two views can tell from the right one. opposite: the nearest places share nothing (overlap 0.00 to
+0.02), so nothing can close. MapClosures was tried and left out: it closed wrongly in the control too, so its use here
+(local maps of 9 m of driving) probably does not suit it.
+Held out: seeds 100 to 114 of crossing and backside; 100 to 107 of aisles, aisles_long and retrace (control);
+100 to 102 of opposite. One run each, all reported.
+Scores: a loop is wrong if more than 0.5 m or 5 deg from the truth. A drive is closed if it has a right loop and no
+wrong one. Also ATE, and the error of the drive's end against its nearest earlier place ("gap").
+Reading. The claim "closes low-overlap loops the others do not" holds only if, over crossing + backside:
+  1. new closes at least 1.5 times as many drives as the best other method;
+  2. new has a wrong loop in at most 1 of the 30 drives;
+  3. the median gap of new is below half the odometry's;
+  4. in the control (retrace) new closes at least as many drives as lidar_slam, less one.

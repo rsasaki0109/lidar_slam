@@ -124,6 +124,17 @@ struct GraphSlamConfig
   double loop_max_drift_rotation_deg_per_m_ {0.0};
   // Constant term (deg) of the rotation drift check (loop_max_drift_rotation_deg_per_m).
   double loop_max_drift_rotation_offset_deg_ {5.0};
+  // Registers and verifies loop candidates by the surfaces both views share and the free space of
+  // their rays (low_overlap_loop.hpp) instead of registration_method and the loop gates: for
+  // places seen again from where the views share little. Needs submap clouds with the sensor at
+  // their origin. Look-alike aisles can still close wrongly.
+  bool low_overlap_loop_closure_ {false};
+  // low_overlap_loop_closure: share of the judged surface that must be matched rather than seen
+  // through. 0.75 closes more among people, cars and trees, and more wrongly.
+  double low_overlap_min_explained_ {0.95};
+  // low_overlap_loop_closure: least constrained horizontal direction against the most constrained.
+  // 0.03 closes more across a street, and more wrongly.
+  double low_overlap_min_information_ratio_ {0.1};
   // If above 0, rejects a loop whose registration constrains its weakest translation direction
   // less than this fraction of its strongest (loop_verifier GateConfig, the degeneracy gate).
   double loop_min_translation_information_ratio_ {0.0};

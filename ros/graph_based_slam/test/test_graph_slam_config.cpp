@@ -123,6 +123,9 @@ TEST_F(GraphSlamConfigTest, LoaderAppliesRosOverridesAndDeclaresCompleteSurface)
   EXPECT_TRUE(node->has_parameter("loop_max_drift_rotation_lever"));
   EXPECT_TRUE(node->has_parameter("loop_max_drift_rotation_deg_per_m"));
   EXPECT_TRUE(node->has_parameter("loop_max_drift_rotation_offset_deg"));
+  EXPECT_TRUE(node->has_parameter("low_overlap_loop_closure"));
+  EXPECT_TRUE(node->has_parameter("low_overlap_min_explained"));
+  EXPECT_TRUE(node->has_parameter("low_overlap_min_information_ratio"));
   EXPECT_TRUE(node->has_parameter("multi_floor_loop_gate"));
   EXPECT_TRUE(node->has_parameter("floor_min_transition_slope"));
   EXPECT_TRUE(node->has_parameter("save_floor_maps"));
@@ -134,7 +137,7 @@ TEST_F(GraphSlamConfigTest, LoaderAppliesRosOverridesAndDeclaresCompleteSurface)
   EXPECT_TRUE(config.barometer_topic_.empty());
   EXPECT_FALSE(config.barometer_height_correction_);
   EXPECT_FALSE(config.barometer_climb_correction_);
-  EXPECT_EQ(node->list_parameters({}, 0).names.size() - parameters_before_load, 209U);
+  EXPECT_EQ(node->list_parameters({}, 0).names.size() - parameters_before_load, 212U);
 }
 
 TEST_F(GraphSlamConfigTest, HeightCorrectionNeedsABarometer)
