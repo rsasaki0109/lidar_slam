@@ -314,7 +314,22 @@ Replays of the thinned recordings, with random heading drift added to the odomet
 
 - No loop was wrong with or without it: the distance between the two submaps of a loop is within 1.0 m of the ground truth.
 - `loop_edge_dedup_index_window` does not matter here. The car preset searches at every 10th submap, beyond the window of 8; with every 4th, a window of 2 instead of 8 gives 0.36 instead of 0.35 m on UrbanNav-HK.
-- It was tried on these three car drives only, so it stays off elsewhere. The thresholds were set from pairs of places on the same drives.
+- The thresholds were set from pairs of places on the same drives; the next section tries others. It stays off outside the car preset.
+
+#### On drives it was not made on
+
+Four KITTI raw drives through residential streets, the ones of odometry sequences 00, 05, 06 and 07 (3.7, 2.2, 1.2 and 0.7 km), with the backend settings of the car preset. No front end ran here: the odometry is the recording's own GNSS/INS trajectory plus random heading
+drift of 0, 0.05, 0.1 or 0.2° per √m, 11 runs a drive, and the trajectory without the drift is the reference.
+
+- In 41 of the 44 runs the loops and the 2D error are the same with and without the search. Up to 0.05° GICP reaches the loops alone.
+- Three runs differ. Sequence 05 at 0.1° falls from 5.58 to 1.55 m and 00 at 0.2° from 4.23 to 2.56 m. Another run of 00 at 0.2° gets one more right loop and stays lost, at 20.0 and 20.2 m.
+- At 0.2° seven of the 16 runs keep an error above 4 m with it. Most of the places they miss are more than 20 m away in the estimate, outside `range_of_searching_loop_closure`, and some right answers of the search were refused by the gates after it.
+- It added no wrong loop. One run of 00 at 0.2° has two, with and without it: a parallel street 20 m away was taken for the same one (fitness 0.6, overlap 0.7 to 0.8).
+
+Odyssey InnerCity1 and Suburb1 never come back to a place, so they were not run again.
+
+UrbanNav-HK played in real time into the ROS 2 nodes, one run with the search on: it started 17 times, the loop search was at most 3.0 s behind the live scans (95 % within 1.2 s; 3.1 and 1.1 s before), `graph_based_slam_node` used 207 s of CPU instead of 186 s, and the error stays 0.62 m
+(2D) and 0.83 m (3D).
 
 ## Reproduce
 
