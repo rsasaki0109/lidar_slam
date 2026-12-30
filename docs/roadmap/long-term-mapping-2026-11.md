@@ -4192,3 +4192,20 @@ those seen through (179,437) have a surface of the judge itself within 0.3 m. Th
 walls a little off, not what has gone, as `store assess` already holds ("shifted"). They are no
 longer scored; G is over the voxels gone and those standing. The sets, candidates and thresholds
 are unchanged.
+
+**Development (2026-12-30): `min_share` 0.7 over all votes** (`lifelong/persistence/dev.jsonl`,
+`summary.py`). K = 5..11, medians over the judges:
+
+| Layer | Reduction of G (median, least) | S (median, least) | Voxels of the live map |
+| --- | ---: | ---: | ---: |
+| `support2` (no free votes) | 10.2%, 3.0% | 0.988, 0.970 | 90.7% |
+| share 0.3, all votes | 3.5%, 1.1% | 0.999, 0.993 | 99.9% |
+| share 0.3, latest five | 3.7%, 0.9% | 0.999, 0.994 | 99.9% |
+| share 0.5, all votes | 8.7%, 2.5% | 0.996, 0.986 | 99.4% |
+| share 0.5, latest five | 9.5%, 2.2% | 0.994, 0.984 | 99.3% |
+| **share 0.7, all votes** | 23.7%, 6.2% | 0.971, 0.963 | 97.5% |
+| share 0.7, latest five | 23.7%, 4.4% | 0.971, 0.958 | 97.6% |
+
+The two with share 0.7 tie on the median reduction (the same judge, 0.23656); all votes is taken as
+the simpler one, with the larger mean. Its 23.7% is below the 25% the holdout asks for; the rule
+stays. It is the default of `lidarslam.persistence` from here on. K = 12..20 has not been scored.

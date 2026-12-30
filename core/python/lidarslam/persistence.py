@@ -33,8 +33,9 @@ _TARGETS_AT_ONCE = 5  # sessions whose voxels are held while an earlier session 
 
 DEFAULTS = {
     'match_m': 0.3,
-    # Least share of occupied votes of a persistent voxel.
-    'min_share': 0.5,
+    # Least share of occupied votes of a persistent voxel (chosen on NCLT, sessions 5-11 of a chain:
+    # docs/roadmap/long-term-mapping-2026-11.md).
+    'min_share': 0.7,
     # Only the latest votes on a voxel count (0: all). A wall built last month is outvoted by the
     # year before it otherwise.
     'latest_votes': 0,

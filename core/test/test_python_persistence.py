@@ -25,14 +25,14 @@ def _masks(*votes: str) -> tuple[np.ndarray, np.ndarray]:
 def test_a_session_that_did_not_look_does_not_vote() -> None:
     occupied, free = _masks('o', 'o-----', 'oo----', 'of----', 'o-fff-', 'ooof--')
     assert classify(occupied, free).tolist() == [
-        UNDECIDED, UNDECIDED, PERSISTENT, PERSISTENT, TRANSIENT, PERSISTENT]
-    assert classify(occupied, free, min_share=0.7).tolist()[3] == TRANSIENT
+        UNDECIDED, UNDECIDED, PERSISTENT, TRANSIENT, TRANSIENT, PERSISTENT]
+    assert classify(occupied, free, min_share=0.5).tolist()[3] == PERSISTENT
 
 
 def test_only_the_latest_votes_count_when_asked() -> None:
     # A wall built after five sessions, and one taken down after five.
     occupied, free = _masks('fffff-ooo', 'ooooo-fff')
-    assert classify(occupied, free).tolist() == [TRANSIENT, PERSISTENT]
+    assert classify(occupied, free, min_share=0.5).tolist() == [TRANSIENT, PERSISTENT]
     assert classify(occupied, free, latest_votes=3).tolist() == [PERSISTENT, TRANSIENT]
 
 
