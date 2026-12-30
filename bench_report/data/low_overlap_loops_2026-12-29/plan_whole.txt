@@ -8,9 +8,9 @@ after each loop and the next search starts from the corrected poses.
 Methods: new (default limits), new_outdoor (0.75 / 0.03) without and with loop_prune_inconsistent, lidar_slam with its
 preset's fitness limit and with the one from 0013, LIO-SAM's rule with its published limit and with the one from 0013,
 KISS-Matcher without its overlap gate. The limits are those of thresholds.json; none was changed for the whole runs.
-On 0013 (12 annotated loops open): new_outdoor closed 7, every other method 0; no wrong loop in 24. It stopped closing
+On 0013 (12 annotated loops open): new_outdoor closed 7, LIO-SAM's rule with the limit from 0013 one, the others 0; no wrong loop in 24. It stopped closing
 after a stretch where 25 m of drift built up without a loop, beyond its 8 m search window. LIO-SAM's rule with the limit
-from 0013 closed none to 0.5 m but had the smaller ATE, 5.1 m against 10.5 m. The default limits closed none.
+from 0013 had the smaller ATE, 5.1 m against 10.5 m. The default limits closed none.
 
 Scores. An annotated loop is closed if its two ends are within 0.5 m and 5 deg of the annotators' relative pose in the
 final trajectory. Counted are those the odometry alone leaves open. A loop edge is clearly wrong if more than 2 m or
