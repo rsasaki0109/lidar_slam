@@ -18,7 +18,7 @@
 - `lidarslam_lifelong`: `save_memory` (off by default) gives freed memory back to the system at once. In simulation the node needs 20 to 24 MiB less, for 8 to 11 % more CPU time.
 - `low_overlap_loop_closure` (off by default) closes loops where the two views share little, such as a junction entered from the other corridor. It accepts a loop by the surfaces both views share and the free space of their rays.
   In simulation, at 12 to 50 % overlap, it closes 22 of 30 drives with no wrong loop; the present search closes none, and without its fitness gate 20, with a wrong loop in the other 10.
-  Turn on `loop_prune_inconsistent` with it: among look-alike aisles it closes wrong loops in 7 of 8 drives without and 2 of 8 with it. On three real street recordings the default limits close 17 of 24 low-overlap loops with nothing wrong in 120 short drives; the present search closes 1, and with a retuned fitness limit 20, with a wrong loop in 22 of the 120 ([note](docs/research/low-overlap-loop-closure-2026-12.md)).
+  Turn on `loop_prune_inconsistent` with it: among look-alike aisles it closes wrong loops in 7 of 8 drives without and 2 of 8 with it. On five whole street recordings of 5 to 7 km, with `low_overlap_min_explained` 0.75, `low_overlap_min_information_ratio` 0.03 and the pruning, it closes 64 of 73 loops, the present search 19 and LIO-SAM's rule 52 ([note](docs/research/low-overlap-loop-closure-2026-12.md)).
 - `lidarslam_lifelong`: `small_computer:=true` in the launch file turns on all settings that save memory and CPU time (`config/small_computer.yaml`); new parameter `compact_local_map`.
 
 ### Changed

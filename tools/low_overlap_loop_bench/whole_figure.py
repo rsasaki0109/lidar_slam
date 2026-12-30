@@ -17,6 +17,7 @@ import numpy as np  # noqa: E402
 
 TITLES = {'none': 'Odometry alone', 'new_outdoor': 'Low overlap, limits for streets',
           'new_outdoor_prune': 'Low overlap, streets, pruned', 'new': 'Low overlap, default limits',
+          'icp_lio_sam': "LIO-SAM's rule",
           'icp_lio_sam_tuned': "LIO-SAM's rule, retuned limit"}
 
 
