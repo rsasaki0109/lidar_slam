@@ -195,13 +195,13 @@ def main():
     if args.resume and Path(args.out).exists():
         done = {(r['recording'], r['method'])
                 for r in map(json.loads, Path(args.out).read_text().splitlines())}
-    for root in args.roots:
-        prepare(root, args.cache)
-    work = [(root, m, args.cache, args.chunks, args.keep_poses) for root in args.roots
-            for m in args.methods if (Path(root).name, m) not in done]
+    work = [(root, m, args.cache, args.chunks, args.keep_poses) for m in args.methods
+            for root in args.roots if (Path(root).name, m) not in done]
     with ProcessPoolExecutor(args.jobs, multiprocessing.get_context('spawn'),
                              max_tasks_per_child=1) as pool, \
             open(args.out, 'a' if args.resume else 'w') as stream:
+        for ready in [pool.submit(prepare, root, args.cache) for root in args.roots]:
+            ready.result()
         for finished in as_completed([pool.submit(run_whole, w) for w in work]):
             row = finished.result()
             stream.write(json.dumps(row, default=float) + '\n')
