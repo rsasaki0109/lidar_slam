@@ -331,6 +331,30 @@ Odyssey InnerCity1 and Suburb1 never come back to a place, so they were not run 
 UrbanNav-HK played in real time into the ROS 2 nodes, one run with the search on: it started 17 times, the loop search was at most 3.0 s behind the live scans (95 % within 1.2 s; 3.1 and 1.1 s before), `graph_based_slam_node` used 207 s of CPU instead of 186 s, and the error stays 0.62 m
 (2D) and 0.83 m (3D).
 
+### A parallel street taken for the same one
+
+The two wrong loops of sequence 00 above passed every gate: fitness 0.61 and 0.59 (right loops of the car drives reach 1.0) and overlap 0.80 and 0.71 (right ones go down to 0.80). The ground and the house fronts along the street fit either way. The walls, trees and poles around it do not.
+
+`loop_min_upright_overlap` (0.8 in the car preset, off by default) compares those. It cuts the registered clouds into 1 m cells seen from above, takes the cells with points at three heights or more, and asks how many within 60 m of the query lie on such a cell of the candidate (half for the
+cell next to one).
+
+- The wrong matches put the car within 5 m of the earlier pass and share 0.69 to 0.76 of the cells. Right loops that close share 0.81 or more on the drives here.
+- From another lane the other sides of things are seen, so right loops 17 m apart on a divided road share only 0.62 to 0.74. The share needed therefore falls by 0.02 for each metre beyond 5 m between the two passes. A fixed 0.8 threw away up to 8 right loops of a KITTI run.
+- 800 pairs of different places (12 to 150 m apart, the streets within 8° of parallel or square) were laid on each other with an error of up to 8 m and registered. Six passed the fitness limit; they share 0.43 to 0.70.
+- A place with fewer than 50 such cells is not judged. On CountryRoad2 that was 51 of 1503 candidates.
+
+The threshold and its fall with the distance were set on the KITTI drives. The same replays with and without the gate:
+
+| Drive | Runs | Change |
+|---|---:|---|
+| KITTI 00, 05, 06, 07 | 44 | 43 the same; one loses its two wrong loops and nothing else |
+| UrbanNav-HK | 4 | the same, no loop rejected |
+| UrbanNav-HK Whampoa | 8 | the same, no loop rejected |
+| Odyssey CountryRoad2 | 3 | no loop rejected, 2D error the same within 0.01 m |
+
+The run that loses its wrong loops stays lost: its drift is more than the search covers, and its 2D error is 16.2 m instead of 15.5 m.
+UrbanNav-HK and CountryRoad2 were run with the fixed 0.8, which is stricter; it rejected nothing there.
+
 ## Reproduce
 
 ```bash
