@@ -8,8 +8,12 @@ stretch out of reach at first can follow its neighbours. Every round is run and 
 the check of accept.py says of it. OUT_DIR/K_VARIANT.json has, per placement (as it was, after
 round 1, 2, ...), the offsets from the map cell by cell and the horizontal RMSE.
 
-Variants: natural, bendA (align_eval.py) and yawA: the session turned about its first submap until
-its farthest one is A m off, as a wrong heading at the anchor would leave it.
+Variants: natural, bendA (align_eval.py) and
+  yawA    the session turned about its first submap until its farthest one is A m off, as a wrong
+          heading at the anchor would leave it;
+  driftA  a heading error that grows and shrinks smoothly along the way (another shape for every
+          session), with the positions that follow from it, until the farthest submap is A m off, as
+          odometry drifts. bendA shifts the submaps without turning them, which no drive does.
 """
 import argparse
 from concurrent.futures import as_completed, ProcessPoolExecutor
@@ -26,8 +30,30 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / 'accuracy'))
 
 
+def drift(poses, k, amplitude):
+    along = np.linspace(0.0, 1.0, len(poses))
+    rng = np.random.default_rng(k)
+    heading = sum((rng.normal() * np.sin(np.pi * j * along) +
+                   rng.normal() * (1.0 - np.cos(np.pi * j * along))) / j for j in (1, 2, 3))
+    steps = np.linalg.inv(poses[:-1]) @ poses[1:]
+
+    def driven(scale):
+        out = [poses[0]]
+        for turn, step in zip(scale * np.diff(heading), steps):
+            c, s = np.cos(turn), np.sin(turn)
+            out.append(out[-1] @ np.array([[c, -s, 0, 0], [s, c, 0, 0], [0, 0, 1, 0],
+                                           [0, 0, 0, 1]]) @ step)
+        return np.array(out)
+    scale = 0.01
+    for _ in range(20):
+        scale *= amplitude / np.hypot(*(driven(scale) - poses)[:, :2, 3].T).max()
+    return driven(scale)
+
+
 def displaced(poses, k, variant):
     from align_eval import bend
+    if variant.startswith('drift'):
+        return drift(poses, k, float(variant.removeprefix('drift')))
     if not variant.startswith('yaw'):
         return bend(poses, k, variant)
     amplitude = float(variant.removeprefix('yaw'))

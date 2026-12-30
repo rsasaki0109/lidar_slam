@@ -4460,9 +4460,15 @@ committed, the bent ones of I and J end **turned by 0.8 degrees at the median se
 a session's submaps)**, the turned ones by 0.1. One degree is 0.5 m at 30 m. Every check so far, (a) to (d) of
 the repair included, looked at positions only, and missed it.
 
-A likely reason, not tested: the made bend shifts the submaps without turning them, and the solver
-takes the motion between neighbours from the placement it starts from, so it keeps that shear and
-turns the submaps to get the positions back. Real drift comes with its own turn, as the turned cases
-do, so it may be spared; the one real case has not been measured for it. Taking the motion between
-neighbours from the session's own pose graph would remove the question. That should come before another
-try at the removals.
+The first guess, that the solver should take the motion between neighbours from the session's own pose graph and
+not from the last round, was **wrong**: with exact registrations the two end the same
+(`heading_synthetic.py`, two sessions of I). What matters is the error that was made:
+
+| exact registrations of every fifth submap | across | heading left |
+|---|---|---|
+| bent 3 m (shifted across, not turned) | 0.01 m | 0.6 and 1.0 degrees |
+| drifted 3 m (a heading error that varies smoothly, and the positions that follow) | 0.00 m | 0.01 and 0.10 degrees |
+
+Submaps that slide sideways without turning are an error no odometry makes; the solver keeps the motion
+between neighbours and so turns them. The bent cases were a poor stand-in for drift. The command
+is left as it is, and the question about the removals is asked again with drift.

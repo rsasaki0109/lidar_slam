@@ -26,7 +26,7 @@ To be released as 0.15.0.
 - Map store: `store export STORE --layer persistent --out DIR` writes a map of what lasts. Every session has one vote on each voxel (occupied, seen through, or did not look), and a voxel stays when at least 70% of its votes are occupied or only one session voted.
   On nine NCLT sessions it had not seen, the share of the map that was gone fell by 26% (median) and 97% of what stood was kept ([docs](docs/long-term-maps.md#a-map-of-what-lasts-experimental)). Experimental.
 - Map store: `store repair STORE` aligns the latest session again when `store assess` finds it off the map across, and keeps the result only when it lies closer to the map. The repaired session removes nothing from the map.
-  On two NCLT areas it had not seen, 28 sessions displaced by 3 m came back to 0.65 m (bent) and 0.42 m (turned) at the median, and none got worse; it has not been checked on real drift there, and the heading of the bent ones stayed about 0.8° off
+  On two NCLT areas it had not seen, 28 sessions displaced by 3 m came back to 0.65 m (bent) and 0.42 m (turned) at the median, and none got worse; it has not been checked on real drift there, and the heading of the bent ones (shifted without turning) stayed about 0.8° off
   ([docs](docs/long-term-maps.md#repair-a-session-that-lies-off-the-map-experimental)). Experimental.
 - `lidarslam_lifelong`: `save_memory` (off by default) gives freed memory back to the system at once. In simulation the node needs 20 to 24 MiB less, for 8 to 11 % more CPU time.
 - `lidarslam_lifelong`: `small_computer:=true` in the launch file turns on all settings that save memory and CPU time (`config/small_computer.yaml`); new parameter `compact_local_map`.
