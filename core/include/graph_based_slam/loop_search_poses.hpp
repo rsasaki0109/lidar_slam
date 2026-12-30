@@ -38,6 +38,7 @@
 #include <Eigen/Geometry>
 
 #include "graph_based_slam/backend_core.hpp"
+#include "graph_based_slam/pose_graph_optimization.hpp"
 
 namespace graphslam
 {
@@ -67,6 +68,27 @@ public:
         optimized_[i] : map_from_odom * Eigen::Isometry3d(submaps[i].pose.matrix());
       submaps[i].pose = Eigen::Affine3d(pose.matrix());
     }
+  }
+
+  // Starts the next optimization from those poses instead of the odometry's; the first submap,
+  // which holds the graph in place, stays where it is. False (and nothing changed) before the
+  // first optimization.
+  bool startFrom(std::vector<pose_graph::SubmapNode> & nodes) const
+  {
+    const std::size_t solved = std::min(optimized_.size(), nodes.size());
+    if (solved == 0U) {
+      return false;
+    }
+    const Eigen::Isometry3d map_from_solution = nodes[0].pose * optimized_[0].inverse();
+    const Eigen::Isometry3d map_from_odom =
+      map_from_solution * optimized_[solved - 1U] * nodes[solved - 1U].pose.inverse();
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+      nodes[i].has_estimate = true;
+      nodes[i].estimate = i < solved ?
+        map_from_solution * optimized_[i] : map_from_odom * nodes[i].pose;
+    }
+    nodes[0].estimate = nodes[0].pose;
+    return true;
   }
 
 private:

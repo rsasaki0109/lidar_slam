@@ -29,6 +29,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -640,6 +641,89 @@ TEST(LoopSearchPoses, OptimizedPosesAreCarriedOnByTheOdometry)
   submaps.assign(odometry.begin(), odometry.begin() + 2);
   poses.apply(submaps);
   EXPECT_TRUE(submaps[1].pose.translation().isApprox(Eigen::Vector3d(9.0, 0.0, 0.0)));
+}
+
+// A 600 m square driven twice, bent by a constant heading error; loops tie the second lap to the
+// first.
+static std::vector<pose_graph::SubmapNode> makeBentLaps()
+{
+  std::vector<pose_graph::SubmapNode> submaps(400);
+  Eigen::Isometry3d pose = Eigen::Isometry3d::Identity();
+  for (std::size_t i = 0; i < submaps.size(); ++i) {
+    submaps[i].pose = pose;
+    const double turn = (i % 50 == 49 ? M_PI / 2.0 : 0.0) + 2e-4;
+    pose = pose * Eigen::Translation3d(3.0, 0.0, 0.01) *
+      Eigen::AngleAxisd(turn, Eigen::Vector3d::UnitZ());
+  }
+  return submaps;
+}
+
+static std::vector<pose_graph::LoopConstraint> makeLapLoops(int count)
+{
+  std::vector<pose_graph::LoopConstraint> loops;
+  for (int k = 0; k < count; ++k) {
+    pose_graph::LoopConstraint loop;
+    loop.from = 10 * k;
+    loop.to = loop.from + 200;
+    loop.fitness_score = 0.1;
+    loops.push_back(loop);
+  }
+  return loops;
+}
+
+static double largestDistance(
+  const std::vector<Eigen::Isometry3d> & a, const std::vector<Eigen::Isometry3d> & b)
+{
+  double largest = 0.0;
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    largest = std::max(largest, (a[i].translation() - b[i].translation()).norm());
+  }
+  return largest;
+}
+
+TEST(LoopSearchPoses, ResumedAfterEachLoopReachesTheSolutionFromTheOdometry)
+{
+  const std::vector<pose_graph::SubmapNode> laps = makeBentLaps();
+  for (const char * kernel : {"NONE", "HUBER"}) {
+    pose_graph::LoopEdgeConfig loop_config;
+    loop_config.robust_kernel_type = kernel;
+    LoopSearchPoses latest;
+    for (int count = 1; count <= 15; ++count) {
+      const std::vector<pose_graph::LoopConstraint> loops = makeLapLoops(count);
+      std::vector<pose_graph::SubmapNode> submaps(laps.begin(), laps.begin() + loops.back().to + 1);
+      const auto solve = [&](const pose_graph::SolverConfig & solver) {
+          return pose_graph::optimizePoseGraph(
+            submaps, loops, {}, {}, pose_graph::AdjacentEdgeConfig{}, loop_config,
+            pose_graph::ImuEdgeConfig{}, pose_graph::Chi2Collection::NONE, true, 100, {}, 0, false,
+            solver).poses;
+        };
+      const std::vector<Eigen::Isometry3d> from_odometry = solve({});
+      EXPECT_EQ(latest.startFrom(submaps), count > 1);
+      const std::vector<Eigen::Isometry3d> resumed = solve(pose_graph::resumedSolverConfig());
+      EXPECT_LT(largestDistance(from_odometry, resumed), 0.005) << kernel << " loop " << count;
+      latest.update(resumed);
+    }
+  }
+}
+
+TEST(LoopSearchPoses, StartFromKeepsTheFirstSubmapAndCarriesOnTheOdometry)
+{
+  std::vector<pose_graph::SubmapNode> nodes(3);
+  nodes[0].pose.translation() = Eigen::Vector3d(5.0, 0.0, 0.0);
+  nodes[1].pose.translation() = Eigen::Vector3d(6.0, 0.0, 0.0);
+  nodes[2].pose.translation() = Eigen::Vector3d(7.0, 0.0, 0.0);
+  LoopSearchPoses poses;
+  EXPECT_FALSE(poses.startFrom(nodes));
+  EXPECT_FALSE(nodes[1].has_estimate);
+
+  std::vector<Eigen::Isometry3d> optimized(2, Eigen::Isometry3d::Identity());
+  optimized[1].translation() = Eigen::Vector3d(0.0, 1.0, 0.0);
+  optimized[1].linear() = Eigen::AngleAxisd(M_PI / 2.0, Eigen::Vector3d::UnitZ()).matrix();
+  poses.update(optimized);
+  ASSERT_TRUE(poses.startFrom(nodes));
+  EXPECT_TRUE(nodes[0].estimate.isApprox(nodes[0].pose));
+  EXPECT_TRUE(nodes[1].estimate.translation().isApprox(Eigen::Vector3d(5.0, 1.0, 0.0)));
+  EXPECT_TRUE(nodes[2].estimate.translation().isApprox(Eigen::Vector3d(5.0, 2.0, 0.0)));
 }
 
 }  // namespace graphslam

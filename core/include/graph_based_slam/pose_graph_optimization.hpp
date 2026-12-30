@@ -58,6 +58,7 @@
 #include "g2o/core/solver.h"
 #include "g2o/core/sparse_block_matrix.h"
 #include "g2o/core/sparse_optimizer.h"
+#include "g2o/core/sparse_optimizer_terminate_action.h"
 #include "g2o/solvers/eigen/linear_solver_eigen.h"
 #include "g2o/types/slam3d/edge_se3.h"
 #include "g2o/types/slam3d/vertex_se3.h"
@@ -201,6 +202,29 @@ inline Eigen::Matrix<double, 6, 6> loopEdgeInformation(
   return loopEdgeInformation(loop_cfg, loop_constraint.fitness_score);
 }
 
+// How the Levenberg-Marquardt steps start and end. The default is g2o's: a first damping scaled to
+// the largest information in the graph, and steps until nothing changes any more.
+struct SolverConfig
+{
+  // > 0: the first damping. g2o's keeps the long bends of a kilometres-long graph from moving for
+  // the first 10-20 steps; a small one lets them move at once (a step that makes the error worse
+  // is still taken back and damped more).
+  double initial_damping {0.0};
+  // > 0: stop once a step improves the error by less than this fraction.
+  double min_relative_improvement {0.0};
+};
+
+// For the optimization after each loop, which starts from the solution of the one before
+// (LoopSearchPoses::startFrom). Neither value works alone: with g2o's damping, a start near the
+// solution makes such small steps that the second one stops them up to a metre short.
+inline SolverConfig resumedSolverConfig()
+{
+  SolverConfig config;
+  config.initial_damping = 1e-4;
+  config.min_relative_improvement = 1e-9;
+  return config;
+}
+
 struct ImuEdgeConfig
 {
   double info_roll_pitch {100.0};
@@ -306,7 +330,8 @@ inline OptimizationResult optimizePoseGraphOnce(
   // Also compute each submap's marginal covariance (OptimizationResult::marginal_covariances).
   // Off by default: it costs one more linearization and a sparse solve per submap, and the
   // optimized poses are the same either way.
-  bool compute_marginals = false)
+  bool compute_marginals = false,
+  const SolverConfig & solver_cfg = {})
 {
   g2o::SparseOptimizer optimizer;
   optimizer.setVerbose(false);
@@ -314,6 +339,9 @@ inline OptimizationResult optimizePoseGraphOnce(
     std::make_unique<g2o::LinearSolverEigen<g2o::BlockSolver_6_3::PoseMatrixType>>();
   g2o::OptimizationAlgorithmLevenberg * solver = new g2o::OptimizationAlgorithmLevenberg(
     std::make_unique<g2o::BlockSolver_6_3>(std::move(linear_solver)));
+  if (solver_cfg.initial_damping > 0.0) {
+    solver->setUserLambdaInit(solver_cfg.initial_damping);
+  }
   optimizer.setAlgorithm(solver);
 
   const int submaps_size = static_cast<int>(submaps.size());
@@ -510,7 +538,17 @@ inline OptimizationResult optimizePoseGraphOnce(
   }
 
   optimizer.initializeOptimization();
+  g2o::SparseOptimizerTerminateAction stop_when_converged;
+  const bool stop_early = solver_cfg.min_relative_improvement > 0.0;
+  if (stop_early) {
+    stop_when_converged.setGainThreshold(solver_cfg.min_relative_improvement);
+    stop_when_converged.setMaxIterations(iterations);
+    optimizer.addPostIterationAction(&stop_when_converged);
+  }
   optimizer.optimize(iterations);
+  if (stop_early) {
+    optimizer.removePostIterationAction(&stop_when_converged);
+  }
 
   OptimizationResult result;
   std::ostringstream graph_stream;
@@ -648,7 +686,8 @@ inline OptimizationResult optimizePoseGraph(
   int iterations = 10,
   const std::vector<PlaneRevisitConstraint> & plane_constraints = {},
   std::size_t fixed_prefix = 0,
-  bool compute_marginals = false)
+  bool compute_marginals = false,
+  const SolverConfig & solver_cfg = {})
 {
   const auto run = [&](const std::vector<int> & active, bool marginals) {
       std::vector<LoopConstraint> loops;
@@ -659,7 +698,7 @@ inline OptimizationResult optimizePoseGraph(
       return optimizePoseGraphOnce(
         submaps, loops, imu_constraints, gnss_constraints, adjacent_cfg, loop_cfg, imu_cfg,
         chi2_collection, fix_first_vertex, iterations, plane_constraints, fixed_prefix,
-        marginals);
+        marginals, solver_cfg);
     };
   const bool prune = loop_cfg.prune_inconsistent && loop_cfg.prune_max_rounds > 0 &&
     loop_cfg.prune_max_translation > 0.0 && loop_cfg.prune_max_rotation_deg > 0.0 &&
@@ -668,7 +707,7 @@ inline OptimizationResult optimizePoseGraph(
     return optimizePoseGraphOnce(
       submaps, loop_constraints, imu_constraints, gnss_constraints, adjacent_cfg, loop_cfg,
       imu_cfg, chi2_collection, fix_first_vertex, iterations, plane_constraints, fixed_prefix,
-      compute_marginals);
+      compute_marginals, solver_cfg);
   }
   std::vector<int> active(loop_constraints.size());
   for (std::size_t i = 0; i < active.size(); ++i) {
