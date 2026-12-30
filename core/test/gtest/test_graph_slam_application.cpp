@@ -611,4 +611,34 @@ TEST(GraphSlamApplication, SmallGicpKeptTargetsGiveTheSameResults)
 }
 
 }  // namespace
+TEST(LoopSearchPoses, OptimizedPosesAreCarriedOnByTheOdometry)
+{
+  std::vector<graphslam::backend_core::SubmapMeta> odometry(4);
+  for (std::size_t i = 0; i < odometry.size(); ++i) {
+    odometry[i].pose.translation() = Eigen::Vector3d(10.0 * static_cast<double>(i), 0.0, 0.0);
+    odometry[i].travel_distance = 10.0 * static_cast<double>(i);
+  }
+  graphslam::LoopSearchPoses poses;
+  auto submaps = odometry;
+  poses.apply(submaps);  // nothing optimized yet
+  EXPECT_TRUE(submaps[3].pose.isApprox(odometry[3].pose));
+
+  // The optimization turned the third submap left by 90 degrees and moved it.
+  std::vector<Eigen::Isometry3d> optimized(3, Eigen::Isometry3d::Identity());
+  optimized[1].translation() = Eigen::Vector3d(9.0, 0.0, 0.0);
+  optimized[2].translation() = Eigen::Vector3d(18.0, 1.0, 0.0);
+  optimized[2].linear() = Eigen::AngleAxisd(M_PI / 2.0, Eigen::Vector3d::UnitZ()).matrix();
+  poses.update(optimized);
+  poses.apply(submaps);
+  EXPECT_TRUE(submaps[1].pose.translation().isApprox(Eigen::Vector3d(9.0, 0.0, 0.0)));
+  EXPECT_TRUE(submaps[2].pose.translation().isApprox(Eigen::Vector3d(18.0, 1.0, 0.0)));
+  EXPECT_TRUE(submaps[3].pose.translation().isApprox(Eigen::Vector3d(18.0, 11.0, 0.0)));
+  EXPECT_DOUBLE_EQ(submaps[3].travel_distance, 30.0);
+
+  // A query that sees fewer submaps than were optimized.
+  submaps.assign(odometry.begin(), odometry.begin() + 2);
+  poses.apply(submaps);
+  EXPECT_TRUE(submaps[1].pose.translation().isApprox(Eigen::Vector3d(9.0, 0.0, 0.0)));
+}
+
 }  // namespace graphslam

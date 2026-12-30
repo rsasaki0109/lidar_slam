@@ -40,15 +40,16 @@ def _room(rng: np.random.Generator, n: int = 8000) -> np.ndarray:
     return np.vstack([pts, pillars])
 
 
-def _path(k: int, n: int) -> tuple[np.ndarray, float]:
-    """Two laps of an ellipse inside the room; position and yaw."""
-    t = 4.0 * math.pi * k / n
+def _path(k: int, n: int, laps: int = 2) -> tuple[np.ndarray, float]:
+    """Laps of an ellipse inside the room; position and yaw."""
+    t = 2.0 * laps * math.pi * k / n
     pos = np.array([4.0 * math.cos(t), 2.5 * math.sin(t), 0.0])
     yaw = math.atan2(2.5 * math.cos(t), -4.0 * math.sin(t))
     return pos, yaw
 
 
-def _write_input(path: Path, frames: int = 160) -> None:
+def _write_input(path: Path, frames: int = 160, laps: int = 2, drift=lambda lap: 0.0) -> None:
+    """Write the input; drift(laps walked) is the odometry's height error [m]."""
     rng = np.random.default_rng(3)
     room = _room(rng)
     header, time = M['std_msgs/msg/Header'], M['builtin_interfaces/msg/Time']
@@ -67,7 +68,8 @@ def _write_input(path: Path, frames: int = 160) -> None:
         for k in range(frames):
             stamp = start + k * 100_000_000
             sec, nsec = divmod(stamp, 10**9)
-            pos, yaw = _path(k, frames)
+            pos, yaw = _path(k, frames, laps)
+            error = drift(laps * k / frames)
             c, s = math.cos(yaw), math.sin(yaw)
             rot = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
             local = (room - pos) @ rot  # world -> sensor (R^T (p - t))
@@ -85,7 +87,7 @@ def _write_input(path: Path, frames: int = 160) -> None:
                 header=header(stamp=time(sec=sec, nanosec=nsec), frame_id='odom'),
                 child_frame_id='base_link',
                 pose=pose_cov(pose=M['geometry_msgs/msg/Pose'](
-                    position=point(x=pos[0], y=pos[1], z=pos[2]),
+                    position=point(x=pos[0], y=pos[1], z=pos[2] + error),
                     orientation=quat(x=0.0, y=0.0, z=math.sin(yaw / 2), w=math.cos(yaw / 2))),
                     covariance=np.eye(6).ravel() * 1e-4),
                 twist=twist_cov(twist=twist(linear=vec(x=0.0, y=0.0, z=0.0),
@@ -153,6 +155,43 @@ def test_walk_around_a_room(tmp_path: Path) -> None:
     first, second = _digests(tmp_path / 'out1'), _digests(tmp_path / 'out2')
     del first['trajectory_causal.tum'], second['trajectory_causal.tum']
     assert first == second
+
+
+def test_loop_search_from_optimized_poses(tmp_path: Path) -> None:
+    """
+    Keep finding loops after the odometry has left the search range.
+
+    The odometry drifts 0.4 m over the second lap and 1.6 m over the third. The loops up to there
+    tie the laps together, but only loop_search_from_optimized_poses looks where they put the robot.
+    """
+    log = tmp_path / 'backend_input'
+    _write_input(log, frames=240, laps=3, drift=lambda lap: float(
+        np.interp(lap, [1.0, 2.0, 3.0], [0.0, 0.4, 2.0])))
+    params_file = tmp_path / 'params.yaml'
+    params_file.write_text(
+        'graph_based_slam:\n'
+        '  ros__parameters:\n'
+        '    registration_method: "SMALL_GICP"\n'
+        '    gicp_max_correspondence_distance: 1.0\n'
+        '    ndt_num_threads: 1\n'
+        '    voxel_leaf_size: 0.2\n'
+        '    submap_distance_threshold: 1.0\n'
+        '    distance_loop_closure: 15.0\n'
+        '    range_of_searching_loop_closure: 0.8\n',
+        encoding='utf-8')
+    last_query, end_error = {}, {}
+    for on in (False, True):
+        out = tmp_path / str(on)
+        params = apply_overrides(
+            load_parameters(params_file), [f'loop_search_from_optimized_poses:={str(on).lower()}'])
+        run(log, params, out, log=lambda level, msg: None)
+        edges = np.loadtxt(out / 'loop_edges.csv', delimiter=',', skiprows=1, ndmin=2)
+        poses = np.loadtxt(out / 'trajectory_optimized.tum', ndmin=2)
+        last_query[on] = len(poses) - 1 - int(edges[:, 1].max())
+        truth, _ = _path(round((poses[-1, 0] - 1_700_000_000) * 10), 240, 3)
+        end_error[on] = float(np.linalg.norm(poses[-1, 1:4] - truth))
+    assert last_query[True] <= 3 < last_query[False]
+    assert end_error[True] < 0.2 < 0.5 < end_error[False]
 
 
 def test_pose_uncertainty_outputs(tmp_path: Path) -> None:

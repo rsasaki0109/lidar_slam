@@ -78,6 +78,10 @@ struct GraphSlamConfig
   int search_submap_num_ {3};
   // Loop search runs for every N-th new submap; descriptors are still computed for all.
   int loop_search_query_stride_ {1};
+  // Search for loops from the poses of the latest pose graph optimization, carried on by the
+  // odometry, instead of the odometry poses. For drives long enough that the odometry ends up
+  // farther than range_of_searching_loop_closure from an earlier pass.
+  bool loop_search_from_optimized_poses_ {false};
   // Nearest distance candidates registered per query (also the ScanContext query's top-K; BEV and
   // SOLiD rerank the nearest 4 x this).
   int max_loop_candidate_count_ {3};
@@ -88,6 +92,10 @@ struct GraphSlamConfig
   // is a world-frame transform, so its rotation also moves it in proportion to the distance from
   // the map origin.
   double loop_max_translation_delta_ {15.0};
+  // Measure loop_max_translation_delta (and its _descriptor variant, and
+  // loop_overlap_large_correction_translation_m) at the query submap instead of at the map origin.
+  // Set it for maps of more than a few hundred metres.
+  bool loop_translation_delta_at_query_ {false};
   // Rejects a loop whose registration correction rotates by more than this (deg).
   double loop_max_rotation_delta_deg_ {45.0};
   double loop_min_overlap_ratio_ {0.0};

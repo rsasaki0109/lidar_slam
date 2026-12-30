@@ -25,9 +25,11 @@ the header, then run the script; a test fails while the page is out of date.
 | `range_of_searching_loop_closure` | `double` | `20.0` | Distance candidates must lie closer than this (m) to the query submap's estimated position. ScanContext and triangle candidates are not limited by it. |
 | `search_submap_num` | `int` | `3` | Submaps aggregated for loop registration: the query and the N-1 before it as the source, the candidate and N on each side as the target. Each descriptor is computed on a submap and its N-1 predecessors. |
 | `loop_search_query_stride` | `int` | `1` | Loop search runs for every N-th new submap; descriptors are still computed for all. |
+| `loop_search_from_optimized_poses` | `bool` | `false` | Search for loops from the poses of the latest pose graph optimization, carried on by the odometry, instead of the odometry poses. For drives long enough that the odometry ends up farther than range_of_searching_loop_closure from an earlier pass. |
 | `max_loop_candidate_count` | `int` | `3` | Nearest distance candidates registered per query (also the ScanContext query's top-K; BEV and SOLiD rerank the nearest 4 x this). |
 | `loop_edge_dedup_index_window` | `int` | `8` | An accepted loop edge whose two submap indices are both within this many of an existing edge's replaces that edge only if its fitness is lower; otherwise it is dropped. |
 | `loop_max_translation_delta` | `double` | `15.0` | Rejects a loop whose registration correction translates by more than this (m). The correction is a world-frame transform, so its rotation also moves it in proportion to the distance from the map origin. |
+| `loop_translation_delta_at_query` | `bool` | `false` | Measure loop_max_translation_delta (and its _descriptor variant, and loop_overlap_large_correction_translation_m) at the query submap instead of at the map origin. Set it for maps of more than a few hundred metres. |
 | `loop_max_rotation_delta_deg` | `double` | `45.0` | Rejects a loop whose registration correction rotates by more than this (deg). |
 | `loop_min_overlap_ratio` | `double` | `0.0` |  |
 | `loop_min_overlap_ratio_large_correction` | `double` | `0.0` |  |
@@ -258,4 +260,4 @@ the header, then run the script; a test fails while the page is out of date.
 | `degeneracy_diagnostics_csv_path` | `std::string` | `""` |  |
 | `save_degeneracy_report` | `bool` | `false` |  |
 
-204 parameters.
+206 parameters.
