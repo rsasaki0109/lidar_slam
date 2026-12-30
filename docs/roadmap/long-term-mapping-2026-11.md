@@ -4325,3 +4325,46 @@ median is one it refuses. In H most sessions were already placed at 0.2-0.3 m, n
 can tell apart, so there was little left to gain; a median over such sessions was a poor measure of a
 correction meant for the badly placed ones. That is a reason to preregister another question
 (does it repair sessions known to be off, on new data?), not to read this one as passed.
+
+### Repairing a session that lies off the store (preregistered 2026-12-30, before the holdout is scored)
+
+The holdout above says the alignment is of little use to sessions that already fit, and that its
+check refuses the harmful results. So this asks the narrower question: can a session that
+`store assess` calls off be brought back?
+
+**Method** (`lifelong/alignment/repair_eval.py`, `repair.py`).
+
+1. *Off* is the rule `store assess` already has: at least 30% of the cells with structure lie more
+   than 1 m across from the map. A session that is not off is left alone.
+2. Three rounds of the alignment above, each registering the session again from where the last round
+   put it, so that a stretch out of reach at first (over 1 m) can follow its neighbours.
+3. A round's placement is taken when the check above (median and mean offset both down by at least
+   0.05 m) prefers it to the last one taken; a refused round does not stop the next.
+
+**Development** (areas G and H, already scored). Each session bent by 3 m, and once turned about its
+first submap until its farthest one is 3 m off, as a wrong heading at the anchor would leave it.
+
+| | off | repaired | median RMSE | within 1 m | worst change taken |
+|---|---|---|---|---|---|
+| bent 3 m | 13 of 13 | 13 | 2.116 -> 0.619 m | 0 -> 10 | -0.88 m |
+| turned 3 m | 13 of 13 | 9 | 2.207 -> 0.580 m | 0 -> 9 | -0.86 m |
+
+Of the 33 sessions of F, G and H as placed, the rule calls one off (F 2012-11-16, 1.23 m, the worst of
+them). Four turned sessions stay where they were: in three of them no registration landed within 1 m, and in
+one the registrations made it worse and were refused. Of the 19 cases that are no longer off after the
+repair, 18 are within 1 m of the truth; the three that end repaired but still off are at 0.63, 1.18 and 1.50 m.
+
+**Holdout.** Two new areas (`select_area.py`, from ground-truth positions only; `windows_I.txt`,
+`windows_J.txt`), stores by `chain.sh`, nothing of them looked at: **I**, x -30..120, y -570..-420 m, and
+**J**, x -30..120, y -30..120 m, eight sessions each. All K >= 1 (14), bent 3 m and turned 3 m (28 cases), and every
+session as placed that is off. The rule, all of:
+
+- **(a)** for the bent and for the turned cases, the median RMSE after the repair is at most half of
+  that before;
+- **(b)** no repair taken, sessions as placed included, raises the RMSE by more than 0.05 m;
+- **(c)** at least 60% of the 28 cases end within 1.0 m of the truth;
+- **(d)** of the cases that are no longer off after the repair, at least 90% are within 1.0 m.
+
+A session that does not anchor is counted as missing. If all hold, `store repair` is added as an
+experimental command for a session that is off. If not, nothing is added. The made errors are smooth and
+start from a good placement; real drift may not be, and only the sessions as placed can speak to it.
