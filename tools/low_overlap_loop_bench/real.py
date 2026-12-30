@@ -18,6 +18,7 @@ another loop, at least 100 m away. Every loop is then a wrong one.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import as_completed, ProcessPoolExecutor
 import json
 import multiprocessing
 import sys
@@ -114,14 +115,20 @@ def make_drive(folder, loops, number, elsewhere=False):
         for pose, scan in chunk_submaps(folder, chunk):
             add(truth[chunk] @ pose, truth[chunk] @ pose, scan)
     drive.earlier = len(drive.truth)
-    # The way between, out and back, up in the air: beyond RADIUS of both places, in steps the
-    # backend does not take for a jump of the odometry (100 m).
-    steps = int(np.ceil(0.5 * (walked[second] - walked[first]) / STEP))
+    # The way between, up in the air: beyond RADIUS of both places and, coming back another way
+    # than going out, of itself; in steps the backend does not take for a jump (100 m).
+    there, back = truth[first][:3, 3], (start @ odometry[second])[:3, 3]
+    aside = (back - there) * [1, 1, 0]
+    aside *= 0.5 * STEP / np.linalg.norm(aside)
+    steps = max(1, int(np.ceil(0.5 * (walked[second] - walked[first]) / STEP)) - 1)
+    out_way = [there - aside + [0, 0, k * STEP] for k in range(1, steps + 1)]
+    home_way = [back + aside + [0, 0, k * STEP] for k in range(steps, 0, -1)]
+    top = 0.5 * (out_way[-1] + home_way[0]) + [0, 0, 0.75 * STEP]
     ball = np.random.default_rng(0).normal(size=(2000, 3))
     ball *= 8.0 / np.linalg.norm(ball, axis=1, keepdims=True)
-    for height in [*range(1, steps + 1), *range(steps - 1, 0, -1)]:
-        detour = np.array(truth[first])
-        detour[2, 3] += height * STEP
+    for place in [*out_way, top, *home_way]:
+        detour = np.eye(4)
+        detour[:3, 3] = place
         add(detour, detour, ball)
     drive.later = len(drive.truth)
     for k in range(-AROUND, AROUND + 1):
@@ -134,6 +141,11 @@ def make_drive(folder, loops, number, elsewhere=False):
                 @ pose, scan)
     drive.truth, drive.odometry = np.array(drive.truth), np.array(drive.odometry)
     drive.travel = distance_walked(drive.odometry)
+    at = drive.odometry[:, :3, 3]
+    for k in range(drive.earlier, drive.later):
+        apart = np.linalg.norm(at - at[k], axis=1)
+        assert np.delete(apart, k).min() > RADIUS, 'the way between comes near something'
+    assert np.linalg.norm(np.diff(at, axis=0), axis=1).max() < 100.0, 'a jump'
     drive.drift = run.pose_error(np.linalg.inv(truth[first]) @ start @ odometry[second], truth,
                                  first, second)
     return drive
@@ -195,15 +207,25 @@ def main():
     parser.add_argument('--elsewhere', action='store_true')
     parser.add_argument('--jobs', type=int, default=multiprocessing.cpu_count())
     parser.add_argument('--out', required=True)
+    parser.add_argument('--resume', action='store_true', help='keep the drives in --out')
     args = parser.parse_args()
-    work = []
+    work, names = [], []
     for root in args.roots:
         folder = session(root)
         loops = read_loops(folder, read_poses(folder / 'session-mlc_poses.mrp'))
         work += [(root, k, args.methods, args.elsewhere) for k in range(len(loops))]
-    with multiprocessing.get_context('spawn').Pool(args.jobs) as pool, \
-            open(args.out, 'w') as stream:
-        for rows in pool.imap(run_loop, work):
+        names += [(Path(root).name, tuple(loop)) for loop in loops]
+    done = set()
+    if args.resume and Path(args.out).exists():
+        done = {(r['recording'], tuple(r['loop']))
+                for r in map(json.loads, Path(args.out).read_text().splitlines())}
+    work = [w for w, name in zip(work, names) if name not in done]
+    # A process per drive gives its memory back, and one that is killed ends the run with an error.
+    with ProcessPoolExecutor(args.jobs, multiprocessing.get_context('spawn'),
+                             max_tasks_per_child=1) as pool, \
+            open(args.out, 'a' if args.resume else 'w') as stream:
+        for finished in as_completed([pool.submit(run_loop, w) for w in work]):
+            rows = finished.result()
             for row in rows:
                 stream.write(json.dumps(row) + '\n')
                 print(row['loop'], row['method'], row['overlap'], row['apart_m'], row['drift_m'],

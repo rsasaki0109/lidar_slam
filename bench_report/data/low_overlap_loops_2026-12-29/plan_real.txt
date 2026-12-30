@@ -19,3 +19,11 @@ right loop and no wrong one. Reported by overlap, below and above 0.5, and for e
 Reading. "Closes low-overlap loops on real data that the others do not" holds only if, over the evaluation loops:
   1. new_outdoor closes at least 1.5 times as many drives with an overlap below 0.5 as the best other method;
   2. it has a wrong loop in at most 5 % of the drives, elsewhere included.
+
+Changes, before any evaluation recording was run (2026-12-30):
+- 0000 is left out: its archive has only the result of automatic loop closure (session-alc), no loops aligned by hand.
+  Evaluation is 0014, 0022 and 0011: 60 annotated loops.
+- The stand-in for the way between went out and back through the same points, so its own submaps closed loops with each
+  other and counted as right ones. It now comes back another way (checked for every drive). The runs on 0013 before that
+  are discarded, and the fitness limits are chosen on new ones. new_outdoor's two values came from a direct probe of the
+  loop module without that stand-in and stay as they are.
