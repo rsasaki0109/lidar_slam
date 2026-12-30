@@ -84,6 +84,7 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(loop_max_drift_rotation_deg_per_m_, "loop_max_drift_rotation_deg_per_m");
   LOAD(loop_max_drift_rotation_offset_deg_, "loop_max_drift_rotation_offset_deg");
   LOAD(loop_min_translation_information_ratio_, "loop_min_translation_information_ratio");
+  LOAD(loop_min_upright_overlap_, "loop_min_upright_overlap");
   LOAD(loop_max_translation_delta_descriptor_, "loop_max_translation_delta_descriptor");
   LOAD(loop_max_rotation_delta_deg_descriptor_, "loop_max_rotation_delta_deg_descriptor");
   LOAD(num_adjacent_pose_cnstraints_, "num_adjacent_pose_cnstraints");
@@ -414,6 +415,10 @@ ConfigNormalization normalizeGraphSlamConfig(GraphSlamConfig & config)
   if (!(config.loop_min_translation_information_ratio_ >= 0.0)) {
     warn("loop_min_translation_information_ratio", "must be non-negative; reset to disabled");
     config.loop_min_translation_information_ratio_ = 0.0;
+  }
+  if (!(config.loop_min_upright_overlap_ >= 0.0 && config.loop_min_upright_overlap_ <= 1.0)) {
+    warn("loop_min_upright_overlap", "must be in [0, 1]; reset to disabled");
+    config.loop_min_upright_overlap_ = 0.0;
   }
   if (config.loop_max_translation_delta_descriptor_ <= 0.0 &&
     config.loop_max_translation_delta_descriptor_ != -1.0)

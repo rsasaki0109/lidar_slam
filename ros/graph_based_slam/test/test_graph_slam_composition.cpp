@@ -46,6 +46,7 @@ TEST(GraphSlamComposition, BuildsDescriptorAndLoopSearchBoundaries)
   config.voxel_leaf_size = 0.35;
   config.loop_search_query_stride_ = 3;
   config.loop_min_translation_information_ratio_ = 0.002;
+  config.loop_min_upright_overlap_ = 0.8;
 
   const auto descriptor = graphslam::makeDescriptorConfig(config);
   const auto loop_search = graphslam::makeLoopSearchConfig(config);
@@ -60,6 +61,7 @@ TEST(GraphSlamComposition, BuildsDescriptorAndLoopSearchBoundaries)
   EXPECT_TRUE(loop_search.gates.translation_at_query);
   EXPECT_TRUE(loop_search.coarse_alignment);
   EXPECT_DOUBLE_EQ(loop_search.gates.min_translation_information_ratio, 0.002);
+  EXPECT_DOUBLE_EQ(loop_search.gates.min_upright_overlap, 0.8);
   EXPECT_EQ(application.registration_method, "GICP");
   EXPECT_DOUBLE_EQ(application.voxel_leaf_size, 0.35);
   EXPECT_EQ(application.loop_search_query_stride, 3);

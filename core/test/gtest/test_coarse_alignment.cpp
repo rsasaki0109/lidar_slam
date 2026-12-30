@@ -147,6 +147,35 @@ TEST(CoarseAlignment, GivesNoAnswerForAnotherPlaceOrAnOpenField)
       Cloud(), Eigen::Vector3d::Zero(), Cloud(), Eigen::Vector3d::Zero()).found);
 }
 
+TEST(UprightOverlap, TellsAPlaceFromAnotherOnTheSameGround)
+{
+  const Cloud target = crossing();
+  const Eigen::Vector3d origin = Eigen::Vector3d::Zero();
+  EXPECT_NEAR(coarse_alignment::uprightOverlap(target, origin, target), 1.0, 1e-9);
+  EXPECT_GT(
+    coarse_alignment::uprightOverlap(
+      moved(target, poseError(0.4, -0.3, 0.1, 0.3)), origin, target), 0.8);
+  // Registered a few metres off, and another place.
+  EXPECT_LT(
+    coarse_alignment::uprightOverlap(
+      moved(target, poseError(3.0, 4.0, 0.0, 0.0)), origin, target), 0.5);
+  Cloud other;
+  addGround(other);
+  addWall(other, -40.0, 15.0, 20.0, 35.0, 6.0);
+  addWall(other, 15.0, -30.0, 25.0, 20.0, 6.0);
+  EXPECT_LT(coarse_alignment::uprightOverlap(other, origin, target), 0.5);
+}
+
+TEST(UprightOverlap, DoesNotJudgeAnOpenField)
+{
+  Cloud field;
+  addGround(field);
+  EXPECT_TRUE(
+    std::isnan(coarse_alignment::uprightOverlap(field, Eigen::Vector3d::Zero(), crossing())));
+  EXPECT_TRUE(
+    std::isnan(coarse_alignment::uprightOverlap(Cloud(), Eigen::Vector3d::Zero(), Cloud())));
+}
+
 TEST(CoarseAlignment, DoesNotLookBeyondTheSearchRange)
 {
   const Cloud target = crossing();

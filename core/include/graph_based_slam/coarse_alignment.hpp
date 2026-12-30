@@ -43,6 +43,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -125,31 +126,19 @@ inline std::vector<std::pair<int, int>> uprightCells(
   return cells;
 }
 
-}  // namespace detail
+// The cells of the source are compared up to this far from it, and need to be this many.
+constexpr double kSourceHalfWidthM = 60.0;
+constexpr std::size_t kMinSourceCells = 50;
 
-// source_origin and target_origin: where the sensor was. The height of the source is taken over
-// from the target, as a robot passes a place at the same height above the ground.
-inline Result align(
-  const pcl::PointCloud<pcl::PointXYZI> & source, const Eigen::Vector3d & source_origin,
-  const pcl::PointCloud<pcl::PointXYZI> & target, const Eigen::Vector3d & target_origin,
-  const Config & config = Config())
+// A width x width map centred on map_origin: 2 on an upright cell of cloud, 1 next to one.
+inline std::vector<std::uint8_t> uprightMap(
+  const pcl::PointCloud<pcl::PointXYZI> & cloud, const Eigen::Vector3d & map_origin, int half,
+  const Config & config)
 {
-  constexpr double kSourceHalfWidthM = 60.0;
-  constexpr std::size_t kMinSourceCells = 50;
-  Result result;
-  const int range = static_cast<int>(std::floor(config.search_range_m / config.cell_size_m));
-  if (range < 1 || config.cell_size_m <= 0.0 || config.yaw_step_deg <= 0.0) {
-    return result;
-  }
-  // The target as a map around the source: 2 on an upright cell, 1 next to one.
-  const int source_half =
-    static_cast<int>(std::ceil(kSourceHalfWidthM / config.cell_size_m));
-  const int half = source_half + range + 1;
   const int width = 2 * half;
   std::vector<std::uint8_t> map(static_cast<std::size_t>(width) * width, 0);
-  const Eigen::Vector3d map_origin(source_origin.x(), source_origin.y(), target_origin.z());
-  for (const auto & cell : detail::uprightCells(
-      target, map_origin, 0.0, half * config.cell_size_m, config))
+  for (const auto & cell :
+    uprightCells(cloud, map_origin, 0.0, half * config.cell_size_m, config))
   {
     for (int dy = -1; dy <= 1; ++dy) {
       for (int dx = -1; dx <= 1; ++dx) {
@@ -163,6 +152,57 @@ inline Result align(
       }
     }
   }
+  return map;
+}
+
+}  // namespace detail
+
+// How much of the upright things around the source stands on upright things of the target, 0 to 1,
+// for two clouds that are already aligned: 1 for a cell on a cell, 0.5 for one next to one.
+// The ground fits anywhere; walls, trees and poles fit only at the right place. NaN where too few
+// things stand upright to tell.
+inline double uprightOverlap(
+  const pcl::PointCloud<pcl::PointXYZI> & aligned_source, const Eigen::Vector3d & source_origin,
+  const pcl::PointCloud<pcl::PointXYZI> & target, const Config & config = Config())
+{
+  const int source_half =
+    static_cast<int>(std::ceil(detail::kSourceHalfWidthM / config.cell_size_m));
+  const int half = source_half + 1;
+  const auto cells = detail::uprightCells(
+    aligned_source, source_origin, 0.0, detail::kSourceHalfWidthM, config);
+  if (cells.size() < detail::kMinSourceCells) {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+  const std::vector<std::uint8_t> map = detail::uprightMap(target, source_origin, half, config);
+  std::size_t sum = 0;
+  for (const auto & cell : cells) {
+    sum += map[static_cast<std::size_t>(cell.second + half) * (2 * half) +
+        static_cast<std::size_t>(cell.first + half)];
+  }
+  return static_cast<double>(sum) / (2.0 * static_cast<double>(cells.size()));
+}
+
+// source_origin and target_origin: where the sensor was. The height of the source is taken over
+// from the target, as a robot passes a place at the same height above the ground.
+inline Result align(
+  const pcl::PointCloud<pcl::PointXYZI> & source, const Eigen::Vector3d & source_origin,
+  const pcl::PointCloud<pcl::PointXYZI> & target, const Eigen::Vector3d & target_origin,
+  const Config & config = Config())
+{
+  using detail::kMinSourceCells;
+  using detail::kSourceHalfWidthM;
+  Result result;
+  const int range = static_cast<int>(std::floor(config.search_range_m / config.cell_size_m));
+  if (range < 1 || config.cell_size_m <= 0.0 || config.yaw_step_deg <= 0.0) {
+    return result;
+  }
+  // The target as a map around the source.
+  const int source_half =
+    static_cast<int>(std::ceil(kSourceHalfWidthM / config.cell_size_m));
+  const int half = source_half + range + 1;
+  const int width = 2 * half;
+  const Eigen::Vector3d map_origin(source_origin.x(), source_origin.y(), target_origin.z());
+  const std::vector<std::uint8_t> map = detail::uprightMap(target, map_origin, half, config);
 
   const int side = 2 * range + 1;
   std::vector<std::uint32_t> best_sums;

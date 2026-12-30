@@ -169,6 +169,7 @@ backend_core::LoopSearchConfig makeLoopSearchConfig(const GraphSlamConfig & conf
   gates.max_drift_rotation_deg_per_m = config.loop_max_drift_rotation_deg_per_m_;
   gates.max_drift_rotation_offset_deg = config.loop_max_drift_rotation_offset_deg_;
   gates.min_translation_information_ratio = config.loop_min_translation_information_ratio_;
+  gates.min_upright_overlap = config.loop_min_upright_overlap_;
   gates.max_translation_descriptor_m = config.loop_max_translation_delta_descriptor_;
   gates.max_rotation_descriptor_deg = config.loop_max_rotation_delta_deg_descriptor_;
   return result;

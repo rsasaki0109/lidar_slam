@@ -271,6 +271,11 @@ struct GateConfig
   // there can slide by metres while reporting a good fitness. A non-positive ratio disables the
   // gate; registrations that report no covariance are not judged by it.
   double min_translation_information_ratio {0.0};
+  // Place gate: coarse_alignment::uprightOverlap() of the registered clouds must reach this. The
+  // ground and the fronts along a street give a parallel street a good fitness and overlap; the
+  // walls, trees and poles around it do not match. A non-positive value disables the gate, and a
+  // place with too few upright things is not judged by it.
+  double min_upright_overlap {0.0};
 };
 
 enum class GateRejection
