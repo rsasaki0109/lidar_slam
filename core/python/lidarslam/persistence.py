@@ -12,10 +12,10 @@ store-frame voxel each session votes at most once:
 * no vote: it did not look. That says nothing about the voxel.
 
 One vote per session, not one per ray: a session that stood somewhere for a minute does not outvote
-three that drove past. The votes class a voxel as ``PERSISTENT``, ``TRANSIENT`` or ``UNDECIDED``
 three that drove past. The votes class a voxel as ``PERSISTENT``, ``TRANSIENT`` or
 ``UNDECIDED`` (only one session voted), and :meth:`lidarslam.store.Store.export` with
 ``layer='persistent'`` leaves the transient ones out. Nothing in the store changes.
+"""
 
 from __future__ import annotations
 
