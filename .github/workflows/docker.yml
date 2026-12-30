@@ -30,7 +30,7 @@ jobs:
     if: github.event_name != 'push'
     name: build (${{ matrix.ros_distro }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     permissions:
       contents: read
     strategy:
@@ -128,7 +128,7 @@ jobs:
     if: github.event_name == 'push'
     name: build and push (${{ matrix.ros_distro }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     permissions:
       artifact-metadata: write
       attestations: write
