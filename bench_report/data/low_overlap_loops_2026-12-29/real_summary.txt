@@ -1,0 +1,11 @@
+closed / with a wrong loop              overlap < 0.5       overlap >= 0.5   and drift >= 0.5 m            elsewhere   wrong > 1 m
+new                                     17 /  0 of 24        36 /  0 of 36         5 /  0 of  7         0 /  0 of 60             0
+new_outdoor                             22 /  1 of 24        36 /  0 of 36         5 /  1 of  7         0 /  3 of 60             4
+lidar_slam                               1 /  0 of 24        18 /  0 of 36         1 /  0 of  7         0 /  0 of 60             0
+lidar_slam_open                         21 /  2 of 24        36 /  0 of 36         4 /  2 of  7         0 / 45 of 60            46
+icp_lio_sam_open                         9 / 14 of 24        23 / 13 of 36         2 /  4 of  7         0 / 59 of 60            78
+kiss_open                                2 /  0 of 24        33 /  0 of 36         1 /  0 of  7         0 /  0 of 60             0
+icp_lio_sam                              2 /  0 of 24        21 /  0 of 36         1 /  0 of  7         0 /  0 of 60             0
+kiss                                     2 /  0 of 24        32 /  0 of 36         1 /  0 of  7         0 /  0 of 60             0
+lidar_slam, limit 16.9                  20 /  1 of 24        36 /  0 of 36         3 /  1 of  7         0 / 21 of 60            21
+icp_lio_sam, limit 1.22                 11 /  2 of 24        29 /  4 of 36         3 /  0 of  7         0 /  1 of 60             4

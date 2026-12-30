@@ -117,10 +117,10 @@ struct GraphSlamConfig
   // their origin. Look-alike aisles can still close wrongly.
   bool low_overlap_loop_closure_ {false};
   // low_overlap_loop_closure: share of the judged surface that must be matched rather than seen
-  // through. The default suits static places; people, cars and trees need about 0.75.
+  // through. 0.75 closes more among people, cars and trees, and more wrongly.
   double low_overlap_min_explained_ {0.95};
   // low_overlap_loop_closure: least constrained horizontal direction against the most constrained.
-  // About 0.03 for the two sides of a street.
+  // 0.03 closes more across a street, and more wrongly.
   double low_overlap_min_information_ratio_ {0.1};
   // If above 0, rejects a loop whose registration constrains its weakest translation direction
   // less than this fraction of its strongest (loop_verifier GateConfig, the degeneracy gate).

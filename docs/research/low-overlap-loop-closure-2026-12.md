@@ -1,4 +1,4 @@
-# Closing loops where the two views share little, in simulation (2026-12)
+# Closing loops where the two views share little (2026-12)
 
 ## Finding
 
@@ -18,7 +18,11 @@ In 30 simulated drives whose only loop shares 12 to 50 % of the view:
 - **Look-alike aisles defeat it.** After a longer drive through equal aisles it closed a wrong loop in 8 of 8 drives,
   worse than the present search. With `loop_prune_inconsistent` it was 2 of 8 on fresh drives, as many as the present
   search ([below](#look-alike-aisles)).
-- All of this is simulated. It has not been tried on a recording, nor have the complete systems been compared.
+- **On three real recordings it closes as many low-overlap loops as the present search with a retuned fitness limit, not
+  clearly more, but with far fewer wrong ones** ([below](#real-recordings)). With its default limits it closes 17 of 24,
+  and nothing wrong in 120 short drives; the other methods with their published limits close 1 or 2 of 24. The
+  criterion set beforehand, 1.5 times the best other method, is **not** met.
+- Loop modules were compared, not the complete systems.
 
 ![Walls of the first and last metres of two drives, per method](../assets/images/low_overlap_loops_maps.png)
 
@@ -106,10 +110,48 @@ Pruning lost no right loop here and changed nothing in the other drives of the f
 are as many as the right ones or more, and it cannot help a drive with a single loop. So turn it on together with
 `low_overlap_loop_closure`, and even then expect wrong loops among look-alike aisles.
 
+## Real recordings
+
+["Annotated ground truth for LiDAR SLAM loop closures"](https://zenodo.org/records/18527593) (CC BY 4.0): a handheld
+MID-360 in a city centre, with loops aligned by hand and refined by ICP. Many join the two sides of a wide street.
+Every annotated loop becomes a short drive (`real.py`): 15 s of walking at either end, the later end off by the drift the
+recording's own odometry gathered since the annotated loop before it. In a second drive the later end is a place at
+least 100 m away ("elsewhere"), so that any loop is wrong.
+
+The [plan](https://github.com/rsasaki0109/lidar_slam/blob/main/bench_report/data/low_overlap_loops_2026-12-29/plan_real.txt)
+and all limits were committed before the evaluation. Recording 0013 (14 loops) was for development: there the
+default limits of the new search closed only 2 of 12 low-overlap loops, so a second setting for streets was chosen
+(`low_overlap_min_explained` 0.75, `low_overlap_min_information_ratio` 0.03), and for the others a fitness limit.
+Evaluation is 0014, 0022 and 0011 (60 loops). Drives closed / drives with a wrong loop:
+
+| | overlap below 0.5 (of 24) | overlap 0.5 and more (of 36) | elsewhere, wrong (of 60) |
+|---|---|---|---|
+| **low overlap, default limits** | **17 / 0** | 36 / 0 | **0** |
+| low overlap, limits for streets | 22 / 1 | 36 / 0 | 3 |
+| present search | 1 / 0 | 18 / 0 | 0 |
+| present search, fitness limit from 0013 | 20 / 1 | 36 / 0 | 21 |
+| LIO-SAM's rule | 2 / 0 | 21 / 0 | 0 |
+| LIO-SAM's rule, fitness limit from 0013 | 11 / 2 | 29 / 4 | 1 |
+| KISS-Matcher-SAM's rule | 2 / 0 | 32 / 0 | 0 |
+| KISS-Matcher, no overlap gate | 2 / 0 | 33 / 0 | 0 |
+
+- Criterion 1, the street limits close at least 1.5 times as many low-overlap drives as the best other method: **not
+  met**, 22 against 20.
+- Criterion 2, a wrong loop in at most 5 % of the drives: met, 4 of 120. The present search with the retuned limit has 22.
+- What separates the two is therefore not the right loops but the wrong ones. That reading, and the one of the default
+  limits, was made after the results were seen.
+- Loops with much drift are few: 7 of the 24 start off by 0.5 m or more. Of these the default limits close 5, the street
+  limits 5 (one wrong), the retuned present search 3 (one wrong). In the others an alignment that hardly moves is right.
+
+**The limits for streets are not for look-alike places.** On the simulated drives above they close wrong loops in 6 of 8
+drives of equal aisles (default: 0) and 4 of 15 junctions (default: 0). The defaults stay as they are.
+
 ## Limits
 
-- Simulated only: no real frontend, moving objects, vegetation, sloping ground or glass. The odometry's drift is a
+- The simulation has no real frontend, moving objects, vegetation, sloping ground or glass, and its odometry drifts at a
   constant rate per drive.
+- The recordings are one city centre and one sensor. Their loops are not surveyed (good to 0.1 to 0.3 m), and they are
+  the ones the annotators chose. The way between the two ends is left out, so whole runs are still to be tried.
 - Views that share nothing cannot be closed by any rule on the two clouds.
 - The clouds must have the sensor at their origin, one view per submap, or the free space is wrong.
 - It takes longer: a median of 11 s against 5 s per junction drive of about 60 submaps, and 32 s against 4 s in the
@@ -127,6 +169,10 @@ python summary.py a.jsonl b.jsonl c.jsonl --poses poses --figures figures
 python run.py --families aisles_long --seeds 200-207 --out d.jsonl \
     --methods none lidar_slam lidar_slam_open new new_prune
 python without_gates.py --families crossing backside --seeds 100-114 > without_gates.jsonl
+# Real: one directory per unpacked recording. About 1.5 minutes per drive with four at a time; 16 GB of memory.
+python real.py 0014 0022 0011 --out loops.jsonl
+python real.py 0014 0022 0011 --elsewhere --out elsewhere.jsonl
+python real_summary.py loops.jsonl elsewhere.jsonl --thresholds thresholds.json
 ```
 
 The results are in `bench_report/data/low_overlap_loops_2026-12-29`.
