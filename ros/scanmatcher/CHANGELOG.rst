@@ -2,6 +2,11 @@
 Changelog for package scanmatcher
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.15.0 (2026-12-30)
+-------------------
+* No source changes; version aligned with the 0.15.0 candidate.
+* Contributors: Ryohei Sasaki
+
 0.14.0 (2026-12-26)
 -------------------
 * Fix the IMU deskew of a scan that starts outside the IMU buffer (#766).

@@ -79,6 +79,7 @@
 #include "graph_based_slam/map_point.hpp"
 #include "graph_based_slam/odometry_health_gate.hpp"
 #include "graph_based_slam/loop_edge_set.hpp"
+#include "graph_based_slam/loop_search_poses.hpp"
 
 namespace graphslam
 {
@@ -159,10 +160,12 @@ private:
   void saveMapAfterLoopSearch();
   bool snapshotGraphState(GraphStateStore::Snapshot & snapshot);
   // map_array_msg holds the submaps without their clouds; clouds[i] is the cloud of submap i.
+  // resume: start from the latest optimization (after a loop) instead of the odometry.
   void doPoseAdjustment(
     const lidarslam_msgs::msg::MapArray & map_array_msg,
     const std::vector<GraphStateStore::CloudPtr> & clouds,
-    bool do_save_map);
+    bool do_save_map,
+    bool resume = false);
 
   // PCD disk cache for memory-efficient submap storage.
   void stageMapArrayCloudCache(lidarslam_msgs::msg::MapArray & map_array_msg);
@@ -305,6 +308,9 @@ private:
     // drain, so a long registration no longer stalls the executor until the
     // bounded odom/cloud histories overwrite unread pairs. Declared last so
     // that it is constructed after, and stopped before, everything it uses.
+  // The latest optimization: where the next one starts, and with loop_search_from_optimized_poses
+  // the poses to search on. Only backend_worker_ touches it.
+  LoopSearchPoses loop_search_poses_;
   scheduling::BackgroundWorkDrain backend_worker_;
 };
 }  // namespace graphslam

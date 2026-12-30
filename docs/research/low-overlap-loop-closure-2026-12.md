@@ -58,7 +58,7 @@ odometry, clouds, candidate places and pose graph; only alignment and acceptance
 KISS-Matcher-SAM were taken over with their published values.
 
 The drives, scores and the reading were
-[written down](https://github.com/rsasaki0109/lidar_slam/blob/main/bench_report/data/low_overlap_loops_2026-12-29/plan.txt)
+[written down](https://github.com/rsasaki0109/lidar_slam/blob/develop/bench_report/data/low_overlap_loops_2026-12-29/plan.txt)
 before the held-out seeds were run; all four criteria are met. A loop is wrong if it is more than 0.5 m or 5 deg off. A
 drive is closed if it has a right loop and no wrong one.
 
@@ -118,7 +118,7 @@ Every annotated loop becomes a short drive (`real.py`): 15 s of walking at eithe
 recording's own odometry gathered since the annotated loop before it. In a second drive the later end is a place at
 least 100 m away ("elsewhere"), so that any loop is wrong.
 
-The [plan](https://github.com/rsasaki0109/lidar_slam/blob/main/bench_report/data/low_overlap_loops_2026-12-29/plan_real.txt)
+The [plan](https://github.com/rsasaki0109/lidar_slam/blob/develop/bench_report/data/low_overlap_loops_2026-12-29/plan_real.txt)
 and all limits were committed before the evaluation. Recording 0013 (14 loops) was for development: there the
 default limits of the new search closed only 2 of 12 low-overlap loops, so a second setting for streets was chosen
 (`low_overlap_min_explained` 0.75, `low_overlap_min_information_ratio` 0.03), and for the others a fitness limit.
@@ -151,7 +151,7 @@ Evaluation is 0014, 0022 and 0011 (60 loops). Drives closed / drives with a wron
 `whole.py` puts the recording's own odometry in from start to end. For every method the graph is optimized after each
 loop, and the next places are looked for at the corrected poses, within 60 m. The odometry's error reaches 27 to 110 m
 against the annotators' trajectory. The
-[plan](https://github.com/rsasaki0109/lidar_slam/blob/main/bench_report/data/low_overlap_loops_2026-12-29/plan_whole.txt)
+[plan](https://github.com/rsasaki0109/lidar_slam/blob/develop/bench_report/data/low_overlap_loops_2026-12-29/plan_whole.txt)
 was committed after 0013 (development) and before the others; 0016 and 0019 had not been used at all.
 
 A loop is closed if the two ends of the annotated loop are within 0.5 m and 5° in the final trajectory. Counted are the

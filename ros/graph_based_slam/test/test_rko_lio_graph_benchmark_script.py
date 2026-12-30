@@ -299,3 +299,15 @@ def test_ntu_release_profile_keeps_the_mean_rate_deskew():
             'declare<bool>("samplewise_gyro_deskew"'
             in rko_params.read_text(encoding='utf-8')
         )
+
+
+def test_ntu_release_profile_keeps_the_sampler_it_was_tuned_with():
+    """The centred voxel sampler takes tnp_01's APE from 0.995 to 1.458 m."""
+    params = yaml.safe_load(
+        (REPO_ROOT / 'ros' / 'lidarslam' / 'param' / 'rko_lio_ntu_viral.yaml').read_text(
+            encoding='utf-8'
+        )
+    )
+
+    assert params['voxel_size'] == 1.5
+    assert params['centered_voxel_downsample'] is False

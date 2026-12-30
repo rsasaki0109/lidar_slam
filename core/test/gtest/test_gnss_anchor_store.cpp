@@ -446,5 +446,68 @@ TEST(GnssAnchorStore, ReportsTheFixOutcomes)
   EXPECT_EQ(store.samples().back().stamp, 10.2);
 }
 
+// One fix per second for 101 s, a submap at each.
+gnss::Anchors anchorsEverySecond(
+  const gnss::AnchorStoreConfig & config, const gnss::Fix & like, int step = 1)
+{
+  gnss::AnchorStore store(config);
+  std::vector<double> stamps;
+  for (int i = 0; i <= 100; i += step) {
+    gnss::Fix fix = like;
+    fix.header_stamp_sec = 1000.0 + i;
+    store.add(fix, 1000.0, 1000.0, true, 0.0);
+    stamps.push_back(fix.header_stamp_sec);
+  }
+  return store.anchors(stamps);
+}
+
+TEST(GnssAnchorStore, AnchorsWithinTheCorrelationTimeShareTheWeightOfOne)
+{
+  gnss::AnchorStoreConfig config;
+  config.origin_min_samples = 1;
+  config.header_stamp_max_skew_sec = 1e9;
+  config.robust_kernel_delta = 2.0;
+  const gnss::Fix fix = makeFix(1000.0, 0, 0, 4.0);
+  const gnss::Anchors alone = anchorsEverySecond(config, fix);
+  config.correlation_time_sec = 20.0;
+  const gnss::Anchors shared = anchorsEverySecond(config, fix);
+  ASSERT_EQ(shared.constraints.size(), 101U);
+  const Eigen::Vector3d full = alone.constraints[50].info_diag;
+  EXPECT_DOUBLE_EQ(full.x(), 0.25);
+  // 21 anchors within 10 s of the middle one, 11 at the end.
+  EXPECT_TRUE(shared.constraints[50].info_diag.isApprox(full / 21.0));
+  EXPECT_TRUE(shared.constraints[0].info_diag.isApprox(full / 11.0));
+  // The robust kernel bends at the same distance: delta / sqrt(info).
+  EXPECT_NEAR(
+    shared.constraints[50].robust_kernel_delta / std::sqrt(shared.constraints[50].info_diag.x()),
+    2.0 / std::sqrt(full.x()), 1e-12);
+  // Fixes farther apart than the correlation time keep their weight.
+  const gnss::Anchors sparse = anchorsEverySecond(config, fix, 25);
+  ASSERT_EQ(sparse.constraints.size(), 5U);
+  EXPECT_TRUE(sparse.constraints[2].info_diag.isApprox(full));
+  EXPECT_DOUBLE_EQ(sparse.constraints[2].robust_kernel_delta, 2.0);
+}
+
+TEST(GnssAnchorStore, RtkFixesKeepTheirWeight)
+{
+  gnss::AnchorStoreConfig config;
+  config.origin_min_samples = 1;
+  config.header_stamp_max_skew_sec = 1e9;
+  gnss::Fix without_covariance = makeFix(1000.0, 0, 0, 1.0, 2);
+  without_covariance.position_covariance_type = 0;
+  gnss::Fix standard = without_covariance;
+  standard.status = 0;
+  for (const gnss::Fix & fix : {makeFix(1000.0, 0, 0, 1e-2), without_covariance, standard}) {
+    config.correlation_time_sec = 0.0;
+    const gnss::Anchors alone = anchorsEverySecond(config, fix);
+    config.correlation_time_sec = 20.0;
+    const gnss::Anchors shared = anchorsEverySecond(config, fix);
+    const double share = fix.position_covariance_type == 0 && fix.status == 0 ? 21.0 : 1.0;
+    ASSERT_EQ(shared.constraints.size(), alone.constraints.size());
+    EXPECT_TRUE(
+      (shared.constraints[50].info_diag * share).isApprox(alone.constraints[50].info_diag));
+  }
+}
+
 }  // namespace
 }  // namespace graphslam

@@ -76,6 +76,7 @@
 #include "graph_based_slam/dense_pose_correction.hpp"
 #include "graph_based_slam/floor_height_correction.hpp"
 #include "graph_based_slam/gnss_anchor_store.hpp"
+#include "graph_based_slam/loop_search_poses.hpp"
 #include "graph_based_slam/loop_search_schedule.hpp"
 #include "graph_based_slam/map_refiner.hpp"
 #include "graph_based_slam/map_quality_metrics.hpp"
@@ -582,6 +583,9 @@ struct RunnerConfig
   graphslam::gnss::AnchorStoreConfig gnss;
   // gravity_prior_info > 0: each submap's up axis is held to its odometry's (the live node's).
   double gravity_prior_info = 0.0;
+  // The most Levenberg-Marquardt steps of each pose-graph optimization; it stops earlier once
+  // converged. A drive of kilometres needs 20 to 35.
+  int pose_graph_iterations = 100;
   graphslam::map_export::MapExportConfig map_export;
   std::string bag_path;
   std::string output_dir;
@@ -680,6 +684,9 @@ struct RunnerConfig
   graphslam::backend_core::DescriptorConfig descriptor_config;
   graphslam::backend_core::LoopSearchConfig search_config;
   int loop_search_query_stride = 1;
+  // Optimize the graph after every accepted loop and search for the next ones from its poses
+  // (loop_search_poses.hpp). drop_covered_submaps does so already.
+  bool loop_search_from_optimized_poses = false;
 
   int loop_edge_dedup_index_window;
   graphslam::pose_graph::AdjacentEdgeConfig adjacent_config;
@@ -1245,6 +1252,8 @@ void readLoopSearchConfig(const RunnerParameters & node, RunnerConfig & config)
   node.get_parameter_or("loop_search_query_stride", config.loop_search_query_stride, 1);
   config.loop_search_query_stride = std::max(1, config.loop_search_query_stride);
   node.get_parameter_or(
+    "loop_search_from_optimized_poses", config.loop_search_from_optimized_poses, false);
+  node.get_parameter_or(
     "prefer_scan_context_candidates", search_config.prefer_scan_context_candidates, false);
   node.get_parameter_or(
     "use_3d_bbs_for_scan_context", search_config.use_3d_bbs_for_scan_context, false);
@@ -1391,6 +1400,8 @@ void readLoopSearchConfig(const RunnerParameters & node, RunnerConfig & config)
   node.get_parameter_or(
     "scan_context_loop_closure_score_threshold", gates.scan_context_score_threshold, -1.0);
   node.get_parameter_or("loop_max_translation_delta", gates.max_translation_m, 15.0);
+  node.get_parameter_or(
+    "loop_translation_delta_at_query", gates.translation_at_query, false);
   node.get_parameter_or("loop_max_rotation_delta_deg", gates.max_rotation_deg, 45.0);
   node.get_parameter_or("loop_min_overlap_ratio", gates.min_overlap_ratio, 0.0);
   node.get_parameter_or(
@@ -1517,8 +1528,10 @@ bool readGnssConfig(const RunnerParameters & node, const RunnerLog & logger, Run
   node.get_parameter_or("gnss_antenna_offset_xyz", antenna, antenna);
   node.get_parameter_or(
     "gnss_interpolation_max_gap_sec", gnss.interpolation_max_gap_sec, 0.0);
-  node.get_parameter_or("gnss_robust_kernel_delta", gnss.robust_kernel_delta, 0.0);
+  node.get_parameter_or("gnss_robust_kernel_delta", gnss.robust_kernel_delta, 2.0);
+  node.get_parameter_or("gnss_correlation_time_sec", gnss.correlation_time_sec, 30.0);
   node.get_parameter_or("gravity_prior_info", config.gravity_prior_info, 0.0);
+  node.get_parameter_or("pose_graph_iterations", config.pose_graph_iterations, 100);
 
   const auto warn = [&logger](const char * name, const char * action) {
       GRAPHSLAM_LOG_WARN(logger, "%s %s", name, action);
@@ -1545,6 +1558,10 @@ bool readGnssConfig(const RunnerParameters & node, const RunnerLog & logger, Run
   positiveOr(weighting.non_rtk_weight_scale, 1.0, "gnss_non_rtk_weight_scale");
   positiveOr(weighting.vertical_weight_scale, 0.1, "gnss_vertical_weight_scale");
   positiveOr(gnss.header_stamp_max_skew_sec, 30.0, "gnss_header_stamp_max_skew_sec");
+  if (config.pose_graph_iterations < 1) {
+    warn("pose_graph_iterations", "must be >= 1; clamped to 1");
+    config.pose_graph_iterations = 1;
+  }
 
   if (antenna.size() != 3 ||
     !std::all_of(antenna.begin(), antenna.end(), [](double v) {return std::isfinite(v);}))
@@ -1559,6 +1576,10 @@ bool readGnssConfig(const RunnerParameters & node, const RunnerLog & logger, Run
   }
   if (!std::isfinite(gnss.robust_kernel_delta) || gnss.robust_kernel_delta < 0.0) {
     GRAPHSLAM_LOG_ERROR(logger, "gnss_robust_kernel_delta must be finite and >= 0");
+    return false;
+  }
+  if (!std::isfinite(gnss.correlation_time_sec) || gnss.correlation_time_sec < 0.0) {
+    GRAPHSLAM_LOG_ERROR(logger, "gnss_correlation_time_sec must be finite and >= 0");
     return false;
   }
   if (!std::isfinite(config.gravity_prior_info) || config.gravity_prior_info < 0.0) {
@@ -2157,6 +2178,8 @@ struct BagPass
   int relocalized_segment_start = -1;
   // drop_covered_submaps: the submaps before this one have been looked at. Touched like the above.
   int coverage_checked = 1;
+  // loop_search_from_optimized_poses: the latest optimization. Touched like the above.
+  graphslam::LoopSearchPoses loop_search_poses;
   int next_query_idx = 1;
   std::size_t paired_count = 0;
 
@@ -2731,7 +2754,8 @@ struct BagPass
     const graphslam::pose_graph::OptimizationResult result =
       graphslam::pose_graph::optimizePoseGraph(
       nodes, constraints, {}, {}, config.adjacent_config, config.loop_config, config.imu_config,
-      graphslam::pose_graph::Chi2Collection::NONE, true, 10, {}, 0, true);
+      graphslam::pose_graph::Chi2Collection::NONE, true, config.pose_graph_iterations,
+      {}, 0, true);
     submaps_since_uncertainty = 0;
     loop_edges_changed_since_uncertainty = false;
     if (!result.marginals_valid) {
@@ -3143,6 +3167,9 @@ struct BagPass
           }
         } else {
           edges_changed = true;
+          if (config.loop_search_from_optimized_poses && !config.drop_covered_submaps) {
+            loop_search_poses.update(optimizeSoFar(records, query_idx + 1, true).poses);
+          }
         }
       }
       next_idx = query_idx + 1;
@@ -3199,7 +3226,8 @@ struct BagPass
   }
 
   // What a query sees: the submaps up to it, at their odometry poses. With drop_covered_submaps at
-  // their poses in the latest optimized graph, since the laps between them and the query are gone.
+  // their poses in the latest optimized graph, since the laps between them and the query are gone;
+  // with loop_search_from_optimized_poses too.
   std::vector<graphslam::backend_core::SubmapMeta> visibleSubmaps(
     const std::vector<SubmapRecord> & records, int query_idx) const
   {
@@ -3213,6 +3241,8 @@ struct BagPass
       for (int i = 0; i <= query_idx; ++i) {
         visible[i].pose = Eigen::Affine3d(estimates[i].matrix());
       }
+    } else if (config.loop_search_from_optimized_poses) {
+      loop_search_poses.apply(visible);
     }
     return visible;
   }
@@ -3304,7 +3334,8 @@ struct BagPass
     const graphslam::pose_graph::OptimizationResult result =
       graphslam::pose_graph::optimizePoseGraph(
       nodes, loopConstraints(edges), {}, {}, config.adjacent_config, config.loop_config,
-      config.imu_config, graphslam::pose_graph::Chi2Collection::NONE, true, 10);
+      config.imu_config, graphslam::pose_graph::Chi2Collection::NONE, true,
+      config.pose_graph_iterations);
     for (std::size_t k = 0; k < kept.size(); ++k) {
       records[kept[k]].solved = true;
       records[kept[k]].solution = result.poses[k];
@@ -3455,6 +3486,21 @@ struct BagPass
 
   Eigen::Isometry3d causalCorrection(const std::vector<SubmapRecord> & records) const
   {
+    // map -> odom is taken against the odometry as it is.
+    return Eigen::Isometry3d(
+      optimizeSoFar(records, records.size()).poses.back() *
+      Eigen::Isometry3d(records.back().meta.pose.matrix()).inverse());
+  }
+
+  // Optimizes the graph of the first `count` submaps with the loop edges so far; resume: from the
+  // latest optimization in loop_search_poses.
+  graphslam::pose_graph::OptimizationResult optimizeSoFar(
+    const std::vector<SubmapRecord> & all_records, std::size_t count, bool resume = false) const
+  {
+    const std::vector<SubmapRecord> prefix = count < all_records.size() ?
+      std::vector<SubmapRecord>(all_records.begin(), all_records.begin() + count) :
+      std::vector<SubmapRecord>();
+    const std::vector<SubmapRecord> & records = prefix.empty() ? all_records : prefix;
     std::vector<graphslam::pose_graph::SubmapNode> nodes;
     nodes.reserve(records.size());
     for (const auto & record : records) {
@@ -3462,17 +3508,23 @@ struct BagPass
       submap_node.pose = Eigen::Isometry3d(record.meta.pose.matrix());
       submap_node.odometry_covariance = *record.odometry_covariance;
       submap_node.odometry_break_before = record.odometry_break_before;
+      if (config.gravity_prior_info > 0.0) {
+        submap_node.gravity_prior_info = config.gravity_prior_info;
+        submap_node.gravity_up_body = submap_node.pose.linear().transpose() *
+          Eigen::Vector3d::UnitZ();
+      }
       nodes.push_back(submap_node);
     }
-    // map -> odom is taken against the odometry as it is.
-    const Eigen::Isometry3d newest_odometry = nodes.back().pose;
     correctFloorHeights(config, records, nodes);
     const std::vector<graphslam::pose_graph::LoopConstraint> constraints = loopConstraintsSoFar();
-    const graphslam::pose_graph::OptimizationResult result =
-      graphslam::pose_graph::optimizePoseGraph(
+    graphslam::pose_graph::SolverConfig solver_config;
+    if (resume && loop_search_poses.startFrom(nodes)) {
+      solver_config = graphslam::pose_graph::resumedSolverConfig();
+    }
+    return graphslam::pose_graph::optimizePoseGraph(
       nodes, constraints, {}, {}, config.adjacent_config, config.loop_config, config.imu_config,
-      graphslam::pose_graph::Chi2Collection::NONE, true, 10);
-    return Eigen::Isometry3d(result.poses.back() * newest_odometry.inverse());
+      graphslam::pose_graph::Chi2Collection::NONE, true, config.pose_graph_iterations, {}, 0, false,
+      solver_config);
   }
 };
 
@@ -3875,7 +3927,8 @@ void optimizeFinalPoseGraph(
       graphslam::pose_graph::optimizePoseGraph(
       graph.submap_nodes, graph.loop_constraints, {}, graph.gnss_constraints,
       config.adjacent_config, config.loop_config, config.imu_config,
-      graphslam::pose_graph::Chi2Collection::NONE, graph.fix_first_vertex, 10,
+      graphslam::pose_graph::Chi2Collection::NONE, graph.fix_first_vertex,
+      config.pose_graph_iterations,
       plane_revisit.result.constraints, 0, config.pose_uncertainty_output);
     graph.optimized_poses = result.poses;
     for (const auto & pair : result.pruned_loop_pairs) {

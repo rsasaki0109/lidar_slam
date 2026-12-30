@@ -4077,3 +4077,58 @@ reported, vertical RMSE of the stretch:
 A report therefore means "check the height here", not "wrong here": in four of the six the profile
 helped. It does not catch every bad update: NCLT 2012-09-28 is 0.14 m worse with the profile and
 moved by 0.10 m only.
+
+### Volumes on slopes (preregistered 2026-12-30, before the runs)
+
+On a simulated construction site (`lifelong/displacement/simulated_site/`, site A: a robot's LiDAR and
+IMU, four surveys in one store, true volumes known) `store displacement` measured a heap's growth
+as 304 of 346 m³ (88%) and a pit's as 239 of 291 m³ (82%). The first survey pair, on flat ground,
+was right (98-101%).
+
+**Causes (site A, development).** The maps are not short: their heights in the pit are 3 mm off.
+
+1. The displacement along the normal was multiplied by the plan area, which on a slope is short by
+   the slope's cosine or more (0.87 at 30 degrees).
+2. The tile-wise ICP moved the later map sideways by up to 0.7 m: on open ground nothing fixes a
+   sideways movement but the slopes of what changed. That put the pit's slopes 0.20 m off in height.
+
+**Change.** (1) Volumes use the vertical displacement, from the same means in upright cylinders, on
+up-facing cores. (2) The ICP solves about the tile's centre, with rotations scaled to metres, and
+takes no movement whose singular value is below 0.1 of the largest (`ICP_RCOND`; the threshold
+`_tile_shifts` already has; 0.2-0.5 gave the pit 93% on its last pair, 0.1 gives 97%). On site A
+the six changes are then 94-101% of their true volumes; on NCLT 2012-04-29 -> 05-11 (development)
+heaps and pits that grow come out 0-9% short instead of 7-12%, with the same level of detection.
+
+**Check, on data not used so far:**
+
+- **Site B** (`world_b.py`): other ground, slopes (32 and 26 degrees instead of 29 and 30), sizes,
+  places and clutter, LiDAR noise of 25 instead of 15 mm. `score.py`, without and with the change.
+- **NCLT**, two pairs no volume check has used: 2012-01-22 -> 2012-08-04 and 2012-04-29 -> 2012-06-15
+  (`slope_volume_check.py`: 8 flat patches, and 4 heaps and 4 pits growing from 1.0 to 1.8 m at 25
+  degrees), without the change, then with it at the same places.
+- **Rule:** the change is **adopted** when (a) on site B both totals are within 10% of the truth and
+  every change of 30 m³ or more within 15%; (b) on each NCLT pair at least 7 of the 8 heaps and
+  pits are within 15%, and their mean absolute error is not above that without the change; (c) on
+  each pair the mean absolute error of the 6 flat patches of 0.30 m or more is at most 3 points
+  above that without the change, and the median level of detection at most 10% above it. Nothing is varied after
+  the runs.
+
+**Result: adopted.** All of (a) to (c) hold (`lifelong/displacement/slope_volume/`).
+
+| Site B | true | before | now |
+|---|---|---|---|
+| pit, in total | -337.5 m³ | -280.4 m³ (83%) | -317.7 m³ (94%) |
+| pit, its three changes | -85.2 / -93.6 / -158.7 | 97 / 84 / 75% | 97 / 94 / 92% |
+| heap, in total | +232.6 m³ | +211.6 m³ (91%) | +210.5 m³ (90%) |
+| heap, its three changes | +12.3 / +71.1 / +149.2 | 96 / 96 / 88% | 98 / 93 / 88% |
+
+| NCLT pair | heaps and pits within 15% | their mean abs. error | flat patches from 0.30 m | level of detection |
+|---|---|---|---|---|
+| 2012-01-22 -> 08-04 | 7 -> 8 of 8 | 8.9 -> 3.3% | 5.0 -> 5.1% | 0.067 -> 0.069 m |
+| 2012-04-29 -> 06-15 | 7 -> 8 of 8 | 11.3 -> 5.7% | 9.7 -> 9.2% | 0.059 -> 0.059 m |
+
+The gain on site B is the pit's; its heap, at 32 degrees, is as short as before (why was not
+examined; surfaces steeper than 37 degrees, `UP_Z`, are not counted, and rough ground at 32 comes
+near that). Volumes still tend
+to come out low: 28 of the 32 NCLT patches of the new runs are short.
+One flat patch of -0.30 m is 22% short, as before.

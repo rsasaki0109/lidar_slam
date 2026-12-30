@@ -65,9 +65,11 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(range_of_searching_loop_closure_, "range_of_searching_loop_closure");
   LOAD(search_submap_num_, "search_submap_num");
   LOAD(loop_search_query_stride_, "loop_search_query_stride");
+  LOAD(loop_search_from_optimized_poses_, "loop_search_from_optimized_poses");
   LOAD(max_loop_candidate_count_, "max_loop_candidate_count");
   LOAD(loop_edge_dedup_index_window_, "loop_edge_dedup_index_window");
   LOAD(loop_max_translation_delta_, "loop_max_translation_delta");
+  LOAD(loop_translation_delta_at_query_, "loop_translation_delta_at_query");
   LOAD(loop_max_rotation_delta_deg_, "loop_max_rotation_delta_deg");
   LOAD(loop_min_overlap_ratio_, "loop_min_overlap_ratio");
   LOAD(loop_min_overlap_ratio_large_correction_, "loop_min_overlap_ratio_large_correction");
@@ -87,6 +89,7 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(loop_max_translation_delta_descriptor_, "loop_max_translation_delta_descriptor");
   LOAD(loop_max_rotation_delta_deg_descriptor_, "loop_max_rotation_delta_deg_descriptor");
   LOAD(num_adjacent_pose_cnstraints_, "num_adjacent_pose_cnstraints");
+  LOAD(pose_graph_iterations_, "pose_graph_iterations");
   LOAD(use_save_map_in_loop_, "use_save_map_in_loop");
   LOAD(debug_flag_, "debug_flag");
   LOAD(adjacent_edge_info_weight_, "adjacent_edge_info_weight");
@@ -271,6 +274,7 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(gnss_antenna_offset_xyz_, "gnss_antenna_offset_xyz");
   LOAD(gnss_interpolation_max_gap_sec_, "gnss_interpolation_max_gap_sec");
   LOAD(gnss_robust_kernel_delta_, "gnss_robust_kernel_delta");
+  LOAD(gnss_correlation_time_sec_, "gnss_correlation_time_sec");
   LOAD(gnss_subscriber_qos_reliable_, "gnss_subscriber_qos_reliable");
   LOAD(gravity_prior_info_, "gravity_prior_info");
   LOAD(use_imu_preintegration_, "use_imu_preintegration");
@@ -426,6 +430,7 @@ ConfigNormalization normalizeGraphSlamConfig(GraphSlamConfig & config)
     config.loop_max_rotation_delta_deg_descriptor_ = -1.0;
   }
   atLeastOne(config.num_adjacent_pose_cnstraints_, "num_adjacent_pose_cnstraints");
+  atLeastOne(config.pose_graph_iterations_, "pose_graph_iterations");
   positiveOr(config.loop_edge_info_weight_, 100.0, "loop_edge_info_weight");
   if (config.loop_edge_info_constant_trans_ < 0.0) {
     warn("loop_edge_info_constant_trans", "must be non-negative; reset to disabled");
@@ -689,6 +694,11 @@ std::vector<std::string> validateGraphSlamConfig(const GraphSlamConfig & config)
   }
   if (!std::isfinite(config.gnss_robust_kernel_delta_) || config.gnss_robust_kernel_delta_ < 0.0) {
     errors.emplace_back("gnss_robust_kernel_delta must be finite and >= 0");
+  }
+  if (!std::isfinite(config.gnss_correlation_time_sec_) ||
+    config.gnss_correlation_time_sec_ < 0.0)
+  {
+    errors.emplace_back("gnss_correlation_time_sec must be finite and >= 0");
   }
   if (!std::isfinite(config.gravity_prior_info_) || config.gravity_prior_info_ < 0.0) {
     errors.emplace_back("gravity_prior_info must be finite and >= 0");

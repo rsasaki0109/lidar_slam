@@ -2,6 +2,16 @@
 Changelog for package lidarslam
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.15.0 (2026-12-30)
+-------------------
+* Always install the working modules of ``tools/colored_map``, never the files
+  that forward to them.
+* ``rko_lio_urbannav_hk.yaml`` turns ``gravity_alignment_subtract_motion`` on and
+  turns the IMU by 0.32 deg in pitch.
+* ``rko_lio_ntu_viral.yaml`` sets ``centered_voxel_downsample: false``, which its
+  voxel size was tuned with.
+* Contributors: Ryohei Sasaki
+
 0.14.0 (2026-12-26)
 -------------------
 * ``lidarslam-map doctor <bag> --check-setup`` finds unit, clock and mounting

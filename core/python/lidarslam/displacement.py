@@ -51,6 +51,7 @@ ICP_TILE_M = 30.0  # the to session is re-aligned by one rigid transform per til
 ICP_MARGIN_M = 5.0
 ICP_LEAF_M = 0.2
 ICP_ITERATIONS = 20
+ICP_RCOND = 0.1  # singular value, over the largest, below which a movement is not taken (see _icp)
 TILE_M = 30.0  # sessions are re-aligned by one translation per tile (0 turns it off)
 POINT_LEAF_M = 0.1  # both sessions are thinned to one point per voxel of this size first
 CHUNK = 4096  # cores per neighbour query (bounds memory)
@@ -128,9 +129,12 @@ def _batched_normals(points: np.ndarray, k: int = 12):
 def _icp(source: np.ndarray, target: np.ndarray, normals: np.ndarray, tree,
          iterations: int = ICP_ITERATIONS) -> np.ndarray:
     """Rigid transform (4 x 4) moving ``source`` onto ``target``: point-to-plane, small-angle
-    Gauss-Newton, Huber weights at HUBER_M, pairs within 1 m."""
+    Gauss-Newton, Huber weights at HUBER_M, pairs within 1 m. Rotations are about the source's
+    centre and scaled by half a tile, so that every unknown is a movement in metres; along
+    those that the surfaces fix less than ICP_RCOND as well as the best one it does not move."""
     transform = np.eye(4)
     moved = source
+    centre, reach = source.mean(0), ICP_TILE_M / 2
     for _ in range(iterations):
         distance, index = tree.query(moved, distance_upper_bound=1.0)
         found = np.isfinite(distance)
@@ -139,13 +143,13 @@ def _icp(source: np.ndarray, target: np.ndarray, normals: np.ndarray, tree,
         p, q, n = moved[found], target[index[found]], normals[index[found]]
         residual = np.einsum('ij,ij->i', p - q, n)
         weights = np.minimum(1.0, HUBER_M / np.maximum(np.abs(residual), 1e-9))
-        jacobian = np.c_[np.cross(p, n), n]
+        jacobian = np.c_[np.cross(p - centre, n) / reach, n]
         root = np.sqrt(weights)[:, None]
-        step = np.linalg.lstsq(jacobian * root, -residual * root[:, 0], rcond=1e-6)[0]
+        step = np.linalg.lstsq(jacobian * root, -residual * root[:, 0], rcond=ICP_RCOND)[0]
         from scipy.spatial.transform import Rotation
         update = np.eye(4)
-        update[:3, :3] = Rotation.from_rotvec(step[:3]).as_matrix()
-        update[:3, 3] = step[3:]
+        update[:3, :3] = Rotation.from_rotvec(step[:3] / reach).as_matrix()
+        update[:3, 3] = step[3:] + centre - update[:3, :3] @ centre
         transform = update @ transform
         moved = source @ transform[:3, :3].T + transform[:3, 3]
         if np.linalg.norm(step) < 1e-5:
@@ -236,21 +240,37 @@ def displacement(from_points: np.ndarray, to_points: np.ndarray,
         registration = float(1.96 * 1.4826 * np.median(np.abs(distance - median))) if len(
             distance) else 0.0
     lod = 1.96 * np.sqrt(s_from ** 2 / n_from + s_to ** 2 / n_to) + registration
-    return {'cores': cores, 'normals': normals, 'distance': distance, 'lod': lod,
+    vertical = _vertical(from_tree, from_points, to_tree, to_points, cores, normals, shift)
+    return {'cores': cores, 'vertical': vertical, 'normals': normals, 'distance': distance, 'lod': lod,
             'tile_shift': shift,
             'significant': np.abs(distance) > lod, 'n_from': n_from, 'n_to': n_to,
             'registration': float(registration)}
 
 
+def _vertical(from_tree, from_points, to_tree, to_points, cores, normals, shift) -> np.ndarray:
+    """The vertical displacement at each up-facing core (NaN elsewhere): the same means in upright
+    cylinders. Times the plan area it is a volume on a slope too, where the displacement along
+    the normal is short by the cosine of the slope or more."""
+    vertical = np.full(len(cores), np.nan)
+    up = np.where(normals[:, 2] > UP_Z)[0]
+    if len(up):
+        upright = np.tile([0.0, 0.0, 1.0], (len(up), 1))
+        mean_from = _cylinder(from_tree, from_points, cores[up], upright)[1]
+        mean_to = _cylinder(to_tree, to_points, cores[up], upright)[1]
+        moved = np.einsum('ij,ij->i', normals[up], shift[up]) / normals[up, 2]
+        vertical[up] = mean_to - mean_from - moved
+    return vertical
+
+
 def volume_squares(result: dict[str, Any], significant_only: bool = True
                    ) -> dict[tuple[int, int], float]:
-    """Plan square (CORE_SPACING_M) -> displacement for the volume: the mean significant
+    """Plan square (CORE_SPACING_M) -> displacement for the volume: the mean significant vertical
     displacement of its up-facing cores (0 where none is significant), and for a square without
     an up-facing core but with covered squares within FILL_SQUARES, the mean of those."""
-    up = result['normals'][:, 2] > UP_Z
+    up = np.isfinite(result['vertical'])
     keys = np.floor(result['cores'][up][:, :2] / CORE_SPACING_M).astype(np.int64)
     values = np.where(result['significant'][up] | (not significant_only),
-                      result['distance'][up], 0.0)
+                      result['vertical'][up], 0.0)
     sums: dict[tuple[int, int], list[float]] = {}
     for key, value in zip(map(tuple, keys.tolist()), values.tolist()):
         entry = sums.setdefault(key, [0.0, 0])

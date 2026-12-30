@@ -27,6 +27,13 @@ own geometry error (scans land 0.13 m off the real place; `bench_report/data/kit
 floor of about 0.3 m, so a lower ATE is not proof of a better SLAM: a failure says that the behaviour changed, and a
 human judges whether for the better.
 
+The ATE only sees positions: with the LiDAR yaw wrong by 0.5 degrees it moves by 2 mm (0.356 m). So the mean heading
+error (yaw of the estimated base against the truth, after the same alignment) is judged too, and must stay within 0.2
+degrees (contract `tolerance.max_mean_heading_error_deg`; 10 cm at 30 m) whether or not `--fail-on-change` is given. The
+three variants give -0.02, +0.03 and -0.03 degrees; a yaw error of 2, 0.5 and -0.5 degrees gives -2.02, -0.53 and +0.48.
+It is a mean over the drive, so it finds a constant offset, not a heading that wanders and comes back; roll and pitch
+are not judged.
+
 When a change is intended, update the baselines in the same pull request: run the `sim-variants` workflow on the
 branch, copy the ATEs it prints into the contract's `baseline_odometry_ate_m` values and the table above, and say why they moved. Take
 them from CI, not from your machine; without `--fail-on-change` (the default, for local use) only the upper limit fails.
@@ -36,7 +43,7 @@ them from CI, not from your machine; without `--fail-on-change` (the default, fo
 - `shift_poses.py IN.tum OUT.tum D`: the poses moved D m sideways (the truth).
 - `variant_bag.py SRC_BAG SIM_DIR OUT_BAG`: a rosbag2 of the simulated scans plus the source bag's IMU. The IMU is the
   recorded one: 1 m sideways it misses the lever-arm term of the turns (about 0.1 m/s^2 at 0.3 rad/s).
-- `ate_exact.py TRUTH_LIDAR.tum EST_BASE.tum [extrinsic]`: SE(3)-aligned ATE against the truth.
+- `ate_exact.py TRUTH_LIDAR.tum EST_BASE.tum [extrinsic]`: SE(3)-aligned ATE and mean heading error against the truth.
 - `compact_variant.py pack BAG OUT.npz.xz [--stride S]` / `unpack IN.npz.xz OUT_BAG`: a variant bag as one small file
   (each scan a 64-ring range image in 2 mm units, every S-th 0.2-degree column; the IMU as raw messages) and back.
 - `check_variants.py CONTRACT.json OUT_DIR [--bags BAG_ROOT] [--fail-on-change]`: the test; it unpacks the contract's packed

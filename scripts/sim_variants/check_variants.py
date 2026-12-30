@@ -9,6 +9,7 @@ A variant's data is either `packed` (a compact_variant.py file in this repositor
 tolerance ratio; a result that differs from the baseline at all is flagged as changed (the runs are deterministic).
 With --fail-on-change (the CI job, whose runner the baselines are from) a change of the contract's `change_m` or more,
 better or worse, fails too: some faults lower the ATE. After an intended change, update the baselines.
+The mean heading error must stay within the contract's `max_mean_heading_error_deg` of the truth, whatever the ATE does.
 Exit status 1 if any variant fails or does not run."""
 import argparse
 import json
@@ -17,7 +18,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ate_exact import ate, load_tum  # noqa: E402
+from ate_exact import errors, load_tum  # noqa: E402
 from compact_variant import unpack  # noqa: E402
 
 
@@ -34,6 +35,7 @@ def main():
     repo = Path(__file__).resolve().parents[2]
     ext = c['extrinsic_lidar2base_quat_xyzw_xyz']
     ratio = c['tolerance']['ratio']
+    max_heading = c['tolerance'].get('max_mean_heading_error_deg')
     change = c['tolerance']['change_m'] if a.fail_on_change else None
     out = Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -57,10 +59,11 @@ def main():
             code = subprocess.call(cmd, stdout=log, stderr=subprocess.STDOUT)
         est = run / 'odometry_tum.txt'
         if code != 0 or not est.exists():
-            rows.append((v['name'], None, v['baseline_odometry_ate_m'], 'FAIL (no trajectory)'))
+            rows.append((v['name'], None, v['baseline_odometry_ate_m'], None, 'FAIL (no trajectory)'))
             ok_all = False
             continue
-        rmse, _, _ = ate(load_tum(repo / v['truth']), load_tum(est), ext)
+        err, heading = errors(load_tum(repo / v['truth']), load_tum(est), ext)
+        rmse, heading = float((err ** 2).mean() ** .5), float(heading.mean())
         base = v['baseline_odometry_ate_m']
         if rmse > base * ratio:
             verdict = 'FAIL'
@@ -72,14 +75,19 @@ def main():
             verdict = 'pass (changed)'
         else:
             verdict = 'pass'
-        rows.append((v['name'], rmse, base, verdict))
+        if max_heading is not None and not abs(heading) <= max_heading:
+            verdict = ('' if verdict.startswith('pass') else verdict + ', ') + f'FAIL (heading {heading:+.2f} deg)'
+            ok_all = False
+        rows.append((v['name'], rmse, base, heading, verdict))
     md = [f"## Simulated variants: {c['name']}", '',
           f"Odometry ATE against the exact truth; fails above baseline x {ratio}"
           + (f', or when it moves by {change} m or more either way (if intended, update the baselines in the contract).'
-             if change is not None else '.'), '',
-          '| variant | odometry ATE | baseline | verdict |', '|---|---:|---:|---|']
-    for name, rmse, base, verdict in rows:
-        md.append(f"| {name} | {'-' if rmse is None else f'{rmse:.3f} m'} | {base:.3f} m | {verdict} |")
+             if change is not None else '.')
+          + (f' The mean heading error must stay within {max_heading} deg.' if max_heading is not None else ''), '',
+          '| variant | odometry ATE | baseline | mean heading error | verdict |', '|---|---:|---:|---:|---|']
+    for name, rmse, base, heading, verdict in rows:
+        md.append(f"| {name} | {'-' if rmse is None else f'{rmse:.3f} m'} | {base:.3f} m | "
+                  f"{'-' if heading is None else f'{heading:+.2f} deg'} | {verdict} |")
     text = '\n'.join(md) + '\n'
     print(text)
     if a.markdown:

@@ -78,6 +78,10 @@ struct GraphSlamConfig
   int search_submap_num_ {3};
   // Loop search runs for every N-th new submap; descriptors are still computed for all.
   int loop_search_query_stride_ {1};
+  // Search for loops from the poses of the latest pose graph optimization, carried on by the
+  // odometry, instead of the odometry poses. For drives long enough that the odometry ends up
+  // farther than range_of_searching_loop_closure from an earlier pass.
+  bool loop_search_from_optimized_poses_ {false};
   // Nearest distance candidates registered per query (also the ScanContext query's top-K; BEV and
   // SOLiD rerank the nearest 4 x this).
   int max_loop_candidate_count_ {3};
@@ -88,6 +92,10 @@ struct GraphSlamConfig
   // is a world-frame transform, so its rotation also moves it in proportion to the distance from
   // the map origin.
   double loop_max_translation_delta_ {15.0};
+  // Measure loop_max_translation_delta (and its _descriptor variant, and
+  // loop_overlap_large_correction_translation_m) at the query submap instead of at the map origin.
+  // Set it for maps of more than a few hundred metres.
+  bool loop_translation_delta_at_query_ {false};
   // Rejects a loop whose registration correction rotates by more than this (deg).
   double loop_max_rotation_delta_deg_ {45.0};
   double loop_min_overlap_ratio_ {0.0};
@@ -132,6 +140,10 @@ struct GraphSlamConfig
   // Each submap gets odometry edges to its previous N submaps; an edge across k submaps has 1/k of
   // the information.
   int num_adjacent_pose_cnstraints_ {5};
+  // The most steps of each pose graph optimization; it stops earlier once converged. A drive of
+  // kilometres takes 20 to 35 steps; with fewer the loops correct only part of the drift. On such
+  // a drive with an IMU, set gravity_prior_info too, or the largest height error grows.
+  int pose_graph_iterations_ {100};
   // Write the whole map bundle (map, pose graph, trajectory, loop edges) to map_save_dir after
   // every accepted loop edge, not only on the map_save service. The cost grows with the map: turn
   // it off for long runs.
@@ -393,7 +405,10 @@ struct GraphSlamConfig
   double gnss_interpolation_max_gap_sec_ {0.0};
   // > 0: Huber kernel on each GNSS anchor, in sigmas of its covariance (a wrong
   // fix then pulls linearly instead of quadratically); 0 = no kernel.
-  double gnss_robust_kernel_delta_ {0.0};
+  double gnss_robust_kernel_delta_ {2.0};
+  // Fixes without RTK accuracy: the anchors within this time (s) share the weight of one, as the
+  // error of a receiver hardly changes from fix to fix. RTK fixes keep their weight; 0 = off.
+  double gnss_correlation_time_sec_ {30.0};
   // Subscribe to the GNSS topic with reliable QoS; false: best effort, which also matches
   // best-effort drivers. The offline bag pass-through publishes reliably and fast, and a
   // best-effort reader can lose its first fixes, so the offline launch turns this on.

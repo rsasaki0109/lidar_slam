@@ -4,6 +4,37 @@
 
 ### Added
 
+- `graph_based_slam`: `loop_translation_delta_at_query` measures the limit on a loop's correction where the robot is instead of at the map origin, and `loop_search_from_optimized_poses` looks for loops around the
+  corrected position. Both are off by default and on in `lidarslam_urbannav_hk.yaml`. On an 8.8 km drive out and back on the same road they find 206 loops instead of 31, up to its end ([note](docs/research/urbannav-height-drift-2026-12.md#longer-drives-loops-that-were-thrown-away)).
+- `graph_based_slam`: `pose_graph_iterations` lets the pose graph of a long drive converge (see Changed for its default). With `gravity_prior_info`, now set in `lidarslam_urbannav_hk.yaml`, the 2D ATE of that
+  8.8 km drive falls from 14.7 to 1.6 m, and on UrbanNav-HK the 2D ATE from 0.69 to 0.60 m and the 3D ATE from 1.00 to 0.83 m.
+  On a third drive the settings were not chosen on (UrbanNav-HK Whampoa, 4.5 km) the 2D ATE falls from 5.0 to 1.0 m. The causal trajectory and `loop_search_from_optimized_poses` now apply `gravity_prior_info` as well
+  ([note](docs/research/urbannav-height-drift-2026-12.md#longer-drives-loops-that-were-thrown-away)).
+
+### Changed
+
+- `graph_based_slam` runs up to 100 steps per pose graph optimization instead of 10 (`pose_graph_iterations`); it stops once converged. Results of long drives change most: the 3D ATE falls from 6.42 to 1.64 m over 8.8 km and from 1.00 to 0.73 m
+  on UrbanNav-HK, but the largest height error grows there unless `gravity_prior_info` is set. Four short recordings (handheld, drone) are as good or slightly better. `pose_graph_iterations: 10` brings the old results back
+  ([note](docs/research/urbannav-height-drift-2026-12.md#why-100-steps-are-the-default)).
+- `graph_based_slam` goes on from the last solution after each loop instead of solving the pose graph from the odometry again. Played live, the loop search of a 13 min drive falls at most 3.1 s behind instead of 11.7 s; the accuracy is the
+  same. With the fixes of a GNSS receiver it is 3.6 instead of 7.4 s. The final optimization, which writes the map, still starts from the odometry
+  ([note](docs/research/urbannav-height-drift-2026-12.md#keeping-up-in-the-live-node)).
+- `use_gnss` with a receiver without RTK no longer makes a drive that closes loops worse by default. Such a receiver's error lasts for many seconds, so the fixes within `gnss_correlation_time_sec` (new, 30 s) now share the weight of one,
+  and `gnss_robust_kernel_delta` is 2.0 instead of 0. With a u-blox F9P the 2D ATE falls from 1.11 to 0.61 m on UrbanNav-HK and from 1.42 to 0.97 m on Whampoa, which was not used for tuning. RTK fixes keep their weight and
+  `lidarslam_rtk_gnss.yaml` its results. If you lowered `gnss_info_weight` for this, set it back to 1; both at 0 bring the old behaviour back
+  ([note](docs/research/urbannav-height-drift-2026-12.md#fixes-share-their-weight)).
+
+### Fixed
+
+- `store displacement`: volumes on slopes no longer come out 10-20% short. They use the vertical change, and the tile-wise re-alignment no
+  longer slides the later map sideways where nothing fixes it (up to 0.7 m on open ground).
+
+## 0.15.0 - 2026-12-30
+
+One blocking release profile was not measured (one-time exception; see the release notes).
+
+### Added
+
 - `python -m lidarslam map` and `odometry`, and `lidarslam-map start` / `run` with the core engine, say at the end when the sensor setup looks wrong, with the `check-setup` command to paste.
   Of 47 runs that a setup mistake moved by more than 1 m it warns about 39, and about none of the 15 right runs whose odometry held
   ([limits and how it was measured](docs/setup-check.md#when-a-run-points-here)).
@@ -47,6 +78,8 @@
 
 ### Fixed
 
+- `rko_lio_ntu_viral.yaml` keeps the first point of each voxel again (`centered_voxel_downsample: false`). Its voxel size was tuned with that, and the default changed in
+  0.14.0, which was released without measuring this recording. On NTU VIRAL `tnp_01` the APE is 0.995 m again instead of 1.458 m.
 - `lidarslam_lifelong`: a scan that begins before the last one ended could wait for its IMU samples until the next scan came.
 - `ros/lidarslam` always installs the working modules of `tools/colored_map`. When the checkout had written the forwarding files of the same names in
   `tools/gaussian_splatting` in another second, those replaced them, and the installed coloring and Gaussian-splatting tools stopped with `FileNotFoundError`.

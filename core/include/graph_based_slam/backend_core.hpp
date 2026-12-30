@@ -1089,7 +1089,8 @@ public:
       candidate_result.travel_distance = travel_distance;
       const Eigen::Vector3d candidate_submap_pos = candidate_affine.translation();
       candidate_result.euclidean_distance = (latest_submap_pos - candidate_submap_pos).norm();
-      candidate_result.translation_delta_m = registration_delta.translation_m;
+      candidate_result.translation_delta_m =
+        loop_verifier::correctionTranslation(registration_delta, search_config.gates);
       candidate_result.rotation_delta_deg = registration_delta.rotation_deg;
       candidate_result.overlap_ratio = overlap_metrics.source_to_target;
       candidate_result.reverse_overlap_ratio = overlap_metrics.target_to_source;
@@ -1130,7 +1131,7 @@ public:
                 "exceeds %.3f m",
                 candidate.index,
                 latest_idx,
-                registration_delta.translation_m,
+                candidate_result.translation_delta_m,
                 gate.translation_cap_m);
               output.logs.push_back({true, std::string(log_buffer)});
               break;

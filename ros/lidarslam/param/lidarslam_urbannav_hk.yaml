@@ -22,6 +22,10 @@ graph_based_slam:
     # travel between the two.
     loop_max_drift_ratio: 0.02
     loop_max_drift_offset_m: 0.5
+    # A car gets kilometres away from the start: measure a correction where the car is, and search
+    # from the poses the loops so far have corrected.
+    loop_translation_delta_at_query: true
+    loop_search_from_optimized_poses: true
     # Edge information as in lidarslam_mid360_rko_graph_walking.yaml, not tuned here: 0.1-10x the
     # odometry weights or 50x the loop's translation weight leaves the 3D APE within 2.2-2.5 m.
     adjacent_edge_info_auto_scale_split_trans_rot: true
@@ -29,6 +33,9 @@ graph_based_slam:
     adjacent_edge_info_weight_rot: 1000000.0
     loop_edge_info_constant_trans: 200.0
     loop_edge_info_constant_rot: 100000.0
+    # Holding each submap level as its odometry keeps the height from getting worse while the pose
+    # graph of a long drive converges.
+    gravity_prior_info: 1000.0
     # Rewriting the whole map after every loop is slow for a map this long.
     use_save_map_in_loop: false
     map_leaf_size: 0.2

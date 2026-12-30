@@ -25,9 +25,11 @@ the header, then run the script; a test fails while the page is out of date.
 | `range_of_searching_loop_closure` | `double` | `20.0` | Distance candidates must lie closer than this (m) to the query submap's estimated position. ScanContext and triangle candidates are not limited by it. |
 | `search_submap_num` | `int` | `3` | Submaps aggregated for loop registration: the query and the N-1 before it as the source, the candidate and N on each side as the target. Each descriptor is computed on a submap and its N-1 predecessors. |
 | `loop_search_query_stride` | `int` | `1` | Loop search runs for every N-th new submap; descriptors are still computed for all. |
+| `loop_search_from_optimized_poses` | `bool` | `false` | Search for loops from the poses of the latest pose graph optimization, carried on by the odometry, instead of the odometry poses. For drives long enough that the odometry ends up farther than range_of_searching_loop_closure from an earlier pass. |
 | `max_loop_candidate_count` | `int` | `3` | Nearest distance candidates registered per query (also the ScanContext query's top-K; BEV and SOLiD rerank the nearest 4 x this). |
 | `loop_edge_dedup_index_window` | `int` | `8` | An accepted loop edge whose two submap indices are both within this many of an existing edge's replaces that edge only if its fitness is lower; otherwise it is dropped. |
 | `loop_max_translation_delta` | `double` | `15.0` | Rejects a loop whose registration correction translates by more than this (m). The correction is a world-frame transform, so its rotation also moves it in proportion to the distance from the map origin. |
+| `loop_translation_delta_at_query` | `bool` | `false` | Measure loop_max_translation_delta (and its _descriptor variant, and loop_overlap_large_correction_translation_m) at the query submap instead of at the map origin. Set it for maps of more than a few hundred metres. |
 | `loop_max_rotation_delta_deg` | `double` | `45.0` | Rejects a loop whose registration correction rotates by more than this (deg). |
 | `loop_min_overlap_ratio` | `double` | `0.0` |  |
 | `loop_min_overlap_ratio_large_correction` | `double` | `0.0` |  |
@@ -50,6 +52,7 @@ the header, then run the script; a test fails while the page is out of date.
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `num_adjacent_pose_cnstraints` | `int` | `5` | Each submap gets odometry edges to its previous N submaps; an edge across k submaps has 1/k of the information. |
+| `pose_graph_iterations` | `int` | `100` | The most steps of each pose graph optimization; it stops earlier once converged. A drive of kilometres takes 20 to 35 steps; with fewer the loops correct only part of the drift. On such a drive with an IMU, set gravity_prior_info too, or the largest height error grows. |
 | `use_save_map_in_loop` | `bool` | `true` | Write the whole map bundle (map, pose graph, trajectory, loop edges) to map_save_dir after every accepted loop edge, not only on the map_save service. The cost grows with the map: turn it off for long runs. |
 | `debug_flag` | `bool` | `false` | Extra loop-search logging; it changes no result. |
 | `adjacent_edge_info_weight` | `double` | `1000.0` | Information (times the identity) of an odometry edge between neighbouring submaps. The starting value when adjacent_edge_info_auto_scale is on. |
@@ -231,7 +234,8 @@ the header, then run the script; a test fails while the page is out of date.
 | `gnss_origin_consistency_threshold_m` | `double` | `20.0` |  |
 | `gnss_antenna_offset_xyz` | `std::vector<double>` | `[0.0, 0.0, 0.0]` | GNSS antenna phase centre in the base frame [x, y, z] (m); the anchor then constrains that point of each submap instead of the base origin. |
 | `gnss_interpolation_max_gap_sec` | `double` | `0.0` | Interpolate the anchor between the fixes either side of a submap stamp when they are at most this far apart (s); 0 keeps the nearest fix within 1 s. |
-| `gnss_robust_kernel_delta` | `double` | `0.0` | > 0: Huber kernel on each GNSS anchor, in sigmas of its covariance (a wrong fix then pulls linearly instead of quadratically); 0 = no kernel. |
+| `gnss_robust_kernel_delta` | `double` | `2.0` | > 0: Huber kernel on each GNSS anchor, in sigmas of its covariance (a wrong fix then pulls linearly instead of quadratically); 0 = no kernel. |
+| `gnss_correlation_time_sec` | `double` | `30.0` | Fixes without RTK accuracy: the anchors within this time (s) share the weight of one, as the error of a receiver hardly changes from fix to fix. RTK fixes keep their weight; 0 = off. |
 | `gnss_subscriber_qos_reliable` | `bool` | `false` | Subscribe to the GNSS topic with reliable QoS; false: best effort, which also matches best-effort drivers. The offline bag pass-through publishes reliably and fast, and a best-effort reader can lose its first fixes, so the offline launch turns this on. |
 | `gravity_prior_info` | `double` | `0.0` | > 0: absolute roll/pitch prior on every submap from its odometry attitude (the frontend's frame must be gravity-aligned, as LIO's is), information per axis of the up-vector error (~rad^-2; 3300 ~ 1 deg). Keeps GNSS anchors from tilting the graph. 0 = off. |
 | `use_imu_preintegration` | `bool` | `false` |  |
@@ -261,4 +265,4 @@ the header, then run the script; a test fails while the page is out of date.
 | `degeneracy_diagnostics_csv_path` | `std::string` | `""` |  |
 | `save_degeneracy_report` | `bool` | `false` |  |
 
-207 parameters.
+211 parameters.

@@ -137,7 +137,7 @@ TEST_F(GraphSlamConfigTest, LoaderAppliesRosOverridesAndDeclaresCompleteSurface)
   EXPECT_TRUE(config.barometer_topic_.empty());
   EXPECT_FALSE(config.barometer_height_correction_);
   EXPECT_FALSE(config.barometer_climb_correction_);
-  EXPECT_EQ(node->list_parameters({}, 0).names.size() - parameters_before_load, 204U);
+  EXPECT_EQ(node->list_parameters({}, 0).names.size() - parameters_before_load, 208U);
 }
 
 TEST_F(GraphSlamConfigTest, HeightCorrectionNeedsABarometer)
@@ -204,6 +204,7 @@ TEST_F(GraphSlamConfigTest, NormalizationRepairsDependentAndBoundedValues)
   config.loop_min_overlap_ratio_ = 2.0;
   config.loop_max_drift_ratio_ = -0.1;
   config.loop_max_drift_offset_m_ = -1.0;
+  config.pose_graph_iterations_ = 0;
   config.loop_max_drift_rotation_lever_ = -1.0;
   config.loop_max_drift_rotation_deg_per_m_ = -0.1;
   config.loop_max_drift_rotation_offset_deg_ = -1.0;
@@ -224,6 +225,7 @@ TEST_F(GraphSlamConfigTest, NormalizationRepairsDependentAndBoundedValues)
   EXPECT_DOUBLE_EQ(config.loop_min_overlap_ratio_, 0.0);
   EXPECT_DOUBLE_EQ(config.loop_max_drift_ratio_, 0.0);
   EXPECT_DOUBLE_EQ(config.loop_max_drift_offset_m_, 0.5);
+  EXPECT_EQ(config.pose_graph_iterations_, 1);
   EXPECT_DOUBLE_EQ(config.loop_max_drift_rotation_lever_, 0.0);
   EXPECT_DOUBLE_EQ(config.loop_max_drift_rotation_deg_per_m_, 0.0);
   EXPECT_DOUBLE_EQ(config.loop_max_drift_rotation_offset_deg_, 5.0);

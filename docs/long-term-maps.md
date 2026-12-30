@@ -172,6 +172,11 @@ their neighbours). On NCLT, ground raised or lowered by four to nine times the r
 detection came out 5-16% short of its true volume; by one to three times it, 18-49% short. Read
 them for changes several times the level of detection, as a lower bound for smaller ones.
 
+On slopes the volumes use the vertical change, not the change along the normal. Heaps and pits
+injected into two NCLT pairs came out 0-13% short; on a simulated construction site a pit's volume
+came out at 94% of the true one and a heap's at 90%. Sides steeper than 37 degrees are not counted.
+Where open ground fixes no sideways movement, the re-alignment makes none.
+
 ## Inspect, export, undo
 
 ```bash
