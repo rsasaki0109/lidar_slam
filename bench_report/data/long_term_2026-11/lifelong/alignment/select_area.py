@@ -1,6 +1,6 @@
 """Pick a 150 m square of NCLT for the holdout, from 1 Hz ground-truth positions only.
 
-  select_area.py BENCH > windows
+  select_area.py BENCH [X Y ...] > windows      (X Y: corners of further squares already used)
 
 The square does not overlap those of the lifelong chain and of the Scan Context gate check. Of the
 squares on a 30 m grid, the one that most sessions pass for 200 to 600 s without leaving for more
@@ -14,6 +14,7 @@ import numpy as np
 
 SIZE = 150.0
 USED = [(-180.0, -585.0), (-60.0, -260.0)]
+USED += [(float(x), float(y)) for x, y in zip(sys.argv[2::2], sys.argv[3::2])]
 
 
 def longest(t, xy, corner):
