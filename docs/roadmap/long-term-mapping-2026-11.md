@@ -4246,3 +4246,54 @@ the live map (the first start stopped before any score: the votes had not been w
 `store export --layer persistent` of all 21 sessions (post hoc, not scored) leaves out 208,182 of
 8,868,165 voxels (14,318,174 of 14,624,117 points stay) in 859 s with a peak of 6.2 GB on 4 cores;
 551,789 voxels have one vote only.
+
+### Aligning a session to the store, with a check that can refuse (preregistered 2026-12-30, before the holdout is scored)
+
+Re-optimizing sessions against the store helped most of those placed metres off, but made two of
+them worse ("+0.70 m" and "+0.35 m" above): registrations kept within 1.0 m of a wrong placement
+agree with it. This adds a check that sees no ground truth and can refuse the result.
+
+**Method** (`lifelong/alignment/align_eval.py`, `accept.py`). Every fifth submap of session K is
+registered against up to eight of the sessions before it (evenly spread, first and latest in), each
+on its own; those within 1.0 m and 3 degrees of the placement are kept and K's pose graph is solved
+with them (as `reopt_loo.py`; the other sessions stay). The check then compares, before and after,
+the horizontal offset of K's structure from the map before it in 20 m cells
+(`update_assessment.horizontal_offsets`: an NDT against all earlier sessions together, which reaches
+a few metres). Over the cells measured at both, **the median and the mean offset must both fall by
+at least 0.05 m** (at least 10 cells); otherwise the session stays where it was.
+
+**Development** (store F, K = 1..20, already scored). Each session as placed, and once bent by a
+horizontal shift growing to 1.5 m (odd K) or 3 m (even K) in its middle.
+
+| | cases | taken | median RMSE before | with the check | all taken | worse if all taken |
+|---|---|---|---|---|---|---|
+| as placed | 20 | 15 | 0.536 m | 0.444 m | 0.443 m | 1 (+0.04 m, refused) |
+| bent 1.5 m | 10 | 10 | 1.127 m | 0.561 m | 0.561 m | 0 |
+| bent 3 m | 10 | 10 | 2.215 m | 1.484 m | 1.484 m | 0 |
+
+The alignment itself made almost nothing worse here, so the check was tried on more moves: a session
+has four placements with a known error (as placed and bent, each before and after), and every
+ordered pair of them is a move. It takes 1 of the 100 that raise the error by more than 0.1 m and 94 of
+the 100 that lower it by as much. The thresholds, and the use of both median and mean, were chosen on
+these numbers (one of eight measures alone let through moves of up to +0.62 m). These pairs are not independent,
+and most of the harmful ones are the made bends undone backwards, not wrong registrations.
+
+**Holdout.** Two new areas of NCLT, stores built by `chain.sh` with the same code; none of their
+alignments or errors has been looked at.
+
+- **G:** the area of the Scan Context gate check (x -60..90, y -260..-110 m), 2012-01-08 and its six
+  sessions. The gate check has used its placements, not an alignment.
+- **H:** x -330..-180, y -510..-360 m, chosen from ground-truth positions only (`select_area.py`):
+  2012-01-15, 02-05, 03-25, 05-26, 08-04, 10-28, 11-17, 2013-04-05.
+
+All sessions K >= 1 (13), each as placed, bent 1.5 m and bent 3 m. The rule, all of:
+
+- **(a)** as placed, the median horizontal RMSE with the check is at least 10% below that without
+  alignment;
+- **(b)** no alignment the check takes, as placed or bent, raises the RMSE by more than 0.05 m;
+- **(c)** of the ordered pairs that raise the RMSE by more than 0.1 m, at most 5% are taken.
+
+Also reported, not judged: per area, how many bent sessions are taken, and what taking everything
+would have given. A session that does not anchor is not in the store and is counted as missing.
+If all hold, the alignment becomes an experimental command that writes its result only when the check
+takes it. If not, nothing is added.
