@@ -26,6 +26,7 @@ the header, then run the script; a test fails while the page is out of date.
 | `search_submap_num` | `int` | `3` | Submaps aggregated for loop registration: the query and the N-1 before it as the source, the candidate and N on each side as the target. Each descriptor is computed on a submap and its N-1 predecessors. |
 | `loop_search_query_stride` | `int` | `1` | Loop search runs for every N-th new submap; descriptors are still computed for all. |
 | `loop_search_from_optimized_poses` | `bool` | `false` | Search for loops from the poses of the latest pose graph optimization, carried on by the odometry, instead of the odometry poses. For drives long enough that the odometry ends up farther than range_of_searching_loop_closure from an earlier pass. |
+| `loop_coarse_alignment` | `bool` | `false` | When the registration of every loop candidate fails, compare the upright things around the robot with those around the nearest distance candidate, seen from above, at every shift within range_of_searching_loop_closure, and register again from the best one if it is clear. For drives that come back with more drift than the registration can correct (a few metres). |
 | `max_loop_candidate_count` | `int` | `3` | Nearest distance candidates registered per query (also the ScanContext query's top-K; BEV and SOLiD rerank the nearest 4 x this). |
 | `loop_edge_dedup_index_window` | `int` | `8` | An accepted loop edge whose two submap indices are both within this many of an existing edge's replaces that edge only if its fitness is lower; otherwise it is dropped. |
 | `loop_max_translation_delta` | `double` | `15.0` | Rejects a loop whose registration correction translates by more than this (m). The correction is a world-frame transform, so its rotation also moves it in proportion to the distance from the map origin. |
@@ -265,4 +266,4 @@ the header, then run the script; a test fails while the page is out of date.
 | `degeneracy_diagnostics_csv_path` | `std::string` | `""` |  |
 | `save_degeneracy_report` | `bool` | `false` |  |
 
-211 parameters.
+212 parameters.

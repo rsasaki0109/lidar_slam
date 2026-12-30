@@ -69,6 +69,7 @@ backend_core::LoopSearchConfig makeLoopSearchConfig(const GraphSlamConfig & conf
   backend_core::LoopSearchConfig result;
   result.search_submap_num = config.search_submap_num_;
   result.prefer_scan_context_candidates = config.prefer_scan_context_candidates_;
+  result.coarse_alignment = config.loop_coarse_alignment_;
   result.use_3d_bbs_for_scan_context = config.use_3d_bbs_for_scan_context_;
   result.three_d_bbs_source_submap_num = config.three_d_bbs_source_submap_num_;
   result.three_d_bbs_target_submap_radius = config.three_d_bbs_target_submap_radius_;

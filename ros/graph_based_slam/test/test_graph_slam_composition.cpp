@@ -41,6 +41,7 @@ TEST(GraphSlamComposition, BuildsDescriptorAndLoopSearchBoundaries)
   config.scan_context_query_stride_ = 0;
   config.loop_max_translation_delta_ = 12.5;
   config.loop_translation_delta_at_query_ = true;
+  config.loop_coarse_alignment_ = true;
   config.registration_method = "GICP";
   config.voxel_leaf_size = 0.35;
   config.loop_search_query_stride_ = 3;
@@ -57,6 +58,7 @@ TEST(GraphSlamComposition, BuildsDescriptorAndLoopSearchBoundaries)
   EXPECT_EQ(loop_search.aggregator.scan_context_query_stride, 1);
   EXPECT_DOUBLE_EQ(loop_search.gates.max_translation_m, 12.5);
   EXPECT_TRUE(loop_search.gates.translation_at_query);
+  EXPECT_TRUE(loop_search.coarse_alignment);
   EXPECT_DOUBLE_EQ(loop_search.gates.min_translation_information_ratio, 0.002);
   EXPECT_EQ(application.registration_method, "GICP");
   EXPECT_DOUBLE_EQ(application.voxel_leaf_size, 0.35);

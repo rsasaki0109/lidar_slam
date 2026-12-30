@@ -296,6 +296,26 @@ lowered weight, the M8T gives 0.73 instead of 0.60 m on UrbanNav-HK. RTK-like fi
 - **A receiver that claims 5 to 7 m and is off by 35 m still does harm** on a long drive, though much less.
 - Whoever lowered `gnss_info_weight` for this reason should set it back to 1. `gnss_correlation_time_sec: 0.0` and `gnss_robust_kernel_delta: 0.0` bring the old behaviour back.
 
+### Coming back with too much drift
+
+The good result on Whampoa was partly luck. The drive returns to its start about 10 m off, and GICP corrects a few metres at most: from there it settles in a wrong local minimum, the loop is rejected, the drift stays, and every later loop fails in the same way.
+Whether the first one succeeds depends on details. The run from the recording gives 0.99 m, a replay with its scans thinned to 0.1 m gives 4.1 m.
+
+`loop_coarse_alignment` acts when every loop candidate of a query has failed. It marks the 1 m cells that hold something upright around the robot and around the nearest candidate, tries every shift within `range_of_searching_loop_closure` and
+±4° of heading, and registers again from the best one. A match must cover 70 % and beat every place more than 3 m away by a fifth; the usual limits on loops still apply afterwards. On an open road several shifts fit equally well, and nothing is tried.
+
+Replays of the thinned recordings, with random heading drift added to the odometry (0.005 or 0.02° per √m). 2D error at the submaps:
+
+| Drive | Runs | Without | With |
+|---|---|---|---|
+| Whampoa | as recorded + 7 | 0.83 to 1.21 m in five runs, **4.0, 4.2 and 4.4 m in three** | 0.79 to 1.21 m |
+| UrbanNav-HK | as recorded + 3 (0.02°) | 0.35 to 0.53 m | 0.35 to 0.50 m |
+| CountryRoad2 | as recorded + 2 (0.005°) | 1.46, 2.01, 2.30 m | 1.46, 2.01, 2.31 m |
+
+- No loop was wrong with or without it: the distance between the two submaps of a loop is within 1.0 m of the ground truth.
+- `loop_edge_dedup_index_window` does not matter here. The car preset searches at every 10th submap, beyond the window of 8; with every 4th, a window of 2 instead of 8 gives 0.36 instead of 0.35 m on UrbanNav-HK.
+- It was tried on these three car drives only, so it stays off elsewhere. The thresholds were set from pairs of places on the same drives.
+
 ## Reproduce
 
 ```bash

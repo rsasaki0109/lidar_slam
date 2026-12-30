@@ -199,8 +199,9 @@ drives of equal aisles (default: 0) and 4 of 15 junctions (default: 0). The defa
 - The recordings are one city centre and one sensor. Their loops are not surveyed (good to 0.1 to 0.3 m), and they are
   the ones the annotators chose.
 - By default the backend looks for loops at the odometry's poses, not the corrected ones, and would miss most of the loops
-  of the whole recordings. `whole.py` turns the other way on with `causal_trajectory_output`, `drop_covered_submaps` and
-  a `drop_covered_window` so large that nothing is dropped.
+  of the whole recordings. For such drives set `loop_search_from_optimized_poses`. It came after these runs, for which
+  `whole.py` uses `causal_trajectory_output`, `drop_covered_submaps` and a `drop_covered_window` so large
+  that nothing is dropped. On a short stretch of 0013 both close the loop alike (0.08 m).
 - Views that share nothing cannot be closed by any rule on the two clouds.
 - The clouds must have the sensor at their origin, one view per submap, or the free space is wrong.
 - It takes longer: a median of 11 s against 5 s per junction drive of about 60 submaps, and 32 s against 4 s in the
