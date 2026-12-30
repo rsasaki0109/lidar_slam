@@ -81,6 +81,7 @@ struct PoseGraphRequest
   bool fix_first_vertex {true};
   int iterations {10};
   std::vector<pose_graph::PlaneRevisitConstraint> plane_constraints;
+  pose_graph::SolverConfig solver_config;
 };
 
 struct GraphSlamStateSnapshot

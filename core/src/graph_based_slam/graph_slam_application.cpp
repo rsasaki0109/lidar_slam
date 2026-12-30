@@ -274,7 +274,7 @@ pose_graph::OptimizationResult optimizeWithEdges(
     request.submaps, loop_constraints, request.imu_constraints,
     request.gnss_constraints, request.adjacent_config, request.loop_config,
     request.imu_config, request.chi2_collection, request.fix_first_vertex,
-    request.iterations, request.plane_constraints);
+    request.iterations, request.plane_constraints, 0, false, request.solver_config);
 }
 
 DeterministicArtifacts serializeWithEdges(

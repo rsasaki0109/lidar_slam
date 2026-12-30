@@ -16,6 +16,9 @@
 - `graph_based_slam` runs up to 100 steps per pose graph optimization instead of 10 (`pose_graph_iterations`); it stops once converged. Results of long drives change most: the 3D ATE falls from 6.42 to 1.64 m over 8.8 km and from 1.00 to 0.73 m
   on UrbanNav-HK, but the largest height error grows there unless `gravity_prior_info` is set. Four short recordings (handheld, drone) are as good or slightly better. `pose_graph_iterations: 10` brings the old results back
   ([note](docs/research/urbannav-height-drift-2026-12.md#why-100-steps-are-the-default)).
+- `graph_based_slam` goes on from the last solution after each loop instead of solving the pose graph from the odometry again. Played live, the loop search of a 13 min drive falls at most 3.1 s behind instead of 11.7 s; the accuracy is the
+  same. The final optimization, which writes the map, still starts from the odometry, and so does every one with GNSS anchors
+  ([note](docs/research/urbannav-height-drift-2026-12.md#keeping-up-in-the-live-node)).
 
 ### Fixed
 
