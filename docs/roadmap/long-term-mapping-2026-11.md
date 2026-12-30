@@ -4132,3 +4132,56 @@ examined; surfaces steeper than 37 degrees, `UP_Z`, are not counted, and rough g
 near that). Volumes still tend
 to come out low: 28 of the 32 NCLT patches of the new runs are short.
 One flat patch of -0.30 m is 22% short, as before.
+
+### A persistent layer from the votes of all sessions (preregistered 2026-12-30, before any run)
+
+The export is the place as the latest session that looked left it: a car parked during that
+session is in the map a later drive localizes in. `--refine-visibility` judges new points by the
+update's own scans only and failed its check on the lifelong store, whose conclusion was that a
+filter "would have to weigh the stored sessions' support as well". This adds that as a second
+export (`store export --layer persistent --out DIR`, `lidarslam/persistence.py`); the live map
+and the stored sessions stay as they are.
+
+**Taken from other work** (read 2026-12-30):
+
+- LT-mapper ([arXiv 2107.07712](https://arxiv.org/abs/2107.07712)): two maps of one place, the live
+  map and the meta map without short-term objects; what is only occluded has not gone.
+- Long-Term Vector Maps ([arXiv 2007.15736](https://arxiv.org/abs/2007.15736)): each deployment has
+  one vote whatever its number of observations. ELite++
+  ([arXiv 2611.40365](https://arxiv.org/abs/2611.40365)) pools hits and rays instead, so a session
+  that stands still could outvote several that drive past.
+- SEAM ([arXiv 2609.18819](https://arxiv.org/abs/2609.18819)): a class for too little evidence.
+- Not taken: ELite's update for deleted points ([arXiv 2502.13452](https://arxiv.org/abs/2502.13452)),
+  which depends on point density, and labels that cannot be taken back (Pomerleau et al., ICRA 2014).
+
+**Method.** For every store-frame voxel (0.15 m) each session votes at most once: *occupied* when it
+has a point within 0.3 m, else *free* when its rays passed through by the removal rule (its saved
+change evidence for earlier sessions; its stored submaps, traced from their origins, for later
+ones), else nothing. With fewer than two votes a voxel is *undecided* and stays. Otherwise it is
+*transient*, and left out, when the share of occupied votes is below `min_share`, over all votes or
+the latest five.
+
+**Data.** The 20-session NCLT chain of `trace_chain.sh`, rebuilt with today's code and defaults
+(store E no longer exists here; the pose graph's defaults have changed since, so it is a new store,
+F), plus 2013-04-05 (`fresh_windows.json`) appended as session 0020.
+
+**Scoring** (`lifelong/persistence/prefix_eval.py`). Judge K scores the map of sessions 0..K-1 with
+the votes of 0..K-1. K's own change evidence, from its live scans, decides the map's voxels: seen
+through or standing. **G** is the share of the decided voxels of a layer that K sees through (what
+is no longer there); **S** the share of the standing voxels of the live map the layer keeps. T and S
+of the refine-visibility check are not used: they are defined by how many sessions saw a cell,
+which is what the method counts. A judge placed wrongly sees through standing walls, for every
+layer alike.
+
+- **Development:** K = 5..11. Of `min_share` 0.3, 0.5, 0.7, over all or the latest five votes, the
+  one with the largest median relative reduction of G among those with a median S of at least 0.96;
+  if none has, the check stops there.
+- **Holdout:** K = 12..20, scored once, after the choice is committed.
+- **Rule:** the persistent layer **holds** when, over the holdout judges with evidence (at least
+  6), (a) the median relative reduction of G against the live map is at least 25%; (b) the median S
+  is at least 0.95 and no judge's is below 0.90; (c) G falls for all judges but at most one.
+  Anything else does not hold. The result is reported whatever it is.
+- **Reported alongside:** a layer of the voxels at least two sessions saw (`support2`), to show what
+  the free votes add.
+- **What it does not show:** whether a drive localizes better on the layer. That needs a check of
+  its own, if this holds.
