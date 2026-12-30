@@ -45,6 +45,17 @@ OVERRIDES = {**real.OVERRIDES,
              'new_prune': {**real.OVERRIDES['new'], 'loop_prune_inconsistent': True},
              'new_outdoor_prune': {**real.OVERRIDES['new_outdoor'],
                                    'loop_prune_inconsistent': True}}
+# With the option made for it instead of CORRECTED. street: what the note recommends there.
+# lidar_slam_car: the loop search of lidarslam_urbannav_hk.yaml, made for a car that comes back
+# with a large drift.
+OPTIMIZED = {'street': {**OVERRIDES['new_outdoor_prune'], 'loop_search_from_optimized_poses': True},
+             'lidar_slam_car': {'loop_search_from_optimized_poses': True,
+                                'loop_translation_delta_at_query': True,
+                                'loop_coarse_alignment': True, 'threshold_loop_closure_score': 1.0,
+                                'gicp_max_correspondence_distance': 3.0}}
+# Looks for loops at the optimized poses; the window is so wide that no submap is ever dropped.
+CORRECTED = {'causal_trajectory_output': True, 'drop_covered_submaps': True,
+             'drop_covered_window': 1000000}
 
 
 class Clouds:
@@ -153,12 +164,8 @@ def run_whole(job):
             poses, edges, log = run.backend(drive, Path(tmp), {
                 'range_of_searching_loop_closure': real.RADIUS,
                 'distance_loop_closure': MIN_TRAVEL, 'loop_search_query_stride': STRIDE,
-                # Looks for loops at the optimized poses; the window is so wide that no submap
-                # is ever dropped.
-                'causal_trajectory_output': True, 'drop_covered_submaps': True,
-                'drop_covered_window': 1000000,
                 'submap_cloud_spill_path': str(Path(tmp) / 'spill'),
-                **OVERRIDES[method]})
+                **(OPTIMIZED.get(method) or {**CORRECTED, **OVERRIDES[method]})})
     middle = {c: int(np.flatnonzero(chunks == c)[(chunks == c).sum() // 2])
               for c in {c for p in loops for c in p}}
 
@@ -181,7 +188,7 @@ def run_whole(job):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('roots', nargs='+')
-    parser.add_argument('--methods', nargs='+', default=['none', *OVERRIDES, *EXTERNAL])
+    parser.add_argument('--methods', nargs='+', default=['none', *OVERRIDES, *OPTIMIZED, *EXTERNAL])
     parser.add_argument('--cache', type=Path, required=True, help='directory for the submaps')
     parser.add_argument('--chunks', nargs=2, type=int, default=(0, 10 ** 6), help='only these')
     parser.add_argument('--keep-poses', help='directory for the trajectories')
