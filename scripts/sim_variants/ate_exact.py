@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""ATE of an estimated base trajectory against an exactly known LiDAR trajectory (a simulator's).
+"""ATE and heading error of an estimated base trajectory against an exactly known LiDAR trajectory (a simulator's).
 
     python3 ate_exact.py TRUTH_LIDAR.tum EST_BASE.tum [qx qy qz qw x y z]
 
 The last seven numbers are the LiDAR-to-base extrinsic (the odometry's extrinsic_lidar2base_quat_xyzw_xyz); the
 truth's base pose is LiDAR pose * inv(extrinsic). Prints the SE(3)-aligned RMSE and maximum over the estimate's
-stamps inside the truth's time span."""
+stamps inside the truth's time span, and the mean heading error (yaw, left positive) after the same alignment: a wrong
+LiDAR mounting yaw turns the heading while the positions stay almost the same."""
 import sys
 
 import numpy as np
@@ -17,23 +18,35 @@ def load_tum(path):
     return a[np.argsort(a[:, 0])]
 
 
-def ate(truth, est, extrinsic=(0, 0, 0, 1, 0, 0, 0)):
-    """(rmse, max, n) of `est` (base, TUM rows) against `truth` (LiDAR, TUM rows) after an SE(3) alignment."""
+def errors(truth, est, extrinsic=(0, 0, 0, 1, 0, 0, 0)):
+    """(position errors [m], heading errors [deg]) of `est` (base, TUM rows) against `truth` (LiDAR, TUM rows) per stamp,
+    after the SE(3) alignment of the positions."""
     e = np.eye(4)
     e[:3, :3] = R.from_quat(extrinsic[:4]).as_matrix()
     e[:3, 3] = extrinsic[4:7]
-    t = est[:, 0][(est[:, 0] >= truth[0, 0]) & (est[:, 0] <= truth[-1, 0])]
+    est = est[(est[:, 0] >= truth[0, 0]) & (est[:, 0] <= truth[-1, 0])]
+    t = est[:, 0]
     rot = Slerp(truth[:, 0], R.from_quat(truth[:, 4:8]))(t)
     q = np.stack([np.interp(t, truth[:, 0], truth[:, k]) for k in (1, 2, 3)], 1) + rot.apply(np.linalg.inv(e)[:3, 3])
-    p = np.stack([np.interp(t, est[:, 0], est[:, k]) for k in (1, 2, 3)], 1)
+    p = est[:, 1:4]
     mp, mq = p.mean(0), q.mean(0)
     u, _, vt = np.linalg.svd((q - mq).T @ (p - mp))
     rm = u @ np.diag([1, 1, np.sign(np.linalg.det(u @ vt))]) @ vt
     err = np.linalg.norm(q - mq - (p - mp) @ rm.T, axis=1)
+    base = rot * R.from_quat(extrinsic[:4]).inv()
+    ahead = (base.inv() * R.from_matrix(rm) * R.from_quat(est[:, 4:8])).apply([1, 0, 0])  # estimated x in the true base
+    return err, np.degrees(np.arctan2(ahead[:, 1], ahead[:, 0]))
+
+
+def ate(truth, est, extrinsic=(0, 0, 0, 1, 0, 0, 0)):
+    """(rmse, max, n) of the position errors."""
+    err, _ = errors(truth, est, extrinsic)
     return float(np.sqrt((err ** 2).mean())), float(err.max()), len(err)
 
 
 if __name__ == '__main__':
     ext = [float(x) for x in sys.argv[3:10]] if len(sys.argv) >= 10 else [0, 0, 0, 1, 0, 0, 0]
-    rmse, emax, n = ate(load_tum(sys.argv[1]), load_tum(sys.argv[2]), ext)
-    print(f'{sys.argv[2]}: ATE RMSE {rmse:.3f} m, max {emax:.3f} m, n {n}')
+    truth, est = load_tum(sys.argv[1]), load_tum(sys.argv[2])
+    rmse, emax, n = ate(truth, est, ext)
+    heading = errors(truth, est, ext)[1].mean()
+    print(f'{sys.argv[2]}: ATE RMSE {rmse:.3f} m, max {emax:.3f} m, heading {heading:+.2f} deg, n {n}')
