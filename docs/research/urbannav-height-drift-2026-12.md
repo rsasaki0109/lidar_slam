@@ -149,6 +149,8 @@ none after 5.2 km, and the result was no better than the odometry. Two things st
   the reference less well than before (2D 3.0 → 5.0 m and 2.1 → 4.8 m).
 - **On UrbanNav-HK nothing changes**: the odometry already stays within the search range on the second lap.
   With today's odometry settings, 2D 0.69 m and 3D 1.00 m with both off (85 loops) and with both on (84 loops); the odometry alone has 2.01 and 2.18 m.
+- The preset's two registration threads do not repeat exactly here: two runs of the same build pick a neighbouring submap for some loops. With
+  `ndt_num_threads: 1` they repeat. Each row of the table is one run with two threads.
 - Both settings are off by default and on in `lidarslam_urbannav_hk.yaml`. This is one long drive; the reference LiDAR and IMU settings are in
   [the tunnel note](tunnel-wall-speed-2026-12.md#the-imus-pitch-without-a-ground-truth).
 

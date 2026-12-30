@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "graph_based_slam/graph_slam_application.hpp"
+#include "graph_based_slam/loop_search_poses.hpp"
 #include "graph_based_slam/registration_factory.hpp"
 
 namespace graphslam
