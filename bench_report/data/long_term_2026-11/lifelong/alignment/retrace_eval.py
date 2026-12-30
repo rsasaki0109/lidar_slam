@@ -64,7 +64,7 @@ def fitting(cells, limit):
     return {(c[0], c[1]) for c in cells if c[4] >= 100 and np.hypot(c[2], c[3]) <= limit}
 
 
-def case(path, k, repairs, limits, before):
+def case(path, k, repairs, limits, before, levelled):
     from lidarslam import _core
     from lidarslam.height_check import submap_poses
     from lidarslam.relocalization import pose_matrix
@@ -138,7 +138,11 @@ def case(path, k, repairs, limits, before):
         with np.load(saved.with_suffix('.npz')) as moved:
             track = moved['poses']
         variant, rmse = result['variant'], {'rmse_m': result['rmse_m'][end]}
-        removed, cell = traced(track[end])
+        placement = track[end]
+        if levelled:
+            from level import level
+            placement = level(track[end], track[0])
+        removed, cell = traced(placement)
         row[variant] = {**score(removed), **rmse}
         for limit in limits:
             fits = fitting(result['cells'][end], limit)
@@ -159,13 +163,16 @@ def main():
     parser.add_argument('--repairs')
     parser.add_argument('--limits', type=float, nargs='*', default=[0.5])
     parser.add_argument('--before', action='store_true', help='VARIANT-0 too')
+    parser.add_argument('--level', action='store_true',
+                        help='keep the heights and tilts of before the repair (level.py)')
     parser.add_argument('--jobs', type=int, default=3)
     args = parser.parse_args()
     # The last session has none after it to judge its removals.
     ks = args.ks or range(1, len(Store.open(args.store).map_sessions) - 1)
     with ProcessPoolExecutor(args.jobs, multiprocessing.get_context('spawn'),
                              max_tasks_per_child=1) as pool, open(args.out, 'a') as out:
-        jobs = [pool.submit(case, args.store, k, args.repairs, args.limits, args.before)
+        jobs = [pool.submit(case, args.store, k, args.repairs, args.limits,
+                            args.before, args.level)
                 for k in ks]
         for done in as_completed(jobs):
             print(json.dumps(done.result()), file=out, flush=True)

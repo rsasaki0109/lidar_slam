@@ -79,7 +79,7 @@ def case(job):
     from lidarslam import _core
     from lidarslam.store import Store
     shared = align_eval._SHARED
-    k, variant, rounds = job
+    k, variant, rounds, levelled = job
     out = Path(shared['out']) / f'{k:04d}_{variant}.json'
     if out.is_file():
         return
@@ -100,6 +100,9 @@ def case(job):
                 solver = _matcher(shared['dirs'][k], shared['transforms'][k])
                 poses = np.array([np.asarray(p) for p in solver.optimize_tracking(
                     list(poses), np.eye(4), [(i, None, pose) for i, _, pose in found])[0]])
+                if levelled:
+                    from level import level
+                    poses = level(poses, track[0])
         track.append(poses)
         row['cells'].append(align_eval.cells(before, k, poses))
         placed = poses[truth['index'], :3, 3] @ rotation.T + translation
@@ -126,6 +129,8 @@ def main():
     parser.add_argument('ks', nargs='*', type=int)
     parser.add_argument('--variants', default='natural,bend1.5,bend3,yaw3')
     parser.add_argument('--rounds', type=int, default=3)
+    parser.add_argument('--level', action='store_true',
+                        help='every round keeps the heights and tilts of the start (level.py)')
     parser.add_argument('--jobs', type=int, default=3, help='a late session takes over 5 GB')
     args = parser.parse_args()
     store = Store.open(args.store)
@@ -144,7 +149,7 @@ def main():
                   truth={i: data[sid] for i, sid in enumerate(ids)},
                   to_truth=umeyama(np.concatenate([v['store'] for v in data.values()]),
                                    np.concatenate([v['truth'] for v in data.values()])))
-    jobs = [(k, variant, args.rounds) for k in (args.ks or range(1, len(ids)))
+    jobs = [(k, variant, args.rounds, args.level) for k in (args.ks or range(1, len(ids)))
             for variant in args.variants.split(',')]
     with ProcessPoolExecutor(args.jobs, multiprocessing.get_context('spawn'), _init, (shared,),
                              max_tasks_per_child=1) as pool:
