@@ -4391,3 +4391,47 @@ by 3 m, `store repair` gives exactly the poses of the evaluation (largest differ
 cut after 2012-11-16, untouched, it brings that session from 1.233 to 0.450 m (rounds 1 and 3 taken, 2 refused), in
 16.5 minutes. The repaired session carries no change evidence: tracing it again from the stored
 submaps has not been compared with the live scans' evidence.
+
+### Tracing a repaired session's change evidence again (preregistered 2026-12-30, before the holdout)
+
+`store repair` drops the session's change evidence, which was traced from the wrong place, so the
+repaired session removes nothing. The scans are not stored, but their thinned clouds (the submaps) are.
+
+**Method** (`lifelong/alignment/retrace_eval.py`). Every stored submap is traced from where the LiDAR
+was at its repaired pose, with the live removal rule. Only the 20 m cells count where the check
+of the repair then finds the session's structure within **0.3 m** of the map; elsewhere, and where it cannot
+measure, nothing is removed.
+
+**Which removals are right** is asked of other sessions: the live evidence of the next three, the first
+that decides the voxel. A removal *stood* when it says standing, and is *right* when it says gone. The
+live evidence of the session where it was committed is scored in the same way and is the yardstick.
+
+**Development** (`dev_retrace/`; the live evidence of G and H, and of F for the first question).
+
+- *The tracing.* From the committed placement, 0.184 of the judged removals stood, against 0.186 live, with as
+  many right ones (11 sessions of G and H). On four sessions of F the share was within 0.007 of live's. Traced
+  from the submap's origin instead of the LiDAR's, it removed twice as much, mostly not what live did.
+- *Rejected:* leaving voxels within 0.15 or 0.3 m of the session's own keyframe points. It stops most of
+  the right removals too.
+- *The old evidence* (from the place before the repair) would have been wrong in about half of its judged
+  removals in many cases (up to 0.67): dropping it was needed.
+- *After a repair*, 18 cases:
+
+| | stood (live) | right ones, against live | over live by > 0.05 |
+|---|---|---|---|
+| bent, all cells | 0.204 (0.186) | 0.87 | 6 of 11, worst +0.35 |
+| bent, cells within 0.5 m | 0.191 | 0.67 | 5 |
+| **bent, cells within 0.3 m** | **0.179** | **0.61** | **2, worst +0.13** |
+| bent, cells within 0.2 m | 0.152 | 0.50 | 2 |
+| turned, all cells | 0.168 (0.184) | 0.76 | 2 of 7, worst +0.07 |
+| **turned, cells within 0.3 m** | **0.182** | **0.39** | **3, worst +0.10** |
+
+**Holdout.** Areas I and J with the repairs already scored there (K = 1..6, bent and turned, 24 cases).
+Their change evidence has not been looked at. The rule, all of:
+
+- **(a)** for the bent and for the turned cases, the pooled share that stood is at most 0.03 above live's;
+- **(b)** at most 30% of the 24 cases are more than 0.05 above live's;
+- **(c)** for both, the right removals are at least 30% of live's (now they are none);
+- **(d)** from the committed placement, the pooled share is within 0.02 of live's.
+
+If all hold, `store repair` writes this evidence. If not, it goes on removing nothing.
