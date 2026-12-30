@@ -33,8 +33,10 @@ python -m lidarslam live later.bag --out run2 --store STORE \
   runs, so the session can start anywhere. `--start-near-first-submap` (search within 5 m of the
   first stored submap) and `--initial-pose` are the alternatives when the start is known.
 - `--detect-changes` traces the session's scans through the stored map and removes old points
-  it sees through. `--refine-visibility` also holds back new points seen only briefly and is the
-  recommended change mode ([Review Map Updates](map-review.md)).
+  it sees through. `--refine-visibility` also holds back new points seen only briefly. It is the
+  recommended mode for a single update ([Review Map Updates](map-review.md)); on a store of 20
+  sessions it held back structure the store confirms, and the persistent layer (below) is the
+  way to leave out what does not last.
 
 A session that never anchors is still committed, in its own frame, but it is not part of the map:
 the export leaves it out and says so, and the review, displacement and navigation grid tools do
@@ -176,6 +178,33 @@ On slopes the volumes use the vertical change, not the change along the normal. 
 injected into two NCLT pairs came out 0-13% short; on a simulated construction site a pit's volume
 came out at 94% of the true one and a heap's at 90%. Sides steeper than 37 degrees are not counted.
 Where open ground fixes no sideways movement, the re-alignment makes none.
+
+## A map of what lasts (experimental)
+
+```bash
+python -m lidarslam store export STORE --layer persistent --out DIR
+```
+
+The normal export (`--layer live`) is the place as the latest session that looked left it, with the
+cars parked that day. The persistent layer asks every session instead. For each 0.15 m voxel a
+session votes *occupied* (it has a point within 0.3 m), *free* (its rays passed through) or not at
+all (it did not look). A voxel with at least two votes stays when 70% or more of them are
+occupied; one that a single session voted on stays, as nothing speaks against it. The store and its
+live export do not change.
+
+On NCLT, nine sessions each judged the map of the sessions before them. The share of the map they
+saw through as gone was 26% lower in the persistent layer (median; 8% to 42%), and it kept 97% of
+what they saw standing (at least 96%). So it takes out about a quarter of what is gone, not all of
+it ([the check](roadmap/long-term-mapping-2026-11.md)).
+
+- A new wall is left out until 70% of the votes on it are occupied; use the live map for what is
+  there now.
+- Sessions added without `--detect-changes` have no free votes on earlier sessions. Sessions added
+  with `drop_covered` or `drop_stored` save only part of theirs; the layer was not checked on
+  such stores.
+- Whether a robot localizes better on it has not been checked.
+- It counts the votes anew each time: 14 minutes and 6.2 GB for 21 sessions on 4 cores. At most
+  the latest 64 sessions vote.
 
 ## Inspect, export, undo
 

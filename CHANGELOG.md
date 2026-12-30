@@ -23,6 +23,8 @@ To be released as 0.15.0.
   8.8 km drive falls from 14.7 to 1.6 m, and on UrbanNav-HK the 2D ATE from 0.69 to 0.60 m and the 3D ATE from 1.00 to 0.83 m.
   On a third drive the settings were not chosen on (UrbanNav-HK Whampoa, 4.5 km) the 2D ATE falls from 5.0 to 1.0 m. The causal trajectory and `loop_search_from_optimized_poses` now apply `gravity_prior_info` as well
   ([note](docs/research/urbannav-height-drift-2026-12.md#longer-drives-loops-that-were-thrown-away)).
+- Map store: `store export STORE --layer persistent --out DIR` writes a map of what lasts. Every session has one vote on each voxel (occupied, seen through, or did not look), and a voxel stays when at least 70% of its votes are occupied or only one session voted.
+  On nine NCLT sessions it had not seen, the share of the map that was gone fell by 26% (median) and 97% of what stood was kept ([docs](docs/long-term-maps.md#a-map-of-what-lasts-experimental)). Experimental.
 - `lidarslam_lifelong`: `save_memory` (off by default) gives freed memory back to the system at once. In simulation the node needs 20 to 24 MiB less, for 8 to 11 % more CPU time.
 - `lidarslam_lifelong`: `small_computer:=true` in the launch file turns on all settings that save memory and CPU time (`config/small_computer.yaml`); new parameter `compact_local_map`.
 

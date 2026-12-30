@@ -4209,3 +4209,40 @@ are unchanged.
 The two with share 0.7 tie on the median reduction (the same judge, 0.23656); all votes is taken as
 the simpler one, with the larger mean. Its 23.7% is below the 25% the holdout asks for; the rule
 stays. It is the default of `lidarslam.persistence` from here on. K = 12..20 has not been scored.
+
+**Holdout result (2026-12-30): holds, narrowly.** `lifelong/persistence/holdout.jsonl`; store F
+(`chain.jsonl`) has all 21 sessions anchored and committed. `min_share` 0.7 over all votes, against
+the live map (the first start stopped before any score: the votes had not been written):
+
+| K | Session | Gone | Standing | G live | G persistent | Reduction | S |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 12 | 2012-08-20 | 89,656 | 308,523 | 0.225 | 0.149 | 34.0% | 0.971 |
+| 13 | 2012-09-28 | 48,670 | 375,523 | 0.115 | 0.084 | 26.9% | 0.970 |
+| 14 | 2012-10-28 | 45,036 | 417,692 | 0.097 | 0.059 | 39.9% | 0.988 |
+| 15 | 2012-11-04 | 35,713 | 419,979 | 0.078 | 0.046 | 41.6% | 0.990 |
+| 16 | 2012-11-16 | 110,700 | 245,524 | 0.311 | 0.287 | 7.6% | 0.983 |
+| 17 | 2012-11-17 | 74,264 | 128,126 | 0.367 | 0.333 | 9.2% | 0.968 |
+| 18 | 2012-12-01 | 102,717 | 184,387 | 0.358 | 0.295 | 17.6% | 0.964 |
+| 19 | 2013-02-23 | 154,992 | 232,335 | 0.400 | 0.322 | 19.7% | 0.973 |
+| 20 | 2013-04-05 | 74,465 | 256,071 | 0.225 | 0.166 | 26.1% | 0.969 |
+
+| Rule | | |
+| --- | --- | --- |
+| judges with evidence at least 6 | 9 | met |
+| (a) median reduction of G at least 25% | 26.1% | met |
+| (b) median S at least 0.95, none below 0.90 | 0.971, least 0.964 | met |
+| (c) G falls for all judges but at most one | 9 of 9 | met |
+
+- The median rests on one judge: without K = 20 it would be 23.3%, and four of the nine are below
+  20%. The rule holds; that the reduction is a quarter in general does not follow.
+- Without free votes (`support2`) the reduction is 7.3% for 6.7% of the voxels; the layer takes
+  2.6% of them out.
+- Most of what is gone stays in the layer: G falls from 0.225 to 0.166 for the median pair of
+  values, not to zero. Why was not examined.
+- The judges with the least reduction (K = 16, 17) also have a high G on the live map. Whether
+  that is change or their own placement cannot be told without ground truth.
+- One site. The votes are the trace of stored submaps for earlier sessions, not of all their scans.
+
+`store export --layer persistent` of all 21 sessions (post hoc, not scored) leaves out 208,182 of
+8,868,165 voxels (14,318,174 of 14,624,117 points stay) in 859 s with a peak of 6.2 GB on 4 cores;
+551,789 voxels have one vote only.
