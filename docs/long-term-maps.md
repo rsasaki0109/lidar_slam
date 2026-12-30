@@ -381,13 +381,16 @@ registration near a wrong place agrees with it. A session that is not off is lef
 - **Its removals are dropped.** The change evidence was traced from the wrong place. The repaired
   session adds what it saw but takes nothing off the map; to get removals, take it off
   (`store rollback`) and add its log again.
-- Only the latest session can be repaired, and not one stored with `--drop-stored`.
+- Only the latest session can be repaired, and not one stored with `drop_stored` (`lidarslam_lifelong`).
+- It takes minutes: about 2 on a store of 3 sessions and 16 on one of 17 (NCLT, one core of a cloud
+  machine).
 - `still_off` in the output says that the result is still off: roll it back.
 
 On two NCLT areas not used to build it, 14 sessions were displaced by 3 m in two ways (28 cases).
 All were found off and moved closer: the median error fell from 2.12 to 0.65 m (bent) and from 1.85
 to 0.42 m (turned), 25 of 28 ended within 1 m, and none got worse. **Those errors were made, not
-drift**: none of the 14 was off as recorded. A session with no stretch within 1 m of its place cannot
+drift**: none of the 14 was off as recorded. The one session that really was, on the store the method
+was built on, came from 1.23 to 0.45 m. A session with no stretch within 1 m of its place cannot
 be repaired (3 of 26 in development)
 ([measurements](roadmap/long-term-mapping-2026-11.md)).
 

@@ -4385,3 +4385,9 @@ start from a good placement; real drift may not be, and only the sessions as pla
 None of the 14 sessions as placed was off (0.18-0.74 m), so none was touched, and **the holdout says
 nothing about real drift**: every error repaired in it was made. The one real case remains F
 2012-11-16 (1.23 m), in development, of which one round made 0.46 m.
+
+**The command** (`lidarslam/session_repair.py`). On store I cut after session 2, with that session bent
+by 3 m, `store repair` gives exactly the poses of the evaluation (largest difference 0). On store F
+cut after 2012-11-16, untouched, it brings that session from 1.233 to 0.450 m (rounds 1 and 3 taken, 2 refused), in
+16.5 minutes. The repaired session carries no change evidence: tracing it again from the stored
+submaps has not been compared with the live scans' evidence.
