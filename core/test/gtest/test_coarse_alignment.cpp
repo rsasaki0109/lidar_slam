@@ -152,9 +152,16 @@ TEST(UprightOverlap, TellsAPlaceFromAnotherOnTheSameGround)
   const Cloud target = crossing();
   const Eigen::Vector3d origin = Eigen::Vector3d::Zero();
   EXPECT_NEAR(coarse_alignment::uprightOverlap(target, origin, target), 1.0, 1e-9);
+  // What a registration leaves.
   EXPECT_GT(
     coarse_alignment::uprightOverlap(
-      moved(target, poseError(0.4, -0.3, 0.1, 0.3)), origin, target), 0.8);
+      moved(target, poseError(0.1, 0.1, 0.05, 0.0)), origin, target), 0.8);
+  // Half a metre moves these thin walls, which stand on the edge of a cell, to the next cell:
+  // it counts half, so the share falls but not to that of another place.
+  const double half_a_metre = coarse_alignment::uprightOverlap(
+    moved(target, poseError(0.4, -0.3, 0.1, 0.3)), origin, target);
+  EXPECT_GT(half_a_metre, 0.6);
+  EXPECT_LT(half_a_metre, 0.8);
   // Registered a few metres off, and another place.
   EXPECT_LT(
     coarse_alignment::uprightOverlap(
