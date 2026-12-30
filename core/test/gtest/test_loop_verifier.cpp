@@ -661,6 +661,15 @@ TEST(LoopVerifierEdge, RelativePoseChainsCorrectionOntoTheLatestPose)
   EXPECT_NEAR(closed_edge.translation().norm(), 0.0, 1e-6);
 }
 
+TEST(LoopVerifier, UprightOverlapNeededFallsWithTheDistanceBetweenThePasses)
+{
+  loop_verifier::GateConfig config;
+  config.min_upright_overlap = 0.8;
+  EXPECT_DOUBLE_EQ(loop_verifier::requiredUprightOverlap(config, 0.0), 0.8);
+  EXPECT_DOUBLE_EQ(loop_verifier::requiredUprightOverlap(config, 5.0), 0.8);
+  EXPECT_NEAR(loop_verifier::requiredUprightOverlap(config, 15.0), 0.6, 1e-12);
+}
+
 TEST(LoopVerifier, DegeneracyGateRejectsARegistrationWithAWeakTranslationAxis)
 {
   using Matrix6d = Eigen::Matrix<double, 6, 6>;
