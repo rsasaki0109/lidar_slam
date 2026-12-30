@@ -4435,3 +4435,24 @@ Their change evidence has not been looked at. The rule, all of:
 - **(d)** from the committed placement, the pooled share is within 0.02 of live's.
 
 If all hold, `store repair` writes this evidence. If not, it goes on removing nothing.
+
+**Result: (a) fails for the bent cases; `store repair` goes on removing nothing.** Scored once
+(`holdout_retrace/`).
+
+| | stood (live 0.167) | right ones, against live | over live by > 0.05 |
+|---|---|---|---|
+| bent, cells within 0.3 m | **0.213** | 0.39 | 5 of 12, worst +0.14 |
+| turned, cells within 0.3 m | 0.124 | 0.40 | 2 of 12, worst +0.08 |
+| from the committed placement | 0.164 | 1.03 | 1 of 12, worst +0.06 |
+
+- **(a) fails:** the bent cases are 0.046 above live's (at most 0.03); the turned ones are below it.
+- **(b) holds, just:** 7 of the 24 cases (29%) are more than 0.05 above.
+- **(c) holds:** 0.39 and 0.40 of the right removals of live.
+- **(d) holds:** 0.003 below live's.
+
+The stored submaps stand in for the scans well enough: (d) held on both areas, and on G and H in
+development. What is not good enough is the placement: a bent session comes back to about 0.65 m at the median, and
+the offset of a 20 m cell does not tell all of its misplaced stretches apart. All cells of the turned cases, whose
+repair ends nearer the truth, have 0.114 and 0.91 of the right removals, without a limit; that is
+seen after the fact and was not the rule. A better repair of the bent ones should come before
+another try at their removals.

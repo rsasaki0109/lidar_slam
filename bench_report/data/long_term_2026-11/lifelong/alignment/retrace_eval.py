@@ -14,7 +14,8 @@ voxels of the earlier sessions. Counted over the voxels still on the map before 
   VARIANT-0  from where K was before the repair: what keeping its evidence would do
 
 Which removals are right is asked of others: the live evidence of the next JUDGES sessions, the
-first of them that decides a voxel. 'stood' is a removal it calls standing, 'left' one it calls gone.
+first of them that decides a voxel. 'stood' is a removal it calls standing, 'left' one it calls
+gone.
 """
 import argparse
 from concurrent.futures import as_completed, ProcessPoolExecutor
