@@ -11,11 +11,13 @@
        [--store STORE]                  live mapping: the log played message by message, live
                                         (causal) poses as they come (lidarslam.live); with
                                         --store the session is added to a long-term map store
-  store info|export|rollback|candidates|edit|apply-edit|rollback-edit|review-pack|assess STORE
+  store info|export|rollback|candidates|edit|apply-edit|rollback-edit|review-pack|assess|repair STORE
                                         a long-term map store (lidarslam.store): list its
                                         sessions, export its Autoware bundle, take the latest
                                         session off the map; assess: should a session update
-                                        the map, and where (lidarslam.update_assessment)
+                                        the map, and where (lidarslam.update_assessment);
+                                        repair: align the latest session again where it lies
+                                        off the map (lidarslam.session_repair; experimental)
   colmap <log> --run DIR --image-topic T --out OUT
                                         a COLMAP scene for 3D Gaussian Splatting: the log's
                                         camera posed by a lidar_slam run, its map as the
@@ -190,7 +192,7 @@ def main(argv: list[str] | None = None) -> int:
         'store', help='a long-term map store: info, export, rollback, and reviewed edits')
     store.add_argument('action', choices=['info', 'export', 'rollback', 'candidates', 'edit',
                                           'apply-edit', 'rollback-edit', 'review-pack',
-                                          'displacement', 'assess'],
+                                          'displacement', 'assess', 'repair'],
                        help='candidates: what the change evidence and the latest session '
                             'changed, as clusters to review; edit: keep or remove candidates or '
                             'boxes; apply-edit: an edit file (e.g. from the map editor); '
@@ -198,7 +200,8 @@ def main(argv: list[str] | None = None) -> int:
                             'file the map editor opens (--out); displacement: how far the surfaces '
                             'moved from one session to another (--from, --to, --out); assess: '
                             'whether a session should update the map, and where (--session, '
-                            '--out)')
+                            '--out); repair (experimental): align the latest session again when '
+                            'assess finds it off the map across, if that brings it closer')
     store.add_argument('store', help='map store directory')
     serve = sub.add_parser('serve', help='map server: share a long-term map store over HTTP '
                                          'with several robots (no authentication)')
@@ -425,6 +428,14 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({k: v for k, v in summary.items()
                               if k not in ('all_cells', 'changed_cells', 'params')}, indent=2))
             print(update_assessment.NEXT_STEPS[summary['recommendation']])
+        elif args.action == 'repair':
+            from lidarslam import session_repair
+            try:
+                result = session_repair.repair(
+                    map_store, log=lambda line: print(line, file=sys.stderr, flush=True))
+            except ValueError as error:
+                raise SystemExit(f'store repair: {error}') from None
+            print(json.dumps(result, indent=2))
         elif args.action == 'export':
             print(map_store.export(args.out, before=args.before, layer=args.layer))
         elif args.action == 'rollback':

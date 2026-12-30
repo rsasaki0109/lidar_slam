@@ -204,6 +204,26 @@ class Store:
             self._index = index
         return dict(entry)
 
+    def replace_latest(self, session_id: str, info: dict[str, Any], seen: list[str]
+                       ) -> dict[str, Any]:
+        """Lists the written session ``session_id`` in place of the latest one, in one step, and
+        writes its session.json. ``seen`` are the committed sessions it was made from: when others
+        were added or taken off since, a ValueError. The files of the one it replaces stay."""
+        directory = self.session_dir(session_id)
+        if not (directory / 'submaps.bin').is_file():
+            raise FileNotFoundError(f'{directory}: no submaps.bin')
+        _write_json(directory / 'session.json', {'id': session_id, **info})
+        with self._locked():
+            if not seen or [e['id'] for e in self._index['sessions']] != seen:
+                raise ValueError('the sessions of the store changed in the meantime')
+            entry = {'id': session_id,
+                     'committed': datetime.now(timezone.utc).isoformat(timespec='seconds'), **info}
+            index = dict(self._index)
+            index['sessions'] = [*self._index['sessions'][:-1], entry]
+            _write_json(self.path / _INDEX, index)
+            self._index = index
+        return dict(entry)
+
     def rollback(self) -> dict[str, Any]:
         """Take the latest session off the map and rebuild an evidence-aware export."""
         with self._locked():

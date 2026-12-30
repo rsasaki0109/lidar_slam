@@ -364,6 +364,33 @@ places. It rejected no other session, and adopted none: a lifelong store's sessi
 among themselves by 0.3-0.5 m against the ground truth, about the check's 0.5 m offset, so the
 other updates were off the map before them at 11-36% of the places and came out `review`.
 
+## Repair a session that lies off the map (experimental)
+
+```bash
+python -m lidarslam store repair STORE    # the latest session
+```
+
+For a session that `store assess` calls `inspect` because it lies off the map across (more than 1 m in
+30% of the cells with structure): it registers the session again against up to eight of the earlier
+ones, in up to three rounds, and moves its submaps. A round's result is taken only when the session's
+structure then lies closer to the map, in the median and in the mean over the cells, because a
+registration near a wrong place agrees with it. A session that is not off is left alone.
+
+- The repaired session replaces the old one as a new session in one step. The old one's files stay
+  in `sessions/`.
+- **Its removals are dropped.** The change evidence was traced from the wrong place. The repaired
+  session adds what it saw but takes nothing off the map; to get removals, take it off
+  (`store rollback`) and add its log again.
+- Only the latest session can be repaired, and not one stored with `--drop-stored`.
+- `still_off` in the output says that the result is still off: roll it back.
+
+On two NCLT areas not used to build it, 14 sessions were displaced by 3 m in two ways (28 cases).
+All were found off and moved closer: the median error fell from 2.12 to 0.65 m (bent) and from 1.85
+to 0.42 m (turned), 25 of 28 ended within 1 m, and none got worse. **Those errors were made, not
+drift**: none of the 14 was off as recorded. A session with no stretch within 1 m of its place cannot
+be repaired (3 of 26 in development)
+([measurements](roadmap/long-term-mapping-2026-11.md)).
+
 ## Limits
 
 - **The offset across rests on structure.** A cell with fewer than 200 structure points (open
