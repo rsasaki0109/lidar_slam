@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `graph_based_slam`: `loop_translation_delta_at_query` measures the limit on a loop's correction where the robot is instead of at the map origin, and `loop_search_from_optimized_poses` looks for loops around the
+  corrected position. Both are off by default and on in `lidarslam_urbannav_hk.yaml`. On an 8.8 km drive out and back on the same road they find 206 loops instead of 31, up to its end ([note](docs/research/urbannav-height-drift-2026-12.md#longer-drives-loops-that-were-thrown-away)).
+- `graph_based_slam`: `pose_graph_iterations` (default 10, as before) lets the pose graph of a long drive converge. With 100 and `gravity_prior_info`, now set in `lidarslam_urbannav_hk.yaml`, the 2D ATE of that
+  8.8 km drive falls from 14.7 to 1.6 m, and on UrbanNav-HK the 2D ATE from 0.69 to 0.60 m and the 3D ATE from 1.00 to 0.83 m.
+  On a third drive the settings were not chosen on (UrbanNav-HK Whampoa, 4.5 km) the 2D ATE falls from 5.0 to 1.0 m. The causal trajectory and `loop_search_from_optimized_poses` now apply `gravity_prior_info` as well
+  ([note](docs/research/urbannav-height-drift-2026-12.md#longer-drives-loops-that-were-thrown-away)).
+
+### Fixed
+
+- `store displacement`: volumes on slopes no longer come out 10-20% short. They use the vertical change, and the tile-wise re-alignment no
+  longer slides the later map sideways where nothing fixes it (up to 0.7 m on open ground).
+
 ## 0.15.0 - 2026-12-30
 
 One blocking release profile was not measured (one-time exception; see the release notes).
@@ -17,12 +33,6 @@ One blocking release profile was not measured (one-time exception; see the relea
 - RKO-LIO: `gravity_alignment_subtract_motion` (off by default) takes the car's own acceleration off the accelerometer before levelling, levels without the 10 s lag, and learns the gyro's roll and pitch bias. The largest height error
   in three Odyssey tunnels falls from 8.2, 4.1 and 5.3 m to 2.0, 1.0 and 1.8 m ([note](docs/research/tunnel-wall-speed-2026-12.md#why-the-height-is-off-braking-looks-like-a-slope)).
 - `scripts/calibrate_lidar_elevation.py --what imu-pitch` finds the pitch between the IMU and the LiDAR without a ground truth, from a drive that returns to its places ([note](docs/research/tunnel-wall-speed-2026-12.md#the-imus-pitch-without-a-ground-truth)).
-- `graph_based_slam`: `loop_translation_delta_at_query` measures the limit on a loop's correction where the robot is instead of at the map origin, and `loop_search_from_optimized_poses` looks for loops around the
-  corrected position. Both are off by default and on in `lidarslam_urbannav_hk.yaml`. On an 8.8 km drive out and back on the same road they find 206 loops instead of 31, up to its end ([note](docs/research/urbannav-height-drift-2026-12.md#longer-drives-loops-that-were-thrown-away)).
-- `graph_based_slam`: `pose_graph_iterations` (default 10, as before) lets the pose graph of a long drive converge. With 100 and `gravity_prior_info`, now set in `lidarslam_urbannav_hk.yaml`, the 2D ATE of that
-  8.8 km drive falls from 14.7 to 1.6 m, and on UrbanNav-HK the 2D ATE from 0.69 to 0.60 m and the 3D ATE from 1.00 to 0.83 m.
-  On a third drive the settings were not chosen on (UrbanNav-HK Whampoa, 4.5 km) the 2D ATE falls from 5.0 to 1.0 m. The causal trajectory and `loop_search_from_optimized_poses` now apply `gravity_prior_info` as well
-  ([note](docs/research/urbannav-height-drift-2026-12.md#longer-drives-loops-that-were-thrown-away)).
 - `lidarslam_lifelong`: `save_memory` (off by default) gives freed memory back to the system at once. In simulation the node needs 20 to 24 MiB less, for 8 to 11 % more CPU time.
 - `lidarslam_lifelong`: `small_computer:=true` in the launch file turns on all settings that save memory and CPU time (`config/small_computer.yaml`); new parameter `compact_local_map`.
 
@@ -52,8 +62,6 @@ One blocking release profile was not measured (one-time exception; see the relea
 
 ### Fixed
 
-- `store displacement`: volumes on slopes no longer come out 10-20% short. They use the vertical change, and the tile-wise re-alignment no
-  longer slides the later map sideways where nothing fixes it (up to 0.7 m on open ground).
 - `rko_lio_ntu_viral.yaml` keeps the first point of each voxel again (`centered_voxel_downsample: false`). Its voxel size was tuned with that, and the default changed in
   0.14.0, which was released without measuring this recording. On NTU VIRAL `tnp_01` the APE is 0.995 m again instead of 1.458 m.
 - `lidarslam_lifelong`: a scan that begins before the last one ended could wait for its IMU samples until the next scan came.
