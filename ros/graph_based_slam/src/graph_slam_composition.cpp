@@ -298,6 +298,7 @@ gnss::AnchorStoreConfig makeGnssAnchorStoreConfig(const GraphSlamConfig & config
   const std::vector<double> & antenna = config.gnss_antenna_offset_xyz_;
   result.antenna_offset = Eigen::Vector3d(antenna[0], antenna[1], antenna[2]);
   result.robust_kernel_delta = config.gnss_robust_kernel_delta_;
+  result.correlation_time_sec = config.gnss_correlation_time_sec_;
   result.align_yaw = config.gnss_align_yaw_;
   result.yaw_alignment_min_anchors = config.gnss_yaw_alignment_min_anchors_;
   result.yaw_alignment_min_baseline_m = config.gnss_yaw_alignment_min_baseline_m_;

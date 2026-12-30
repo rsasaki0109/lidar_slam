@@ -1522,7 +1522,8 @@ bool readGnssConfig(const RunnerParameters & node, const RunnerLog & logger, Run
   node.get_parameter_or("gnss_antenna_offset_xyz", antenna, antenna);
   node.get_parameter_or(
     "gnss_interpolation_max_gap_sec", gnss.interpolation_max_gap_sec, 0.0);
-  node.get_parameter_or("gnss_robust_kernel_delta", gnss.robust_kernel_delta, 0.0);
+  node.get_parameter_or("gnss_robust_kernel_delta", gnss.robust_kernel_delta, 2.0);
+  node.get_parameter_or("gnss_correlation_time_sec", gnss.correlation_time_sec, 30.0);
   node.get_parameter_or("gravity_prior_info", config.gravity_prior_info, 0.0);
   node.get_parameter_or("pose_graph_iterations", config.pose_graph_iterations, 100);
 
@@ -1569,6 +1570,10 @@ bool readGnssConfig(const RunnerParameters & node, const RunnerLog & logger, Run
   }
   if (!std::isfinite(gnss.robust_kernel_delta) || gnss.robust_kernel_delta < 0.0) {
     GRAPHSLAM_LOG_ERROR(logger, "gnss_robust_kernel_delta must be finite and >= 0");
+    return false;
+  }
+  if (!std::isfinite(gnss.correlation_time_sec) || gnss.correlation_time_sec < 0.0) {
+    GRAPHSLAM_LOG_ERROR(logger, "gnss_correlation_time_sec must be finite and >= 0");
     return false;
   }
   if (!std::isfinite(config.gravity_prior_info) || config.gravity_prior_info < 0.0) {
