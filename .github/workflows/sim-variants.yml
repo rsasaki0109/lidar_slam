@@ -4,7 +4,8 @@ name: sim-variants
 # exactly known ground truth (scripts/sim_variants/README.md). The variants are packed in this repository
 # (configs/sim_variants/kitti0018_e/, 25 MB); each goes through the ROS-free `python3 -m lidarslam map`, and its
 # odometry ATE against the truth must stay within the contract's tolerance and within 1 cm of the baseline, better or
-# worse; its mean heading must stay within 0.2 degrees of the truth. After an intended SLAM change, update the baselines from this job's summary.
+# worse; its mean heading must stay within 0.2 degrees of the truth. After an intended SLAM change, update the baselines
+# from this job's summary.
 
 on:
   schedule:
@@ -57,29 +58,6 @@ jobs:
         run: |
           "${RUNNER_TEMP}/venv/bin/python" scripts/sim_variants/check_variants.py "${CONTRACT}" \
             output/sim-variants --fail-on-change --markdown output/sim-variants/summary.md
-
-      - name: TEMPORARY injected heading faults (removed before the PR)
-        if: always()
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import json, os
-          c = json.load(open(os.environ['CONTRACT']))
-          c['variants'] = c['variants'][:1]
-          base = open(c['odometry_params']).read()
-          ext = '-0.007412088, 0.001015086, 0.000385188, 0.999971941'
-          assert base.count(ext) == 1
-          for n, q in (('yaw2', '-0.00742867479428919, 0.0008855726248926301, 0.01783704606881561, 0.9998129176698338'),
-                       ('yaw05', '-0.007416446574188751, 0.0009827351044257484, 0.004748371186502329, 0.9999607409908662'),
-                       ('yawm05', '-0.0074075883058542, 0.0010474175691856924, -0.003978002520159729, 0.9999641023796186')):
-              open(f'fault_{n}.yaml', 'w').write(base.replace(ext, q))
-              json.dump({**c, 'name': n, 'odometry_params': f'fault_{n}.yaml'}, open(f'fault_{n}.json', 'w'))
-          PY
-          for n in yaw2 yaw05 yawm05; do
-            rc=0
-            "${RUNNER_TEMP}/venv/bin/python" scripts/sim_variants/check_variants.py "fault_$n.json" "output/fault_$n" || rc=$?
-            echo "FAULT $n exit $rc"
-          done
 
       - name: Publish summary
         if: always()
