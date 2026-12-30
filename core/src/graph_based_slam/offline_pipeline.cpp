@@ -3157,7 +3157,7 @@ struct BagPass
         } else {
           edges_changed = true;
           if (config.loop_search_from_optimized_poses && !config.drop_covered_submaps) {
-            loop_search_poses.update(optimizeSoFar(records, query_idx + 1).poses);
+            loop_search_poses.update(optimizeSoFar(records, query_idx + 1, true).poses);
           }
         }
       }
@@ -3481,9 +3481,10 @@ struct BagPass
       Eigen::Isometry3d(records.back().meta.pose.matrix()).inverse());
   }
 
-  // Optimizes the graph of the first `count` submaps with the loop edges so far.
+  // Optimizes the graph of the first `count` submaps with the loop edges so far; resume: from the
+  // latest optimization in loop_search_poses.
   graphslam::pose_graph::OptimizationResult optimizeSoFar(
-    const std::vector<SubmapRecord> & all_records, std::size_t count) const
+    const std::vector<SubmapRecord> & all_records, std::size_t count, bool resume = false) const
   {
     const std::vector<SubmapRecord> prefix = count < all_records.size() ?
       std::vector<SubmapRecord>(all_records.begin(), all_records.begin() + count) :
@@ -3505,9 +3506,14 @@ struct BagPass
     }
     correctFloorHeights(config, records, nodes);
     const std::vector<graphslam::pose_graph::LoopConstraint> constraints = loopConstraintsSoFar();
+    graphslam::pose_graph::SolverConfig solver_config;
+    if (resume && loop_search_poses.startFrom(nodes)) {
+      solver_config = graphslam::pose_graph::resumedSolverConfig();
+    }
     return graphslam::pose_graph::optimizePoseGraph(
       nodes, constraints, {}, {}, config.adjacent_config, config.loop_config, config.imu_config,
-      graphslam::pose_graph::Chi2Collection::NONE, true, config.pose_graph_iterations);
+      graphslam::pose_graph::Chi2Collection::NONE, true, config.pose_graph_iterations, {}, 0, false,
+      solver_config);
   }
 };
 

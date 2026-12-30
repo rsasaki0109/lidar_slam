@@ -540,7 +540,8 @@ GraphBasedSlamComponent::Impl::searchPendingLoopQueries(GraphStateStore::Snapsho
           query_prefix.submaps.assign(
             map_array_msg.submaps.begin(),
             map_array_msg.submaps.begin() + event.query_index + 1);
-          doPoseAdjustment(query_prefix, snapshot.clouds, config_.use_save_map_in_loop_);
+          doPoseAdjustment(
+            query_prefix, snapshot.clouds, config_.use_save_map_in_loop_, true);
         }
       }
     }
@@ -551,7 +552,8 @@ GraphBasedSlamComponent::Impl::searchPendingLoopQueries(GraphStateStore::Snapsho
 void GraphBasedSlamComponent::Impl::doPoseAdjustment(
   const lidarslam_msgs::msg::MapArray & map_array_msg,
   const std::vector<GraphStateStore::CloudPtr> & clouds,
-  bool do_save_map)
+  bool do_save_map,
+  bool resume)
 {
   /* Plain-data inputs for the extracted pose-graph optimization
      (graph_based_slam/pose_graph_optimization.hpp); the IMU/GNSS buffers
@@ -685,6 +687,12 @@ void GraphBasedSlamComponent::Impl::doPoseAdjustment(
     io_ports_.map_output->prepareDirectory(config_.map_save_dir_);
   }
   PoseGraphRequest optimization_request;
+  // After each loop, go on from the solution before it: from the odometry, a drive of several
+  // kilometres takes seconds each time and the loop search falls behind. GNSS yaw alignment moves
+  // the graph between two optimizations, so with anchors every one starts afresh.
+  if (resume && gnss_constraints.empty() && loop_search_poses_.startFrom(submap_nodes)) {
+    optimization_request.solver_config = pose_graph::resumedSolverConfig();
+  }
   optimization_request.submaps = submap_nodes;
   optimization_request.imu_constraints = imu_constraints;
   optimization_request.gnss_constraints = gnss_constraints;
@@ -703,9 +711,7 @@ void GraphBasedSlamComponent::Impl::doPoseAdjustment(
     backend_->application->optimizeAndSerialize(
     optimization_request, artifact_timestamps);
   const pose_graph::OptimizationResult & opt_result = application_result.optimization;
-  if (config_.loop_search_from_optimized_poses_) {
-    loop_search_poses_.update(opt_result.poses);
-  }
+  loop_search_poses_.update(opt_result.poses);
   {
     std::lock_guard<std::mutex> lock(pruned_loop_log_mtx_);
     if (opt_result.pruned_loop_pairs != last_pruned_loop_pairs_) {
