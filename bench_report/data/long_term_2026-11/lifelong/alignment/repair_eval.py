@@ -35,15 +35,20 @@ def drift(poses, k, amplitude):
     rng = np.random.default_rng(k)
     heading = sum((rng.normal() * np.sin(np.pi * j * along) +
                    rng.normal() * (1.0 - np.cos(np.pi * j * along))) / j for j in (1, 2, 3))
-    steps = np.linalg.inv(poses[:-1]) @ poses[1:]
+    steps = np.diff(poses[:, :3, 3], axis=0)
+
+    def turns(angle):
+        c, s, o = np.cos(angle), np.sin(angle), np.zeros(len(angle))
+        return np.stack([c, -s, o, s, c, o, o, o, o + 1], axis=1).reshape(-1, 3, 3)
 
     def driven(scale):
-        out = [poses[0]]
-        for turn, step in zip(scale * np.diff(heading), steps):
-            c, s = np.cos(turn), np.sin(turn)
-            out.append(out[-1] @ np.array([[c, -s, 0, 0], [s, c, 0, 0], [0, 0, 1, 0],
-                                           [0, 0, 0, 1]]) @ step)
-        return np.array(out)
+        # About the vertical: odometry that uses gravity does not lose the level.
+        turn = turns(scale * (heading - heading[0]))
+        out = poses.copy()
+        out[:, :3, :3] = turn @ poses[:, :3, :3]
+        moved = np.einsum('nij,nj->ni', turn[:-1], steps)
+        out[1:, :3, 3] = poses[0, :3, 3] + np.cumsum(moved, axis=0)
+        return out
     scale = 0.01
     for _ in range(20):
         scale *= amplitude / np.hypot(*(driven(scale) - poses)[:, :2, 3].T).max()

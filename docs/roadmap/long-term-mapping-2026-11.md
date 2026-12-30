@@ -4467,8 +4467,13 @@ not from the last round, was **wrong**: with exact registrations the two end the
 | exact registrations of every fifth submap | across | heading left |
 |---|---|---|
 | bent 3 m (shifted across, not turned) | 0.01 m | 0.6 and 1.0 degrees |
-| drifted 3 m (a heading error that varies smoothly, and the positions that follow) | 0.00 m | 0.01 and 0.10 degrees |
+| drifted 3 m (a heading error that varies smoothly, and the positions that follow) | 0.00 m | 0.00 and 0.04 degrees |
 
 Submaps that slide sideways without turning are an error no odometry makes; the solver keeps the motion
 between neighbours and so turns them. The bent cases were a poor stand-in for drift. The command
 is left as it is, and the question about the removals is asked again with drift.
+
+The first version of the drift turned the submaps about their own, slightly tilted, vertical axis, so
+their heights drifted too, by up to 2.8 m (95th percentile of a session). Odometry that uses gravity does not do that.
+Its runs on G and H are kept (`dev_drift_tilted/`) and count for nothing; the drift is now about the
+vertical and leaves heights and tilts as they were.
