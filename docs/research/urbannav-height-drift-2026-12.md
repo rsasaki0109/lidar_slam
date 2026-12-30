@@ -164,8 +164,29 @@ correcting the drive:
   `gravity_prior_info` of 100 to 10000 gives the same 2D error to 0.02 m.
 - The preset's two registration threads do not repeat exactly here: two runs of the same build pick a neighbouring submap for some loops. With
   `ndt_num_threads: 1` they repeat. Each row of the table is one run with two threads.
-- All of these keep their old values by default and are set in `lidarslam_urbannav_hk.yaml`. This is one long drive; the reference LiDAR and IMU settings are in
+- All of these keep their old values by default and are set in `lidarslam_urbannav_hk.yaml`. [More drives](#drives-the-settings-were-not-chosen-on) are below; the reference LiDAR and IMU settings are in
   [the tunnel note](tunnel-wall-speed-2026-12.md#the-imus-pitch-without-a-ground-truth).
+
+## Drives the settings were not chosen on
+
+Three more drives, with every setting left as it was. Odyssey uses the LiDAR and IMU settings of CountryRoad2; Whampoa is UrbanNav-HK-Deep-Urban-1
+with `rko_lio_urbannav_hk.yaml`. One run each.
+
+**Whampoa** (26 min, 4.5 km between high-rises, ends where it starts, 1.1 km driven twice):
+
+| | Loops | 2D ATE | 3D ATE | Largest height error |
+|---|---|---|---|---|
+| Odometry | | 5.19 m | 5.29 m | 3.8 m |
+| Search settings off, 10 steps | 47 | 5.03 m | 5.13 m | 3.8 m |
+| Search settings on, 10 steps | 47 | 5.02 m | 5.13 m | 3.8 m |
+| **The preset** (converged, gravity prior) | 51 | **0.99 m** | **1.20 m** | 4.5 m |
+
+- The optimizer steps are what counts here: 47 good loops are worth 0.2 m after 10 steps.
+- The largest disagreement between two passes of a place falls from 22 to 1.1 m. Each loop is as long as the ground truth says, to 0.7 m.
+- The largest height error, measured from the start, grows, while the height's standard deviation falls from 1.22 to 0.69 m.
+
+**Odyssey InnerCity1 and Suburb1** never come back to a place, so they say nothing about loops, only that none is made up: 0 loops in both, and the same
+trajectory as with the old settings. The odometry's 2D ATE is 0.50 m over 1.3 km and 9.28 m over 4.5 km; the latter is mostly heading, about 1.5°.
 
 ## Adding a GNSS receiver
 
