@@ -688,9 +688,8 @@ void GraphBasedSlamComponent::Impl::doPoseAdjustment(
   }
   PoseGraphRequest optimization_request;
   // After each loop, go on from the solution before it: from the odometry, a drive of several
-  // kilometres takes seconds each time and the loop search falls behind. GNSS yaw alignment moves
-  // the graph between two optimizations, so with anchors every one starts afresh.
-  if (resume && gnss_constraints.empty() && loop_search_poses_.startFrom(submap_nodes)) {
+  // kilometres takes seconds each time and the loop search falls behind.
+  if (resume && loop_search_poses_.startFrom(submap_nodes, fix_first_vertex)) {
     optimization_request.solver_config = pose_graph::resumedSolverConfig();
   }
   optimization_request.submaps = submap_nodes;
@@ -711,7 +710,7 @@ void GraphBasedSlamComponent::Impl::doPoseAdjustment(
     backend_->application->optimizeAndSerialize(
     optimization_request, artifact_timestamps);
   const pose_graph::OptimizationResult & opt_result = application_result.optimization;
-  loop_search_poses_.update(opt_result.poses);
+  loop_search_poses_.update(opt_result.poses, fix_first_vertex);
   {
     std::lock_guard<std::mutex> lock(pruned_loop_log_mtx_);
     if (opt_result.pruned_loop_pairs != last_pruned_loop_pairs_) {

@@ -51,8 +51,13 @@ namespace graphslam
 class LoopSearchPoses
 {
 public:
-  // The optimized poses of submaps 0 .. n-1.
-  void update(std::vector<Eigen::Isometry3d> optimized) {optimized_ = std::move(optimized);}
+  // The optimized poses of submaps 0 .. n-1. fixed_first false: the graph was free to move as a
+  // whole and settled on its anchors (GNSS yaw alignment).
+  void update(std::vector<Eigen::Isometry3d> optimized, bool fixed_first = true)
+  {
+    optimized_ = std::move(optimized);
+    fixed_first_ = fixed_first;
+  }
 
   // Turns the odometry poses of `submaps` into the poses to search on.
   void apply(std::vector<backend_core::SubmapMeta> & submaps) const
@@ -70,16 +75,18 @@ public:
     }
   }
 
-  // Starts the next optimization from those poses instead of the odometry's; the first submap,
-  // which holds the graph in place, stays where it is. False (and nothing changed) before the
-  // first optimization.
-  bool startFrom(std::vector<pose_graph::SubmapNode> & nodes) const
+  // Starts the next optimization from those poses instead of the odometry's. The first submap
+  // stays where it is, unless both graphs are free to move as a whole: then the poses are already
+  // where the anchors want them. False (and nothing changed) before the first optimization.
+  bool startFrom(std::vector<pose_graph::SubmapNode> & nodes, bool fixed_first = true) const
   {
     const std::size_t solved = std::min(optimized_.size(), nodes.size());
     if (solved == 0U) {
       return false;
     }
-    const Eigen::Isometry3d map_from_solution = nodes[0].pose * optimized_[0].inverse();
+    const bool settled = !fixed_first && !fixed_first_;
+    const Eigen::Isometry3d map_from_solution = settled ?
+      Eigen::Isometry3d::Identity() : nodes[0].pose * optimized_[0].inverse();
     const Eigen::Isometry3d map_from_odom =
       map_from_solution * optimized_[solved - 1U] * nodes[solved - 1U].pose.inverse();
     for (std::size_t i = 0; i < nodes.size(); ++i) {
@@ -87,12 +94,15 @@ public:
       nodes[i].estimate = i < solved ?
         map_from_solution * optimized_[i] : map_from_odom * nodes[i].pose;
     }
-    nodes[0].estimate = nodes[0].pose;
+    if (!settled) {
+      nodes[0].estimate = nodes[0].pose;
+    }
     return true;
   }
 
 private:
   std::vector<Eigen::Isometry3d> optimized_;
+  bool fixed_first_ {true};
 };
 
 }  // namespace graphslam
