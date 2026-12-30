@@ -32,7 +32,7 @@ To be released as 0.15.0.
   on UrbanNav-HK, but the largest height error grows there unless `gravity_prior_info` is set. Four short recordings (handheld, drone) are as good or slightly better. `pose_graph_iterations: 10` brings the old results back
   ([note](docs/research/urbannav-height-drift-2026-12.md#why-100-steps-are-the-default)).
 - `graph_based_slam` goes on from the last solution after each loop instead of solving the pose graph from the odometry again. Played live, the loop search of a 13 min drive falls at most 3.1 s behind instead of 11.7 s; the accuracy is the
-  same. The final optimization, which writes the map, still starts from the odometry, and so does every one with GNSS anchors
+  same. With the fixes of a GNSS receiver it is 3.6 instead of 7.4 s. The final optimization, which writes the map, still starts from the odometry
   ([note](docs/research/urbannav-height-drift-2026-12.md#keeping-up-in-the-live-node)).
 - `doctor --check-setup` / `check-setup` compares poses four scans apart instead of neighbours, and does not choose a stretch for turns faster than 1 rad/s, in which scans cannot be registered
   without an IMU. Of the mistakes put into 12 recordings it finds 133 of 151 instead of 124; on 15 more stretches of two MID-360 recordings 152 of 180 instead of 117, without the 3 false
