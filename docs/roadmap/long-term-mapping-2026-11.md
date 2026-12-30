@@ -4297,3 +4297,31 @@ Also reported, not judged: per area, how many bent sessions are taken, and what 
 would have given. A session that does not anchor is not in the store and is counted as missing.
 If all hold, the alignment becomes an experimental command that writes its result only when the check
 takes it. If not, nothing is added.
+
+**Result: (a) fails, (b) and (c) hold; nothing is added.** All 15 sessions of both stores anchored; the 13
+with K >= 1 were scored once, as preregistered (`lifelong/alignment/holdout_G`, `holdout_H`).
+
+| | cases | taken | median RMSE before | with the check | all taken | worse if all taken |
+|---|---|---|---|---|---|---|
+| as placed | 13 | 7 | 0.335 m | **0.335 m** | 0.353 m | 4 |
+| bent 1.5 m | 13 | 12 | 1.125 m | 0.435 m | 0.435 m | 1 |
+| bent 3 m | 13 | 11 | 2.116 m | 1.436 m | 1.436 m | 0 |
+
+- **(a) fails:** the median as placed does not move (at least -10% was asked for). Per area it goes from
+  0.575 to 0.469 m in G and from 0.262 to 0.226 m in H.
+- **(b) holds:** the worst alignment taken raises the RMSE by 0.018 m (G 2012-02-19).
+- **(c) holds:** 3 of the 173 pairs that raise it by more than 0.1 m are taken (1.7%), and 162 of the 173
+  that lower it by as much (93.6%).
+
+So the check does what it was built for, on registrations that did go wrong and not only on made
+bends: of the five alignments that made a session worse, it refused the four largest (+0.60 m, H
+2012-11-17; +0.24 and +0.07 m, G 2012-04-29 as placed and bent; +0.02 m) and took the +0.018 m one. The first is one
+that the median offset alone would have let through (0.261 -> 0.090 m): only the mean, 0.267 ->
+0.407 m, showed that part of the session had been pulled 2.9 m off.
+
+What fell short is the gain. After the fact, not part of the rule: the mean RMSE as placed goes from 0.444 to 0.399 m
+with the check and to 0.462 m without it; six of the 13 sessions improve, but the session at the
+median is one it refuses. In H most sessions were already placed at 0.2-0.3 m, near what NCLT's ground truth
+can tell apart, so there was little left to gain; a median over such sessions was a poor measure of a
+correction meant for the badly placed ones. That is a reason to preregister another question
+(does it repair sessions known to be off, on new data?), not to read this one as passed.
