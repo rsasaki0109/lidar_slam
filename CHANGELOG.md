@@ -18,8 +18,10 @@ To be released as 0.15.0.
   in three Odyssey tunnels falls from 8.2, 4.1 and 5.3 m to 2.0, 1.0 and 1.8 m ([note](docs/research/tunnel-wall-speed-2026-12.md#why-the-height-is-off-braking-looks-like-a-slope)).
 - `scripts/calibrate_lidar_elevation.py --what imu-pitch` finds the pitch between the IMU and the LiDAR without a ground truth, from a drive that returns to its places ([note](docs/research/tunnel-wall-speed-2026-12.md#the-imus-pitch-without-a-ground-truth)).
 - `graph_based_slam`: `loop_translation_delta_at_query` measures the limit on a loop's correction where the robot is instead of at the map origin, and `loop_search_from_optimized_poses` looks for loops around the
-  corrected position. Both are off by default and on in `lidarslam_urbannav_hk.yaml`. On an 8.8 km drive out and back on the same road the 2D ATE falls from 14.7 to 6.4 m and the two passes end 0.5 m instead of 31 m apart;
-  UrbanNav-HK stays as it was ([note](docs/research/urbannav-height-drift-2026-12.md#longer-drives-loops-that-were-thrown-away)).
+  corrected position. Both are off by default and on in `lidarslam_urbannav_hk.yaml`. On an 8.8 km drive out and back on the same road they find 206 loops instead of 31, up to its end ([note](docs/research/urbannav-height-drift-2026-12.md#longer-drives-loops-that-were-thrown-away)).
+- `graph_based_slam`: `pose_graph_iterations` (default 10, as before) lets the pose graph of a long drive converge. With 100 and `gravity_prior_info`, now set in `lidarslam_urbannav_hk.yaml`, the 2D ATE of that
+  8.8 km drive falls from 14.7 to 1.6 m, and on UrbanNav-HK the 2D ATE from 0.69 to 0.60 m and the 3D ATE from 1.00 to 0.83 m. The causal trajectory and `loop_search_from_optimized_poses` now apply `gravity_prior_info` as well
+  ([note](docs/research/urbannav-height-drift-2026-12.md#longer-drives-loops-that-were-thrown-away)).
 - `lidarslam_lifelong`: `save_memory` (off by default) gives freed memory back to the system at once. In simulation the node needs 20 to 24 MiB less, for 8 to 11 % more CPU time.
 - `lidarslam_lifelong`: `small_computer:=true` in the launch file turns on all settings that save memory and CPU time (`config/small_computer.yaml`); new parameter `compact_local_map`.
 
