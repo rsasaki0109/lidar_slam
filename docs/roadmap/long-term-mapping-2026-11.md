@@ -4112,3 +4112,23 @@ heaps and pits that grow come out 0-9% short instead of 7-12%, with the same lev
   each pair the mean absolute error of the 6 flat patches of 0.30 m or more is at most 3 points
   above that without the change, and the median level of detection at most 10% above it. Nothing is varied after
   the runs.
+
+**Result: adopted.** All of (a) to (c) hold (`lifelong/displacement/slope_volume/`).
+
+| Site B | true | before | now |
+|---|---|---|---|
+| pit, in total | -337.5 m³ | -280.4 m³ (83%) | -317.7 m³ (94%) |
+| pit, its three changes | -85.2 / -93.6 / -158.7 | 97 / 84 / 75% | 97 / 94 / 92% |
+| heap, in total | +232.6 m³ | +211.6 m³ (91%) | +210.5 m³ (90%) |
+| heap, its three changes | +12.3 / +71.1 / +149.2 | 96 / 96 / 88% | 98 / 93 / 88% |
+
+| NCLT pair | heaps and pits within 15% | their mean abs. error | flat patches from 0.30 m | level of detection |
+|---|---|---|---|---|
+| 2012-01-22 -> 08-04 | 7 -> 8 of 8 | 8.9 -> 3.3% | 5.0 -> 5.1% | 0.067 -> 0.069 m |
+| 2012-04-29 -> 06-15 | 7 -> 8 of 8 | 11.3 -> 5.7% | 9.7 -> 9.2% | 0.059 -> 0.059 m |
+
+The gain on site B is the pit's; its heap, at 32 degrees, is as short as before (why was not
+examined; surfaces steeper than 37 degrees, `UP_Z`, are not counted, and rough ground at 32 comes
+near that). Volumes still tend
+to come out low: 28 of the 32 NCLT patches of the new runs are short.
+One flat patch of -0.30 m is 22% short, as before.

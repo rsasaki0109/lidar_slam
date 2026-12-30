@@ -82,7 +82,8 @@ def main() -> int:
         rows.append(('heap' if sign > 0 else 'pit', sign * (TO_M - FROM_M),
                      sign * (cone_volume(TO_M) - cone_volume(FROM_M)),
                      total(after, d, c, reach, False) - total(before, d, c, reach, False)))
-    report = {'centres': [[float(v) for v in c] for c in centres], 'median_lod_m': round(float(np.median(base['lod'])), 4),
+    report = {'centres': [[float(v) for v in c] for c in centres],
+              'median_lod_m': round(float(np.median(base['lod'])), 4),
               'registration_m': round(base['registration'], 4),
               'patches': [{'kind': k, 'height_m': h, 'true_m3': round(t, 2), 'estimated_m3': round(e, 2),
                            'error_share': round(e / t - 1, 3)} for k, h, t, e in rows]}
