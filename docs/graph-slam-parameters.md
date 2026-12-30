@@ -49,6 +49,7 @@ the header, then run the script; a test fails while the page is out of date.
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `num_adjacent_pose_cnstraints` | `int` | `5` | Each submap gets odometry edges to its previous N submaps; an edge across k submaps has 1/k of the information. |
+| `pose_graph_iterations` | `int` | `10` | The most steps of each pose graph optimization; it stops earlier once converged. 10 is too few for a drive of kilometres (20 to 35 steps): the loops then correct only part of the drift. Raise it together with gravity_prior_info, or the height gets worse. |
 | `use_save_map_in_loop` | `bool` | `true` | Write the whole map bundle (map, pose graph, trajectory, loop edges) to map_save_dir after every accepted loop edge, not only on the map_save service. The cost grows with the map: turn it off for long runs. |
 | `debug_flag` | `bool` | `false` | Extra loop-search logging; it changes no result. |
 | `adjacent_edge_info_weight` | `double` | `1000.0` | Information (times the identity) of an odometry edge between neighbouring submaps. The starting value when adjacent_edge_info_auto_scale is on. |
@@ -260,4 +261,4 @@ the header, then run the script; a test fails while the page is out of date.
 | `degeneracy_diagnostics_csv_path` | `std::string` | `""` |  |
 | `save_degeneracy_report` | `bool` | `false` |  |
 
-206 parameters.
+207 parameters.

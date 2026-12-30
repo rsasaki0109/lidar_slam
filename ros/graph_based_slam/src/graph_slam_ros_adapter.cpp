@@ -693,6 +693,7 @@ void GraphBasedSlamComponent::Impl::doPoseAdjustment(
   optimization_request.imu_config = pose_graph_config.imu;
   optimization_request.chi2_collection = pose_graph_config.chi2_collection;
   optimization_request.fix_first_vertex = fix_first_vertex;
+  optimization_request.iterations = config_.pose_graph_iterations_;
   std::vector<double> artifact_timestamps;
   artifact_timestamps.reserve(map_array_msg.submaps.size());
   for (const auto & submap : map_array_msg.submaps) {

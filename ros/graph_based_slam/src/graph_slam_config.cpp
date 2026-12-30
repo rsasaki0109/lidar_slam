@@ -86,6 +86,7 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(loop_max_translation_delta_descriptor_, "loop_max_translation_delta_descriptor");
   LOAD(loop_max_rotation_delta_deg_descriptor_, "loop_max_rotation_delta_deg_descriptor");
   LOAD(num_adjacent_pose_cnstraints_, "num_adjacent_pose_cnstraints");
+  LOAD(pose_graph_iterations_, "pose_graph_iterations");
   LOAD(use_save_map_in_loop_, "use_save_map_in_loop");
   LOAD(debug_flag_, "debug_flag");
   LOAD(adjacent_edge_info_weight_, "adjacent_edge_info_weight");
@@ -425,6 +426,7 @@ ConfigNormalization normalizeGraphSlamConfig(GraphSlamConfig & config)
     config.loop_max_rotation_delta_deg_descriptor_ = -1.0;
   }
   atLeastOne(config.num_adjacent_pose_cnstraints_, "num_adjacent_pose_cnstraints");
+  atLeastOne(config.pose_graph_iterations_, "pose_graph_iterations");
   positiveOr(config.loop_edge_info_weight_, 100.0, "loop_edge_info_weight");
   if (config.loop_edge_info_constant_trans_ < 0.0) {
     warn("loop_edge_info_constant_trans", "must be non-negative; reset to disabled");

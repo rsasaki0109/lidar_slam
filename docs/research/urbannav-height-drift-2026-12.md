@@ -128,31 +128,68 @@ odometry pose of every scan, so both rows are scored on the same 786 ground-trut
 ## Longer drives: loops that were thrown away
 
 On Odyssey CountryRoad2 (car, 8.8 km through open fields, the second half back along the same road) the same settings closed only 31 loops,
-none after 5.2 km, and the result was no better than the odometry. Two things stopped them:
+none after 5.2 km, and the result was no better than the odometry. Two things stopped them, and a third kept the loops from
+correcting the drive:
 
 - **The 15 m limit.** 0.6° of rotation moves the map origin by 30 m when the car is 3 km away. 72 loops with a good fit were rejected for it.
   `loop_translation_delta_at_query: true` measures the correction at the submap.
 - **The search range.** Loops were looked for around the odometry's position. On the way back that ends up more than 20 m away from the first
   pass, although the loops so far have already tied the two passes together.
   `loop_search_from_optimized_poses: true` optimizes the graph after every loop and looks around the corrected position.
+- **The optimizer stopped too early.** Every pose graph got 10 steps; this one needs about 30. `pose_graph_iterations: 100` lets it converge
+  (it stops by itself), with `gravity_prior_info: 1000.0` against the height error that alone brings (below).
 
 | CountryRoad2 | Loops | Last loop at | 2D ATE | Median distance between the two passes, 7.0–8.8 km |
 |---|---|---|---|---|
 | Odometry | | | 14.7 m | 31.0 m |
 | Both off | 31 | 5.2 km | 14.7 m | 31.0 m |
 | No translation limit (100 km) | 104 | 6.9 km | 13.9 m | 26.2 m |
-| **Both on** | 206 | 8.8 km (the end) | **6.4 m** | **0.5 m** |
+| Both on | 206 | 8.8 km (the end) | 6.4 m | 0.5 m |
+| **Both on, optimizer converged, gravity prior** | 207 | 8.8 km | **1.6 m** | **0.4 m** |
 
 - "Distance between the two passes" is the error of the submap's position relative to the closest submap of the first pass.
 - The reference agrees with every loop to within 0.9 m and 0.34° (median 0.20 m and 0.14°): no wrong loop was let in.
-- The 6.4 m left are the first pass's heading drift. Loops tell that the passes agree, not which one is right: each half of the drive alone fits
-  the reference less well than before (2D 3.0 → 5.0 m and 2.1 → 4.8 m).
-- **On UrbanNav-HK nothing changes**: the odometry already stays within the search range on the second lap.
-  With today's odometry settings, 2D 0.69 m and 3D 1.00 m with both off (85 loops) and with both on (84 loops); the odometry alone has 2.01 and 2.18 m.
+- **Correction.** This note first said that the 6.4 m left were the first pass's heading drift, which loops cannot remove. That was wrong: they were
+  an optimization that had not converged. Converged, each half of the drive alone also fits the reference better than the odometry (2D 3.1 → 1.4 m and
+  2.1 → 1.5 m), where after 10 steps it fitted worse (5.0 and 4.8 m).
+- **UrbanNav-HK**: the two search settings change nothing (2D 0.69 m, 3D 1.00 m with both off, 85 loops, and with both on, 84 loops), as the
+  odometry stays within the search range on the second lap. Converging helps there too: 2D 0.60 m, 3D 0.83 m. The odometry alone has 2.01 and 2.18 m.
+- **Converge only with the gravity prior.** Without it the graph tilts as it converges, and the largest height error grows. With it:
+
+  | Largest height error | 10 steps | Converged | Converged, gravity prior |
+  |---|---|---|---|
+  | CountryRoad2 | 0.7 m | 6.5 m | 1.2 m |
+  | UrbanNav-HK | 4.8 m | 7.6 m | 2.5 m |
+
+  `gravity_prior_info` of 100 to 10000 gives the same 2D error to 0.02 m.
 - The preset's two registration threads do not repeat exactly here: two runs of the same build pick a neighbouring submap for some loops. With
   `ndt_num_threads: 1` they repeat. Each row of the table is one run with two threads.
-- Both settings are off by default and on in `lidarslam_urbannav_hk.yaml`. This is one long drive; the reference LiDAR and IMU settings are in
+- All of these keep their old values by default and are set in `lidarslam_urbannav_hk.yaml`. This is one long drive; the reference LiDAR and IMU settings are in
   [the tunnel note](tunnel-wall-speed-2026-12.md#the-imus-pitch-without-a-ground-truth).
+
+## Adding a GNSS receiver
+
+`use_gnss` was measured on the same two drives, with the loops of the runs above and `gnss_robust_kernel_delta: 2.0`.
+
+- **UrbanNav-HK** comes with recordings of real receivers. Used are the positions the receivers computed themselves (NMEA), with their own accuracy estimate
+  (u-blox `PUBX,00`).
+- **CountryRoad2** has no such recording. Its `navsatfix.txt` comes from the reference system, so using it would be using the answer. The rows below are **simulated**:
+  the reference plus the errors the receivers made in Hong Kong, second by second.
+
+| 2D ATE, optimizer converged | no GNSS | u-blox F9P (median error 2.4 m) | u-blox M8T (median error 36 m) |
+|---|---|---|---|
+| UrbanNav-HK, real receivers | 0.60 m | 0.60 m | 1.11 m |
+| CountryRoad2, simulated | 1.62 m | 1.43 m | 8.89 m |
+
+(`gravity_prior_info: 1000.0`, `gnss_info_weight: 0.03`.)
+
+- **Turn `gnss_info_weight` down.** The backend takes the fixes as independent, but the F9P's error hardly changes within 10 s (correlation 0.9).
+  At the default weight of 1 it makes UrbanNav-HK worse, 1.15 m; 0.03 to 0.1 does no harm.
+- A better receiver adds little to the shape of a drive that closes loops. It does place the map on the earth, to about 2 m here.
+- **Without loops** the F9P takes CountryRoad2 from 14.7 to 2.4 m (simulated; no gravity prior), but only when the optimizer converges: 10 steps leave 12.8 m.
+- **A receiver that is tens of metres off in a city does harm**, also with the low weight and the robust kernel: the M8T gives its error as 7 m (median)
+  where it is 36 m.
+- GNSS is off in the preset. With RTK fixes use `lidarslam_rtk_gnss.yaml`'s weights instead.
 
 ## Reproduce
 

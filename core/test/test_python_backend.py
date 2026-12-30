@@ -194,6 +194,31 @@ def test_loop_search_from_optimized_poses(tmp_path: Path) -> None:
     assert end_error[True] < 0.2 < 0.5 < end_error[False]
 
 
+def test_pose_graph_iterations(tmp_path: Path) -> None:
+    """Ten steps are the default; the second lap's drift of 0.4 m takes more than one."""
+    log = tmp_path / 'backend_input'
+    _write_input(log, drift=lambda lap: 0.4 * max(0.0, lap - 1.0))
+    params_file = tmp_path / 'params.yaml'
+    params_file.write_text(
+        'graph_based_slam:\n'
+        '  ros__parameters:\n'
+        '    registration_method: "SMALL_GICP"\n'
+        '    gicp_max_correspondence_distance: 1.0\n'
+        '    ndt_num_threads: 1\n'
+        '    voxel_leaf_size: 0.2\n'
+        '    submap_distance_threshold: 1.5\n',
+        encoding='utf-8')
+    digests = {}
+    for name, overrides in (('default', []), ('ten', ['pose_graph_iterations:=10']),
+                            ('one', ['pose_graph_iterations:=1'])):
+        run(log, apply_overrides(load_parameters(params_file), overrides), tmp_path / name,
+            log=lambda level, msg: None)
+        digests[name] = _digests(tmp_path / name)
+    assert digests['default'] == digests['ten']
+    assert digests['one']['trajectory_optimized.tum'] != digests['ten']['trajectory_optimized.tum']
+    assert digests['one']['loop_edges.csv'] == digests['ten']['loop_edges.csv']
+
+
 def test_pose_uncertainty_outputs(tmp_path: Path) -> None:
     """
     Check pose_uncertainty_output and pose_uncertainty_timeline.
