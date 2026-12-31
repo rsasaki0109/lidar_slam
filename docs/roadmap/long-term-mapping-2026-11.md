@@ -4495,8 +4495,8 @@ cells; the 0.3 m limit per cell of the failed attempt is dropped. A session that
 
 | | off | repaired | median RMSE | within 1 m | heading left (median session) |
 |---|---|---|---|---|---|
-| drifted 3 m | 12 of 13 | 12 | 1.55 -> 0.45 m | 0 -> 11 | 0.16 degrees |
-| turned 3 m (G only) | 6 of 6 | 5 | 1.98 -> 0.52 m | 0 -> 5 | 0.13 |
+| drifted 3 m | 12 of 13 | 12 | 1.55 -> 0.45 m | 0 -> 11 | 0.18 degrees |
+| turned 3 m (G only) | 6 of 6 | 5 | 1.98 -> 0.52 m | 0 -> 5 | 0.11 |
 
 Of its judged removals 0.143 stood after the drift (live 0.186), with 0.90 of live's right ones, and no case more than 0.05
 above live; after the turn 0.056 (live 0.083) with 0.80.
@@ -4516,3 +4516,7 @@ turned by 3 m. The rule, all of, for the drifted and for the turned cases where 
 (a) to (d) decide whether the repair keeps the heights from now on. (e) and (f), if (a) to (d) hold,
 decide whether it writes the evidence. If (a) to (d) fail, `store repair` is withdrawn, since the
 shipped one is known to move heights.
+
+Noted before anything was scored: two of the eight sessions of K, 2012-02-02 and 2012-03-17, had not anchored when
+its store was built. They are missing, so 12 sessions are scored instead of 14 (24 cases), on the store without
+their entries. (Two headings in the development table were corrected in the same edit: 0.18 and 0.11, not 0.16 and 0.13.)
