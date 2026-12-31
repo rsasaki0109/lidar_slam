@@ -113,7 +113,7 @@ private:
 // off.
 struct LoopAgreementConfig
 {
-  double max_travel_m {75.0};
+  double max_travel_m {150.0};
   double offset_m {0.5};
   double drift_ratio {0.02};
   double max_rotation_deg {3.0};

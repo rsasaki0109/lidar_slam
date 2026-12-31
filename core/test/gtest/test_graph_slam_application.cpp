@@ -739,7 +739,7 @@ TEST(LoopSearchPoses, OnlyLoopsAnotherOneAgreesWithAreConfirmed)
   ASSERT_EQ(kept.size(), 2U);
   EXPECT_EQ(kept[0].pair_id.first, 30);
   EXPECT_EQ(kept[1].pair_id.first, 26);
-  EXPECT_TRUE(confirmedLoops({loop(30, 0.0), loop(10, 0.0)}, odometry).empty());
+  EXPECT_TRUE(confirmedLoops({loop(30, 0.0), loop(2, 0.0)}, odometry).empty());
 }
 
 TEST(LoopSearchPoses, StartFromKeepsTheFirstSubmapAndCarriesOnTheOdometry)

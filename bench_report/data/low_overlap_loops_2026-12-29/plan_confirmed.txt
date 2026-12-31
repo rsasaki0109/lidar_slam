@@ -11,3 +11,11 @@ are known and count for nothing here.
 Evaluation, once: 0002, 0003, 0009, 0017, 0021, the five longest of the eight whose lists were read first.
 Held back: 0004, 0018, 0020 and those not listed yet.
 The expectations are added below before the evaluation recordings are unpacked.
+
+Development, first form (loops compared up to 75 m of odometry apart), against the same settings without the option:
+0013: 11 of 12 closed either way, clearly wrong edges 1 -> 0, but good loops lost as well (34 -> 26 edges). Simulated
+drives (aisles_long, crossing, seeds 300-305): one of 12 worse (aisles_long 304, wrong loops 0 -> 2), none better. In both
+a right loop had no partner, so the drift stayed.
+One change is tried, once: compare up to 150 m apart. It goes on to the evaluation only if 0013 closes at least 11 with
+no clearly wrong edge and no simulated drive has more wrong loops than without the option. Otherwise the option is
+dropped and the evaluation recordings stay unused.
