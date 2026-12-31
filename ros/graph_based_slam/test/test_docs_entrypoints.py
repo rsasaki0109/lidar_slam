@@ -271,7 +271,7 @@ RELEASE_PROMOTION_SCHEMA = (
 )
 V09_ROADMAP_DOC = REPO_ROOT / 'docs' / 'roadmap' / 'v0.9.md'
 SOCIAL_POST_DOC = (
-    REPO_ROOT / 'docs' / 'social' / 'autoware_map_authoring_post_v0.15.0.md'
+    REPO_ROOT / 'docs' / 'social' / 'autoware_map_authoring_post_v0.16.0.md'
 )
 ISSUE_TEMPLATE_DIR = REPO_ROOT / '.github' / 'ISSUE_TEMPLATE'
 PUBLIC_AUTOWARE_ENTRYPOINT = REPO_ROOT / 'scripts' / 'run_autoware_quickstart.sh'
@@ -421,7 +421,7 @@ def test_docs_exist_and_are_linked_from_readme():
     assert 'git clone --recursive https://github.com/rsasaki0109/lidar_slam.git' in readme
     assert 'bash scripts/source_quickstart.sh' in readme
     assert 'Run `lidarslam-map` with no arguments' in readme
-    assert 'ghcr.io/rsasaki0109/lidar_slam:v0.14.0-humble' in readme
+    assert 'ghcr.io/rsasaki0109/lidar_slam:v0.16.0-humble' in readme
     assert 'release candidate is not published' not in readme
     # The required-topics table and the dynamic-object-filter figure moved to
     # docs/workflows.md so the README stays narrow; keep the assets on disk
@@ -440,7 +440,7 @@ def test_readme_chooser_routes_each_goal_to_one_safe_first_step():
     assert '| Goal | Start here | Safety and cost boundary |' in chooser
     assert '**Default if unsure:**' in chooser
     assert '[Docker demo](#try-it-with-docker-one-command-no-build)' in chooser
-    assert 'Stable `v0.14.0-humble`' in chooser
+    assert 'Stable `v0.16.0-humble`' in chooser
     assert 'host writes stay in `./lidarslam_output`' in chooser
     assert 'lidarslam-map doctor /path/to/rosbag2' in chooser
     assert 'Read-only diagnosis first' in chooser
@@ -449,7 +449,7 @@ def test_readme_chooser_routes_each_goal_to_one_safe_first_step():
         chooser
     )
     assert 'bash scripts/source_quickstart.sh --dry-run' in chooser
-    assert 'Release `v0.14.0`' in chooser
+    assert 'Release `v0.16.0`' in chooser
     assert 'needs ROS 2, 8 GiB, and roughly 30 minutes' in chooser
 
 
@@ -481,11 +481,11 @@ def test_getting_started_chooser_limits_the_first_decision_to_three_goals():
     assert len(chooser_rows) == 5  # header, separator, and exactly 3 goals
     assert '| Goal | First safe action | Safety and cost boundary |' in chooser
     assert '**Default if unsure:**' in chooser
-    assert 'Stable `v0.14.0-humble`' in chooser
+    assert 'Stable `v0.16.0-humble`' in chooser
     assert 'lidarslam-map doctor /path/to/rosbag2' in chooser
     assert 'Diagnosis uses no network and writes no files' in chooser
     assert 'bash scripts/source_quickstart.sh --dry-run' in chooser
-    assert 'Release `v0.14.0`' in chooser
+    assert 'Release `v0.16.0`' in chooser
     assert 'needs ROS 2, 8 GiB, and roughly 30 minutes' in chooser
 
     for advanced_action in (
@@ -511,7 +511,7 @@ def test_getting_started_keeps_legacy_source_anchor_for_cohort_issue():
 
 
 def test_first_map_docs_expose_the_image_report_handoff():
-    """The published v0.14.0 images print the receipt-bound report read-only."""
+    """The published v0.16.0 images print the receipt-bound report read-only."""
     documents = [
         GETTING_STARTED.read_text(encoding='utf-8'),
         GETTING_STARTED_JA.read_text(encoding='utf-8'),
@@ -524,7 +524,7 @@ def test_first_map_docs_expose_the_image_report_handoff():
         assert '--network none' in document
         assert 'lidarslam_output:/output:ro' in document
         assert 'docker image inspect' in document
-        assert 'v0.14.0-humble' in document
+        assert 'v0.16.0-humble' in document
         assert 'v0.9.0' in document
 
     english = ' '.join(documents[0].split())
@@ -1346,7 +1346,7 @@ def test_release_metadata_and_core_package_versions_match(tmp_path: Path):
         'docs/rosdistro-release.md',
         'docs/roadmap/v0.9.md',
         'docs/autoware-foxglove.md',
-        'docs/social/autoware_map_authoring_post_v0.15.0.md',
+        'docs/social/autoware_map_authoring_post_v0.16.0.md',
         'docs/workflows.md',
         'ros/lidarslam/images/dynamic_object_filter_bag6_summary.svg',
         'ros/lidarslam/images/social_autoware_map_authoring.png',
@@ -1478,8 +1478,8 @@ def test_release_metadata_and_core_package_versions_match(tmp_path: Path):
     assert f'v{version}: releases/v{version}.md' in mkdocs_config
     assert 'v0.2.2: releases/v0.2.2.md' in mkdocs_config
     assert (
-        'v0.15.0 Media Kit: '
-        'social/autoware_map_authoring_post_v0.15.0.md'
+        'v0.16.0 Media Kit: '
+        'social/autoware_map_authoring_post_v0.16.0.md'
         in mkdocs_config
     )
     assert 'v0.2.2 Post Kit:' not in mkdocs_config
@@ -1600,8 +1600,8 @@ def test_docs_cover_autoware_and_release_gate_keywords():
     )
     assert 'LIDARSLAM_HOST_UID' in getting_started_doc
     assert 'LIDARSLAM_HOST_GID' in getting_started_doc
-    assert 'ghcr.io/rsasaki0109/lidar_slam:v0.14.0-humble' in getting_started_doc
-    assert 'ghcr.io/rsasaki0109/lidar_slam:v0.14.0-jazzy' in getting_started_doc
+    assert 'ghcr.io/rsasaki0109/lidar_slam:v0.16.0-humble' in getting_started_doc
+    assert 'ghcr.io/rsasaki0109/lidar_slam:v0.16.0-jazzy' in getting_started_doc
     assert 'not published or tagged yet' not in getting_started_doc
     assert 'periodic' in getting_started_doc
     assert 'Bind-mounted output ownership' in distribution_doc
@@ -1670,7 +1670,7 @@ def test_docs_cover_autoware_and_release_gate_keywords():
     assert 'lidarslam-map sessions' in autoware_map_doc
     assert 'lidarslam-map support /path/to/session_bundle' in autoware_map_doc
     assert 'Current Publication Boundary' in autoware_map_doc
-    assert '`v0.14.0` is the latest published stable release' in autoware_map_doc
+    assert '`v0.16.0` is the latest published stable release' in autoware_map_doc
     assert 'foxglove_bridge' in autoware_foxglove_doc
     assert 'prepare_foxglove_bridge_prefix.sh' in autoware_foxglove_doc
     assert 'run_autoware_pointcloud_map_foxglove.sh' in autoware_foxglove_doc
@@ -1923,7 +1923,7 @@ def test_canonical_map_authoring_page_has_one_beginner_contract():
         assert entrypoint not in map_doc
 
     assert 'assets/images/slam_outdoor_walk.gif' in map_doc
-    assert 'ghcr.io/rsasaki0109/lidar_slam:v0.14.0-humble' in map_doc
+    assert 'ghcr.io/rsasaki0109/lidar_slam:v0.16.0-humble' in map_doc
     assert 'latest published stable release' in map_doc
     assert 'Lower-level launch files and repository helpers are advanced' in (
         map_doc
@@ -2288,7 +2288,7 @@ def test_source_quickstart_bootstraps_dependencies_and_keeps_dev_tests():
         encoding='utf-8'
     ).strip() + "'" in onboarding
     assert (
-        "SOURCE_COMMIT='10a50d7763deb43619f34ed20eb2ab1ff009b279'"
+        "SOURCE_COMMIT='8bdd3bd64d5de7c660bd0f74455fb097c0b6919b'"
         in onboarding
     )
     assert onboarding.count('--product-version "$SOURCE_VERSION"') == 3

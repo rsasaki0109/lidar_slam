@@ -13,6 +13,7 @@
 #include <iostream>
 #include <memory>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -187,8 +188,23 @@ public:
 
   void add_lidar(const lidarslam_core::PackedCloud & cloud)
   {
-    driver_->add_lidar(view_of(cloud), to_nsec(cloud.header.stamp));
+    // The driver throws std::runtime_error when it cannot tell whether a scan's per-point times
+    // are relative to its stamp or absolute. For the first scan that is a setting to correct.
+    // Later it is an odd scan, such as one that lost its first packets, and must not end hours of
+    // driving.
+    try {
+      driver_->add_lidar(view_of(cloud), to_nsec(cloud.header.stamp));
+    } catch (const std::runtime_error & error) {
+      if (!lidar_accepted_ || ++refused_in_a_row_ >= kMaxRefusedInARow) {throw;}
+      ++refused_lidar_frames_;
+      DictParameters::log("WARN", std::string("Dropping a LiDAR scan: ") + error.what());
+      return;
+    }
+    lidar_accepted_ = true;
+    refused_in_a_row_ = 0;
   }
+
+  std::size_t refused_lidar_frames() const {return refused_lidar_frames_;}
 
   py::list take_outputs()
   {
@@ -258,7 +274,13 @@ private:
         output.deskewed_scan});
   }
 
+  // As many in a row are no odd scans: about a second of a 10 Hz LiDAR.
+  static constexpr int kMaxRefusedInARow = 10;
+
   std::unique_ptr<rko_lio::driver::OfflineDriver> driver_;
+  bool lidar_accepted_ = false;
+  int refused_in_a_row_ = 0;
+  std::size_t refused_lidar_frames_ = 0;
   std::vector<Output> outputs_;
   std::vector<std::string> unused_;
 };
@@ -287,6 +309,9 @@ void bind_frontend(py::module_ & m)
     "poses from memory. Call it before the first frame, and write_tum() at the end: the file is the "
     "same. Poses that cannot be written stay in memory.")
   .def_property_readonly("pending_lidar_frames", &OdometryDriver::pending_lidar_frames)
+  .def_property_readonly(
+    "refused_lidar_frames", &OdometryDriver::refused_lidar_frames,
+    "Scans dropped because their per-point times could not be placed.")
   .def_property_readonly("unused_parameters", &OdometryDriver::unused_parameters)
   .def_property_readonly("lidar_topic", &OdometryDriver::lidar_topic)
   .def_property_readonly("imu_topic", &OdometryDriver::imu_topic);

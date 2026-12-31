@@ -2,6 +2,14 @@
 Changelog for package lidarslam
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.16.0 (2026-12-31)
+-------------------
+* ``lidarslam_urbannav_hk.yaml`` keeps closing loops on long drives: it sets
+  ``loop_translation_delta_at_query``, ``loop_search_from_optimized_poses``,
+  ``gravity_prior_info``, ``loop_coarse_alignment`` and
+  ``loop_min_upright_overlap``.
+* Contributors: Ryohei Sasaki
+
 0.15.0 (2026-12-30)
 -------------------
 * Always install the working modules of ``tools/colored_map``, never the files

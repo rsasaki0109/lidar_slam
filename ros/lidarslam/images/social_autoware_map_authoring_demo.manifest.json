@@ -1,7 +1,7 @@
 {
   "canonical_docs": {
     "source_path": "docs/getting-started.md",
-    "url": "https://github.com/rsasaki0109/lidar_slam_ros2/blob/10a50d7763deb43619f34ed20eb2ab1ff009b279/docs/getting-started.md"
+    "url": "https://github.com/rsasaki0109/lidar_slam_ros2/blob/8bdd3bd64d5de7c660bd0f74455fb097c0b6919b/docs/getting-started.md"
   },
   "captions": {
     "cue_count": 4,
@@ -23,7 +23,7 @@
   },
   "content_contract": {
     "path": "docs/contracts/social-demo-media-v1.json",
-    "sha256": "b6245bead2ded73c6806d34c4e5acdde0fd5688bc512dbfc22b814a894f979dd",
+    "sha256": "9ca03dbccb88802bff32fa2b6c4d57e9743924e5f3aae8203af3d24e35c9e849",
     "size_bytes": 3049
   },
   "post_copy": {
@@ -31,11 +31,11 @@
       "ja",
       "en"
     ],
-    "path": "autoware_map_authoring_post_v0.15.0.md",
-    "sha256": "742d30dafee37aaed35bb46bf4933f97b8e22d44f47896ed7f01b096cc91f7b9",
+    "path": "autoware_map_authoring_post_v0.16.0.md",
+    "sha256": "32ce0a5797185bf78d0627f9f77aa9a9c2b26badff69b2db30ec9706ab1dbf92",
     "size_bytes": 1954
   },
-  "product_version": "0.15.0",
+  "product_version": "0.16.0",
   "publication_boundary": {
     "external_publication_authorized": false,
     "writes_performed": false
@@ -55,7 +55,7 @@
       "size_bytes": 40036
     }
   ],
-  "source_revision": "10a50d7763deb43619f34ed20eb2ab1ff009b279",
+  "source_revision": "8bdd3bd64d5de7c660bd0f74455fb097c0b6919b",
   "status": "PUBLICATION_CANDIDATE",
   "video": {
     "codec": "h264",
@@ -63,8 +63,8 @@
     "fps": 24,
     "height": 720,
     "path": "social_autoware_map_authoring_demo.mp4",
-    "sha256": "4e144adfdcf6bc05ce2295bb36c1ac946b89905a9fcae8caa9ac62325424918d",
-    "size_bytes": 372101,
+    "sha256": "18aa8ad049d661c4db4dc9f479b5ba09e94c3982f648877e5c5fd31d1672844d",
+    "size_bytes": 371120,
     "width": 1280
   }
 }

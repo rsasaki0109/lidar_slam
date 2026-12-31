@@ -4132,3 +4132,411 @@ examined; surfaces steeper than 37 degrees, `UP_Z`, are not counted, and rough g
 near that). Volumes still tend
 to come out low: 28 of the 32 NCLT patches of the new runs are short.
 One flat patch of -0.30 m is 22% short, as before.
+
+### A persistent layer from the votes of all sessions (preregistered 2026-12-30, before any run)
+
+The export is the place as the latest session that looked left it: a car parked during that
+session is in the map a later drive localizes in. `--refine-visibility` judges new points by the
+update's own scans only and failed its check on the lifelong store, whose conclusion was that a
+filter "would have to weigh the stored sessions' support as well". This adds that as a second
+export (`store export --layer persistent --out DIR`, `lidarslam/persistence.py`); the live map
+and the stored sessions stay as they are.
+
+**Taken from other work** (read 2026-12-30):
+
+- LT-mapper ([arXiv 2107.07712](https://arxiv.org/abs/2107.07712)): two maps of one place, the live
+  map and the meta map without short-term objects; what is only occluded has not gone.
+- Long-Term Vector Maps ([arXiv 2007.15736](https://arxiv.org/abs/2007.15736)): each deployment has
+  one vote whatever its number of observations. ELite++
+  ([arXiv 2611.40365](https://arxiv.org/abs/2611.40365)) pools hits and rays instead, so a session
+  that stands still could outvote several that drive past.
+- SEAM ([arXiv 2609.18819](https://arxiv.org/abs/2609.18819)): a class for too little evidence.
+- Not taken: ELite's update for deleted points ([arXiv 2502.13452](https://arxiv.org/abs/2502.13452)),
+  which depends on point density, and labels that cannot be taken back (Pomerleau et al., ICRA 2014).
+
+**Method.** For every store-frame voxel (0.15 m) each session votes at most once: *occupied* when it
+has a point within 0.3 m, else *free* when its rays passed through by the removal rule (its saved
+change evidence for earlier sessions; its stored submaps, traced from their origins, for later
+ones), else nothing. With fewer than two votes a voxel is *undecided* and stays. Otherwise it is
+*transient*, and left out, when the share of occupied votes is below `min_share`, over all votes or
+the latest five.
+
+**Data.** The 20-session NCLT chain of `trace_chain.sh`, rebuilt with today's code and defaults
+(store E no longer exists here; the pose graph's defaults have changed since, so it is a new store,
+F), plus 2013-04-05 (`fresh_windows.json`) appended as session 0020.
+
+**Scoring** (`lifelong/persistence/prefix_eval.py`). Judge K scores the map of sessions 0..K-1 with
+the votes of 0..K-1. K's own change evidence, from its live scans, decides the map's voxels: seen
+through or standing. **G** is the share of the decided voxels of a layer that K sees through (what
+is no longer there); **S** the share of the standing voxels of the live map the layer keeps. T and S
+of the refine-visibility check are not used: they are defined by how many sessions saw a cell,
+which is what the method counts. A judge placed wrongly sees through standing walls, for every
+layer alike.
+
+- **Development:** K = 5..11. Of `min_share` 0.3, 0.5, 0.7, over all or the latest five votes, the
+  one with the largest median relative reduction of G among those with a median S of at least 0.96;
+  if none has, the check stops there.
+- **Holdout:** K = 12..20, scored once, after the choice is committed.
+- **Rule:** the persistent layer **holds** when, over the holdout judges with evidence (at least
+  6), (a) the median relative reduction of G against the live map is at least 25%; (b) the median S
+  is at least 0.95 and no judge's is below 0.90; (c) G falls for all judges but at most one.
+  Anything else does not hold. The result is reported whatever it is.
+- **Reported alongside:** a layer of the voxels at least two sessions saw (`support2`), to show what
+  the free votes add.
+- **What it does not show:** whether a drive localizes better on the layer. That needs a check of
+  its own, if this holds.
+
+**Amendment (2026-12-30, before any development or holdout score).** A trial of the script on K = 3,
+which is in neither set, found 197,725 of the map's voxels seen through and 181,619 standing: 91% of
+those seen through (179,437) have a surface of the judge itself within 0.3 m. They are the same
+walls a little off, not what has gone, as `store assess` already holds ("shifted"). They are no
+longer scored; G is over the voxels gone and those standing. The sets, candidates and thresholds
+are unchanged.
+
+**Development (2026-12-30): `min_share` 0.7 over all votes** (`lifelong/persistence/dev.jsonl`,
+`summary.py`). K = 5..11, medians over the judges:
+
+| Layer | Reduction of G (median, least) | S (median, least) | Voxels of the live map |
+| --- | ---: | ---: | ---: |
+| `support2` (no free votes) | 10.2%, 3.0% | 0.988, 0.970 | 90.7% |
+| share 0.3, all votes | 3.5%, 1.1% | 0.999, 0.993 | 99.9% |
+| share 0.3, latest five | 3.7%, 0.9% | 0.999, 0.994 | 99.9% |
+| share 0.5, all votes | 8.7%, 2.5% | 0.996, 0.986 | 99.4% |
+| share 0.5, latest five | 9.5%, 2.2% | 0.994, 0.984 | 99.3% |
+| **share 0.7, all votes** | 23.7%, 6.2% | 0.971, 0.963 | 97.5% |
+| share 0.7, latest five | 23.7%, 4.4% | 0.971, 0.958 | 97.6% |
+
+The two with share 0.7 tie on the median reduction (the same judge, 0.23656); all votes is taken as
+the simpler one, with the larger mean. Its 23.7% is below the 25% the holdout asks for; the rule
+stays. It is the default of `lidarslam.persistence` from here on. K = 12..20 has not been scored.
+
+**Holdout result (2026-12-30): holds, narrowly.** `lifelong/persistence/holdout.jsonl`; store F
+(`chain.jsonl`) has all 21 sessions anchored and committed. `min_share` 0.7 over all votes, against
+the live map (the first start stopped before any score: the votes had not been written):
+
+| K | Session | Gone | Standing | G live | G persistent | Reduction | S |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 12 | 2012-08-20 | 89,656 | 308,523 | 0.225 | 0.149 | 34.0% | 0.971 |
+| 13 | 2012-09-28 | 48,670 | 375,523 | 0.115 | 0.084 | 26.9% | 0.970 |
+| 14 | 2012-10-28 | 45,036 | 417,692 | 0.097 | 0.059 | 39.9% | 0.988 |
+| 15 | 2012-11-04 | 35,713 | 419,979 | 0.078 | 0.046 | 41.6% | 0.990 |
+| 16 | 2012-11-16 | 110,700 | 245,524 | 0.311 | 0.287 | 7.6% | 0.983 |
+| 17 | 2012-11-17 | 74,264 | 128,126 | 0.367 | 0.333 | 9.2% | 0.968 |
+| 18 | 2012-12-01 | 102,717 | 184,387 | 0.358 | 0.295 | 17.6% | 0.964 |
+| 19 | 2013-02-23 | 154,992 | 232,335 | 0.400 | 0.322 | 19.7% | 0.973 |
+| 20 | 2013-04-05 | 74,465 | 256,071 | 0.225 | 0.166 | 26.1% | 0.969 |
+
+| Rule | | |
+| --- | --- | --- |
+| judges with evidence at least 6 | 9 | met |
+| (a) median reduction of G at least 25% | 26.1% | met |
+| (b) median S at least 0.95, none below 0.90 | 0.971, least 0.964 | met |
+| (c) G falls for all judges but at most one | 9 of 9 | met |
+
+- The median rests on one judge: without K = 20 it would be 23.3%, and four of the nine are below
+  20%. The rule holds; that the reduction is a quarter in general does not follow.
+- Without free votes (`support2`) the reduction is 7.3% for 6.7% of the voxels; the layer takes
+  2.6% of them out.
+- Most of what is gone stays in the layer: G falls from 0.225 to 0.166 for the median pair of
+  values, not to zero. Why was not examined.
+- The judges with the least reduction (K = 16, 17) also have a high G on the live map. Whether
+  that is change or their own placement cannot be told without ground truth.
+- One site. The votes are the trace of stored submaps for earlier sessions, not of all their scans.
+
+`store export --layer persistent` of all 21 sessions (post hoc, not scored) leaves out 208,182 of
+8,868,165 voxels (14,318,174 of 14,624,117 points stay) in 859 s with a peak of 6.2 GB on 4 cores;
+551,789 voxels have one vote only.
+
+### Aligning a session to the store, with a check that can refuse (preregistered 2026-12-30, before the holdout is scored)
+
+Re-optimizing sessions against the store helped most of those placed metres off, but made two of
+them worse ("+0.70 m" and "+0.35 m" above): registrations kept within 1.0 m of a wrong placement
+agree with it. This adds a check that sees no ground truth and can refuse the result.
+
+**Method** (`lifelong/alignment/align_eval.py`, `accept.py`). Every fifth submap of session K is
+registered against up to eight of the sessions before it (evenly spread, first and latest in), each
+on its own; those within 1.0 m and 3 degrees of the placement are kept and K's pose graph is solved
+with them (as `reopt_loo.py`; the other sessions stay). The check then compares, before and after,
+the horizontal offset of K's structure from the map before it in 20 m cells
+(`update_assessment.horizontal_offsets`: an NDT against all earlier sessions together, which reaches
+a few metres). Over the cells measured at both, **the median and the mean offset must both fall by
+at least 0.05 m** (at least 10 cells); otherwise the session stays where it was.
+
+**Development** (store F, K = 1..20, already scored). Each session as placed, and once bent by a
+horizontal shift growing to 1.5 m (odd K) or 3 m (even K) in its middle.
+
+| | cases | taken | median RMSE before | with the check | all taken | worse if all taken |
+|---|---|---|---|---|---|---|
+| as placed | 20 | 15 | 0.536 m | 0.444 m | 0.443 m | 1 (+0.04 m, refused) |
+| bent 1.5 m | 10 | 10 | 1.127 m | 0.561 m | 0.561 m | 0 |
+| bent 3 m | 10 | 10 | 2.215 m | 1.484 m | 1.484 m | 0 |
+
+The alignment itself made almost nothing worse here, so the check was tried on more moves: a session
+has four placements with a known error (as placed and bent, each before and after), and every
+ordered pair of them is a move. It takes 1 of the 100 that raise the error by more than 0.1 m and 94 of
+the 100 that lower it by as much. The thresholds, and the use of both median and mean, were chosen on
+these numbers (one of eight measures alone let through moves of up to +0.62 m). These pairs are not independent,
+and most of the harmful ones are the made bends undone backwards, not wrong registrations.
+
+**Holdout.** Two new areas of NCLT, stores built by `chain.sh` with the same code; none of their
+alignments or errors has been looked at.
+
+- **G:** the area of the Scan Context gate check (x -60..90, y -260..-110 m), 2012-01-08 and its six
+  sessions. The gate check has used its placements, not an alignment.
+- **H:** x -330..-180, y -510..-360 m, chosen from ground-truth positions only (`select_area.py`):
+  2012-01-15, 02-05, 03-25, 05-26, 08-04, 10-28, 11-17, 2013-04-05.
+
+All sessions K >= 1 (13), each as placed, bent 1.5 m and bent 3 m. The rule, all of:
+
+- **(a)** as placed, the median horizontal RMSE with the check is at least 10% below that without
+  alignment;
+- **(b)** no alignment the check takes, as placed or bent, raises the RMSE by more than 0.05 m;
+- **(c)** of the ordered pairs that raise the RMSE by more than 0.1 m, at most 5% are taken.
+
+Also reported, not judged: per area, how many bent sessions are taken, and what taking everything
+would have given. A session that does not anchor is not in the store and is counted as missing.
+If all hold, the alignment becomes an experimental command that writes its result only when the check
+takes it. If not, nothing is added.
+
+**Result: (a) fails, (b) and (c) hold; nothing is added.** All 15 sessions of both stores anchored; the 13
+with K >= 1 were scored once, as preregistered (`lifelong/alignment/holdout_G`, `holdout_H`).
+
+| | cases | taken | median RMSE before | with the check | all taken | worse if all taken |
+|---|---|---|---|---|---|---|
+| as placed | 13 | 7 | 0.335 m | **0.335 m** | 0.353 m | 4 |
+| bent 1.5 m | 13 | 12 | 1.125 m | 0.435 m | 0.435 m | 1 |
+| bent 3 m | 13 | 11 | 2.116 m | 1.436 m | 1.436 m | 0 |
+
+- **(a) fails:** the median as placed does not move (at least -10% was asked for). Per area it goes from
+  0.575 to 0.469 m in G and from 0.262 to 0.226 m in H.
+- **(b) holds:** the worst alignment taken raises the RMSE by 0.018 m (G 2012-02-19).
+- **(c) holds:** 3 of the 173 pairs that raise it by more than 0.1 m are taken (1.7%), and 162 of the 173
+  that lower it by as much (93.6%).
+
+So the check does what it was built for, on registrations that did go wrong and not only on made
+bends: of the five alignments that made a session worse, it refused the four largest (+0.60 m, H
+2012-11-17; +0.24 and +0.07 m, G 2012-04-29 as placed and bent; +0.02 m) and took the +0.018 m one. The first is one
+that the median offset alone would have let through (0.261 -> 0.090 m): only the mean, 0.267 ->
+0.407 m, showed that part of the session had been pulled 2.9 m off.
+
+What fell short is the gain. After the fact, not part of the rule: the mean RMSE as placed goes from 0.444 to 0.399 m
+with the check and to 0.462 m without it; six of the 13 sessions improve, but the session at the
+median is one it refuses. In H most sessions were already placed at 0.2-0.3 m, near what NCLT's ground truth
+can tell apart, so there was little left to gain; a median over such sessions was a poor measure of a
+correction meant for the badly placed ones. That is a reason to preregister another question
+(does it repair sessions known to be off, on new data?), not to read this one as passed.
+
+### Repairing a session that lies off the store (preregistered 2026-12-30, before the holdout is scored)
+
+The holdout above says the alignment is of little use to sessions that already fit, and that its
+check refuses the harmful results. So this asks the narrower question: can a session that
+`store assess` calls off be brought back?
+
+**Method** (`lifelong/alignment/repair_eval.py`, `repair.py`).
+
+1. *Off* is the rule `store assess` already has: at least 30% of the cells with structure lie more
+   than 1 m across from the map. A session that is not off is left alone.
+2. Three rounds of the alignment above, each registering the session again from where the last round
+   put it, so that a stretch out of reach at first (over 1 m) can follow its neighbours.
+3. A round's placement is taken when the check above (median and mean offset both down by at least
+   0.05 m) prefers it to the last one taken; a refused round does not stop the next.
+
+**Development** (areas G and H, already scored). Each session bent by 3 m, and once turned about its
+first submap until its farthest one is 3 m off, as a wrong heading at the anchor would leave it.
+
+| | off | repaired | median RMSE | within 1 m | worst change taken |
+|---|---|---|---|---|---|
+| bent 3 m | 13 of 13 | 13 | 2.116 -> 0.619 m | 0 -> 10 | -0.88 m |
+| turned 3 m | 13 of 13 | 9 | 2.207 -> 0.580 m | 0 -> 9 | -0.86 m |
+
+Of the 33 sessions of F, G and H as placed, the rule calls one off (F 2012-11-16, 1.23 m, the worst of
+them). Four turned sessions stay where they were: in three of them no registration landed within 1 m, and in
+one the registrations made it worse and were refused. Of the 19 cases that are no longer off after the
+repair, 18 are within 1 m of the truth; the three that end repaired but still off are at 0.63, 1.18 and 1.50 m.
+
+**Holdout.** Two new areas (`select_area.py`, from ground-truth positions only; `windows_I.txt`,
+`windows_J.txt`), stores by `chain.sh`, nothing of them looked at: **I**, x -30..120, y -570..-420 m, and
+**J**, x -30..120, y -30..120 m, eight sessions each. All K >= 1 (14), bent 3 m and turned 3 m (28 cases), and every
+session as placed that is off. The rule, all of:
+
+- **(a)** for the bent and for the turned cases, the median RMSE after the repair is at most half of
+  that before;
+- **(b)** no repair taken, sessions as placed included, raises the RMSE by more than 0.05 m;
+- **(c)** at least 60% of the 28 cases end within 1.0 m of the truth;
+- **(d)** of the cases that are no longer off after the repair, at least 90% are within 1.0 m.
+
+A session that does not anchor is counted as missing. If all hold, `store repair` is added as an
+experimental command for a session that is off. If not, nothing is added. The made errors are smooth and
+start from a good placement; real drift may not be, and only the sessions as placed can speak to it.
+
+**Result: all four hold; `store repair` is added.** All 16 sessions anchored; scored once
+(`lifelong/alignment/holdout_repair_I`, `holdout_repair_J`).
+
+| | off | repaired | median RMSE | within 1 m | worst change taken |
+|---|---|---|---|---|---|
+| bent 3 m | 14 of 14 | 14 | 2.119 -> 0.654 m | 0 -> 11 | -0.73 m |
+| turned 3 m | 14 of 14 | 14 | 1.851 -> 0.424 m | 0 -> 14 | -0.94 m |
+
+- **(a) holds:** 31% (bent) and 23% (turned) of the error before; at most 50% was asked for.
+- **(b) holds:** no repair taken made a session worse.
+- **(c) holds:** 25 of the 28 end within 1.0 m (89%).
+- **(d) holds:** 24 of the 25 no longer called off are within 1.0 m (96%); the other is at 1.015 m.
+
+None of the 14 sessions as placed was off (0.18-0.74 m), so none was touched, and **the holdout says
+nothing about real drift**: every error repaired in it was made. The one real case remains F
+2012-11-16 (1.23 m), in development, of which one round made 0.46 m.
+
+**The command** (`lidarslam/session_repair.py`). On store I cut after session 2, with that session bent
+by 3 m, `store repair` gives exactly the poses of the evaluation (largest difference 0). On store F
+cut after 2012-11-16, untouched, it brings that session from 1.233 to 0.450 m (rounds 1 and 3 taken, 2 refused), in
+16.5 minutes. The repaired session carries no change evidence: tracing it again from the stored
+submaps has not been compared with the live scans' evidence.
+
+### Tracing a repaired session's change evidence again (preregistered 2026-12-30, before the holdout)
+
+`store repair` drops the session's change evidence, which was traced from the wrong place, so the
+repaired session removes nothing. The scans are not stored, but their thinned clouds (the submaps) are.
+
+**Method** (`lifelong/alignment/retrace_eval.py`). Every stored submap is traced from where the LiDAR
+was at its repaired pose, with the live removal rule. Only the 20 m cells count where the check
+of the repair then finds the session's structure within **0.3 m** of the map; elsewhere, and where it cannot
+measure, nothing is removed.
+
+**Which removals are right** is asked of other sessions: the live evidence of the next three, the first
+that decides the voxel. A removal *stood* when it says standing, and is *right* when it says gone. The
+live evidence of the session where it was committed is scored in the same way and is the yardstick.
+
+**Development** (`dev_retrace/`; the live evidence of G and H, and of F for the first question).
+
+- *The tracing.* From the committed placement, 0.184 of the judged removals stood, against 0.186 live, with as
+  many right ones (11 sessions of G and H). On four sessions of F the share was within 0.007 of live's. Traced
+  from the submap's origin instead of the LiDAR's, it removed twice as much, mostly not what live did.
+- *Rejected:* leaving voxels within 0.15 or 0.3 m of the session's own keyframe points. It stops most of
+  the right removals too.
+- *The old evidence* (from the place before the repair) would have been wrong in about half of its judged
+  removals in many cases (up to 0.67): dropping it was needed.
+- *After a repair*, 18 cases:
+
+| | stood (live) | right ones, against live | over live by > 0.05 |
+|---|---|---|---|
+| bent, all cells | 0.204 (0.186) | 0.87 | 6 of 11, worst +0.35 |
+| bent, cells within 0.5 m | 0.191 | 0.67 | 5 |
+| **bent, cells within 0.3 m** | **0.179** | **0.61** | **2, worst +0.13** |
+| bent, cells within 0.2 m | 0.152 | 0.50 | 2 |
+| turned, all cells | 0.168 (0.184) | 0.76 | 2 of 7, worst +0.07 |
+| **turned, cells within 0.3 m** | **0.182** | **0.39** | **3, worst +0.10** |
+
+**Holdout.** Areas I and J with the repairs already scored there (K = 1..6, bent and turned, 24 cases).
+Their change evidence has not been looked at. The rule, all of:
+
+- **(a)** for the bent and for the turned cases, the pooled share that stood is at most 0.03 above live's;
+- **(b)** at most 30% of the 24 cases are more than 0.05 above live's;
+- **(c)** for both, the right removals are at least 30% of live's (now they are none);
+- **(d)** from the committed placement, the pooled share is within 0.02 of live's.
+
+If all hold, `store repair` writes this evidence. If not, it goes on removing nothing.
+
+**Result: (a) fails for the bent cases; `store repair` goes on removing nothing.** Scored once
+(`holdout_retrace/`).
+
+| | stood (live 0.167) | right ones, against live | over live by > 0.05 |
+|---|---|---|---|
+| bent, cells within 0.3 m | **0.213** | 0.39 | 5 of 12, worst +0.14 |
+| turned, cells within 0.3 m | 0.124 | 0.40 | 2 of 12, worst +0.08 |
+| from the committed placement | 0.164 | 1.03 | 1 of 12, worst +0.06 |
+
+- **(a) fails:** the bent cases are 0.046 above live's (at most 0.03); the turned ones are below it.
+- **(b) holds, just:** 7 of the 24 cases (29%) are more than 0.05 above.
+- **(c) holds:** 0.39 and 0.40 of the right removals of live.
+- **(d) holds:** 0.003 below live's.
+
+The stored submaps stand in for the scans well enough: (d) held on both areas, and on G and H in
+development. What is not good enough is the placement, and
+not only across.
+
+**What the repair leaves (post hoc, `repair_residual.py`).** I 2012-02-18 and 2012-11-17 bent end 0.18 and
+0.23 m from the truth across, and still have the more wrong removals. Against where the sessions were
+committed, the bent ones of I and J end **turned by 0.8 degrees at the median session (up to 3.0 at the 95th percentile of
+a session's submaps)**, the turned ones by 0.1. One degree is 0.5 m at 30 m. Every check so far, (a) to (d) of
+the repair included, looked at positions only, and missed it.
+
+The first guess, that the solver should take the motion between neighbours from the session's own pose graph and
+not from the last round, was **wrong**: with exact registrations the two end the same
+(`heading_synthetic.py`, two sessions of I). What matters is the error that was made:
+
+| exact registrations of every fifth submap | across | heading left |
+|---|---|---|
+| bent 3 m (shifted across, not turned) | 0.01 m | 0.6 and 1.0 degrees |
+| drifted 3 m (a heading error that varies smoothly, and the positions that follow) | 0.00 m | 0.00 and 0.04 degrees |
+
+Submaps that slide sideways without turning are an error no odometry makes; the solver keeps the motion
+between neighbours and so turns them. The bent cases were a poor stand-in for drift. The command
+is left as it is, and the question about the removals is asked again with drift.
+
+The first version of the drift turned the submaps about their own, slightly tilted, vertical axis, so
+their heights drifted too, by up to 2.8 m (95th percentile of a session). Odometry that uses gravity does not do that.
+Its runs on G and H are kept (`dev_drift_tilted/`) and count for nothing; the drift is now about the
+vertical and leaves heights and tilts as they were.
+
+### A repair that keeps the heights, and its change evidence (preregistered 2026-12-31, before the holdout)
+
+With drift that leaves the heights alone (G and H, `dev_drift/`), the repair as shipped **moved them**: by 0.9 m at the median
+and 2.9 m at the 95th percentile of the worst session, and it left the headings 0.4-0.7 degrees off in most, 2.1
+in the worst. The registrations tilt the session a little, and stretches
+that nothing registers swing up or down with it. The check compares across only and did not see it. The
+evidence traced after such a repair stood in 0.224 of its judged removals (0.186 live).
+
+**Method.** As before, but each round keeps the heights, rolls and pitches the session was committed with
+(they were fitted to the stored ground when it was added): a submap moves across and turns about the
+vertical only (`level.py`). The change evidence is then traced from the repaired poses, in **all**
+cells; the 0.3 m limit per cell of the failed attempt is dropped. A session that is still off after the repair gets none.
+
+**Development** (G and H, `dev_level/`).
+
+| | off | repaired | median RMSE | within 1 m | heading left (median session) |
+|---|---|---|---|---|---|
+| drifted 3 m | 12 of 13 | 12 | 1.55 -> 0.45 m | 0 -> 11 | 0.18 degrees |
+| turned 3 m (G only) | 6 of 6 | 5 | 1.98 -> 0.52 m | 0 -> 5 | 0.11 |
+
+Of its judged removals 0.143 stood after the drift (live 0.186), with 0.90 of live's right ones, and no case more than 0.05
+above live; after the turn 0.056 (live 0.083) with 0.80.
+
+**Holdout.** Two more areas, stores built, nothing scored: **K**, x -240..-90, y -750..-600 m, and **L**,
+x -240..-90, y -360..-210 m (`windows_K.txt`, `windows_L.txt`), eight sessions each. K >= 1 (14), drifted and
+turned by 3 m. The rule, all of, for the drifted and for the turned cases where both are named:
+
+- **(a)** the median RMSE over the cases that are off is at most half of that before, for both;
+- **(b)** no repair taken raises the RMSE by more than 0.05 m;
+- **(c)** of the repaired cases that are no longer off, at least 90% are within 1.0 m;
+- **(d)** the heading left, the median over the repaired sessions of each one's median, is at most 0.3 degrees, for both;
+- **(e)** the pooled share of removals that stood is at most 0.03 above live's, for both, and at most 20% of
+  all cases are more than 0.05 above;
+- **(f)** the right removals are at least 60% of live's, for both.
+
+(a) to (d) decide whether the repair keeps the heights from now on. (e) and (f), if (a) to (d) hold,
+decide whether it writes the evidence. If (a) to (d) fail, `store repair` is withdrawn, since the
+shipped one is known to move heights.
+
+Noted before anything was scored: two of the eight sessions of K, 2012-02-02 and 2012-03-17, had not anchored when
+its store was built. They are missing, so 12 sessions are scored instead of 14 (24 cases), on the store without
+their entries. (Two headings in the development table were corrected in the same edit: 0.18 and 0.11, not 0.16 and 0.13.)
+
+**Result** (`holdout_level/`): **(a) to (d) hold, (e) fails, (f) holds.**
+
+| | off | repaired | median RMSE of the off | no longer off, of them within 1 m | heading left (median session) |
+|---|---|---|---|---|---|
+| drifted 3 m | 11 of 12 | 10 | 1.30 -> 0.50 m | 9, 9 | 0.16 degrees |
+| turned 3 m | 12 of 12 | 11 | 1.84 -> 0.46 m | 11, 11 | 0.12 |
+
+No repair taken was worse; the least gain was 0.10 m. No height changed. One session of K (2013-02-23) could be brought back in neither
+case, and 2012-05-11 was still off after its drift.
+
+| | cases | removals that stood (live) | right ones of live | more than 0.05 above live |
+|---|---|---|---|---|
+| drifted | 9 | 0.177 (0.122) | 0.92 | 3 |
+| turned | 10 | 0.233 (0.125) | 0.94 | 4 |
+
+So `store repair` keeps the heights and tilts from now on, and still writes no change evidence. Two ways of
+tracing it again have now failed their holdouts; the retrace of the undisturbed placements matches live
+(0.125 and 0.125), so what is left is the placement: a few decimetres and tenths of a degree are enough to see
+through a surface that stands.

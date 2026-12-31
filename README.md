@@ -8,11 +8,11 @@
 
 > **First, try it in your web browser, no install:** [**LiDAR SLAM in your browser**](https://rsasaki0109.github.io/lidar_slam/). The site opens on the app: drop in your own rosbag2 or map a demo drive (`.zip`, `.db3` or `.mcap`): a doctor checks it, odometry, loop closure and pose-graph optimization run on your device as WebAssembly, and you save the map as PCD, PLY, LAS or an Autoware `pointcloud_map/`. In English or Japanese ([日本語](https://rsasaki0109.github.io/lidar_slam/?lang=ja)). Nothing is uploaded. ([How it works](https://rsasaki0109.github.io/lidar_slam/browser-demo.html))
 
-**Runs on your own rosbag. When it doesn't, it tells you why.** Most maps that come out bent have a cause outside the SLAM: a unit, a clock, a mounting. `check-setup` (`python -m lidarslam check-setup /path/to/bag --params odometry.yaml`) finds it in the recording and names the value to set ([guide](docs/setup-check.md); from 0.14.0, whose [wheel](#without-ros-2-pip-preview) is on the GitHub Release, not on PyPI). On `develop`, a run without ROS 2 whose odometry and gyro disagree ends with that command, ready to paste.
+**Runs on your own rosbag. When it doesn't, it tells you why.** Most maps that come out bent have a cause outside the SLAM: a unit, a clock, a mounting. `check-setup` (`python -m lidarslam check-setup /path/to/bag --params odometry.yaml`) finds it in the recording and names the value to set ([guide](docs/setup-check.md); from 0.14.0, whose [wheel](#without-ros-2-pip-preview) is on the GitHub Release, not on PyPI). From 0.15.0, a run without ROS 2 whose odometry and gyro disagree ends with that command, ready to paste.
 
 <img src="docs/assets/images/setup_check_demo.webp" alt="A map that broke because the IMU was mounted upside down: check-setup finds it, one line is changed, and the error against ground truth goes from 33 m to 0.34 m" width="98%">
 
-**Turn a rosbag into a map you can actually drive on.** LiDAR SLAM that writes an Autoware-compatible map bundle: `pointcloud_map/`, `map_projector_info.yaml` and lanelet2. It runs as ROS 2 packages (Humble, Jazzy) or without ROS 2 from a [Python wheel](#without-ros-2-pip-preview). `RKO-LIO` (MIT) + `graph_based_slam` (BSD-2), no GPL on the default workflow. [Try it in your browser](https://rsasaki0109.github.io/lidar_slam/browser-demo.html) · [Open in Colab](https://colab.research.google.com/github/rsasaki0109/lidar_slam/blob/develop/examples/colab/first_map.ipynb) · [日本語クイックスタート](docs/getting-started-ja.md) · release notes [v0.14.0](docs/releases/v0.14.0.md) · [v0.12.0](docs/releases/v0.12.0.md)
+**Turn a rosbag into a map you can actually drive on.** LiDAR SLAM that writes an Autoware-compatible map bundle: `pointcloud_map/`, `map_projector_info.yaml` and lanelet2. It runs as ROS 2 packages (Humble, Jazzy) or without ROS 2 from a [Python wheel](#without-ros-2-pip-preview). `RKO-LIO` (MIT) + `graph_based_slam` (BSD-2), no GPL on the default workflow. [Try it in your browser](https://rsasaki0109.github.io/lidar_slam/browser-demo.html) · [Open in Colab](https://colab.research.google.com/github/rsasaki0109/lidar_slam/blob/develop/examples/colab/first_map.ipynb) · [日本語クイックスタート](docs/getting-started-ja.md) · release notes [v0.16.0](docs/releases/v0.16.0.md) · [v0.12.0](docs/releases/v0.12.0.md)
 
 [Documentation](https://rsasaki0109.github.io/lidar_slam/home.html) · [Supported inputs and outputs](docs/product-contract.md) · [Workflow and benchmark comparison](docs/comparison.md)
 
@@ -35,9 +35,9 @@
 
 | Goal | Start here | Safety and cost boundary |
 | --- | --- | --- |
-| See a verified map, no build | **Default if unsure:** [Docker demo](#try-it-with-docker-one-command-no-build) | Stable `v0.14.0-humble`; needs Docker; host writes stay in `./lidarslam_output`. |
+| See a verified map, no build | **Default if unsure:** [Docker demo](#try-it-with-docker-one-command-no-build) | Stable `v0.16.0-humble`; needs Docker; host writes stay in `./lidarslam_output`. |
 | Map my own rosbag | [Own-bag route](#map-your-own-bag-one-command-after-install): `lidarslam-map doctor /path/to/rosbag2` | Read-only diagnosis first; then `lidarslam-map start /path/to/rosbag2` writes a new output. |
-| Build from source or contribute | [Source quickstart](#build--verified-demo-from-source-one-helper): `bash scripts/source_quickstart.sh --dry-run` | Release `v0.14.0`; needs ROS 2, 8 GiB, and roughly 30 minutes. |
+| Build from source or contribute | [Source quickstart](#build--verified-demo-from-source-one-helper): `bash scripts/source_quickstart.sh --dry-run` | Release `v0.16.0`; needs ROS 2, 8 GiB, and roughly 30 minutes. |
 | Map a bag without ROS 2 (preview) | [Python wheel](#without-ros-2-pip-preview), then `lidarslam-map start /path/to/rosbag2` | No ROS 2; the prebuilt wheel needs no apt packages (Linux x86_64/aarch64, Python 3.10-3.13). RKO-LIO profiles; with `--lidarslam-param lidarslam_rtk_gnss.yaml` the map is anchored to the bag's RTK GNSS (`/gnss/fix`); Velodyne packet bags (VelodyneScan + Imu) with `--engine core`. The classic GNSS and packet profiles need ROS 2. |
 
 ### Try it with Docker (one command, no build)
@@ -45,7 +45,7 @@
 ```bash
 docker run --rm -e LIDARSLAM_HOST_UID="$(id -u)" -e LIDARSLAM_HOST_GID="$(id -g)" \
   -v "$PWD/lidarslam_output:/lidarslam_ws/output" \
-  ghcr.io/rsasaki0109/lidar_slam:v0.14.0-humble
+  ghcr.io/rsasaki0109/lidar_slam:v0.16.0-humble
 ```
 
 The repository was renamed from `lidar_slam_ros2` to `lidar_slam`; images up to v0.12.0 keep the old name, and old GitHub links redirect. The 517 MB MID-360 demo writes `lidarslam_output/mid360_demo/` as your user. Other platforms: [Getting Started](docs/getting-started.md).
@@ -77,7 +77,7 @@ ROS 2 is becoming one option rather than a requirement. The pip package installs
 **Prebuilt wheel (no apt packages, no compiler):**
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
-pip install "lidarslam==0.14.0" --find-links https://github.com/rsasaki0109/lidar_slam/releases/expanded_assets/v0.14.0 && lidarslam-map doctor
+pip install "lidarslam==0.16.0" --find-links https://github.com/rsasaki0109/lidar_slam/releases/expanded_assets/v0.16.0 && lidarslam-map doctor
 lidarslam-map start /path/to/rosbag2             # verified Autoware map bundle, lanelet2, 3D preview
 ```
 
@@ -195,7 +195,7 @@ Release-gate thresholds ([Benchmarking](docs/benchmarking.md#release-gate-accura
 - **Getting started**: [Getting Started](docs/getting-started.md) · [Distribution](docs/distribution.md) · [Autoware quickstart](docs/autoware-quickstart.md) · [Operator workflows](docs/workflows.md) · [Autoware Foxglove](docs/autoware-foxglove.md)
 - **Pipelines**: [Autoware-compatible map authoring](docs/autoware-map-authoring.md) · [Keep one map over time](docs/long-term-maps.md) · [Review map updates](docs/map-review.md) · [Check the sensor setup](docs/setup-check.md)
 - **Benchmarking**: [Benchmarking and release gate](docs/benchmarking.md) · [Comparison](docs/comparison.md)
-- **Project**: [Product contract](docs/product-contract.md) · [v1.0 readiness](docs/v1-readiness.md) · [Independent first-map validation](docs/external-first-map-validation.md) · [v0.14.0 notes](docs/releases/v0.14.0.md) · [v0.15.0 notes](docs/releases/v0.15.0.md) · [v0.9 roadmap](docs/roadmap/v0.9.md) · [Contributing](CONTRIBUTING.md) · [Support](SUPPORT.md) · [Security](SECURITY.md) · [Governance](GOVERNANCE.md) · [Changelog](CHANGELOG.md) · [Releasing](RELEASING.md)
+- **Project**: [Product contract](docs/product-contract.md) · [v1.0 readiness](docs/v1-readiness.md) · [Independent first-map validation](docs/external-first-map-validation.md) · [v0.14.0 notes](docs/releases/v0.14.0.md) · [v0.15.0 notes](docs/releases/v0.15.0.md) · [v0.16.0 notes](docs/releases/v0.16.0.md) · [v0.9 roadmap](docs/roadmap/v0.9.md) · [Contributing](CONTRIBUTING.md) · [Support](SUPPORT.md) · [Security](SECURITY.md) · [Governance](GOVERNANCE.md) · [Changelog](CHANGELOG.md) · [Releasing](RELEASING.md)
 
 Preview the doc site locally: `python3 -m mkdocs serve`.
 
