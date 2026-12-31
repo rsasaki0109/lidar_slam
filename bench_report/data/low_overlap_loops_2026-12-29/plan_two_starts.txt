@@ -1,0 +1,17 @@
+Searching from a second place (2026-12-31). Written before the option was run.
+
+Why: as plan_confirmed.txt: one accepted wrong loop moves the poses every later search starts from.
+What: loop_search_without_latest: 2. Every query is searched from the latest optimized poses, and again from the poses
+without the last loop and without the one before it, where they put the query at least 1 m elsewhere. The loop with the
+lowest fitness (the most shared surface) is taken. Nothing is held back, so a right first loop still helps at once. The
+wrong loop stays in the graph until the pruning has two loops against it.
+Development: 0013 and simulated drives only, against the street settings without the option.
+Made for it: 0013 around its first loops with one wrong loop planted (chunks 245-410): the scans of a query are shifted so
+that they fit 7 m to the wrong side of the odometry, about 11 m from the right place, and the 20 queries before it see
+nothing. Two such drives, at submaps 1863 and 1883.
+It goes on to the evaluation (0002, 0003, 0009, 0017, 0021, still not downloaded), once, only if
+  1. a planted loop is accepted and hurts without the option in at least one drive, and with it more loops are closed
+     there and no fewer in the other;
+  2. all of 0013 closes at least 11 of 12 with at most 1 clearly wrong edge;
+  3. none of 12 simulated drives (aisles_long and crossing, seeds 300-305) has more wrong loops than without.
+Otherwise it is dropped. No second form will be tried on this data.

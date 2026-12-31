@@ -706,6 +706,24 @@ TEST(LoopSearchPoses, ResumedAfterEachLoopReachesTheSolutionFromTheOdometry)
   }
 }
 
+TEST(LoopSearchPoses, WithoutOneOfTheLatestLeavesOutEachOfThem)
+{
+  std::vector<backend_core::LoopEdgeSet::Edge> edges(3);
+  edges[0].pair_id = {5, 40};
+  edges[1].pair_id = {3, 60};
+  edges[2].pair_id = {4, 50};
+  EXPECT_TRUE(withoutOneOfTheLatest({}, 2).empty());
+  EXPECT_TRUE(withoutOneOfTheLatest(edges, 0).empty());
+  EXPECT_EQ(withoutOneOfTheLatest(edges, 9).size(), 3U);
+  const auto sets = withoutOneOfTheLatest(edges, 2);
+  ASSERT_EQ(sets.size(), 2U);
+  ASSERT_EQ(sets[0].size(), 2U);
+  EXPECT_EQ(sets[0][0].pair_id.second, 40);
+  EXPECT_EQ(sets[0][1].pair_id.second, 50);
+  EXPECT_EQ(sets[1][0].pair_id.second, 40);
+  EXPECT_EQ(sets[1][1].pair_id.second, 60);
+}
+
 TEST(LoopSearchPoses, StartFromKeepsTheFirstSubmapAndCarriesOnTheOdometry)
 {
   std::vector<pose_graph::SubmapNode> nodes(3);

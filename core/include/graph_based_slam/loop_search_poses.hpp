@@ -38,6 +38,7 @@
 #include <Eigen/Geometry>
 
 #include "graph_based_slam/backend_core.hpp"
+#include "graph_based_slam/loop_edge_set.hpp"
 #include "graph_based_slam/pose_graph_optimization.hpp"
 
 namespace graphslam
@@ -104,6 +105,27 @@ private:
   std::vector<Eigen::Isometry3d> optimized_;
   bool fixed_first_ {true};
 };
+
+// The loops with one of the latest `count` (by their later submap) left out, one set per loop left
+// out, the latest first. Should that loop be a wrong one, these are the loops to search from.
+inline std::vector<std::vector<backend_core::LoopEdgeSet::Edge>> withoutOneOfTheLatest(
+  const std::vector<backend_core::LoopEdgeSet::Edge> & edges, std::size_t count)
+{
+  std::vector<std::size_t> order(edges.size());
+  for (std::size_t i = 0; i < order.size(); ++i) {
+    order[i] = i;
+  }
+  std::stable_sort(
+    order.begin(), order.end(), [&edges](std::size_t a, std::size_t b) {
+      return edges[a].pair_id.second > edges[b].pair_id.second;
+    });
+  std::vector<std::vector<backend_core::LoopEdgeSet::Edge>> sets;
+  for (std::size_t k = 0; k < std::min(count, order.size()); ++k) {
+    sets.push_back(edges);
+    sets.back().erase(sets.back().begin() + static_cast<std::ptrdiff_t>(order[k]));
+  }
+  return sets;
+}
 
 }  // namespace graphslam
 

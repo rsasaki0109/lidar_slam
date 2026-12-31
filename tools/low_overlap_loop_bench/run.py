@@ -17,6 +17,8 @@ differs:
 Added after the held-out runs:
   lidar_slam_open  lidar_slam without the fitness gate; the drift gate stays
   new_prune      new with loop_prune_inconsistent: true
+  street         new_outdoor with the pruning and loop_search_from_optimized_poses
+  street_two     street with loop_search_without_latest: 2
   new_outdoor    new with the limits for streets (real.py): explained 0.75, information 0.03
 
   python run.py --families crossing backside --seeds 100-119 --out results.jsonl
@@ -40,7 +42,7 @@ import sim
 ROOT = Path(__file__).resolve().parents[2]
 PRESET = ROOT / 'ros/lidarslam/param/lidarslam_mid360_rko_graph_walking.yaml'
 METHODS = ('none', 'lidar_slam', 'lidar_slam_ndt', 'icp_lio_sam', 'kiss', 'kiss_open',
-           'new', 'lidar_slam_open', 'new_prune', 'new_outdoor')
+           'new', 'lidar_slam_open', 'new_prune', 'new_outdoor', 'street', 'street_two')
 MIN_TRAVEL, RADIUS, CANDIDATES, WINDOW = 30.0, 20.0, 3, 3
 
 
@@ -255,6 +257,13 @@ def run_drive(job):
                     overrides = {'low_overlap_loop_closure': True,
                                  'low_overlap_min_explained': 0.75,
                                  'low_overlap_min_information_ratio': 0.03}
+                elif method in ('street', 'street_two'):
+                    overrides = {'low_overlap_loop_closure': True,
+                                 'low_overlap_min_explained': 0.75,
+                                 'low_overlap_min_information_ratio': 0.03,
+                                 'loop_prune_inconsistent': True,
+                                 'loop_search_from_optimized_poses': True,
+                                 'loop_search_without_latest': 2 * (method == 'street_two')}
                 elif method == 'lidar_slam_open':
                     overrides = {'threshold_loop_closure_score': 1e9}
                 elif method == 'lidar_slam_ndt':
