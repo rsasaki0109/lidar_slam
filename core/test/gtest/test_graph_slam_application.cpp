@@ -30,7 +30,9 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -610,6 +612,65 @@ TEST(GraphSlamApplication, SmallGicpKeptTargetsGiveTheSameResults)
   }
   // A and B are kept; the current target (A) is kept as well.
   EXPECT_EQ(caching->keptTargetCount(), 2U);
+}
+
+// The search within the correspondence distance gives small_gicp's own result to the bit, also from
+// starts far off the target, where nearly every point has no partner.
+TEST(GraphSlamApplication, SmallGicpBoundedSearchGivesTheSameResults)
+{
+  std::mt19937 random(5);
+  std::uniform_real_distribution<float> across(-15.0F, 15.0F);
+  std::uniform_real_distribution<float> height(0.0F, 4.0F);
+  std::normal_distribution<float> noise(0.0F, 0.02F);
+  Cloud::Ptr target(new Cloud);
+  for (int i = 0; i < 4000; ++i) {
+    pcl::PointXYZI point;
+    const float a = across(random);
+    switch (i % 4) {
+      case 0: point.getVector3fMap() = Eigen::Vector3f(a, across(random), noise(random)); break;
+      case 1: point.getVector3fMap() = Eigen::Vector3f(a, 6.0F + noise(random), height(random));
+        break;
+      case 2: point.getVector3fMap() = Eigen::Vector3f(-9.0F + noise(random), a, height(random));
+        break;
+      default: point.getVector3fMap() = Eigen::Vector3f(
+          4.0F + 0.3F * std::cos(a), -5.0F + 0.3F * std::sin(a), height(random));
+    }
+    target->push_back(point);
+  }
+  using SmallGicp = small_gicp::RegistrationPCL<pcl::PointXYZI, pcl::PointXYZI>;
+  for (const float away : {0.05F, 0.3F, 1.5F, 8.0F, 40.0F}) {
+    Eigen::Matrix4f shift = Eigen::Matrix4f::Identity();
+    shift.block<3, 3>(0, 0) =
+      Eigen::AngleAxisf(0.02F * away, Eigen::Vector3f::UnitZ()).toRotationMatrix();
+    shift.block<3, 1>(0, 3) = Eigen::Vector3f(away, -0.5F * away, 0.1F * away);
+    Cloud::Ptr source(new Cloud);
+    pcl::transformPointCloud(*target, *source, shift);
+    const auto bounded = backend_core::makeLoopRegistration("SMALL_GICP", 2.0, 1, 0.5, 1e-4);
+    const auto * bounded_gicp = dynamic_cast<const SmallGicp *>(bounded.get());
+    ASSERT_NE(bounded_gicp, nullptr);
+    SmallGicp plain;
+    plain.setRegistrationType("GICP");
+    plain.setNumThreads(1);
+    plain.setMaxCorrespondenceDistance(bounded->getMaxCorrespondenceDistance());
+    plain.setTransformationEpsilon(bounded->getTransformationEpsilon());
+    plain.setMaximumIterations(bounded->getMaximumIterations());
+    Cloud aligned;
+    bounded->setInputTarget(target);
+    bounded->setInputSource(source);
+    bounded->align(aligned, Eigen::Matrix4f::Identity());
+    plain.setInputTarget(target);
+    plain.setInputSource(source);
+    plain.align(aligned, Eigen::Matrix4f::Identity());
+    EXPECT_EQ(bounded->getFinalTransformation(), plain.getFinalTransformation()) << away;
+    EXPECT_EQ(bounded->hasConverged(), plain.hasConverged()) << away;
+    EXPECT_EQ(bounded_gicp->getFinalHessian(), plain.getFinalHessian()) << away;
+    EXPECT_EQ(
+      bounded_gicp->getRegistrationResult().num_inliers,
+      plain.getRegistrationResult().num_inliers) << away;
+    EXPECT_EQ(
+      bounded_gicp->getRegistrationResult().iterations,
+      plain.getRegistrationResult().iterations) << away;
+  }
 }
 
 }  // namespace

@@ -80,3 +80,27 @@ real time); played live it runs beside the scans.
   could have been handled, and the finished error (3D) is at most 5% above the 1.02 m of the run above.
 
 If the second drive's error or the real-time run fails, the preset goes back to the odometry's poses.
+
+### The second drive: the preset change fails and is withdrawn
+
+| 2012-01-08, 94 min | off | on |
+|---|---|---|
+| finished error 3D / across [m] | 2.33 / 1.18 | **5.59 / 3.02** |
+| worst minute [ms per scan] | 1015 | 875 |
+| longest single scan [s] | 35.0 | 22.7 |
+| live correction at most behind [s] | 718 | 606 |
+
+All three parts of the rule fail: the error more than doubles and the time stays. The large gain on the first drive was that drive's.
+`lidarslam_mid360_rko_graph_walking.yaml` is as it was. The real-time run of that setting was stopped, since it no longer had a use.
+
+## Third change: a search that stops at the correspondence distance
+
+small_gicp's KD tree looks for the nearest point however far it is, and the registration then drops every pair farther than 0.5 m.
+A source point 20 m from the target has nothing near to prune with and walks most of the tree, in each of up to 100 steps.
+`BoundedKdTree` (`registration_factory.hpp`) starts the search with the 0.5 m as the best so far: same order of nodes, same
+pairs, so the same alignment to the bit. Written before it was built. It stays if, on both drives with the preset as it was,
+
+1. `map.pcd`, `pose_graph.g2o`, `loop_edges.csv` and the optimized trajectory are byte-identical to before;
+2. no minute takes more than 100 ms per scan, and the live correction comes at most 30 s late;
+
+and it is then played in real time (2012-02-02): 99% of the poses within 100 ms.
