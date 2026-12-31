@@ -104,3 +104,16 @@ pairs, so the same alignment to the bit. Written before it was built. It stays i
 2. no minute takes more than 100 ms per scan, and the live correction comes at most 30 s late;
 
 and it is then played in real time (2012-02-02): 99% of the poses within 100 ms.
+
+### Result: (1) and (2) hold on both drives
+
+| | 2012-01-08, before -> after | 2012-02-02, before -> after |
+|---|---|---|
+| `map.pcd`, `pose_graph.g2o`, `loop_edges.csv`, optimized trajectory | identical | identical |
+| wall time per scan, mean of minutes 61-80 [ms] | 118 -> 22 | 102 -> 35 |
+| worst minute [ms per scan] | 1015 -> 79 | 346 -> 80 |
+| longest single scan [s] | 35.0 -> 1.7 | 13.9 -> 2.0 |
+| live correction at most behind [s] | 718 -> 1.8 | 489 -> 2.5 |
+
+"Before" has the first change in it. So this was the main cause. Memory is not changed: about 580 MiB at the end of either drive.
+The errors of the finished trajectories (2.33 and 5.15 m) are as before; on 2012-02-02 the last loop is wrong.
