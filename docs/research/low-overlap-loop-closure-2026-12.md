@@ -250,9 +250,9 @@ and the loops after them were missed. The option was removed without using the f
 
 ### Five fresh recordings
 
-The next idea against the same weakness holds nothing back: with `loop_search_without_latest: 2` every query is searched
+The next idea against the same weakness held nothing back: with `loop_search_without_latest: 2` every query was searched
 from the latest optimized poses and also from the poses without one of the two latest loops, and the loop with the
-most shared surface is taken. On 0013 with a wrong loop planted it closed 5 of 5 loops instead of 0, so it went on to
+most shared surface was taken. On 0013 with a wrong loop planted it closed 5 of 5 loops instead of 0, so it went on to
 recordings 0002, 0003, 0009, 0017 and 0021, unused until then. The
 [criteria](https://github.com/rsasaki0109/lidar_slam/blob/develop/bench_report/data/low_overlap_loops_2026-12-29/plan_two_starts.txt)
 were committed before the download. This is also the first fresh test of the street settings.
@@ -270,7 +270,8 @@ were committed before the download. This is also the first fresh test of the str
 - The second starting place met the two conditions for keeping it, the first one barely (three loops more in all, two
   fewer in 0009). It missed the 80 % asked for to recommend it, and both comparisons with other methods.
 - Against the street settings alone its ATE is larger in 4 of 5, for 1.8 times the run time. No condition had been set on
-  that. Three loops more is no more than one accepted loop can change.
+  that. Three loops more is no more than one accepted loop can change. **So the option was removed**; it is in commit
+  `e165d29`.
 - The street settings made no recording worse than its odometry this time.
 
 One annotated loop of 0021 was left out for every method: the car stood still there, and that chunk has no submap.
@@ -308,8 +309,8 @@ python real_summary.py loops.jsonl elsewhere.jsonl --thresholds thresholds.json
 # Whole recordings also need gtsam. 4 minutes to an hour per run.
 python whole.py 0014 0022 0011 0016 0019 --cache clouds --keep-poses poses --out whole.jsonl
 python whole_summary.py whole.jsonl
-python whole.py 0002 0003 0009 0017 0021 --methods none icp_lio_sam lidar_slam_car street street_two \
-    --cache clouds --out fresh.jsonl   # about 4 hours with four at a time
+python whole.py 0002 0003 0009 0017 0021 --methods none icp_lio_sam lidar_slam_car street \
+    --cache clouds --out fresh.jsonl   # about 3 hours with four at a time
 ```
 
 The results are in `bench_report/data/low_overlap_loops_2026-12-29`.

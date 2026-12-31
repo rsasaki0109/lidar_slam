@@ -687,9 +687,6 @@ struct RunnerConfig
   // Optimize the graph after every accepted loop and search for the next ones from its poses
   // (loop_search_poses.hpp). drop_covered_submaps does so already.
   bool loop_search_from_optimized_poses = false;
-  // With it and low_overlap_loop_closure: search as well from the poses without one of this many
-  // latest loops, should it be a wrong one, and keep the loop with the most evidence.
-  int loop_search_without_latest = 0;
 
   int loop_edge_dedup_index_window;
   graphslam::pose_graph::AdjacentEdgeConfig adjacent_config;
@@ -1256,8 +1253,6 @@ void readLoopSearchConfig(const RunnerParameters & node, RunnerConfig & config)
   config.loop_search_query_stride = std::max(1, config.loop_search_query_stride);
   node.get_parameter_or(
     "loop_search_from_optimized_poses", config.loop_search_from_optimized_poses, false);
-  node.get_parameter_or(
-    "loop_search_without_latest", config.loop_search_without_latest, 0);
   node.get_parameter_or(
     "prefer_scan_context_candidates", search_config.prefer_scan_context_candidates, false);
   node.get_parameter_or("loop_coarse_alignment", search_config.coarse_alignment, false);
@@ -2187,8 +2182,6 @@ struct BagPass
   int coverage_checked = 1;
   // loop_search_from_optimized_poses: the latest optimization. Touched like the above.
   graphslam::LoopSearchPoses loop_search_poses;
-  // loop_search_without_latest: the same without one of the latest loops.
-  std::vector<graphslam::LoopSearchPoses> other_search_poses;
   int next_query_idx = 1;
   std::size_t paired_count = 0;
 
@@ -3148,39 +3141,9 @@ struct BagPass
           new RegistrationPluginSessionAdapter(*registration.session));
         registration_for_search = registration_session_adapter.get();
       }
-      graphslam::backend_core::LoopSearchOutput output = backend.core.searchLoopForSubmap(
+      const graphslam::backend_core::LoopSearchOutput output = backend.core.searchLoopForSubmap(
         visible, query_idx, config.search_config, raw_cloud_provider, *registration_for_search,
         backend.voxelgrid, backend.bbs_verifier);
-      std::vector<Eigen::Vector3d> searched_at = {visible.back().pose.translation()};
-      for (const auto & other_poses : other_search_poses) {
-        std::vector<graphslam::backend_core::SubmapMeta> others(query_idx + 1);
-        for (int i = 0; i <= query_idx; ++i) {
-          others[i] = records[i].meta;
-        }
-        other_poses.apply(others);
-        const Eigen::Vector3d at = others.back().pose.translation();
-        // The search looks metres around: a start next to an earlier one finds the same.
-        constexpr double kSameStartM = 1.0;
-        if (std::any_of(
-            searched_at.begin(), searched_at.end(), [&at](const Eigen::Vector3d & earlier) {
-              return (at - earlier).norm() < kSameStartM;
-            }))
-        {
-          continue;
-        }
-        searched_at.push_back(at);
-        const graphslam::backend_core::LoopSearchOutput other = backend.core.searchLoopForSubmap(
-          others, query_idx, config.search_config, raw_cloud_provider, *registration_for_search,
-          backend.voxelgrid, backend.bbs_verifier);
-        output.logs.insert(output.logs.end(), other.logs.begin(), other.logs.end());
-        if (other.proposal.found && (!output.proposal.found ||
-          other.proposal.fitness_score < output.proposal.fitness_score))
-        {
-          output.proposal = other.proposal;
-          output.logs.push_back(
-            {false, "loop found from the poses without one of the latest loops"});
-        }
-      }
       for (const auto & line : output.logs) {
         if (deferred != nullptr) {
           deferred->push_back({line.via_logger, line.text});
@@ -3207,7 +3170,7 @@ struct BagPass
         } else {
           edges_changed = true;
           if (config.loop_search_from_optimized_poses && !config.drop_covered_submaps) {
-            updateLoopSearchPoses(records, query_idx + 1);
+            loop_search_poses.update(optimizeSoFar(records, query_idx + 1, true).poses);
           }
         }
       }
@@ -3531,29 +3494,10 @@ struct BagPass
       Eigen::Isometry3d(records.back().meta.pose.matrix()).inverse());
   }
 
-  // The poses the next loop searches start from, after the loops of the first `count` submaps
-  // changed.
-  void updateLoopSearchPoses(const std::vector<SubmapRecord> & records, std::size_t count)
-  {
-    loop_search_poses.update(optimizeSoFar(records, count, true).poses);
-    if (!config.search_config.low_overlap_loop_closure || config.loop_search_without_latest <= 0) {
-      return;
-    }
-    other_search_poses.clear();
-    for (const auto & edges : graphslam::withoutOneOfTheLatest(
-        bag.edge_set.edges(), static_cast<std::size_t>(config.loop_search_without_latest)))
-    {
-      // From the odometry, not resumed: the latest solution is bent by the loop left out.
-      other_search_poses.emplace_back();
-      other_search_poses.back().update(optimizeSoFar(records, count, false, &edges).poses);
-    }
-  }
-
-  // Optimizes the graph of the first `count` submaps with the loop edges so far, or only_edges;
-  // resume: from the latest optimization in loop_search_poses.
+  // Optimizes the graph of the first `count` submaps with the loop edges so far; resume: from the
+  // latest optimization in loop_search_poses.
   graphslam::pose_graph::OptimizationResult optimizeSoFar(
-    const std::vector<SubmapRecord> & all_records, std::size_t count, bool resume = false,
-    const std::vector<graphslam::backend_core::LoopEdgeSet::Edge> * only_edges = nullptr) const
+    const std::vector<SubmapRecord> & all_records, std::size_t count, bool resume = false) const
   {
     const std::vector<SubmapRecord> prefix = count < all_records.size() ?
       std::vector<SubmapRecord>(all_records.begin(), all_records.begin() + count) :
@@ -3574,8 +3518,7 @@ struct BagPass
       nodes.push_back(submap_node);
     }
     correctFloorHeights(config, records, nodes);
-    const std::vector<graphslam::pose_graph::LoopConstraint> constraints =
-      only_edges != nullptr ? loopConstraints(*only_edges) : loopConstraintsSoFar();
+    const std::vector<graphslam::pose_graph::LoopConstraint> constraints = loopConstraintsSoFar();
     graphslam::pose_graph::SolverConfig solver_config;
     if (resume && loop_search_poses.startFrom(nodes)) {
       solver_config = graphslam::pose_graph::resumedSolverConfig();

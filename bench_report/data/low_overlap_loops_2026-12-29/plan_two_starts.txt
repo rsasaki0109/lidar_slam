@@ -47,3 +47,6 @@ came out byte for byte the same in the repeat.
   Better than icp_lio_sam: not met (72 loops, no wrong edge, the smaller ATE in 0002, 0003 and 0021).
 Not asked for beforehand, and it should have been: against street the ATE is larger in 4 of 5, for 1.8 times the run time.
 street has 12 clearly wrong edges in three recordings, but no recording ends worse than its odometry.
+
+Decision (2026-12-31): removed, though a and b are met: no gain in ATE for 1.8 times the run time. The option, its test,
+planted.py and the method street_two are in commit e165d29.
