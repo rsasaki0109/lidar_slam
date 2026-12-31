@@ -1,0 +1,20 @@
+Both rules together (2026-12-31). Written before any run of it.
+
+Why: split by overlap (whole_overlap.py, after the fact) the low-overlap rule with the street limits closes 42 of the 56
+open loops below half of the view and LIO-SAM's rule 23; of the 111 others 81 and 101. LIO-SAM's rule accepted no
+clearly wrong edge in ten recordings, the street limits 20.
+What: at every query LIO-SAM's published rule is asked first. Only if it finds nothing, low_overlap_loop.hpp is asked, with
+the street limits (explained 0.75, information 0.03), the same three candidates and submaps as in the backend. In the
+benchmark tool only (whole.py, methods both and both_checked); nothing in core or ros changes.
+  both          of neighbouring loops (LoopEdgeSet's 8 submaps) one from LIO-SAM's rule always stays before a
+                low-overlap one; there is no other bookkeeping, and no pruning.
+  both_checked  besides: once a loop from LIO-SAM's rule is added, a low-overlap loop that the optimized graph leaves more
+                than 0.5 m or 5 deg open is taken out for good. On 0013 it runs along; on the ten only if "both" fails.
+  low_overlap   the second rule alone in the same loop, on 0013 only: does this harness behave like the backend's "street"?
+Development: the eleven recordings used already. 0013 first, then the ten.
+It goes on to an evaluation only if on the ten it
+  1. closes at least 137 of the 167 open loops (1.1 times LIO-SAM's rule, which closes 124);
+  2. has at most 2 % clearly wrong edges among the judged ones;
+  3. has an ATE more than 10 % and 0.1 m above that of LIO-SAM's rule in at most 2 of the ten.
+Otherwise it is dropped after both_checked; no third form on this data.
+Evaluation: 0004, 0005, 0006, 0007, 0008, not downloaded so far; its criteria are written down before they are.
