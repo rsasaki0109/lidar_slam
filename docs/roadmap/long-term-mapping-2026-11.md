@@ -4166,3 +4166,24 @@ site the pit is then 97% and the heap 92%.
   flat patches of 0.30 m or more, are at most 1 point above those without the change; (d) neither
   the fill nor the cut of a pair as recorded grows by more than 5%; (e) neither of site B's totals is
   further from the truth by more than 1 point. Nothing is varied after the runs.
+
+**Result: not adopted.** (b), (c) and (e) hold; (a) and (d) do not (`lifelong/displacement/steep_volume/`).
+
+| | true | without | with |
+|---|---|---|---|
+| Site C, pit | -51.7 m³ | -30.3 m³ (59%) | -45.4 m³ (88%): outside 10% |
+| its three changes | -16.7 / -17.4 / -17.6 | 80 / 41 / 55% | 80 / 82 / 101% |
+| Site C, heap | +62.5 m³ | +51.1 m³ (82%) | +59.6 m³ (95%) |
+| Site B, pit | -337.5 m³ | -317.7 m³ (94%) | -317.7 m³ (94%) |
+| Site B, heap | +232.6 m³ | +210.5 m³ (90%) | +221.1 m³ (95%) |
+
+| NCLT pair | 40 degrees | 25 degrees | flat patches | fill and cut as recorded |
+|---|---|---|---|---|
+| 2012-01-22 -> 08-04 | 5.1 -> 4.5% | 3.3 -> 3.3% | 5.1 -> 5.1% | +1.0%, cut +5.2% (-46.6 -> -49.0 m³): over 5% |
+| 2012-04-29 -> 06-15 | 4.7 -> 3.9% | 5.7 -> 5.7% | 9.2 -> 9.3% | +3.7%, +0.8% |
+
+What is left of the pit's shortfall was looked at afterwards (`simulated_site/unseen_c.py`): after the
+first change 7.8 of its 16.7 m³, and after the second 3.0 m³, are on 0.5 m squares where the later
+map has fewer than 5 points. The robot did not see the floor of the small, 2.3 m deep pit; after
+the third change it did, and that change is 101%. No volume method recovers what a survey has not
+seen, but the rule did not provide for it, and it stands.
