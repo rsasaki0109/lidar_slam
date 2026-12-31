@@ -148,7 +148,7 @@ or read the [Autoware-Compatible Map Authoring](autoware-map-authoring.md) guide
 
 ## Project
 
-- [Releases](releases/v0.14.0.md) · [v0.16.0 candidate](releases/v0.16.0.md) · [v0.15.0](releases/v0.15.0.md) · [v0.12.0](releases/v0.12.0.md) · [v0.11.0](releases/v0.11.0.md) · [v0.10.0](releases/v0.10.0.md) · [v0.9.0](releases/v0.9.0.md)
+- [Releases](releases/v0.14.0.md) · [v0.16.0](releases/v0.16.0.md) · [v0.15.0](releases/v0.15.0.md) · [v0.12.0](releases/v0.12.0.md) · [v0.11.0](releases/v0.11.0.md) · [v0.10.0](releases/v0.10.0.md) · [v0.9.0](releases/v0.9.0.md)
 - [Product roadmap](roadmap/v0.9.md)
 - [Operational reliability](operational-reliability.md) · [v1.0 readiness](v1-readiness.md)
 - [Contributing](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/CONTRIBUTING.md) · [Support](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/SUPPORT.md) · [Security](https://github.com/rsasaki0109/lidar_slam_ros2/security/policy) · [Governance](https://github.com/rsasaki0109/lidar_slam_ros2/blob/develop/GOVERNANCE.md)
