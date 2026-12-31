@@ -27,6 +27,9 @@ In 30 simulated drives whose only loop shares 12 to 50 % of the view:
 - **On five fresh recordings LIO-SAM's rule does better** ([below](#five-fresh-recordings)). It closes 72 of 94 loops with
   no wrong one, the street settings 67 with 12 wrong ones, and its ATE is the smaller in 4 of 5. Over all ten the two
   close the same number (124 and 123 of 167), with 0 and 20 clearly wrong edges.
+- **The two rules are good at different loops** ([below](#split-by-overlap), split after the results were seen). Of the
+  loops that share less than half of the view the street settings close 42 of 56 and LIO-SAM's rule 23; of the others 81
+  and 101 of 111.
 - Loop modules were compared, not the complete systems.
 
 ![Walls of the first and last metres of two drives, per method](../assets/images/low_overlap_loops_maps.png)
@@ -276,6 +279,26 @@ were committed before the download. This is also the first fresh test of the str
 
 One annotated loop of 0021 was left out for every method: the car stood still there, and that chunk has no submap.
 
+### Split by overlap
+
+The open loops of all ten evaluation recordings, by the share of the later view that the earlier one has within 0.3 m
+(`whole_overlap.py`, measured as for the short drives). **The split was made after the results were seen, so it is a lead
+and not a test.** Closed in the final trajectory:
+
+| overlap | loops | street settings | LIO-SAM's rule | present search as set for a car |
+|---|---|---|---|---|
+| below 0.3 | 16 | **8** | 2 | 0 |
+| 0.3 to 0.5 | 40 | **34** | 21 | 12 |
+| 0.5 and more | 111 | 81 | **101** | 68 |
+
+- Both halves of the recordings show it: below 0.5 it is 24 against 15 of 32 in the first five and 18 against 8 of 24 in
+  the fresh five; from 0.5 on 32 against 37 of 41, and 49 against 64 of 70.
+- Most annotated loops share much of the view, so the totals above are decided there.
+- A few recordings carry much of it. Of the 24 low-overlap loops only the street settings close, 14 are in 0009 and 0016.
+  Of the 27 others only LIO-SAM's rule closes, 15 are in 0002. Loops of one recording are not independent: one closed
+  loop brings the next within reach, and one wrong loop puts them out of it.
+- 17 of the 20 clearly wrong edges of the street settings lie near loops that share half of the view or more.
+
 ## Limits
 
 - The simulation has no real frontend, moving objects, vegetation, sloping ground or glass, and its odometry drifts at a
@@ -311,6 +334,7 @@ python whole.py 0014 0022 0011 0016 0019 --cache clouds --keep-poses poses --out
 python whole_summary.py whole.jsonl
 python whole.py 0002 0003 0009 0017 0021 --methods none icp_lio_sam lidar_slam_car street \
     --cache clouds --out fresh.jsonl   # about 3 hours with four at a time
+python whole_overlap.py 0014 0022 0011 0016 0019 0002 0003 0009 0017 0021 --cache clouds --results whole.jsonl fresh.jsonl
 ```
 
 The results are in `bench_report/data/low_overlap_loops_2026-12-29`.
