@@ -157,7 +157,8 @@ loop edges, and wrote a byte-identical trajectory, loop edges, pose graph and ma
 the node: with the map writes gone there is little left for it.
 
 **A 78-minute drive at real time (2026-12-31).** With the map written in the loop the corrections
-came up to 670 s late, without it at most 12.7 s, with the same finished result to the byte
+came up to 670 s late, without it at most 12.7 s, with the same finished result to the byte.
+Since then the map is written only when no submap waits, in at most a tenth of the time: 10.5 s
 ([measurements](../../bench_report/data/live_node_2026-12/README.md)).
 
 Not measured here: a Jetson and more than three laps of this tunnel. The other processes (RKO-LIO, the
