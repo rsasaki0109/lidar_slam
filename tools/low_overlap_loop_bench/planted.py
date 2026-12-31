@@ -1,10 +1,10 @@
 """Recording 0013 with one wrong loop planted: does the search find its way back?
 
 The scans of one query are shifted so that they fit a place on the wrong side of the odometry, and
-the queries before it see nothing, so that the planted loop is the first one. See plan_two_starts.txt
-in bench_report/data/low_overlap_loops_2026-12-29.
+the queries before it see nothing, so that the planted loop is the first one. See
+plan_two_starts.txt in bench_report/data/low_overlap_loops_2026-12-29.
 
-  python planted.py 0013 --at 1863 --methods street street_two --cache clouds --out planted.jsonl
+  python planted.py 0013 --at 1864 --methods street street_two --cache clouds --out planted.jsonl
 """
 
 from __future__ import annotations
@@ -57,6 +57,7 @@ def job(work):
     Planted.at, Planted.shift = at, np.linalg.inv(wrong) @ right
     whole.Clouds = Planted
     first = int(np.searchsorted(data['chunks'], CHUNKS[0]))
+    assert (at - first + 1) % whole.STRIDE == 0, 'no loop is looked for at this submap'
     row = whole.run_whole((root, method, cache, CHUNKS, None))
     row.update(planted=at - first, off=round(float(np.linalg.norm((wrong - right)[:3, 3])), 2))
     return row
@@ -65,7 +66,7 @@ def job(work):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('root')
-    parser.add_argument('--at', nargs='+', type=int, default=(1863, 1883))
+    parser.add_argument('--at', nargs='+', type=int, default=(1864, 1884))
     parser.add_argument('--methods', nargs='+', default=['street', 'street_two'])
     parser.add_argument('--cache', type=Path, required=True)
     parser.add_argument('--out', required=True)

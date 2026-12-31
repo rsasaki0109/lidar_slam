@@ -8,7 +8,7 @@ wrong loop stays in the graph until the pruning has two loops against it.
 Development: 0013 and simulated drives only, against the street settings without the option.
 Made for it: 0013 around its first loops with one wrong loop planted (chunks 245-410): the scans of a query are shifted so
 that they fit 7 m to the wrong side of the odometry, about 11 m from the right place, and the 20 queries before it see
-nothing. Two such drives, at submaps 1863 and 1883.
+nothing. Two such drives, at submaps 1864 and 1884.
 It goes on to the evaluation (0002, 0003, 0009, 0017, 0021, still not downloaded), once, only if
   1. a planted loop is accepted and hurts without the option in at least one drive, and with it more loops are closed
      there and no fewer in the other;
