@@ -117,3 +117,22 @@ and it is then played in real time (2012-02-02): 99% of the poses within 100 ms.
 
 "Before" has the first change in it. So this was the main cause. Memory is not changed: about 580 MiB at the end of either drive.
 The errors of the finished trajectories (2.33 and 5.15 m) are as before; on 2012-02-02 the last loop is wrong.
+
+### Real time: holds on both drives
+
+Both played at the speed of the sensor, at the same time on one machine (`realtime.py`), preset as it was:
+
+| | 2012-01-08, 94 min | 2012-02-02, 98 min |
+|---|---|---|
+| poses | 56,330 | 59,176 |
+| later than the earliest: median / 99% / max [ms] | 15 / 41 / 73 | 17 / 44 / 93 |
+| poses within 100 ms | all | all |
+| live correction at most behind [s] | 2.0 | 2.3 |
+| peak memory of the process [MiB] | 1335 | 1267 |
+
+`map.pcd`, `pose_graph.g2o`, `loop_edges.csv` and the optimized trajectory are byte-identical to the fast playback's.
+There was no real-time run of the code before the fix, so this says that it keeps up now, not that it did not before.
+
+On 2012-02-02 the live pose jumps by 23 m at minute 97.5, when the last loop comes in. It did so before the fix as well
+(minute 97.6). The ground truth ends at about that time, so the worst live error reads 5 or 26 m depending on which side of
+the end the jump falls.
