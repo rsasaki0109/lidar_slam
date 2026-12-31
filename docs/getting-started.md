@@ -14,7 +14,7 @@ to a working map.
 | --- | --- | --- |
 | See a verified map, no build | **Default if unsure:** follow [Docker First Map](#docker-first-map-no-ros-2-workspace) | Stable `v0.16.0-humble`; needs Docker; host writes stay in `./lidarslam_output`. |
 | Map my own rosbag | Run `lidarslam-map doctor /path/to/rosbag2`, then follow [Run Your Own Bag](#3-run-your-own-bag) | Diagnosis uses no network and writes no files; `start` creates a new output only after input and calibration review. |
-| Build from source or contribute | After cloning, preview [Install And Build From Source](#1-install-and-build-from-source) with `bash scripts/source_quickstart.sh --dry-run` | Release `v0.16.0`; needs ROS 2, 8 GiB, and roughly 30 minutes. |
+| Build from source or contribute | After cloning, preview [Install And Build From Source](#1-install-and-build-from-source) with `bash scripts/source_quickstart.sh --dry-run` | Release `v0.16.0`; needs ROS 2, 8 GiB of disk space, 16 GB of memory, and roughly 30 minutes. |
 
 <details markdown="1">
 <summary>Already installed, or continuing after your first map?</summary>
@@ -260,6 +260,16 @@ when absent, resolves only this repository's dependencies, and builds only its
 does not install ROS itself, pipe a remote script into a shell, or discover and
 build unrelated packages elsewhere in the workspace. Its final stage runs the
 fixed verified first-map demo below.
+
+The build needs about 10 GB of free memory with 4 compile jobs, and more with more:
+`make` starts one job per CPU core, and one file needs up to 5.4 GB. If the compiler
+is killed, or on a machine with many cores and 16 GB, start the helper with fewer jobs.
+`MAKEFLAGS=-j1 bash scripts/source_quickstart.sh` needs about 7 GB (measured on
+Ubuntu 24.04 with Jazzy, where the build then took 10 instead of 7 minutes).
+
+The packages are built without debug information. For line numbers in a debugger or a
+backtrace, build with `-DCMAKE_BUILD_TYPE=RelWithDebInfo` (one file then needs up to 8.7 GB),
+or with `-DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-g1`, which needs less memory.
 
 Before dependency installation or compilation, it asks `colcon` for the source
 inventory. It builds `graph_based_slam`, `lidarslam`, `lidarslam_msgs`,

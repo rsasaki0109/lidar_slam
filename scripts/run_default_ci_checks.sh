@@ -134,13 +134,12 @@ DEFAULT_CI_EXCLUDED_TESTS='^('\
 'uncrustify'\
 ')$'
 
-# Debug info level of this build. The packages add -g to their flags, and with
-# it graph_based_slam's largest translation units need 7.3 GB of memory to
-# compile (offline_pipeline.cpp, the offline runner stages), 4.6 GB, 3.3 GB and 1.7 GB. make -j4
-# compiles them together, which is more than the 16 GB of a CI runner: the
-# Humble runner was killed. -g1 comes after -g and wins; it keeps line tables
-# (backtraces with file and line), leaves the generated code byte-identical,
-# and brings offline_pipeline.cpp to 4.5 GB.
+# Debug info level of this build. A Release build has none; -g1 adds line tables
+# (backtraces with file and line) and leaves the generated code byte-identical.
+# Not -g: with it graph_based_slam's largest translation units need 7.3 GB
+# (offline_pipeline.cpp), 4.6 GB, 3.3 GB and 1.7 GB to compile. make -j4 compiles
+# them together, which killed the 16 GB Humble runner. With -g1 the largest
+# needs 4.5 GB.
 CI_DEBUG_INFO_FLAGS="-g1"
 
 echo "==> Building default workflow packages"
