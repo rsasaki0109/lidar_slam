@@ -8,6 +8,7 @@ the ROS 2 node is checked on real logs (docs/roadmap/ros-free-core-2026-11.md), 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -100,7 +101,8 @@ def test_static_room(tmp_path: Path) -> None:
 
 
 def _drive_with_times(tmp_path: Path, late: set) -> Any:
-    """Drives the room log without a timestamp setting; ``late`` scans have no point near the stamp."""
+    """Drives the room log without a timestamp setting; no point of ``late`` scans is near the
+    stamp."""
     from lidarslam import _core
     from lidarslam.io import SensorLog
 

@@ -372,7 +372,7 @@ python -m lidarslam store repair STORE    # the latest session
 
 For a session that `store assess` calls `inspect` because it lies off the map across (more than 1 m in
 30% of the cells with structure): it registers the session again against up to eight of the earlier
-ones, in up to three rounds, and moves its submaps. A round's result is taken only when the session's
+ones, in up to three rounds, and moves its submaps across and in heading; their heights and tilts stay. A round's result is taken only when the session's
 structure then lies closer to the map, in the median and in the mean over the cells, because a
 registration near a wrong place agrees with it. A session that is not off is left alone.
 
@@ -384,18 +384,18 @@ registration near a wrong place agrees with it. A session that is not off is lef
 - Only the latest session can be repaired, and not one stored with `drop_stored` (`lidarslam_lifelong`).
 - It takes minutes: about 2 on a store of 3 sessions and 16 on one of 17 (NCLT, one core of a cloud
   machine).
-- In the bent cases below the submaps stayed turned by about 0.8° when their positions came back, which
-  no check here sees. Those were shifted sideways without turning, which no odometry does; after the
-  turned cases about 0.1° was left.
 - `still_off` in the output says that the result is still off: roll it back.
 
-On two NCLT areas not used to build it, 14 sessions were displaced by 3 m in two ways (28 cases).
-All were found off and moved closer: the median error fell from 2.12 to 0.65 m (bent) and from 1.85
-to 0.42 m (turned), 25 of 28 ended within 1 m, and none got worse. **Those errors were made, not
-drift**: none of the 14 was off as recorded. The one session that really was, on the store the method
-was built on, came from 1.23 to 0.45 m. A session with no stretch within 1 m of its place cannot
-be repaired (3 of 26 in development)
+On two NCLT areas not used to build it, 12 sessions were given an error of 3 m in two ways, 23 cases of which were off:
+odometry that turns away slowly, and one wrong turn at the start. 21 were repaired and none got worse. The median error
+fell from 1.30 to 0.50 m (drifted) and from 1.84 to 0.46 m (turned); 20 ended within 1 m, the other was still
+off and flagged as such. In most sessions about 0.15° of heading error was left. **Those errors were made, not recorded.** The one session
+that really was off, on the store the method was built on, came from 1.23 to 0.45 m with an earlier version that did not
+hold the heights. A session with no stretch within 1 m of its place cannot be repaired
 ([measurements](roadmap/long-term-mapping-2026-11.md)).
+
+Tracing the removals again from the repaired place was tried twice and is not done: more of them were wrong than
+in a session that was placed well (18% and 23% against 12%).
 
 ## Limits
 

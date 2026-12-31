@@ -7,8 +7,11 @@ A session is *off* by the rule of ``store assess``: at least ``max_horizontal_of
 cells with structure lie more than ``inspect_horizontal_offset_m`` across from the map. Others are
 left alone. An off session is aligned in rounds. In each, every fifth submap is registered against
 up to eight of the earlier sessions, those that land close to where the submap is now are kept, and
-the session's submaps are solved with them; the earlier sessions do not move. The next round starts
-from the result, so a stretch that was out of reach can follow its neighbours.
+the session's submaps are solved with them; the earlier sessions do not move. The submaps move
+across and turn about the vertical only: their heights and tilts were fitted to the stored ground
+when the session was added, and the registrations would tilt it until stretches without any swing up
+or down.
+The next round starts from the result, so a stretch that was out of reach can follow its neighbours.
 
 A registration close to a wrong placement agrees with it, so a round can make a session worse. Its
 result is taken only when the session's structure then lies closer to that of all earlier sessions
@@ -68,6 +71,19 @@ def is_better(before: Offsets, after: Offsets, params: dict[str, Any] = DEFAULTS
 def _yaw_deg(a: np.ndarray, b: np.ndarray) -> float:
     d = np.arctan2(a[1, 0], a[0, 0]) - np.arctan2(b[1, 0], b[0, 0])
     return float(abs(np.degrees(np.arctan2(np.sin(d), np.cos(d)))))
+
+
+def _level(solved: np.ndarray, start: np.ndarray) -> np.ndarray:
+    """``start`` (N x 4 x 4) with each submap moved across to where ``solved`` has it and turned
+    about the vertical as far as there; its height, roll and pitch stay."""
+    turn = np.einsum('nij,nkj->nik', solved[:, :3, :3], start[:, :3, :3])
+    angle = np.arctan2(turn[:, 1, 0] - turn[:, 0, 1], turn[:, 0, 0] + turn[:, 1, 1])
+    c, s, o = np.cos(angle), np.sin(angle), np.zeros(len(angle))
+    turn = np.stack([c, -s, o, s, c, o, o, o, o + 1], axis=1).reshape(-1, 3, 3)
+    out = start.copy()
+    out[:, :3, :3] = turn @ start[:, :3, :3]
+    out[:, :2, 3] = solved[:, :2, 3]
+    return out
 
 
 class _Aligner:
@@ -167,6 +183,7 @@ def repair(store: Any, params: dict[str, Any] | None = None, log=None) -> dict[s
         if not used:
             result['rounds'].append({'registrations': 0, 'taken': False})
             break
+        trial = _level(trial, start)
         trial_fit = offsets(trial)
         taken = is_better(fit, trial_fit, params)
         result['rounds'].append({'registrations': used, 'taken': taken})

@@ -43,6 +43,25 @@ def test_a_placement_must_be_better_in_the_median_and_in_the_mean() -> None:
     assert not session_repair.is_better(_cells(*[0.5] * 9), _cells(*[0.1] * 9))
 
 
+def test_a_repair_moves_across_and_turns_but_keeps_heights_and_tilts() -> None:
+    from scipy.spatial.transform import Rotation
+    start = np.tile(np.eye(4), (3, 1, 1))
+    start[:, :3, :3] = Rotation.from_euler('ZYX', [[20, 3, -2], [170, -5, 1], [-90, 0, 4]],
+                                           degrees=True).as_matrix()
+    start[:, :3, 3] = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
+    wanted = start.copy()
+    turn = Rotation.from_euler('z', [[10], [15], [-3]], degrees=True).as_matrix()
+    wanted[:, :3, :3] = turn @ start[:, :3, :3]
+    wanted[:, :2, 3] += [0.5, -0.4]
+    np.testing.assert_allclose(session_repair._level(wanted, start), wanted, atol=1e-12)
+    swung = wanted.copy()
+    swung[:, 2, 3] += 2.0
+    swung[:, :3, :3] = Rotation.from_euler('x', 2, degrees=True).as_matrix() @ swung[:, :3, :3]
+    kept = session_repair._level(swung, start)
+    np.testing.assert_allclose(kept[:, :3, 3], wanted[:, :3, 3], atol=1e-12)
+    np.testing.assert_allclose(kept[:, :3, :3], wanted[:, :3, :3], atol=2e-3)
+
+
 @pytest.fixture(scope='module')
 def two_sessions(tmp_path_factory) -> Path:
     from lidarslam import live
@@ -102,6 +121,7 @@ def test_a_misplaced_session_is_replaced_by_an_aligned_one(shifted) -> None:
     assert not (store.session_dir('0002') / 'map_change_evidence.npz').exists()
     poses = np.load(store.session_dir('0002') / 'store_submap_poses.npy')
     assert np.linalg.norm(poses[:, :2, 3] - placed[:, :2, 3], axis=1).max() < 0.1
+    np.testing.assert_array_equal(poses[:, 2, 3], placed[:, 2, 3])
     # The session it was made from is as it was.
     assert {p.name: p.read_bytes() for p in old.iterdir()} == files
     assert set(np.unique(store.points()['session'])) == {0, 1}

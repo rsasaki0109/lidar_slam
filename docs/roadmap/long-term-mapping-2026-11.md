@@ -4520,3 +4520,23 @@ shipped one is known to move heights.
 Noted before anything was scored: two of the eight sessions of K, 2012-02-02 and 2012-03-17, had not anchored when
 its store was built. They are missing, so 12 sessions are scored instead of 14 (24 cases), on the store without
 their entries. (Two headings in the development table were corrected in the same edit: 0.18 and 0.11, not 0.16 and 0.13.)
+
+**Result** (`holdout_level/`): **(a) to (d) hold, (e) fails, (f) holds.**
+
+| | off | repaired | median RMSE of the off | no longer off, of them within 1 m | heading left (median session) |
+|---|---|---|---|---|---|
+| drifted 3 m | 11 of 12 | 10 | 1.30 -> 0.50 m | 9, 9 | 0.16 degrees |
+| turned 3 m | 12 of 12 | 11 | 1.84 -> 0.46 m | 11, 11 | 0.12 |
+
+No repair taken was worse; the least gain was 0.10 m. No height changed. One session of K (2013-02-23) could be brought back in neither
+case, and 2012-05-11 was still off after its drift.
+
+| | cases | removals that stood (live) | right ones of live | more than 0.05 above live |
+|---|---|---|---|---|
+| drifted | 9 | 0.177 (0.122) | 0.92 | 3 |
+| turned | 10 | 0.233 (0.125) | 0.94 | 4 |
+
+So `store repair` keeps the heights and tilts from now on, and still writes no change evidence. Two ways of
+tracing it again have now failed their holdouts; the retrace of the undisturbed placements matches live
+(0.125 and 0.125), so what is left is the placement: a few decimetres and tenths of a degree are enough to see
+through a surface that stands.
