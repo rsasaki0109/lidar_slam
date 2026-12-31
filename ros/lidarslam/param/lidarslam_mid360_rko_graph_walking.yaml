@@ -23,6 +23,10 @@
 #   submaps is rejected as a false loop (chapter 18).
 # - Loop candidates only after 60 m of travel (chapter 23), with constant loop
 #   information (translation 200, rotation 1e5; chapter 25).
+# - A loop needs 60% of its points within 0.5 m of the other submap: after 6 km
+#   the 2% above allow 122 m, and a look-alike place was joined that way (49%).
+#   Some right loops are as low (47%), so it is not proof either way
+#   (bench_report/data/loop_overlap_2026-12).
 graph_based_slam:
   ros__parameters:
     registration_method: "SMALL_GICP"
@@ -42,6 +46,7 @@ graph_based_slam:
     adjacent_edge_info_weight_rot: 1000000.0
     loop_max_drift_ratio: 0.02
     loop_max_drift_offset_m: 0.5
+    loop_min_overlap_ratio: 0.6
     distance_loop_closure: 60.0
     loop_edge_info_constant_trans: 200.0
     loop_edge_info_constant_rot: 100000.0
