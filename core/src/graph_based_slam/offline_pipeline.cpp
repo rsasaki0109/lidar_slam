@@ -56,6 +56,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <mutex>
 #include <sstream>
 #include <stdexcept>
@@ -2296,6 +2297,7 @@ struct BagPass
   bool loop_edges_changed = false;
   // OfflinePipeline::setLivePoseListener: told of every pair's causal pose.
   graphslam::offline::LivePoseListener live_pose_listener;
+  graphslam::offline::LoopProposer loop_proposer;  // OfflinePipeline::setLoopProposer
   // Sensor time for the GNSS stamp check, as the live node keeps it: the odometry stamps of the
   // pairs (with a finite position), the first and the latest.
   double first_pair_stamp_sec = 0.0;
@@ -2579,6 +2581,97 @@ struct BagPass
       GRAPHSLAM_LOG_ERROR(logger, "%s", error.what());
       return false;
     }
+    std::ofstream csv(config.output_dir + "/added_loop_edges.csv");
+    csv << added::csvHeader() << "\n";
+    bool all_fit = true;
+    for (const added::Request & request : requests) {
+      const auto edge = registerAddedLoop(request, "Added loop", true, csv);
+      if (edge) {
+        bag.edge_set.addTrusted(*edge);
+      } else {
+        all_fit = false;
+      }
+    }
+    return all_fit;
+  }
+
+  // setLoopProposer: the loops that fit go into the graph, the others are left out with a warning.
+  // proposed_loop_edges.csv has the format of added_loop_edges.csv.
+  void addProposedLoops()
+  {
+    namespace added = graphslam::hand_added_loop;
+    graphslam::offline::LoopProposalInput input;
+    for (std::size_t i = 0; i < bag.records.size(); ++i) {
+      const SubmapRecord & record = bag.records[i];
+      if (!record.meta.dropped) {
+        input.submaps.push_back(
+          {static_cast<int>(i), record.stamp_sec, Eigen::Isometry3d(record.meta.pose.matrix())});
+      }
+    }
+    const auto known = [&](int index) {
+        return index >= 0 && index < static_cast<int>(bag.records.size()) &&
+               !bag.records[index].meta.dropped;
+      };
+    for (const auto & edge : bag.edge_set.edges()) {
+      input.loops.push_back(edge.pair_id);
+    }
+    input.points = [&](int index) {
+        if (!known(index)) {
+          throw std::invalid_argument("no submap " + std::to_string(index));
+        }
+        std::vector<Eigen::Vector3f> points;
+        const auto cloud = submapCloud(bag.records[index], bag.cloud_stats);
+        points.reserve(cloud->size());
+        for (const auto & p : *cloud) {
+          points.emplace_back(p.x, p.y, p.z);
+        }
+        return points;
+      };
+    const std::vector<graphslam::offline::LoopProposal> proposals = loop_proposer(input);
+    std::ofstream csv(config.output_dir + "/proposed_loop_edges.csv");
+    csv << added::csvHeader() << "\n";
+    std::size_t accepted = 0U;
+    for (const auto & proposal : proposals) {
+      if (!known(proposal.from) || !known(proposal.to) || proposal.from == proposal.to ||
+        !(proposal.search_radius_m >= 0.0 && proposal.search_radius_m <= 20.0) ||
+        !proposal.relative_pose.matrix().allFinite())
+      {
+        throw std::invalid_argument(
+                "proposed loop " + std::to_string(proposal.from) + "-" +
+                std::to_string(proposal.to) + ": two different submaps, a finite pose and a "
+                "search radius between 0 and 20 m are needed");
+      }
+      added::Request request;
+      request.from = proposal.from;
+      request.to = proposal.to;
+      request.search_radius_m = proposal.search_radius_m;
+      request.relative_pose = proposal.relative_pose;
+      if (request.from > request.to) {
+        std::swap(request.from, request.to);
+        request.relative_pose = request.relative_pose.inverse();
+      }
+      const auto edge = registerAddedLoop(request, "Proposed loop", false, csv);
+      if (!edge) {
+        continue;
+      }
+      ++accepted;
+      if (proposal.firm) {
+        bag.edge_set.addTrusted(*edge);
+      } else {
+        bag.edge_set.addBeside(*edge);
+      }
+    }
+    GRAPHSLAM_LOG_INFO(
+      logger, "Proposed loops: %zu of %zu went into the graph", accepted, proposals.size());
+  }
+
+  // The loop edge of a request, also written to csv; nothing, after logging why, when the views do
+  // not fit (an error with `required`, else a warning).
+  std::optional<graphslam::backend_core::LoopEdgeSet::Edge> registerAddedLoop(
+    const graphslam::hand_added_loop::Request & request, const char * what, bool required,
+    std::ofstream & csv)
+  {
+    namespace added = graphslam::hand_added_loop;
     const auto viewsAround = [&](int center, int side) {
         std::vector<graphslam::low_overlap_loop::Scan> views;
         for (int step = 0; step <= 2 * side; ++step) {
@@ -2596,52 +2689,51 @@ struct BagPass
         }
         return views;
       };
-    std::ofstream csv(config.output_dir + "/added_loop_edges.csv");
-    csv << added::csvHeader() << "\n";
     added::Config added_config;
     added_config.registration = config.search_config.low_overlap;
-    bool all_fit = true;
-    for (const added::Request & request : requests) {
-      graphslam::backend_core::LoopEdgeSet::Edge edge;
-      edge.pair_id = {request.from, request.to};
-      edge.relative_pose = request.relative_pose;
-      if (request.search_radius_m > 0.0) {
-        const int side = added::sideWindow(request, config.search_config.search_submap_num);
-        const added::Result result = added::registerViews(
-          viewsAround(request.from, side), viewsAround(request.to, side), request,
-          added_config);
-        const auto & fit = result.registration;
-        if (!fit.accepted()) {
-          GRAPHSLAM_LOG_ERROR(
-            logger, "Added loop %d-%d refused (%s): %s. matched %.0f, explained %.2f, "
-            "runner-up %.2f", request.from, request.to,
-            graphslam::low_overlap_loop::verdictName(fit.verdict),
-            added::advice(fit.verdict).c_str(), fit.matched, fit.explained, fit.runner_up_ratio);
-          all_fit = false;
-          continue;
+    graphslam::backend_core::LoopEdgeSet::Edge edge;
+    edge.pair_id = {request.from, request.to};
+    edge.relative_pose = request.relative_pose;
+    if (request.search_radius_m > 0.0) {
+      const int side = added::sideWindow(request, config.search_config.search_submap_num);
+      const added::Result result = added::registerViews(
+        viewsAround(request.from, side), viewsAround(request.to, side), request,
+        added_config);
+      const auto & fit = result.registration;
+      if (!fit.accepted()) {
+        char reason[512];
+        std::snprintf(
+          reason, sizeof(reason), "%s %d-%d refused (%s): %s. matched %.0f, explained %.2f, "
+          "runner-up %.2f", what, request.from, request.to,
+          graphslam::low_overlap_loop::verdictName(fit.verdict),
+          added::advice(fit.verdict).c_str(), fit.matched, fit.explained, fit.runner_up_ratio);
+        if (required) {
+          GRAPHSLAM_LOG_ERROR(logger, "%s", reason);
+        } else {
+          GRAPHSLAM_LOG_WARN(logger, "%s", reason);
         }
-        const Eigen::Isometry3d moved = request.relative_pose.inverse() * result.relative_pose;
-        GRAPHSLAM_LOG_INFO(
-          logger, "Added loop %d-%d: registered %.2f m and %.1f deg from the guess, matched %.0f, "
-          "explained %.2f, rmse %.3f m", request.from, request.to, moved.translation().norm(),
-          Eigen::AngleAxisd(moved.rotation()).angle() * 180.0 / M_PI, fit.matched, fit.explained,
-          fit.rmse_m);
-        edge.relative_pose = result.relative_pose;
-        edge.fitness_score = fit.rmse_m * fit.rmse_m;
-      } else {
-        GRAPHSLAM_LOG_INFO(
-          logger, "Added loop %d-%d: taken as given", request.from, request.to);
+        return std::nullopt;
       }
-      const Eigen::Vector3d t = edge.relative_pose.translation();
-      const Eigen::Quaterniond q(edge.relative_pose.rotation());
-      char line[320];
-      std::snprintf(
-        line, sizeof(line), "%d,%d,0,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g\n",
-        request.from, request.to, t.x(), t.y(), t.z(), q.x(), q.y(), q.z(), q.w());
-      csv << line;
-      bag.edge_set.addTrusted(std::move(edge));
+      const Eigen::Isometry3d moved = request.relative_pose.inverse() * result.relative_pose;
+      GRAPHSLAM_LOG_INFO(
+        logger, "%s %d-%d: registered %.2f m and %.1f deg from the guess, matched %.0f, "
+        "explained %.2f, rmse %.3f m", what, request.from, request.to, moved.translation().norm(),
+        Eigen::AngleAxisd(moved.rotation()).angle() * 180.0 / M_PI, fit.matched, fit.explained,
+        fit.rmse_m);
+      edge.relative_pose = result.relative_pose;
+      edge.fitness_score = fit.rmse_m * fit.rmse_m;
+    } else {
+      GRAPHSLAM_LOG_INFO(
+        logger, "%s %d-%d: taken as given", what, request.from, request.to);
     }
-    return all_fit;
+    const Eigen::Vector3d t = edge.relative_pose.translation();
+    const Eigen::Quaterniond q(edge.relative_pose.rotation());
+    char line[320];
+    std::snprintf(
+      line, sizeof(line), "%d,%d,0,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g\n",
+      request.from, request.to, t.x(), t.y(), t.z(), q.x(), q.y(), q.z(), q.w());
+    csv << line;
+    return edge;
   }
 
   // After the last message: takes the fixed loop edges when they are given. Returns false,
@@ -2678,6 +2770,9 @@ struct BagPass
     }
     if (!config.added_loop_edges_path.empty() && !addLoopsByHand()) {
       return false;
+    }
+    if (loop_proposer) {
+      addProposedLoops();
     }
 
     if (config.use_gnss) {
@@ -5386,6 +5481,7 @@ struct OfflinePipeline::Impl
   BagPassResult bag;
   std::unique_ptr<BagPass> bag_pass;
   LivePoseListener live_pose_listener;
+  LoopProposer loop_proposer;
   bool keep_session_map {false};
   graphslam::map_store::SessionMap session_map;
 };
@@ -5449,6 +5545,11 @@ void OfflinePipeline::setLivePoseListener(LivePoseListener listener)
   impl_->live_pose_listener = std::move(listener);
 }
 
+void OfflinePipeline::setLoopProposer(LoopProposer proposer)
+{
+  impl_->loop_proposer = std::move(proposer);
+}
+
 void OfflinePipeline::keepSessionMap(bool keep) {impl_->keep_session_map = keep;}
 
 void OfflinePipeline::rejectExplorationGoal(const Eigen::Vector2d & goal)
@@ -5484,6 +5585,7 @@ const std::vector<int> & OfflinePipeline::keptSubmaps() const {return impl_->bag
 void OfflinePipeline::begin()
 {
   impl_->bag_pass->live_pose_listener = impl_->live_pose_listener;
+  impl_->bag_pass->loop_proposer = impl_->loop_proposer;
   impl_->bag_pass->begin();
 }
 

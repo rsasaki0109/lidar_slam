@@ -12,10 +12,12 @@ same output files, byte for byte, as the ROS 2 runner.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from lidarslam import _core
+from lidarslam.extension import as_extensions, DROP, Extension
 from lidarslam.io import FLUID_PRESSURE, IMU, NAV_SAT_FIX, ODOMETRY, POINT_CLOUD2, SensorLog
 from lidarslam.params import (
     load_parameters as _load_parameters, overridden_names, warn_unread_overrides)
@@ -48,12 +50,14 @@ def load_parameters(*paths: str | Path) -> dict[str, Any]:
 
 
 def run(log_path: str | Path, params: dict[str, Any], out_dir: str | Path | None = None,
-        log: Callable[[str, str], None] | None = None) -> dict[str, Any]:
+        log: Callable[[str, str], None] | None = None,
+        extensions: Iterable[Extension] | None = None) -> dict[str, Any]:
     """Runs the backend on a backend-input log; returns a summary of the run.
 
     ``params`` are the runner's parameters (:func:`load_parameters`); ``bag_path`` is set to
     ``log_path`` and, when given, ``output_dir`` to ``out_dir``. ``log(level, message)``
-    receives the runner's messages (default: stderr).
+    receives the runner's messages (default: stderr). ``extensions``:
+    :class:`lidarslam.extension.Extension` objects.
     """
     overrides = overridden_names(params)
     params = dict(params)
@@ -69,6 +73,10 @@ def run(log_path: str | Path, params: dict[str, Any], out_dir: str | Path | None
     counts = {'odometry': 0, 'clouds': 0, 'gnss_fixes': 0, 'imu': 0, 'barometer': 0}
     with SensorLog(log_path) as sensor_log:
         types = {t.name: t.msgtype for t in sensor_log.topics()}
+    extensions = as_extensions(extensions)
+    extensions.start('backend', log_path, pipeline.output_dir, None, params, log)
+    extra = extensions.topics(types, (pipeline.odometry_topic, pipeline.cloud_topic))
+    with SensorLog(log_path, as_read=extra) as sensor_log:
         for topic, expected in ((pipeline.odometry_topic, ODOMETRY),
                                 (pipeline.cloud_topic, POINT_CLOUD2)):
             if types.get(topic) != expected:
@@ -86,8 +94,16 @@ def run(log_path: str | Path, params: dict[str, Any], out_dir: str | Path | None
             topics.append(pipeline.imu_topic)
         barometer = barometer_handlers(pipeline, types)
         topics.extend(barometer)
+        extensions.attach(pipeline)
         pipeline.begin()
-        for record in sensor_log.records(topics):
+        for record in sensor_log.records({*topics, *extra}):
+            if extensions.stopped:
+                break
+            if record.topic in extra:
+                message = extensions.message(record)
+                if message is DROP or record.topic not in topics:
+                    continue
+                record = replace(record, message=message)
             if record.topic == pipeline.odometry_topic:
                 pipeline.add_odometry(record.message)
                 counts['odometry'] += 1
@@ -105,11 +121,11 @@ def run(log_path: str | Path, params: dict[str, Any], out_dir: str | Path | None
                 counts['gnss_fixes'] += 1
     if not pipeline.finish():
         raise RuntimeError('the backend failed after reading the log (see its log)')
-    return {
+    return extensions.finish({
         'output_dir': pipeline.output_dir,
         'odometry_messages': counts['odometry'],
         'cloud_messages': counts['clouds'],
         'gnss_fixes': counts['gnss_fixes'],
         'imu_messages': counts['imu'],
         'barometer_messages': counts['barometer'],
-    }
+    })

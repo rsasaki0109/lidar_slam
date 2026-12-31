@@ -13,12 +13,13 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 import numpy as np
 
 from lidarslam import _core
 from lidarslam.backend import barometer_handlers
+from lidarslam.extension import as_extensions, Extension
 from lidarslam.io import NAV_SAT_FIX, SensorLog
 from lidarslam.odometry import drive, fill_extrinsics, write_run_report
 from lidarslam.params import overridden_names, warn_unread_overrides
@@ -180,7 +181,8 @@ class BackendInputWriter:
 
 def run(log_path: str | Path, odometry_params: dict[str, Any], backend_params: dict[str, Any],
         out_dir: str | Path, log: Callable[[str, str], None] | None = None,
-        backend_input: str | Path | None = None) -> dict[str, Any]:
+        backend_input: str | Path | None = None,
+        extensions: Iterable[Extension] | None = None) -> dict[str, Any]:
     """Maps a sensor log: odometry, then the backend on its deskewed scans; returns a summary.
 
     ``odometry_params`` are the RKO-LIO node's, ``backend_params`` the ``graph_based_slam`` ones.
@@ -188,7 +190,7 @@ def run(log_path: str | Path, odometry_params: dict[str, Any], backend_params: d
     the odometry parameters. Writes the backend's files and, unless ``offline_map_bundle`` is
     false, the Autoware map bundle to ``out_dir``, and the odometry trajectory (TUM) to
     ``out_dir/odometry_tum.txt``. What may have gone wrong goes to ``out_dir/odometry_run_report.json``
-    and to stderr.
+    and to stderr. ``extensions``: :class:`lidarslam.extension.Extension` objects.
     """
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -213,6 +215,9 @@ def run(log_path: str | Path, odometry_params: dict[str, Any], backend_params: d
     with SensorLog(log_path) as sensor_log:
         types = {t.name: t.msgtype for t in sensor_log.topics()}
     barometer = barometer_handlers(pipeline, types)
+    extensions = as_extensions(extensions)
+    extensions.start('map', log_path, out, odometry_params, backend_params, log)
+    extensions.attach(pipeline)
     pipeline.begin()
 
     base_frame = str(odometry_params.get('base_frame', ''))
@@ -265,7 +270,7 @@ def run(log_path: str | Path, odometry_params: dict[str, Any], backend_params: d
 
     try:
         state = drive(log_path, odometry_params, on_output, passthrough,
-                      on_imu if pipeline.uses_imu else None)
+                      on_imu if pipeline.uses_imu else None, extensions)
     finally:
         if recorder is not None:
             recorder.close()
@@ -274,7 +279,7 @@ def run(log_path: str | Path, odometry_params: dict[str, Any], backend_params: d
         raise RuntimeError('the backend failed (see its log)')
     # Last, so that it is not lost among the backend's lines.
     report_path, issues, hint = write_run_report(out, 'odometry', log_path, rows, speeds, state['setup'])
-    return {
+    return extensions.finish({
         'output_dir': str(out),
         'frames': frames['count'],
         'lidar_only': state['driver'].lidar_only,
@@ -286,4 +291,4 @@ def run(log_path: str | Path, odometry_params: dict[str, Any], backend_params: d
         'run_report': str(report_path),
         'issues': len(issues),
         'setup_suspect': hint['suspect'],
-    }
+    })

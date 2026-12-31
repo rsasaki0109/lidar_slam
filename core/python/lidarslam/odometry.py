@@ -9,14 +9,16 @@ does. Writes the trajectory file of the node's ``dump_results`` and a full-preci
 from __future__ import annotations
 
 import csv
+from dataclasses import replace
 import json
 import math
 from pathlib import Path
 import sys
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from lidarslam import _core
 from lidarslam import depth_camera, ouster, run_report, setup_hint, velodyne
+from lidarslam.extension import as_extensions, DROP, Extension, Extensions
 from lidarslam.io import IMU, LIDAR_TYPES, POINT_CLOUD2, SensorLog
 from lidarslam.params import load_parameters as _load_parameters
 
@@ -119,7 +121,8 @@ def fill_extrinsics(params: dict[str, Any], log_path: str | Path) -> None:
 def drive(log_path: str | Path, params: dict[str, Any],
           on_output: Callable[[dict[str, Any], dict[str, Any]], None],
           passthrough: dict[str, Callable[[Any], None]] | None = None,
-          on_imu: Callable[[Any], None] | None = None) -> dict[str, Any]:
+          on_imu: Callable[[Any], None] | None = None,
+          extensions: Extensions | None = None) -> dict[str, Any]:
     """Runs the odometry over a log and hands each output to ``on_output(output, state)`` in order.
 
     ``state`` (also returned) holds the driver and counters: ``{'driver', 'imu_messages',
@@ -132,8 +135,9 @@ def drive(log_path: str | Path, params: dict[str, Any],
     the ``velodyne.*`` parameters (:mod:`lidarslam.velodyne`), an Image one is a depth camera's
     (:mod:`lidarslam.depth_camera`, ``depth_camera.*``). With ``lidar_only: true``, or a log
     without any IMU topic, the odometry runs on the LiDAR alone. ``plane_odometry: true`` is that
-    registration with the IMU's help.
+    registration with the IMU's help. ``extensions`` (started) see the messages before all of these.
     """
+    extensions = extensions or Extensions()
     velodyne_settings, params = velodyne.split_parameters(params)
     depth_settings, params = depth_camera.split_parameters(params)
     skip_to_time = float(params.pop('skip_to_time', 0.0) or 0.0)
@@ -153,22 +157,40 @@ def drive(log_path: str | Path, params: dict[str, Any],
         decoder = velodyne.Decoder.from_settings(velodyne_settings)
         setup.packets = True
         result['velodyne_calibration'] = str(decoder.calibration_path)
-    with SensorLog(log_path, velodyne=decoder,
-                   depth=(driver.lidar_topic, depth_settings) if depth else None) as log:
+    sensors = [driver.lidar_topic] if driver.lidar_only else [driver.lidar_topic, driver.imu_topic]
+    extra = extensions.topics(types, sensors)
+    with SensorLog(log_path, velodyne=decoder, depth=(driver.lidar_topic, depth_settings) if depth else None,
+                   as_read=extra) as log:
         if decoder is None and not depth and types.get(driver.lidar_topic) not in (POINT_CLOUD2, *LIDAR_TYPES):
             raise KeyError(f'{driver.lidar_topic}: not a {POINT_CLOUD2} topic of {log_path} '
                            f'(or {velodyne.VELODYNE_SCAN}, or {depth_camera.IMAGE} with depth)')
-        sensors = [driver.lidar_topic] if driver.lidar_only else [driver.lidar_topic, driver.imu_topic]
         passthrough = {topic: handler for topic, handler in (passthrough or {}).items()
                        if topic in types and topic not in sensors}
         start_ns = None
-        for record in log.records([*sensors, *passthrough]):
-            if start_ns is None:
+        for record in log.records({*sensors, *passthrough, *extra}):
+            if extensions.stopped:
+                break
+            # The time to skip counts from the run's own first message, with or without extensions.
+            if start_ns is None and (record.topic in sensors or record.topic in passthrough):
                 start_ns = record.log_time_ns
-            if record.log_time_ns < start_ns + int(skip_to_time * 1e9):
+            if skip_to_time > 0.0 and (start_ns is None or
+                                       record.log_time_ns < start_ns + int(skip_to_time * 1e9)):
                 continue
+            if record.topic in extra:
+                message = extensions.message(record)
+            elif record.topic == driver.lidar_topic:
+                message = extensions.scan(record.message)
+            elif record.topic in sensors:
+                message = extensions.imu(record.message)
+            else:
+                message = record.message
+            if message is DROP:
+                continue
+            if message is not record.message:
+                record = replace(record, message=message)
             if record.topic in passthrough:
                 passthrough[record.topic](record)
+            if record.topic not in sensors:
                 continue
             if record.topic != driver.lidar_topic:
                 if on_imu is not None:
@@ -185,6 +207,7 @@ def drive(log_path: str | Path, params: dict[str, Any],
             for output in driver.take_outputs():
                 setup.add_output(output)
                 on_output(output, result)
+                extensions.odometry(output)
     return result
 
 
@@ -214,16 +237,22 @@ def write_run_report(out: Path, run_name: str, log_path: str | Path, rows: list[
 
 
 def run(log_path: str | Path, params: dict[str, Any], out_dir: str | Path,
-        run_name: str = 'odometry') -> dict[str, Any]:
+        run_name: str = 'odometry', extensions: Iterable[Extension] | None = None) -> dict[str, Any]:
+    """The odometry of a log, its trajectory and run report in ``out_dir``; returns a summary.
+
+    ``extensions``: :class:`lidarslam.extension.Extension` objects.
+    """
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    extensions = as_extensions(extensions)
+    extensions.start('odometry', log_path, out, params)
     rows: list[list[Any]] = []
     speeds: list[float] = []
 
     def keep(output: dict[str, Any], _: dict[str, Any]) -> None:
         rows.append([output['time_ns'], *output['pose']])
         speeds.append(math.hypot(*output.get('velocity', (0.0, 0.0, 0.0))))
-    result = drive(log_path, params, keep)
+    result = drive(log_path, params, keep, extensions=extensions)
     driver = result['driver']
     tum = out / f'{run_name}_tum.txt'
     driver.write_tum(str(tum))
@@ -233,7 +262,7 @@ def run(log_path: str | Path, params: dict[str, Any], out_dir: str | Path,
         for row in rows:
             writer.writerow([row[0], *(repr(float(v)) for v in row[1:])])
     report_path, issues, hint = write_run_report(out, run_name, log_path, rows, speeds, result['setup'])
-    return {
+    return extensions.finish({
         'tum': str(tum),
         'run_report': str(report_path),
         'issues': len(issues),
@@ -243,4 +272,4 @@ def run(log_path: str | Path, params: dict[str, Any], out_dir: str | Path,
         'imu_messages': result['imu_messages'],
         'lidar_messages': result['lidar_messages'],
         'dropped_trailing_frames': driver.pending_lidar_frames,
-    }
+    })

@@ -120,7 +120,7 @@ Like the browser app, the pip package also:
   in any mail or chat app. The images and the PDF need Pillow (`pip install "lidarslam[gsplat]"`),
   and a Japanese PDF needs a Japanese font on the computer (`lidarslam/share_report.py`).
 
-`backend` runs `graph_slam_offline_runner` without ROS 2 on a backend input (the frontend's odometry and deskewed clouds, `/rko_lio/odometry` and `/rko_lio/frame`): it reads the `graph_based_slam` section of the parameter files, takes `-p name:=value` overrides like ROS 2, and writes the same files as the ROS 2 runner, byte for byte on the MapsHD checks. Registration plugins loaded through pluginlib still need ROS 2; the built-in NDT, GICP and SMALL_GICP do not.
+`backend` runs `graph_slam_offline_runner` without ROS 2 on a backend input (the frontend's odometry and deskewed clouds, `/rko_lio/odometry` and `/rko_lio/frame`): it reads the `graph_based_slam` section of the parameter files, takes `-p name:=value` overrides like ROS 2, and writes the same files as the ROS 2 runner, byte for byte on the MapsHD checks. Registration plugins loaded through pluginlib still need ROS 2; the built-in NDT, GICP and SMALL_GICP do not. Your own Python code can take part in `odometry`, `map`, `live` and `backend`, for example to filter scans or propose loops: [extensions](docs/extensions.md).
 
 ## Use your own bag
 

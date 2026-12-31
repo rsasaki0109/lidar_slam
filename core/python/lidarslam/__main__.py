@@ -296,7 +296,17 @@ def main(argv: list[str] | None = None) -> int:
     join.add_argument('-p', '--param', action='append', default=[], metavar='NAME:=VALUE',
                       help='parameter, as ROS 2 -p (YAML value): session_bag_paths, '
                            'session_backend_dirs, output_dir, ...')
+    for command in (odometry, backend, mapping, live):
+        command.add_argument('--extension', action='append', default=[], metavar='FILE.py[:Class]',
+                             help='run this extension with it (lidarslam.extension; a Python file or '
+                                  'module, repeatable); it is executed, so load only code you trust')
+        command.add_argument('--extension-param', action='append', default=[], metavar='CLASS.NAME:=VALUE',
+                             help="an argument of an extension's constructor (YAML value)")
     args = parser.parse_args(argv)
+    extensions = None
+    if getattr(args, 'extension_param', None) or getattr(args, 'extension', None):
+        from lidarslam.extension import load
+        extensions = load(args.extension, args.extension_param)
 
     if args.command == 'check-setup':
         from lidarslam import setup_check
@@ -325,13 +335,13 @@ def main(argv: list[str] | None = None) -> int:
             params['imu_topic'] = args.imu_topic
         if args.lidar_only:
             params['lidar_only'] = True
-        summary = run(args.log, params, args.out, run_name=args.run_name)
+        summary = run(args.log, params, args.out, run_name=args.run_name, extensions=extensions)
         print(json.dumps(summary, indent=2))
     elif args.command == 'backend':
         from lidarslam import backend as backend_module
         from lidarslam.params import apply_overrides
         params = apply_overrides(backend_module.load_parameters(*args.params), args.param)
-        summary = backend_module.run(args.log, params, args.out)
+        summary = backend_module.run(args.log, params, args.out, extensions=extensions)
         print(json.dumps(summary, indent=2))
     elif args.command == 'map':
         from lidarslam import backend as backend_module, mapping as mapping_module
@@ -347,7 +357,7 @@ def main(argv: list[str] | None = None) -> int:
         backend_params = apply_overrides(
             backend_module.load_parameters(*args.backend_params), args.param)
         summary = mapping_module.run(args.log, odometry_params, backend_params, args.out,
-                                     backend_input=args.backend_input)
+                                     backend_input=args.backend_input, extensions=extensions)
         print(json.dumps(summary, indent=2))
     elif args.command == 'live':
         from lidarslam import backend as backend_module, live as live_module
@@ -366,7 +376,7 @@ def main(argv: list[str] | None = None) -> int:
                 refine_visibility=args.refine_visibility, max_height_drift=args.max_height_drift,
                 correct_tilt=args.correct_tilt, height_profile=args.height_profile,
                 assess_update=args.assess_update,
-                rollback_unless_update=args.rollback_unless_update)
+                rollback_unless_update=args.rollback_unless_update, extensions=extensions)
 
         if args.map_server:
             if not args.store:

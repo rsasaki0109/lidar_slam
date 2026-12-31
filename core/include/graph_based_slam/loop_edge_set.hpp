@@ -118,6 +118,13 @@ public:
   void addTrusted(Edge edge)
   {
     edge.trusted = true;
+    addBeside(std::move(edge));
+  }
+
+  // An edge that did not come from the loop search (OfflinePipeline::setLoopProposer), as
+  // addTrusted but weighted as the search's: with the robust kernel, and open to pruning.
+  void addBeside(Edge edge)
+  {
     edges_.erase(
       std::remove_if(
         edges_.begin(), edges_.end(),

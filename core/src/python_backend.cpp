@@ -292,6 +292,60 @@ public:
       });
   }
 
+  // proposer(submaps, loops, points): submaps as (index, stamp_sec, pose), loops as index pairs and
+  // points(index) as an n x 3 array; returns (from, to, pose, search_radius_m, firm) tuples.
+  void setLoopProposer(py::object proposer)
+  {
+    if (proposer.is_none()) {
+      pipeline_->setLoopProposer(nullptr);
+      return;
+    }
+    pipeline_->setLoopProposer(
+      [proposer](const graphslam::offline::LoopProposalInput & input) {
+        py::list submaps;
+        for (const auto & submap : input.submaps) {
+          submaps.append(py::make_tuple(submap.index, submap.stamp_sec, poseList(submap.pose)));
+        }
+        // A copy of the function: the caller's own ends with the call.
+        const auto points = std::make_shared<std::function<std::vector<Eigen::Vector3f>(int)>>(
+          input.points);
+        const py::cpp_function read([points](int index) {
+            if (!*points) {
+              throw std::runtime_error("the submaps' points can be read during the call only");
+            }
+            const std::vector<Eigen::Vector3f> cloud = (*points)(index);
+            py::array_t<float> out({static_cast<py::ssize_t>(cloud.size()), py::ssize_t{3}});
+            auto view = out.mutable_unchecked<2>();
+            for (std::size_t i = 0; i < cloud.size(); ++i) {
+              for (int axis = 0; axis < 3; ++axis) {
+                view(static_cast<py::ssize_t>(i), axis) = cloud[i][axis];
+              }
+            }
+            return out;
+          });
+        struct Close
+        {
+          std::function<std::vector<Eigen::Vector3f>(int)> & function;
+          ~Close() {function = nullptr;}
+        } close{*points};
+        std::vector<graphslam::offline::LoopProposal> proposals;
+        for (const py::handle item : proposer(submaps, input.loops, read)) {
+          const auto [from, to, pose, radius, firm] =
+          item.cast<std::tuple<int, int, std::array<double, 7>, double, bool>>();
+          graphslam::offline::LoopProposal proposal;
+          proposal.from = from;
+          proposal.to = to;
+          const Eigen::Quaterniond q(pose[6], pose[3], pose[4], pose[5]);
+          proposal.relative_pose.linear() = q.normalized().toRotationMatrix();
+          proposal.relative_pose.translation() = Eigen::Vector3d(pose[0], pose[1], pose[2]);
+          proposal.search_radius_m = radius;
+          proposal.firm = firm;
+          proposals.push_back(proposal);
+        }
+        return proposals;
+      });
+  }
+
   // The explorer's next goal for a robot at (x, y) in the odometry frame (OfflinePipeline::
   // decideExploration), as a dict: status, kind, revisit_mode, newest_sigma, goal [x, y],
   // path_length, path [[x, y], ...], unknown_area, uncertainty_drop, submaps, frontiers,
@@ -1356,6 +1410,11 @@ void bind_backend(py::module_ & m)
     "Call listener(dict) for every odometry / cloud pair with its live (causal) pose: stamp_sec, "
     "odometry and map as [x, y, z, qx, qy, qz, qw], new_submap, submaps, corrections_applied. "
     "Needs causal_trajectory_output; set it before begin().")
+  .def("set_loop_proposer", &BackendPipeline::setLoopProposer, py::arg("proposer"),
+    "Call proposer(submaps, loops, points) once in finish(), before the pose graph: submaps as "
+    "(index, stamp_sec, odometry pose), loops as index pairs, points(index) as an n x 3 array in "
+    "the submap's frame. It returns (from, to, pose, search_radius_m, firm) tuples (lidarslam."
+    "extension.Loop). Set it before begin().")
   .def("finish", &BackendPipeline::finish,
     "The pose graph, refinement and all outputs; False (after logging why) when the fixed loop "
     "edges cannot be loaded.")

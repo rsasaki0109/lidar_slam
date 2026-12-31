@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from array import array
 from collections.abc import Sequence
+from dataclasses import replace
 import gc
 import json
 from pathlib import Path
@@ -26,13 +27,14 @@ import sys
 import tempfile
 import threading
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 import numpy as np
 
 from lidarslam import _core, depth_camera
 from lidarslam.backend import barometer_handlers
 from lidarslam.disk_writer import DiskWriter
+from lidarslam.extension import as_extensions, DROP, Extension
 from lidarslam.io import NAV_SAT_FIX, POINT_CLOUD2, SensorLog
 from lidarslam.mapping import deskewed_cloud, odometry_message
 from lidarslam.odometry import choose_deskew, choose_sensors, make_driver
@@ -207,7 +209,8 @@ class Session:
     ``odometry_tum.txt`` on the way. ``drop_covered`` keeps a place once: a
     submap that shows nothing the submaps driven earlier in this session do not show leaves the map
     and the pose graph (backend parameter ``drop_covered_submaps``). ``on_scan`` receives each
-    odometry output with its deskewed scan, after the scan's pose.
+    odometry output with its deskewed scan, after the scan's pose. ``extensions``:
+    :class:`lidarslam.extension.Extension` objects (``log_path`` is for their information).
     ``drop_stored`` adds only what is new to the store: once the session is corrected and checked,
     its submaps that show nothing the stored sessions do not show are left out, and a session that
     shows nothing new is not added at all (``store_nothing_new`` in the summary;
@@ -254,7 +257,9 @@ class Session:
                  compact_windows: bool = False, window_sessions: int = 0,
                  drop_moving: bool = False, ignore_walking: bool = False,
                  walking_heights: tuple[float, float] = (-0.45, 1.3),
-                 on_scan: Callable[[dict[str, Any]], None] | None = None):
+                 on_scan: Callable[[dict[str, Any]], None] | None = None,
+                 extensions: Iterable[Extension] | None = None,
+                 log_path: str | Path | None = None):
         if commit not in ('always', 'anchored', 'never'):
             raise ValueError("commit must be 'always', 'anchored' or 'never'")
         filter_new_points = filter_new_points or refine_visibility
@@ -389,6 +394,10 @@ class Session:
             raise RuntimeError('the backend could not be configured (see its log)')
         warn_unread_overrides(overrides, self._pipeline.requested_parameters, log)
         self._on_pose = on_pose
+        # Their on_message is for whoever reads the topics, as replay() does.
+        self.extensions = as_extensions(extensions)
+        self.extensions.start('live', log_path, self.out, odometry_params, backend_params, log)
+        self.extensions.attach(self._pipeline)
         self._pipeline.set_live_pose_listener(self._pose)
         if self._store is not None:
             self._pipeline.keep_session_map(True)
@@ -502,6 +511,7 @@ class Session:
             self.poses.replace_last(pose)
         if self._on_pose is not None:
             self._on_pose(pose)
+        self.extensions.pose(pose)
 
     def _forward(self) -> None:
         for output in self._driver.take_outputs():
@@ -517,6 +527,7 @@ class Session:
                                                          self._base_frame))
             if self._on_scan is not None:
                 self._on_scan(output)
+            self.extensions.odometry(output)
             if self._windows is not None:
                 stamp = output['time_ns'] * 1e-9
                 for window in self._windows.advance(stamp):
@@ -533,6 +544,9 @@ class Session:
         """An IMU message (``lidarslam._core.Imu``, as :class:`lidarslam.io.SensorLog` reads)."""
         if self._startup is not None:
             self._startup.receive(imu.header)
+        imu = self.extensions.imu(imu)
+        if imu is DROP:
+            return
         if self._pipeline.uses_imu:
             self._pipeline.add_imu(imu)
         self._driver.add_imu(imu)
@@ -543,6 +557,9 @@ class Session:
         """A LiDAR scan (``lidarslam._core.PackedCloud`` with per-point time)."""
         if self._startup is not None:
             self._startup.receive(cloud.header)
+        cloud = self.extensions.scan(cloud)
+        if cloud is DROP:
+            return
         if not self._lidar_frame:
             self._lidar_frame = cloud.header.frame_id
         if self._walking is not None:
@@ -577,6 +594,9 @@ class Session:
 
     def finish(self) -> dict[str, Any]:
         """Runs the backend's remaining stages and writes its files; returns a summary."""
+        return self.extensions.finish(self._finish())
+
+    def _finish(self) -> dict[str, Any]:
         if self._finished:
             raise RuntimeError('the session is already finished')
         self._finished = True
@@ -910,8 +930,8 @@ def replay(log_path: str | Path, odometry_params: dict[str, Any],
            relocalize_anywhere: bool = False,
            max_height_drift: float | None = MAX_HEIGHT_DRIFT_M,
            correct_tilt: bool = True, height_profile: bool = True,
-           assess_update: bool = False, rollback_unless_update: bool = False
-           ) -> dict[str, Any]:
+           assess_update: bool = False, rollback_unless_update: bool = False,
+           extensions: Iterable[Extension] | None = None) -> dict[str, Any]:
     """Plays a sensor log into a :class:`Session` and writes its live trajectory and timing.
 
     With ``realtime`` each message is handed over no earlier than its log time after the first
@@ -953,13 +973,17 @@ def replay(log_path: str | Path, odometry_params: dict[str, Any],
                       refine_visibility=refine_visibility,
                       max_height_drift=max_height_drift, correct_tilt=correct_tilt,
                       height_profile=height_profile, assess_update=assess_update,
-                      rollback_unless_update=rollback_unless_update)
+                      rollback_unless_update=rollback_unless_update, extensions=extensions,
+                      log_path=log_path)
+    extensions = session.extensions
     topics = [session.lidar_topic] if session.lidar_only else [session.lidar_topic, session.imu_topic]
     depth = types.get(session.lidar_topic) == depth_camera.IMAGE
     if not depth and types.get(session.lidar_topic) != POINT_CLOUD2:
         raise KeyError(f'{session.lidar_topic}: not a {POINT_CLOUD2} topic of {log_path} '
                        f'(or {depth_camera.IMAGE} with depth)')
-    with SensorLog(log_path, depth=(session.lidar_topic, depth_settings) if depth else None) as sensor_log:
+    extra = extensions.topics(types, topics)
+    with SensorLog(log_path, depth=(session.lidar_topic, depth_settings) if depth else None,
+                   as_read=extra) as sensor_log:
         gnss = session.uses_gnss and types.get(session.gnss_topic) == NAV_SAT_FIX
         if gnss:
             topics.append(session.gnss_topic)
@@ -968,7 +992,9 @@ def replay(log_path: str | Path, odometry_params: dict[str, Any],
         log_start = None
         clock['wall_start'] = time.monotonic()
         dispatched = clock['wall_start']
-        for record in sensor_log.records(topics):
+        for record in sensor_log.records({*topics, *extra}):
+            if extensions.stopped:
+                break
             active_seconds += time.monotonic() - dispatched
             if log_start is None:
                 log_start = record.log_time_ns
@@ -979,6 +1005,13 @@ def replay(log_path: str | Path, odometry_params: dict[str, Any],
                 if delay > 0:
                     time.sleep(delay)
             dispatch_start = time.monotonic()
+            if record.topic in extra:
+                message = extensions.message(record)
+                if message is DROP or record.topic not in topics:
+                    dispatched = time.monotonic()
+                    active_seconds += dispatched - dispatch_start
+                    continue
+                record = replace(record, message=message)
             if record.topic == session.lidar_topic:
                 session.add_lidar(record.message)
             elif record.topic == session.imu_topic:

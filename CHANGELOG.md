@@ -21,6 +21,8 @@
 - `python -m lidarslam odometry`, `map`, `live` and `check-setup` take depth cameras: a `PointCloud2`, or the depth `Image` with its `CameraInfo`. `plane_odometry` (off by default, on for depth images) registers scans point to plane with the gyroscope's
   prediction, as a camera's narrow view needs. Over 30 m the ATE was 0.008 m for an Azure Kinect and 0.070 m for a Realsense L515 it was not tuned on (0.037 and 0.787 m with RKO-LIO's registration, 0.029 and 2.18 m with GLIM's CPU version). Stereo cameras are not reliable: 0.26 m for a ZED2i over 23 m, 2.0 m for a D455.
   The parameters are in `depth_camera_odometry.yaml` and `depth_camera_graph.yaml` ([note](docs/research/depth-camera-2026-12.md)).
+- `python -m lidarslam odometry`, `map`, `live` and `backend` take extensions, as GLIM does: `--extension FILE.py` loads a Python class that can change or drop scans, read other topics of the log, follow the poses, stop the run, and propose loops,
+  which the backend checks by aligning the scans. Nothing changes without one. Two examples are in `examples/extensions/`. A loop whose scans fit can still join two look-alike places. The ROS 2 nodes do not load extensions ([guide](docs/extensions.md)).
 
 ### Fixed
 
