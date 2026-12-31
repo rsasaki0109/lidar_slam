@@ -450,7 +450,7 @@ def test_readme_chooser_routes_each_goal_to_one_safe_first_step():
     )
     assert 'bash scripts/source_quickstart.sh --dry-run' in chooser
     assert 'Release `v0.16.0`' in chooser
-    assert 'needs ROS 2, 8 GiB, and roughly 30 minutes' in chooser
+    assert 'needs ROS 2, 8 GiB of disk space, 16 GB of memory, and roughly 30 minutes' in chooser
 
 
 def test_readme_names_the_fixed_demo_receipt_handoff():
@@ -486,7 +486,7 @@ def test_getting_started_chooser_limits_the_first_decision_to_three_goals():
     assert 'Diagnosis uses no network and writes no files' in chooser
     assert 'bash scripts/source_quickstart.sh --dry-run' in chooser
     assert 'Release `v0.16.0`' in chooser
-    assert 'needs ROS 2, 8 GiB, and roughly 30 minutes' in chooser
+    assert 'needs ROS 2, 8 GiB of disk space, 16 GB of memory, and roughly 30 minutes' in chooser
 
     for advanced_action in (
         'lidarslam-map demo',
