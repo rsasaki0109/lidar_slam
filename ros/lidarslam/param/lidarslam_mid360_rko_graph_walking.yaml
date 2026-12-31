@@ -23,6 +23,10 @@
 #   submaps is rejected as a false loop (chapter 18).
 # - Loop candidates only after 60 m of travel (chapter 23), with constant loop
 #   information (translation 200, rotation 1e5; chapter 25).
+# - Loops are searched for from the poses the loops so far gave, not the odometry's. On a drive of
+#   98 min the odometry was 20 m off by then: the live correction came 8 min late, registering
+#   candidates that far away, and the map was 5.2 m off instead of 1.0 m
+#   (bench_report/data/long_session_2026-12). Measured on NCLT, not on the recordings above.
 graph_based_slam:
   ros__parameters:
     registration_method: "SMALL_GICP"
@@ -30,6 +34,7 @@ graph_based_slam:
     gicp_transformation_epsilon: 0.0001
     range_of_searching_loop_closure: 20.0
     loop_search_query_stride: 1
+    loop_search_from_optimized_poses: true
     cloud_subscriber_qos_reliable: true
     odom_cloud_sync_use_exact_time: true
     odom_cloud_sync_queue_size: 256

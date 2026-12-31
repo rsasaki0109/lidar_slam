@@ -30,3 +30,41 @@ parameter files for live sessions if, on this log,
 1. no minute from 40 on takes more than 100 ms per scan and the mean of minutes 60 to 98 falls by at least half;
 2. the finished trajectory's error (3D and across, `ate.py`) is not larger than without it;
 and, on at least five other NCLT sessions of these stores' windows (short), the finished error is not more than 5% larger in any.
+
+## Results
+
+| | before | first change | both changes |
+|---|---|---|---|
+| wall time per scan, mean of minutes 41-60 / 61-80 / 81-98 [ms] | 44 / 108 / 56 | 24 / 102 / 40 | 26 / 37 / 32 |
+| worst minute from 40 on [ms] | 327 | 346 | 82 |
+| longest single scan [s] | 12.4 | 13.9 | 4.6 |
+| live correction at most behind [s] | 478 | 489 | 4.7 |
+| loops | 71 | 71 | 111 |
+| finished error 3D / across [m] | 5.15 / 4.98 | 5.15 / 4.98 | 1.02 / 0.70 |
+| live error 3D / across [m] | 1.94 / 1.61 | 2.04 / 1.73 | 1.39 / 1.14 |
+| memory at the end of the drive [MiB] | 530 | 576 | 581 |
+
+The first 60 minutes "before" shared the cores with other work, so their gain is overstated. The other two ran partly side by side.
+
+**First change (resumed solution): kept, although it failed rule 2 as written.** Files identical, and the graph's share went from
+about 26% (minutes 43-49) to nothing. The live positions differ by 4.8 cm at the 95th percentile, but the live error grew by 10 cm, more than the
+1 cm allowed. The rule compared more than it should have: a live correction applies when its computation is done, so it
+moves with the wall time of the run. Both runs make the same jump of 23 m at the end, from the wrong loop 104-3995, one of
+them 4 s earlier, and those 4 s are the difference. Otherwise each correction seen at a submap in the second run is
+within 2 cm of one of the first.
+
+**Second change (`loop_search_from_optimized_poses`): passes**, on this log and on seven short sessions (every third of store F):
+
+| | loops off, on | finished error 3D [m], off, on |
+|---|---|---|
+| 2012-01-15 | 0, 0 | 0.342, 0.342 |
+| 2012-02-05 | 6, 7 | 0.521, 0.474 |
+| 2012-03-25 | 5, 5 | 0.634, 0.634 |
+| 2012-05-26 | 6, 6 | 0.327, 0.327 |
+| 2012-08-20 | 3, 3 | 0.500, 0.501 |
+| 2012-11-04 | 6, 5 | 0.459, 0.443 |
+| 2012-12-01 | 1, 1 | 0.544, 0.543 |
+
+One long log. The wrong last loop is gone in it, which is part of the gain in the finished error. Not run again: the MapsHD recordings the
+preset was chosen on. Still there: single scans that wait up to 4.6 s when the loop search runs in line (`run`, `replay` without
+real time); played live it runs beside the scans.
