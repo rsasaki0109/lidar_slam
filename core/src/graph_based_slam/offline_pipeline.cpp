@@ -56,8 +56,8 @@
 #include <limits>
 #include <map>
 #include <memory>
-#include <optional>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -2321,6 +2321,11 @@ struct BagPass
   std::size_t live_restarts = 0U;
   double live_sec = 0.0;
   double live_max_sec = 0.0;
+  // map -> odom of that optimization; unset once a loop edge has come that it does not know.
+  std::optional<Eigen::Isometry3d> loop_search_correction;
+  // The poses of the latest map -> odom correction, from which the next one starts. Touched like
+  // the above.
+  graphslam::LoopSearchPoses correction_poses;
   int next_query_idx = 1;
   std::size_t paired_count = 0;
 
@@ -3645,7 +3650,10 @@ struct BagPass
         } else {
           edges_changed = true;
           if (config.loop_search_from_optimized_poses && !config.drop_covered_submaps) {
-            loop_search_poses.update(optimizeSoFar(records, query_idx + 1, true).poses);
+            std::vector<Eigen::Isometry3d> poses =
+              optimizeSoFar(records, query_idx + 1, loop_search_poses).poses;
+            loop_search_correction = mapFromOdom(poses.back(), records[query_idx]);
+            loop_search_poses.update(std::move(poses));
           }
         }
       }
@@ -3698,6 +3706,7 @@ struct BagPass
     edge.registration_information = output.proposal.registration_information;
     if (bag.edge_set.upsert(edge)) {
       edges_changed = true;
+      loop_search_correction.reset();
       relocalized_segment_start = segment_start;
     }
   }
@@ -3954,19 +3963,34 @@ struct BagPass
       bag.records.size());
   }
 
-  // The causal output's map -> odom correction: a pose-graph optimization of
-  // the submaps and loop edges so far.
-  Eigen::Isometry3d causalCorrection() const
+  // The causal output's map -> odom correction: a pose-graph optimization of the submaps and loop
+  // edges so far. It starts from the solution of the one before: from the odometry's poses, every
+  // loop would take the steps for the whole drive again, and a robot that keeps coming back to
+  // where it was falls behind its scans after an hour.
+  Eigen::Isometry3d causalCorrection()
   {
     return causalCorrection(bag.records);
   }
 
-  Eigen::Isometry3d causalCorrection(const std::vector<SubmapRecord> & records) const
+  Eigen::Isometry3d causalCorrection(const std::vector<SubmapRecord> & records)
   {
-    // map -> odom is taken against the odometry as it is.
-    return Eigen::Isometry3d(
-      optimizeSoFar(records, records.size()).poses.back() *
-      Eigen::Isometry3d(records.back().meta.pose.matrix()).inverse());
+    // The loop search has optimized these loops already (loop_search_from_optimized_poses). The
+    // submaps after its last loop hang on the odometry alone and would not change the correction.
+    if (loop_search_correction) {
+      return *loop_search_correction;
+    }
+    std::vector<Eigen::Isometry3d> poses =
+      optimizeSoFar(records, records.size(), correction_poses).poses;
+    const Eigen::Isometry3d map_from_odom = mapFromOdom(poses.back(), records.back());
+    correction_poses.update(std::move(poses));
+    return map_from_odom;
+  }
+
+  // map -> odom is taken against the odometry as it is.
+  static Eigen::Isometry3d mapFromOdom(
+    const Eigen::Isometry3d & optimized, const SubmapRecord & record)
+  {
+    return optimized * Eigen::Isometry3d(record.meta.pose.matrix()).inverse();
   }
 
   // live_joint_registration: map -> odom after registering the submaps that came since the last
@@ -4062,10 +4086,11 @@ struct BagPass
     return nodes;
   }
 
-  // Optimizes the graph of the first `count` submaps with the loop edges so far; resume: from the
-  // latest optimization in loop_search_poses.
+  // Optimizes the graph of the first `count` submaps with the loop edges so far, from the poses
+  // of the optimization in `previous`.
   graphslam::pose_graph::OptimizationResult optimizeSoFar(
-    const std::vector<SubmapRecord> & all_records, std::size_t count, bool resume = false) const
+    const std::vector<SubmapRecord> & all_records, std::size_t count,
+    const graphslam::LoopSearchPoses & previous) const
   {
     const std::vector<SubmapRecord> prefix = count < all_records.size() ?
       std::vector<SubmapRecord>(all_records.begin(), all_records.begin() + count) :
@@ -4074,7 +4099,7 @@ struct BagPass
     std::vector<graphslam::pose_graph::SubmapNode> nodes = nodesSoFar(records);
     const std::vector<graphslam::pose_graph::LoopConstraint> constraints = loopConstraintsSoFar();
     graphslam::pose_graph::SolverConfig solver_config;
-    if (resume && loop_search_poses.startFrom(nodes)) {
+    if (previous.startFrom(nodes)) {
       solver_config = graphslam::pose_graph::resumedSolverConfig();
     }
     return graphslam::pose_graph::optimizePoseGraph(

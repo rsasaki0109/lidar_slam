@@ -8,6 +8,7 @@ the ROS 2 node is checked on real logs (docs/roadmap/ros-free-core-2026-11.md), 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -97,6 +98,53 @@ def test_static_room(tmp_path: Path) -> None:
     poses = np.loadtxt(summary['tum'])
     assert len(poses) >= 20
     assert np.abs(poses[:, 1:4]).max() < 0.05  # a static sensor stays put
+
+
+def _drive_with_times(tmp_path: Path, late: set) -> Any:
+    """Drives the room log without a timestamp setting; no point of ``late`` scans is near the
+    stamp."""
+    from lidarslam import _core
+    from lidarslam.io import SensorLog
+
+    log = tmp_path / 'log'
+    _write_log(log)
+    identity = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
+    driver = _core.OdometryDriver({
+        'imu_topic': '/imu', 'lidar_topic': '/points', 'base_frame': 'base_link',
+        'extrinsic_imu2base_quat_xyzw_xyz': identity,
+        'extrinsic_lidar2base_quat_xyzw_xyz': identity, 'voxel_size': 0.25}, 10)
+    count, outputs = 0, []
+    with SensorLog(log) as reader:
+        for record in reader.records(['/points', '/imu']):
+            if record.topic == '/imu':
+                driver.add_imu(record.message)
+            else:
+                cloud = record.message
+                if count in late:
+                    points = np.frombuffer(bytes(cloud.data), np.float32).reshape(-1, 4).copy()
+                    points[:, 3] -= 0.05
+                    cloud.data = points.tobytes()
+                count += 1
+                driver.add_lidar(cloud)
+            outputs += driver.take_outputs()
+    return driver, outputs
+
+
+def test_one_odd_scan_does_not_end_the_run(tmp_path: Path) -> None:
+    driver, outputs = _drive_with_times(tmp_path, {12})
+    assert driver.refused_lidar_frames == 1
+    assert len(outputs) >= 20
+    assert max(np.abs(o['pose'][:3]).max() for o in outputs) < 0.05
+
+
+def test_scan_times_that_never_fit_are_an_error(tmp_path: Path) -> None:
+    with pytest.raises(RuntimeError, match='TimestampProcessingConfig'):
+        _drive_with_times(tmp_path, {0})
+
+
+def test_scan_times_that_stop_fitting_are_an_error(tmp_path: Path) -> None:
+    with pytest.raises(RuntimeError, match='TimestampProcessingConfig'):
+        _drive_with_times(tmp_path, set(range(5, 28)))
 
 
 def test_twist_covariance_scale(tmp_path: Path) -> None:

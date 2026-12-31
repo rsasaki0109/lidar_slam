@@ -1,0 +1,52 @@
+Searching from a second place (2026-12-31). Written before the option was run.
+
+Why: as plan_confirmed.txt: one accepted wrong loop moves the poses every later search starts from.
+What: loop_search_without_latest: 2. Every query is searched from the latest optimized poses, and again from the poses
+without the last loop and without the one before it, where they put the query at least 1 m elsewhere. The loop with the
+lowest fitness (the most shared surface) is taken. Nothing is held back, so a right first loop still helps at once. The
+wrong loop stays in the graph until the pruning has two loops against it.
+Development: 0013 and simulated drives only, against the street settings without the option.
+Made for it: 0013 around its first loops with one wrong loop planted (chunks 245-410): the scans of a query are shifted so
+that they fit 7 m to the wrong side of the odometry, about 11 m from the right place, and the 20 queries before it see
+nothing. Two such drives, at submaps 1864 and 1884.
+It goes on to the evaluation (0002, 0003, 0009, 0017, 0021, still not downloaded), once, only if
+  1. a planted loop is accepted and hurts without the option in at least one drive, and with it more loops are closed
+     there and no fewer in the other;
+  2. all of 0013 closes at least 11 of 12 with at most 1 clearly wrong edge;
+  3. none of 12 simulated drives (aisles_long and crossing, seeds 300-305) has more wrong loops than without.
+Otherwise it is dropped. No second form will be tried on this data.
+
+Development outcome (two_starts_dev.jsonl): all three met.
+1. Planted at 1864: 0 of 5 loops closed without, 5 of 5 with. Planted at 1884: the loop was refused, 5 of 5 either way.
+2. 0013: 11 of 12, 0 clearly wrong of 34 judged (without: 11, 1 of 33). One edge that is not near an annotated loop, and
+   so not judged, is 11 m off.
+3. No simulated drive has more wrong loops.
+
+Evaluation, written before any of 0002, 0003, 0009, 0017, 0021 was downloaded. One run each of: none, street, street_two,
+lidar_slam_car, icp_lio_sam (as published). Measures as in plan_whole.txt. "Open" loops: those the odometry leaves open.
+The option is worth keeping if street_two
+  a. closes at least as many open loops as street over the five, and in no recording more than 2 fewer;
+  b. has at most 5 % clearly wrong edges among the judged ones.
+It is recommended for streets if besides
+  c. it closes at least 80 % of the open loops;
+  d. no recording has an ATE more than 10 % above the odometry's.
+"Better than the present search" is said only if it closes at least 1.2 times as many loops as lidar_slam_car and has the
+smaller ATE in at least 4 of 5; the same against icp_lio_sam for "better than LIO-SAM's rule".
+If street shows no recording harmed by a wrong loop, there was nothing to repair, and that is said.
+
+Restarted (2026-12-31 15:01 UTC). The first start lost its results: annotated loop 63-286 of 0021 begins where the car
+stood still, no submap exists there, whole.py stopped at it and dropped the runs that ended later. Such a loop is now left
+out for every method (it is the only one in the five), and a failing run no longer drops the others. Only the results of
+"none" had been seen. The settings, the option and the criteria are unchanged; the lost runs are repeated.
+
+Evaluation outcome (two_starts_evaluation.jsonl). 94 open loops. The ten runs of the first start whose trajectory was saved
+came out byte for byte the same in the repeat.
+  a. met, barely: 70 against 67 for street; per recording +2, 0, -2, +2, +1.   b. met: 9 of 316, 2.8 %.
+  c. not met: 74 %.   d. met.
+  Better than lidar_slam_car: not met (52 loops, but the smaller ATE in 0002, 0003 and 0021).
+  Better than icp_lio_sam: not met (72 loops, no wrong edge, the smaller ATE in 0002, 0003 and 0021).
+Not asked for beforehand, and it should have been: against street the ATE is larger in 4 of 5, for 1.8 times the run time.
+street has 12 clearly wrong edges in three recordings, but no recording ends worse than its odometry.
+
+Decision (2026-12-31): removed, though a and b are met: no gain in ATE for 1.8 times the run time. The option, its test,
+planted.py and the method street_two are in commit e165d29.

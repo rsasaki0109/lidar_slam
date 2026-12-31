@@ -204,6 +204,26 @@ class Store:
             self._index = index
         return dict(entry)
 
+    def replace_latest(self, session_id: str, info: dict[str, Any], seen: list[str]
+                       ) -> dict[str, Any]:
+        """Lists the written session ``session_id`` in place of the latest one, in one step, and
+        writes its session.json. ``seen`` are the committed sessions it was made from: when others
+        were added or taken off since, a ValueError. The files of the one it replaces stay."""
+        directory = self.session_dir(session_id)
+        if not (directory / 'submaps.bin').is_file():
+            raise FileNotFoundError(f'{directory}: no submaps.bin')
+        _write_json(directory / 'session.json', {'id': session_id, **info})
+        with self._locked():
+            if not seen or [e['id'] for e in self._index['sessions']] != seen:
+                raise ValueError('the sessions of the store changed in the meantime')
+            entry = {'id': session_id,
+                     'committed': datetime.now(timezone.utc).isoformat(timespec='seconds'), **info}
+            index = dict(self._index)
+            index['sessions'] = [*self._index['sessions'][:-1], entry]
+            _write_json(self.path / _INDEX, index)
+            self._index = index
+        return dict(entry)
+
     def rollback(self) -> dict[str, Any]:
         """Take the latest session off the map and rebuild an evidence-aware export."""
         with self._locked():
@@ -365,7 +385,7 @@ class Store:
     def export(self, out_dir: str | Path | None = None,
                params: dict[str, Any] | None = None, stack_sessions: bool = False,
                log: Callable[[str, str], None] | None = None,
-               before: str | None = None) -> Path:
+               before: str | None = None, layer: str = 'live') -> Path:
         """Writes the Autoware map bundle of the committed sessions; returns its directory.
 
         ``out_dir`` defaults to ``export/`` in the store, which is replaced only once the new
@@ -375,7 +395,15 @@ class Store:
         ``before`` (a session id, with ``out_dir``) exports the map as it was before that
         session: the sessions committed before it and their change evidence (the edits stay
         applied).
+        ``layer='persistent'`` (with ``out_dir``) leaves out what most sessions that looked did not
+        see (:mod:`lidarslam.persistence`): parked cars, not walls. ``'live'`` is the place as the
+        latest session that looked left it.
         """
+        if layer not in ('live', 'persistent'):
+            raise ValueError(f"layer {layer!r}: 'live' or 'persistent'")
+        if layer == 'persistent' and (out_dir is None or before is not None or stack_sessions):
+            raise ValueError('the persistent layer needs an output directory, and is of all the '
+                             "map's sessions (no before, no stack_sessions)")
         if out_dir is None:
             if before is not None:
                 raise ValueError('exporting the map before a session needs an output directory')
@@ -405,6 +433,14 @@ class Store:
         if params is None:
             params = self.backend_params(sessions[0]['id'])
         dirs, extra = self._session_args(sessions)
+        if layer == 'persistent':
+            from lidarslam.persistence import transient_voxels
+            voxels, summary = transient_voxels(self)
+            extra['edit_remove'] = extra.get('edit_remove', []) + voxels.tolist()
+            if log is not None:
+                log('INFO', f'store: persistent layer: {summary["transient"]} of '
+                            f'{summary["live_voxels"]} voxels left out, '
+                            f'{summary["undecided"]} seen by one session only')
         if out_dir is not None:
             _core.export_store_bundle(dirs, params, str(out_dir), log, **extra)
             return Path(out_dir)

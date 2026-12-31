@@ -204,12 +204,27 @@ public:
 
   void add_lidar(const lidarslam_core::PackedCloud & cloud)
   {
-    if (lidar_only_) {
-      lidar_only_->add_lidar(view_of(cloud), to_nsec(cloud.header.stamp));
-    } else {
-      driver_->add_lidar(view_of(cloud), to_nsec(cloud.header.stamp));
+    // The driver throws std::runtime_error when it cannot tell whether a scan's per-point times
+    // are relative to its stamp or absolute. For the first scan that is a setting to correct.
+    // Later it is an odd scan, such as one that lost its first packets, and must not end hours of
+    // driving.
+    try {
+      if (lidar_only_) {
+        lidar_only_->add_lidar(view_of(cloud), to_nsec(cloud.header.stamp));
+      } else {
+        driver_->add_lidar(view_of(cloud), to_nsec(cloud.header.stamp));
+      }
+    } catch (const std::runtime_error & error) {
+      if (!lidar_accepted_ || ++refused_in_a_row_ >= kMaxRefusedInARow) {throw;}
+      ++refused_lidar_frames_;
+      DictParameters::log("WARN", std::string("Dropping a LiDAR scan: ") + error.what());
+      return;
     }
+    lidar_accepted_ = true;
+    refused_in_a_row_ = 0;
   }
+
+  std::size_t refused_lidar_frames() const {return refused_lidar_frames_;}
 
   py::list take_outputs()
   {
@@ -292,6 +307,13 @@ private:
   std::unique_ptr<rko_lio::driver::OfflineDriver> driver_;
   std::unique_ptr<lidarslam_core::LidarOnlyDriver> lidar_only_;  // in place of driver_
   bool with_imu_ = false;  // plane_odometry: lidar_only_ with the IMU
+
+  // As many in a row are no odd scans: about a second of a 10 Hz LiDAR.
+  static constexpr int kMaxRefusedInARow = 10;
+
+  bool lidar_accepted_ = false;
+  int refused_in_a_row_ = 0;
+  std::size_t refused_lidar_frames_ = 0;
   std::vector<Output> outputs_;
   std::vector<std::string> unused_;
 };
@@ -321,6 +343,9 @@ void bind_frontend(py::module_ & m)
     "poses from memory. Call it before the first frame, and write_tum() at the end: the file is the "
     "same. Poses that cannot be written stay in memory.")
   .def_property_readonly("pending_lidar_frames", &OdometryDriver::pending_lidar_frames)
+  .def_property_readonly(
+    "refused_lidar_frames", &OdometryDriver::refused_lidar_frames,
+    "Scans dropped because their per-point times could not be placed.")
   .def_property_readonly("unused_parameters", &OdometryDriver::unused_parameters)
   .def_property_readonly("lidar_only", &OdometryDriver::lidar_only)
   .def_property_readonly("predicted_scans", &OdometryDriver::predicted_scans,

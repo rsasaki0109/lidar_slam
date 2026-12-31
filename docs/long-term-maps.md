@@ -33,8 +33,10 @@ python -m lidarslam live later.bag --out run2 --store STORE \
   runs, so the session can start anywhere. `--start-near-first-submap` (search within 5 m of the
   first stored submap) and `--initial-pose` are the alternatives when the start is known.
 - `--detect-changes` traces the session's scans through the stored map and removes old points
-  it sees through. `--refine-visibility` also holds back new points seen only briefly and is the
-  recommended change mode ([Review Map Updates](map-review.md)).
+  it sees through. `--refine-visibility` also holds back new points seen only briefly. It is the
+  recommended mode for a single update ([Review Map Updates](map-review.md)); on a store of 20
+  sessions it held back structure the store confirms, and the persistent layer (below) is the
+  way to leave out what does not last.
 
 A session that never anchors is still committed, in its own frame, but it is not part of the map:
 the export leaves it out and says so, and the review, displacement and navigation grid tools do
@@ -176,6 +178,33 @@ On slopes the volumes use the vertical change, not the change along the normal. 
 injected into two NCLT pairs came out 0-13% short; on a simulated construction site a pit's volume
 came out at 94% of the true one and a heap's at 90%. Sides steeper than 37 degrees are not counted.
 Where open ground fixes no sideways movement, the re-alignment makes none.
+
+## A map of what lasts (experimental)
+
+```bash
+python -m lidarslam store export STORE --layer persistent --out DIR
+```
+
+The normal export (`--layer live`) is the place as the latest session that looked left it, with the
+cars parked that day. The persistent layer asks every session instead. For each 0.15 m voxel a
+session votes *occupied* (it has a point within 0.3 m), *free* (its rays passed through) or not at
+all (it did not look). A voxel with at least two votes stays when 70% or more of them are
+occupied; one that a single session voted on stays, as nothing speaks against it. The store and its
+live export do not change.
+
+On NCLT, nine sessions each judged the map of the sessions before them. The share of the map they
+saw through as gone was 26% lower in the persistent layer (median; 8% to 42%), and it kept 97% of
+what they saw standing (at least 96%). So it takes out about a quarter of what is gone, not all of
+it ([the check](roadmap/long-term-mapping-2026-11.md)).
+
+- A new wall is left out until 70% of the votes on it are occupied; use the live map for what is
+  there now.
+- Sessions added without `--detect-changes` have no free votes on earlier sessions. Sessions added
+  with `drop_covered` or `drop_stored` save only part of theirs; the layer was not checked on
+  such stores.
+- Whether a robot localizes better on it has not been checked.
+- It counts the votes anew each time: 14 minutes and 6.2 GB for 21 sessions on 4 cores. At most
+  the latest 64 sessions vote.
 
 ## Inspect, export, undo
 
@@ -334,6 +363,39 @@ at 27% (2012-03-25) and at most 16%. The update check rejected it on its own too
 places. It rejected no other session, and adopted none: a lifelong store's sessions disagree
 among themselves by 0.3-0.5 m against the ground truth, about the check's 0.5 m offset, so the
 other updates were off the map before them at 11-36% of the places and came out `review`.
+
+## Repair a session that lies off the map (experimental)
+
+```bash
+python -m lidarslam store repair STORE    # the latest session
+```
+
+For a session that `store assess` calls `inspect` because it lies off the map across (more than 1 m in
+30% of the cells with structure): it registers the session again against up to eight of the earlier
+ones, in up to three rounds, and moves its submaps across and in heading; their heights and tilts stay. A round's result is taken only when the session's
+structure then lies closer to the map, in the median and in the mean over the cells, because a
+registration near a wrong place agrees with it. A session that is not off is left alone.
+
+- The repaired session replaces the old one as a new session in one step. The old one's files stay
+  in `sessions/`.
+- **Its removals are dropped.** The change evidence was traced from the wrong place. The repaired
+  session adds what it saw but takes nothing off the map; to get removals, take it off
+  (`store rollback`) and add its log again.
+- Only the latest session can be repaired, and not one stored with `drop_stored` (`lidarslam_lifelong`).
+- It takes minutes: about 2 on a store of 3 sessions and 16 on one of 17 (NCLT, one core of a cloud
+  machine).
+- `still_off` in the output says that the result is still off: roll it back.
+
+On two NCLT areas not used to build it, 12 sessions were given an error of 3 m in two ways, 23 cases of which were off:
+odometry that turns away slowly, and one wrong turn at the start. 21 were repaired and none got worse. The median error
+fell from 1.30 to 0.50 m (drifted) and from 1.84 to 0.46 m (turned); 20 ended within 1 m, the other was still
+off and flagged as such. In most sessions about 0.15° of heading error was left. **Those errors were made, not recorded.** The one session
+that really was off, on the store the method was built on, came from 1.23 to 0.45 m with an earlier version that did not
+hold the heights. A session with no stretch within 1 m of its place cannot be repaired
+([measurements](roadmap/long-term-mapping-2026-11.md)).
+
+Tracing the removals again from the repaired place was tried twice and is not done: more of them were wrong than
+in a session that was placed well (18% and 23% against 12%).
 
 ## Limits
 
