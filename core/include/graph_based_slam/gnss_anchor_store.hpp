@@ -47,6 +47,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include <Eigen/Geometry>  // NOLINT(build/include_order)
@@ -85,6 +86,10 @@ struct AnchorStoreConfig
   double interpolation_max_gap_sec {0.0};
   Eigen::Vector3d antenna_offset {Eigen::Vector3d::Zero()};
   double robust_kernel_delta {0.0};
+  // > 0: the anchors within this time share the weight of one. Without an RTK fix the error of a
+  // receiver hardly changes from one second to the next, so many fixes say little more than one.
+  // Applies to fixes that are not RTK-like (see EnuSample::correlated).
+  double correlation_time_sec {0.0};
   bool align_yaw {true};
   int yaw_alignment_min_anchors {10};
   double yaw_alignment_min_baseline_m {5.0};
@@ -102,6 +107,9 @@ struct EnuSample
   double info_z {0.0};
   bool covariance_valid {false};
   bool rtk_like {false};
+  // Neither an RTK-like covariance nor, without a covariance, a ground-based augmentation fix
+  // (NavSatStatus STATUS_GBAS_FIX, what RTK drivers report).
+  bool correlated {false};
   double horizontal_stddev_m {0.0};
 };
 
@@ -205,6 +213,8 @@ public:
     sample.info_z = result.weights.info_z;
     sample.covariance_valid = result.weights.covariance_valid;
     sample.rtk_like = result.weights.rtk_like;
+    sample.correlated = !sample.rtk_like &&
+      (sample.covariance_valid || fix.status < kStatusGbasFix);
     sample.horizontal_stddev_m = result.weights.horizontal_stddev_m;
 
     double sensor_time_sec = latest_odom_stamp_sec;
@@ -270,12 +280,14 @@ public:
       sample.position = Eigen::Vector3d(g.x, g.y, g.z);
       sample.info = Eigen::Vector3d(g.info_x, g.info_y, g.info_z);
       sample.rtk_like = g.rtk_like;
+      sample.correlated = g.correlated;
       sorted.push_back(sample);
     }
     std::stable_sort(sorted.begin(), sorted.end(), detail::gnssSampleStampLess);
     detail::GnssAnchorMatchConfig match_config;
     match_config.max_interpolation_gap_sec = config_.interpolation_max_gap_sec;
     Anchors result;
+    std::vector<std::pair<double, std::size_t>> correlated;  // stamp, index into constraints
     for (std::size_t i = 0; i < submap_stamps.size(); ++i) {
       const detail::GnssAnchorMatch match =
         detail::matchGnssAnchor(sorted, submap_stamps[i], match_config);
@@ -288,10 +300,14 @@ public:
       constraint.info_diag = match.info;
       constraint.antenna_offset = config_.antenna_offset;
       constraint.robust_kernel_delta = config_.robust_kernel_delta;
+      if (match.correlated && config_.correlation_time_sec > 0.0) {
+        correlated.emplace_back(submap_stamps[i], result.constraints.size());
+      }
       result.constraints.push_back(constraint);
       result.rtk_like += match.rtk_like ? 1 : 0;
       result.interpolated += match.interpolated ? 1 : 0;
     }
+    shareWeight(correlated, result.constraints);
     return result;
   }
 
@@ -334,6 +350,27 @@ public:
   }
 
 private:
+  // Divides the information of each of these anchors by how many of them lie within half the
+  // correlation time of it, itself included. The robust kernel keeps its limit in metres.
+  void shareWeight(
+    std::vector<std::pair<double, std::size_t>> & correlated,
+    std::vector<pose_graph::GnssConstraint> & constraints) const
+  {
+    std::sort(correlated.begin(), correlated.end());
+    const double half = 0.5 * config_.correlation_time_sec;
+    std::size_t first = 0;
+    std::size_t last = 0;
+    for (const auto & anchor : correlated) {
+      const double stamp = anchor.first;
+      while (correlated[first].first < stamp - half) {++first;}
+      while (last < correlated.size() && correlated[last].first <= stamp + half) {++last;}
+      const double share = 1.0 / static_cast<double>(last - first);
+      constraints[anchor.second].info_diag *= share;
+      constraints[anchor.second].robust_kernel_delta *= std::sqrt(share);
+    }
+  }
+
+  static constexpr std::int8_t kStatusGbasFix = 2;
   static constexpr std::size_t kMaxSamples = 100000;
   static constexpr std::size_t kTrimSamples = 25000;
 

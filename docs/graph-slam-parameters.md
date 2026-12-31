@@ -26,6 +26,7 @@ the header, then run the script; a test fails while the page is out of date.
 | `search_submap_num` | `int` | `3` | Submaps aggregated for loop registration: the query and the N-1 before it as the source, the candidate and N on each side as the target. Each descriptor is computed on a submap and its N-1 predecessors. |
 | `loop_search_query_stride` | `int` | `1` | Loop search runs for every N-th new submap; descriptors are still computed for all. |
 | `loop_search_from_optimized_poses` | `bool` | `false` | Search for loops from the poses of the latest pose graph optimization, carried on by the odometry, instead of the odometry poses. For drives long enough that the odometry ends up farther than range_of_searching_loop_closure from an earlier pass. |
+| `loop_coarse_alignment` | `bool` | `false` | When the registration of every loop candidate fails, compare the upright things around the robot with those around the nearest distance candidate, seen from above, at every shift within range_of_searching_loop_closure, and register again from the best one if it is clear. For drives that come back with more drift than the registration can correct (a few metres). |
 | `max_loop_candidate_count` | `int` | `3` | Nearest distance candidates registered per query (also the ScanContext query's top-K; BEV and SOLiD rerank the nearest 4 x this). |
 | `loop_edge_dedup_index_window` | `int` | `8` | An accepted loop edge whose two submap indices are both within this many of an existing edge's replaces that edge only if its fitness is lower; otherwise it is dropped. |
 | `loop_max_translation_delta` | `double` | `15.0` | Rejects a loop whose registration correction translates by more than this (m). The correction is a world-frame transform, so its rotation also moves it in proportion to the distance from the map origin. |
@@ -40,7 +41,11 @@ the header, then run the script; a test fails while the page is out of date.
 | `loop_max_drift_rotation_lever` | `double` | `0.0` | Heading lever of the drift check: its cap also grows by this x the travel x the correction's rotation (rad), what a heading error of that size can have displaced the query submap by. With it loop_max_drift_ratio need only cover the drift along the path, and a match one aisle over (a large shift, no rotation) is rejected. 0 disables it. |
 | `loop_max_drift_rotation_deg_per_m` | `double` | `0.0` | If above 0, rejects a loop whose correction rotates by more than loop_max_drift_rotation_offset_deg + this (deg/m) x the distance travelled between the two submaps: an odometry's heading drifts by a few degrees, a match between look-alike places often needs a half turn. |
 | `loop_max_drift_rotation_offset_deg` | `double` | `5.0` | Constant term (deg) of the rotation drift check (loop_max_drift_rotation_deg_per_m). |
+| `low_overlap_loop_closure` | `bool` | `false` | Registers and verifies loop candidates by the surfaces both views share and the free space of their rays (low_overlap_loop.hpp) instead of registration_method and the loop gates: for places seen again from where the views share little. Needs submap clouds with the sensor at their origin. Look-alike aisles can still close wrongly. |
+| `low_overlap_min_explained` | `double` | `0.95` | low_overlap_loop_closure: share of the judged surface that must be matched rather than seen through. 0.75 closes more among people, cars and trees, and more wrongly. |
+| `low_overlap_min_information_ratio` | `double` | `0.1` | low_overlap_loop_closure: least constrained horizontal direction against the most constrained. 0.03 closes more across a street, and more wrongly. |
 | `loop_min_translation_information_ratio` | `double` | `0.0` | If above 0, rejects a loop whose registration constrains its weakest translation direction less than this fraction of its strongest (loop_verifier GateConfig, the degeneracy gate). |
+| `loop_min_upright_overlap` | `double` | `0.0` | If above 0, rejects a loop unless this share of the upright things around the robot (1 m cells with points at three heights or more: walls, trees, poles) stands on those of the candidate after the registration, 0.02 less for each metre beyond 5 m between the two. The ground and a row of houses fit a parallel street as well. |
 | `loop_max_translation_delta_descriptor` | `double` | `-1.0` |  |
 | `loop_max_rotation_delta_deg_descriptor` | `double` | `-1.0` |  |
 
@@ -231,7 +236,8 @@ the header, then run the script; a test fails while the page is out of date.
 | `gnss_origin_consistency_threshold_m` | `double` | `20.0` |  |
 | `gnss_antenna_offset_xyz` | `std::vector<double>` | `[0.0, 0.0, 0.0]` | GNSS antenna phase centre in the base frame [x, y, z] (m); the anchor then constrains that point of each submap instead of the base origin. |
 | `gnss_interpolation_max_gap_sec` | `double` | `0.0` | Interpolate the anchor between the fixes either side of a submap stamp when they are at most this far apart (s); 0 keeps the nearest fix within 1 s. |
-| `gnss_robust_kernel_delta` | `double` | `0.0` | > 0: Huber kernel on each GNSS anchor, in sigmas of its covariance (a wrong fix then pulls linearly instead of quadratically); 0 = no kernel. |
+| `gnss_robust_kernel_delta` | `double` | `2.0` | > 0: Huber kernel on each GNSS anchor, in sigmas of its covariance (a wrong fix then pulls linearly instead of quadratically); 0 = no kernel. |
+| `gnss_correlation_time_sec` | `double` | `30.0` | Fixes without RTK accuracy: the anchors within this time (s) share the weight of one, as the error of a receiver hardly changes from fix to fix. RTK fixes keep their weight; 0 = off. |
 | `gnss_subscriber_qos_reliable` | `bool` | `false` | Subscribe to the GNSS topic with reliable QoS; false: best effort, which also matches best-effort drivers. The offline bag pass-through publishes reliably and fast, and a best-effort reader can lose its first fixes, so the offline launch turns this on. |
 | `gravity_prior_info` | `double` | `0.0` | > 0: absolute roll/pitch prior on every submap from its odometry attitude (the frontend's frame must be gravity-aligned, as LIO's is), information per axis of the up-vector error (~rad^-2; 3300 ~ 1 deg). Keeps GNSS anchors from tilting the graph. 0 = off. |
 | `use_imu_preintegration` | `bool` | `false` |  |
@@ -261,4 +267,4 @@ the header, then run the script; a test fails while the page is out of date.
 | `degeneracy_diagnostics_csv_path` | `std::string` | `""` |  |
 | `save_degeneracy_report` | `bool` | `false` |  |
 
-207 parameters.
+213 parameters.

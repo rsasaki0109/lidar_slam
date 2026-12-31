@@ -458,6 +458,88 @@ struct HostNdtSearchHarness
   }
 };
 
+// Walls of different lengths on a flat ground, seen from the origin, or another place that shares
+// one of them.
+pcl::PointCloud<pcl::PointXYZI>::Ptr makeCrossingCloud(bool other_place = false)
+{
+  pcl::PointCloud<pcl::PointXYZI>::Ptr cloud(new pcl::PointCloud<pcl::PointXYZI>);
+  const auto add = [&cloud](double x, double y, double z) {
+      pcl::PointXYZI point;
+      point.x = static_cast<float>(x);
+      point.y = static_cast<float>(y);
+      point.z = static_cast<float>(z);
+      cloud->push_back(point);
+    };
+  for (double z = -1.8; z < 6.0; z += 0.3) {
+    for (double s = 0.0; s < 23.0; s += 0.25) {
+      add(8.0 + s, 7.0, z);
+      if (other_place) {
+        add(-15.0 - s, -20.0, z);
+        add(-20.0, 3.0 + s, z);
+        continue;
+      }
+      add(-7.0 - s, -11.0, z);
+      if (s < 12.0) {
+        add(-9.0, 10.0 + s, z);
+        add(12.0, -8.0 - s, z);
+      }
+    }
+  }
+  for (double x = -35.0; x < 35.0; x += 0.8) {
+    for (double y = -35.0; y < 35.0; y += 0.8) {
+      add(x, y, -1.8);
+    }
+  }
+  return cloud;
+}
+
+TEST(BackendCoreSearch, CoarseAlignmentFindsALoopTheRegistrationCannotReach)
+{
+  // Back at the same place, but the odometry is 11 m off.
+  std::vector<backend_core::SubmapMeta> submaps = makeRevisitTrajectory();
+  submaps[10].pose = Eigen::Affine3d(Eigen::Translation3d(9.0, -6.5, 0.0));
+  const auto provider = [](int idx) -> CloudPtr {
+      return idx == 0 || idx == 10 ? makeCrossingCloud() :
+             CloudPtr(new pcl::PointCloud<pcl::PointXYZI>);
+    };
+  auto config = makeRevisitSearchConfig();
+  config.aggregator.range_of_searching_loop_closure = 20.0;
+  config.gates.generic_score_threshold = 1.0;
+  config.gates.max_translation_m = 20.0;
+  SearchHarness harness;
+  const auto search = [&]() {
+      return harness.core.searchLoopForSubmap(
+        submaps, 10, config, provider, harness.registration_plugin, harness.voxelgrid,
+        harness.bbs_verifier);
+    };
+  EXPECT_FALSE(search().proposal.found);
+  config.coarse_alignment = true;
+  const auto output = search();
+  ASSERT_TRUE(output.proposal.found);
+  EXPECT_EQ(output.proposal.pair_id, std::make_pair(0, 10));
+  EXPECT_LT(output.proposal.relative_pose.translation().norm(), 0.3);
+}
+
+TEST(BackendCoreSearch, UprightOverlapRejectsAnotherPlaceThatRegisters)
+{
+  auto config = makeRevisitSearchConfig();
+  const auto search = [&config](bool other_place) {
+      const auto provider = [other_place](int idx) -> CloudPtr {
+          return idx == 0 || idx == 10 ? makeCrossingCloud(other_place && idx == 10) :
+                 CloudPtr(new pcl::PointCloud<pcl::PointXYZI>);
+        };
+      SearchHarness harness;
+      return harness.core.searchLoopForSubmap(
+        makeRevisitTrajectory(), 10, config, provider, harness.registration_plugin,
+        harness.voxelgrid, harness.bbs_verifier).proposal.found;
+    };
+  EXPECT_TRUE(search(false));
+  EXPECT_TRUE(search(true));
+  config.gates.min_upright_overlap = 0.8;
+  EXPECT_TRUE(search(false));
+  EXPECT_FALSE(search(true));
+}
+
 TEST(BackendCoreSearch, HostNdtMatchesLegacyBridgeProposalGateAndLogs)
 {
   SearchHarness legacy;

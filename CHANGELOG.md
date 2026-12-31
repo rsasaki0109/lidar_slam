@@ -2,7 +2,71 @@
 
 ## Unreleased
 
-To be released as 0.15.0.
+### Added
+
+- Map store: `store export STORE --layer persistent --out DIR` writes a map of what lasts. Every session has one vote on each voxel (occupied, seen through, or did not look), and a voxel stays when at least 70% of its votes are occupied or only one session voted.
+  On nine NCLT sessions it had not seen, the share of the map that was gone fell by 26% (median) and 97% of what stood was kept ([docs](docs/long-term-maps.md#a-map-of-what-lasts-experimental)). Experimental.
+- Map store: `store repair STORE` aligns the latest session again when `store assess` finds it off the map across, and keeps the result only when it lies closer to the map. It moves submaps across and in heading only. The repaired session removes nothing from the map.
+  On two NCLT areas it had not seen, 21 of 23 sessions displaced by 3 m were brought back: to 0.50 m (drifted) and 0.46 m (turned) at the median, and none got worse; it has not been tested on more than one session that was really off
+  ([docs](docs/long-term-maps.md#repair-a-session-that-lies-off-the-map-experimental)). Experimental.
+- Loop closure with small_gicp (`registration_method: SMALL_GICP`, as in the walking preset) no longer gets slower as the odometry drifts: its neighbour search stops at the correspondence distance, with the same result to the bit. On two drives of 94 and 98 min a scan waited at most 2.0 s instead of 35 s and the live correction came at most 2.5 s late instead of 12 min; the maps are byte-identical. The live correction of `lidarslam` and `lidarslam_lifelong` also goes on from its last solution.
+- Walking preset (`lidarslam_mid360_rko_graph_walking.yaml`): loops with less than 60% overlap are refused (`loop_min_overlap_ratio: 0.6`). On a 98 min drive this drops a false loop to a look-alike place 25 m away: 1.94 m of error instead of 5.15 m, and no 23 m jump of the live pose. Three other long drives and the 8 MapsHD trials are unchanged.
+- Walking preset (`lidarslam_mid360_rko_graph_walking.yaml`): `loop_translation_delta_at_query: true`. Far from the start, right loops were refused because the size of a correction was measured at the map origin.
+  On six NCLT drives of 84 to 99 minutes the finished 3D error falls by 53% (geometric mean; 6.14 to 2.19 m and 6.44 to 1.72 m at the largest), and no drive is worse. The 8 MapsHD trials are unchanged ([measurements](bench_report/data/loop_correction_limit_2026-12/plan.md)).
+- Walking preset (`lidarslam_mid360_rko_graph_walking.yaml`): `loop_search_from_optimized_poses: true`. Loops are looked for around the corrected position. On four more NCLT drives, chosen before running them, trajectories of different days lie 57% closer together
+  (geometric mean), and the finished 3D error falls on each (3.14 to 1.29 m at the largest). On the 8 MapsHD trials it is at most 0.6% larger ([measurements](bench_report/data/loop_search_optimized_2026-12/plan.md)).
+- `lidarslam` and `lidarslam_lifelong`: with `loop_search_from_optimized_poses` the pose graph is optimized once per loop instead of twice. On an NCLT drive the slowest minute takes 67 instead of 103 ms per scan, with the same finished trajectory to the byte.
+- `lidarslam`: one LiDAR scan whose per-point times cannot be placed is dropped with a warning instead of ending the run (still an error for the first scan, or ten in a row).
+
+### Changed
+
+- README and guides use v0.15.0: the Docker images `ghcr.io/rsasaki0109/lidar_slam:v0.15.0-humble` and `-jazzy`, and the wheel.
+- `lidarslam_kitti_velodyne.yaml` now sets `loop_search_from_optimized_poses`. On KITTI raw drive 2011_09_30_0018 with heading drift added to the odometry, three of six replays closed no loop on a 117 m revisit;
+  with it these three do, and their 2D error falls from 2.0-4.7 to 1.1-1.8 m. The drive as recorded goes from 1.03 to 0.93 m. Only this drive was measured
+  ([note](docs/research/kitti-preset-lost-loops-2026-12.md)).
+
+## 0.16.0 - 2026-12-31
+
+One blocking release profile was not measured (one-time exception; see the release notes).
+
+### Added
+
+- `low_overlap_loop_closure` (off by default) closes loops where the two views share little, such as a junction entered from the other corridor. It accepts a loop by the surfaces both views share and the free space of their rays.
+  In simulation, at 12 to 50 % overlap, it closes 22 of 30 drives with no wrong loop; the present search closes none, and without its fitness gate 20, with a wrong loop in the other 10.
+  Turn on `loop_prune_inconsistent` with it: among look-alike aisles it closes wrong loops in 7 of 8 drives without and 2 of 8 with it. On five whole street recordings of 5 to 7 km, with `low_overlap_min_explained` 0.75, `low_overlap_min_information_ratio` 0.03 and the pruning, it closes 56 or 64 of 73 loops, depending on how the search follows the corrected poses, the present search 19 (28 as set for a car) and LIO-SAM's rule 52. With 56, one accepted wrong loop left one recording worse than its odometry, so check the result ([note](docs/research/low-overlap-loop-closure-2026-12.md)).
+- `graph_based_slam`: `loop_translation_delta_at_query` measures the limit on a loop's correction where the robot is instead of at the map origin, and `loop_search_from_optimized_poses` looks for loops around the
+  corrected position. Both are off by default and on in `lidarslam_urbannav_hk.yaml`. On an 8.8 km drive out and back on the same road they find 206 loops instead of 31, up to its end ([note](docs/research/urbannav-height-drift-2026-12.md#longer-drives-loops-that-were-thrown-away)).
+- `graph_based_slam`: `pose_graph_iterations` lets the pose graph of a long drive converge (see Changed for its default). With `gravity_prior_info`, now set in `lidarslam_urbannav_hk.yaml`, the 2D ATE of that
+  8.8 km drive falls from 14.7 to 1.6 m, and on UrbanNav-HK the 2D ATE from 0.69 to 0.60 m and the 3D ATE from 1.00 to 0.83 m.
+  On a third drive the settings were not chosen on (UrbanNav-HK Whampoa, 4.5 km) the 2D ATE falls from 5.0 to 1.0 m. The causal trajectory and `loop_search_from_optimized_poses` now apply `gravity_prior_info` as well
+  ([note](docs/research/urbannav-height-drift-2026-12.md#longer-drives-loops-that-were-thrown-away)).
+- `graph_based_slam`: `loop_coarse_alignment` (off by default, on in `lidarslam_urbannav_hk.yaml`) finds the loops of a drive that comes back with more drift than the registration can correct. When every loop candidate fails, it compares the
+  walls around both places from above and registers again from the best match, if that is clear. On UrbanNav-HK Whampoa, replayed with eight slightly different odometries, three runs lost the loops at the end and had a 2D error of 4.0 to 4.4 m;
+  now all eight have 0.8 to 1.2 m ([note](docs/research/urbannav-height-drift-2026-12.md#coming-back-with-too-much-drift)).
+- `graph_based_slam`: `loop_min_upright_overlap` (off by default, 0.8 in `lidarslam_urbannav_hk.yaml`) rejects a loop whose walls, trees and poles do not lie on those of the candidate. It throws out the wrong loops of a KITTI replay that took a
+  parallel street for the same one, and left the other 58 replays of car drives as they were ([note](docs/research/urbannav-height-drift-2026-12.md#a-parallel-street-taken-for-the-same-one)).
+
+### Changed
+
+- `graph_based_slam` runs up to 100 steps per pose graph optimization instead of 10 (`pose_graph_iterations`); it stops once converged. Results of long drives change most: the 3D ATE falls from 6.42 to 1.64 m over 8.8 km and from 1.00 to 0.73 m
+  on UrbanNav-HK, but the largest height error grows there unless `gravity_prior_info` is set. Four short recordings (handheld, drone) are as good or slightly better. `pose_graph_iterations: 10` brings the old results back
+  ([note](docs/research/urbannav-height-drift-2026-12.md#why-100-steps-are-the-default)).
+- `graph_based_slam` goes on from the last solution after each loop instead of solving the pose graph from the odometry again. Played live, the loop search of a 13 min drive falls at most 3.1 s behind instead of 11.7 s; the accuracy is the
+  same. With the fixes of a GNSS receiver it is 3.6 instead of 7.4 s. The final optimization, which writes the map, still starts from the odometry
+  ([note](docs/research/urbannav-height-drift-2026-12.md#keeping-up-in-the-live-node)).
+- `use_gnss` with a receiver without RTK no longer makes a drive that closes loops worse by default. Such a receiver's error lasts for many seconds, so the fixes within `gnss_correlation_time_sec` (new, 30 s) now share the weight of one,
+  and `gnss_robust_kernel_delta` is 2.0 instead of 0. With a u-blox F9P the 2D ATE falls from 1.11 to 0.61 m on UrbanNav-HK and from 1.42 to 0.97 m on Whampoa, which was not used for tuning. RTK fixes keep their weight and
+  `lidarslam_rtk_gnss.yaml` its results. If you lowered `gnss_info_weight` for this, set it back to 1; both at 0 bring the old behaviour back
+  ([note](docs/research/urbannav-height-drift-2026-12.md#fixes-share-their-weight)).
+
+### Fixed
+
+- `store displacement`: volumes on slopes no longer come out 10-20% short. They use the vertical change, and the tile-wise re-alignment no
+  longer slides the later map sideways where nothing fixes it (up to 0.7 m on open ground).
+
+## 0.15.0 - 2026-12-30
+
+One blocking release profile was not measured (one-time exception; see the release notes).
 
 ### Added
 
@@ -17,36 +81,11 @@ To be released as 0.15.0.
 - RKO-LIO: `gravity_alignment_subtract_motion` (off by default) takes the car's own acceleration off the accelerometer before levelling, levels without the 10 s lag, and learns the gyro's roll and pitch bias. The largest height error
   in three Odyssey tunnels falls from 8.2, 4.1 and 5.3 m to 2.0, 1.0 and 1.8 m ([note](docs/research/tunnel-wall-speed-2026-12.md#why-the-height-is-off-braking-looks-like-a-slope)).
 - `scripts/calibrate_lidar_elevation.py --what imu-pitch` finds the pitch between the IMU and the LiDAR without a ground truth, from a drive that returns to its places ([note](docs/research/tunnel-wall-speed-2026-12.md#the-imus-pitch-without-a-ground-truth)).
-- `graph_based_slam`: `loop_translation_delta_at_query` measures the limit on a loop's correction where the robot is instead of at the map origin, and `loop_search_from_optimized_poses` looks for loops around the
-  corrected position. Both are off by default and on in `lidarslam_urbannav_hk.yaml`. On an 8.8 km drive out and back on the same road they find 206 loops instead of 31, up to its end ([note](docs/research/urbannav-height-drift-2026-12.md#longer-drives-loops-that-were-thrown-away)).
-- `graph_based_slam`: `pose_graph_iterations` lets the pose graph of a long drive converge (see Changed for its default). With `gravity_prior_info`, now set in `lidarslam_urbannav_hk.yaml`, the 2D ATE of that
-  8.8 km drive falls from 14.7 to 1.6 m, and on UrbanNav-HK the 2D ATE from 0.69 to 0.60 m and the 3D ATE from 1.00 to 0.83 m.
-  On a third drive the settings were not chosen on (UrbanNav-HK Whampoa, 4.5 km) the 2D ATE falls from 5.0 to 1.0 m. The causal trajectory and `loop_search_from_optimized_poses` now apply `gravity_prior_info` as well
-  ([note](docs/research/urbannav-height-drift-2026-12.md#longer-drives-loops-that-were-thrown-away)).
-- Map store: `store export STORE --layer persistent --out DIR` writes a map of what lasts. Every session has one vote on each voxel (occupied, seen through, or did not look), and a voxel stays when at least 70% of its votes are occupied or only one session voted.
-  On nine NCLT sessions it had not seen, the share of the map that was gone fell by 26% (median) and 97% of what stood was kept ([docs](docs/long-term-maps.md#a-map-of-what-lasts-experimental)). Experimental.
-- Map store: `store repair STORE` aligns the latest session again when `store assess` finds it off the map across, and keeps the result only when it lies closer to the map. It moves submaps across and in heading only. The repaired session removes nothing from the map.
-  On two NCLT areas it had not seen, 21 of 23 sessions displaced by 3 m were brought back: to 0.50 m (drifted) and 0.46 m (turned) at the median, and none got worse; it has not been tested on more than one session that was really off
-  ([docs](docs/long-term-maps.md#repair-a-session-that-lies-off-the-map-experimental)). Experimental.
-- Loop closure with small_gicp (`registration_method: SMALL_GICP`, as in the walking preset) no longer gets slower as the odometry drifts: its neighbour search stops at the correspondence distance, with the same result to the bit. On two drives of 94 and 98 min a scan waited at most 2.0 s instead of 35 s and the live correction came at most 2.5 s late instead of 12 min; the maps are byte-identical. The live correction of `lidarslam` and `lidarslam_lifelong` also goes on from its last solution.
-- Walking preset (`lidarslam_mid360_rko_graph_walking.yaml`): loops with less than 60% overlap are refused (`loop_min_overlap_ratio: 0.6`). On a 98 min drive this drops a false loop to a look-alike place 25 m away: 1.94 m of error instead of 5.15 m, and no 23 m jump of the live pose. Three other long drives and the 8 MapsHD trials are unchanged.
-- Walking preset (`lidarslam_mid360_rko_graph_walking.yaml`): `loop_translation_delta_at_query: true`. Far from the start, right loops were refused because the size of a correction was measured at the map origin.
-  On six NCLT drives of 84 to 99 minutes the finished 3D error falls by 53% (geometric mean; 6.14 to 2.19 m and 6.44 to 1.72 m at the largest), and no drive is worse. The 8 MapsHD trials are unchanged ([measurements](bench_report/data/loop_correction_limit_2026-12/plan.md)).
-- Walking preset (`lidarslam_mid360_rko_graph_walking.yaml`): `loop_search_from_optimized_poses: true`. Loops are looked for around the corrected position. On four more NCLT drives, chosen before running them, trajectories of different days lie 57% closer together
-  (geometric mean), and the finished 3D error falls on each (3.14 to 1.29 m at the largest). On the 8 MapsHD trials it is at most 0.6% larger ([measurements](bench_report/data/loop_search_optimized_2026-12/plan.md)).
-- `lidarslam` and `lidarslam_lifelong`: with `loop_search_from_optimized_poses` the pose graph is optimized once per loop instead of twice. On an NCLT drive the slowest minute takes 67 instead of 103 ms per scan, with the same finished trajectory to the byte.
-- `lidarslam`: one LiDAR scan whose per-point times cannot be placed is dropped with a warning instead of ending the run (still an error for the first scan, or ten in a row).
 - `lidarslam_lifelong`: `save_memory` (off by default) gives freed memory back to the system at once. In simulation the node needs 20 to 24 MiB less, for 8 to 11 % more CPU time.
 - `lidarslam_lifelong`: `small_computer:=true` in the launch file turns on all settings that save memory and CPU time (`config/small_computer.yaml`); new parameter `compact_local_map`.
 
 ### Changed
 
-- `graph_based_slam` runs up to 100 steps per pose graph optimization instead of 10 (`pose_graph_iterations`); it stops once converged. Results of long drives change most: the 3D ATE falls from 6.42 to 1.64 m over 8.8 km and from 1.00 to 0.73 m
-  on UrbanNav-HK, but the largest height error grows there unless `gravity_prior_info` is set. Four short recordings (handheld, drone) are as good or slightly better. `pose_graph_iterations: 10` brings the old results back
-  ([note](docs/research/urbannav-height-drift-2026-12.md#why-100-steps-are-the-default)).
-- `graph_based_slam` goes on from the last solution after each loop instead of solving the pose graph from the odometry again. Played live, the loop search of a 13 min drive falls at most 3.1 s behind instead of 11.7 s; the accuracy is the
-  same. With the fixes of a GNSS receiver it is 3.6 instead of 7.4 s. The final optimization, which writes the map, still starts from the odometry
-  ([note](docs/research/urbannav-height-drift-2026-12.md#keeping-up-in-the-live-node)).
 - `doctor --check-setup` / `check-setup` compares poses four scans apart instead of neighbours, and does not choose a stretch for turns faster than 1 rad/s, in which scans cannot be registered
   without an IMU. Of the mistakes put into 12 recordings it finds 133 of 151 instead of 124; on 15 more stretches of two MID-360 recordings 152 of 180 instead of 117, without the 3 false
   `SENSORS_DISAGREE` there ([how it was measured](docs/setup-check.md#measured)).
@@ -71,8 +110,6 @@ To be released as 0.15.0.
 
 ### Fixed
 
-- `store displacement`: volumes on slopes no longer come out 10-20% short. They use the vertical change, and the tile-wise re-alignment no
-  longer slides the later map sideways where nothing fixes it (up to 0.7 m on open ground).
 - `rko_lio_ntu_viral.yaml` keeps the first point of each voxel again (`centered_voxel_downsample: false`). Its voxel size was tuned with that, and the default changed in
   0.14.0, which was released without measuring this recording. On NTU VIRAL `tnp_01` the APE is 0.995 m again instead of 1.458 m.
 - `lidarslam_lifelong`: a scan that begins before the last one ended could wait for its IMU samples until the next scan came.

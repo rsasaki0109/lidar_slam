@@ -1,0 +1,18 @@
+The recommended settings over whole recordings (2026-12-30). Written before these runs. Not a fresh test: the results of
+plan_whole.txt on the same five recordings (0014, 0022, 0011, 0016, 0019) are known. Code: develop after pull request 918.
+
+street: what the note recommends for streets, together for the first time: low_overlap_loop_closure, min_explained 0.75,
+  min_information_ratio 0.03, loop_prune_inconsistent, and loop_search_from_optimized_poses in place of
+  drop_covered_submaps with a window that never drops.
+lidar_slam_car: the present search with the loop settings of lidarslam_urbannav_hk.yaml (GICP to 3 m, fitness limit 1.0,
+  loop_coarse_alignment, loop_translation_delta_at_query, search from the optimized poses). Those options came to develop
+  during the earlier runs. The earlier lidar_slam runs measured loop_max_translation_delta (15 m) at the map origin, the
+  default, which can refuse right loops far from it, so they may show the present search weaker than it can be.
+Everything else, the measures included, as in plan_whole.txt.
+
+The recommendation stands if street
+  1. closes at least 60 of the 73 open loops (new_outdoor_prune: 64);
+  2. has at most 5 % clearly wrong edges among the judged ones;
+  3. has in no recording an ATE more than 10 % above the odometry's.
+"Better than the present search at its best" is said only if it also closes at least 1.2 times as many loops as
+lidar_slam_car and has the smaller ATE in at least 4 of the 5.

@@ -63,6 +63,7 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(scan_context_loop_closure_score_threshold_, "scan_context_loop_closure_score_threshold");
   LOAD(distance_loop_closure_, "distance_loop_closure");
   LOAD(range_of_searching_loop_closure_, "range_of_searching_loop_closure");
+  LOAD(loop_coarse_alignment_, "loop_coarse_alignment");
   LOAD(search_submap_num_, "search_submap_num");
   LOAD(loop_search_query_stride_, "loop_search_query_stride");
   LOAD(loop_search_from_optimized_poses_, "loop_search_from_optimized_poses");
@@ -82,7 +83,11 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(loop_max_drift_rotation_lever_, "loop_max_drift_rotation_lever");
   LOAD(loop_max_drift_rotation_deg_per_m_, "loop_max_drift_rotation_deg_per_m");
   LOAD(loop_max_drift_rotation_offset_deg_, "loop_max_drift_rotation_offset_deg");
+  LOAD(low_overlap_loop_closure_, "low_overlap_loop_closure");
+  LOAD(low_overlap_min_explained_, "low_overlap_min_explained");
+  LOAD(low_overlap_min_information_ratio_, "low_overlap_min_information_ratio");
   LOAD(loop_min_translation_information_ratio_, "loop_min_translation_information_ratio");
+  LOAD(loop_min_upright_overlap_, "loop_min_upright_overlap");
   LOAD(loop_max_translation_delta_descriptor_, "loop_max_translation_delta_descriptor");
   LOAD(loop_max_rotation_delta_deg_descriptor_, "loop_max_rotation_delta_deg_descriptor");
   LOAD(num_adjacent_pose_cnstraints_, "num_adjacent_pose_cnstraints");
@@ -271,6 +276,7 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(gnss_antenna_offset_xyz_, "gnss_antenna_offset_xyz");
   LOAD(gnss_interpolation_max_gap_sec_, "gnss_interpolation_max_gap_sec");
   LOAD(gnss_robust_kernel_delta_, "gnss_robust_kernel_delta");
+  LOAD(gnss_correlation_time_sec_, "gnss_correlation_time_sec");
   LOAD(gnss_subscriber_qos_reliable_, "gnss_subscriber_qos_reliable");
   LOAD(gravity_prior_info_, "gravity_prior_info");
   LOAD(use_imu_preintegration_, "use_imu_preintegration");
@@ -412,6 +418,10 @@ ConfigNormalization normalizeGraphSlamConfig(GraphSlamConfig & config)
   if (!(config.loop_min_translation_information_ratio_ >= 0.0)) {
     warn("loop_min_translation_information_ratio", "must be non-negative; reset to disabled");
     config.loop_min_translation_information_ratio_ = 0.0;
+  }
+  if (!(config.loop_min_upright_overlap_ >= 0.0 && config.loop_min_upright_overlap_ <= 1.0)) {
+    warn("loop_min_upright_overlap", "must be in [0, 1]; reset to disabled");
+    config.loop_min_upright_overlap_ = 0.0;
   }
   if (config.loop_max_translation_delta_descriptor_ <= 0.0 &&
     config.loop_max_translation_delta_descriptor_ != -1.0)
@@ -690,6 +700,11 @@ std::vector<std::string> validateGraphSlamConfig(const GraphSlamConfig & config)
   }
   if (!std::isfinite(config.gnss_robust_kernel_delta_) || config.gnss_robust_kernel_delta_ < 0.0) {
     errors.emplace_back("gnss_robust_kernel_delta must be finite and >= 0");
+  }
+  if (!std::isfinite(config.gnss_correlation_time_sec_) ||
+    config.gnss_correlation_time_sec_ < 0.0)
+  {
+    errors.emplace_back("gnss_correlation_time_sec must be finite and >= 0");
   }
   if (!std::isfinite(config.gravity_prior_info_) || config.gravity_prior_info_ < 0.0) {
     errors.emplace_back("gravity_prior_info must be finite and >= 0");

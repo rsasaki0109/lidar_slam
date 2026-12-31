@@ -26,6 +26,10 @@ graph_based_slam:
     # from the poses the loops so far have corrected.
     loop_translation_delta_at_query: true
     loop_search_from_optimized_poses: true
+    # Coming back 10 m off, GICP alone settles in a wrong place, and so does every later loop.
+    loop_coarse_alignment: true
+    # A parallel street fits as well as the right one but for the walls, trees and poles around it.
+    loop_min_upright_overlap: 0.8
     # Edge information as in lidarslam_mid360_rko_graph_walking.yaml, not tuned here: 0.1-10x the
     # odometry weights or 50x the loop's translation weight leaves the 3D APE within 2.2-2.5 m.
     adjacent_edge_info_auto_scale_split_trans_rot: true

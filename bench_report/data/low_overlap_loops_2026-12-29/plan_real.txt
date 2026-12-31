@@ -1,0 +1,33 @@
+Low-overlap loops on a real recording (2026-12-30). Written before any evaluation recording was looked at.
+
+Data: "Annotated ground truth for LiDAR SLAM loop closures", https://zenodo.org/records/18527593 (CC BY 4.0): a handheld
+MID-360 in a city centre, loops aligned by hand and refined by ICP. No survey: a truth good to some 0.1 to 0.3 m here.
+Development: continousScanning_0013. Evaluation: the next four by size, 0014, 0022, 0011 and 0000, all their annotated
+loops with at least 30 m of walking in between.
+Drives: tools/low_overlap_loop_bench/real.py. Around each annotated loop, 15 s of walking at either end, submaps of 0.3 s
+every 1.5 m; the later end starts off by the drift the recording's own odometry gathered since the last annotated loop.
+Same submaps, candidates (within 60 m) and pose graph for all methods. "Elsewhere": the later end is the walk around
+another loop's place, at least 100 m away, so any loop is wrong.
+Seen on 0013: with the simulation's thresholds (new) the pose is mostly right but refused as contradicted (people, trees,
+cars) or as too weakly constrained (one long facade). new_outdoor lowers low_overlap_min_explained to 0.75 and
+low_overlap_min_information_ratio to 0.03, chosen on 0013: there right in 11 of 14 loops and nothing wrong accepted.
+For fairness the others get a threshold chosen on 0013 too: the fitness limit of lidar_slam_open and icp_lio_sam_open
+with the most closed less wrong drives there, elsewhere included (written to thresholds.json before the evaluation), beside their
+published values.
+Scores, as in the simulation: a loop is wrong if more than 0.5 m or 5 deg from the truth; a drive is closed if it has a
+right loop and no wrong one. Reported by overlap, below and above 0.5, and for elsewhere the drives with a loop.
+Reading. "Closes low-overlap loops on real data that the others do not" holds only if, over the evaluation loops:
+  1. new_outdoor closes at least 1.5 times as many drives with an overlap below 0.5 as the best other method;
+  2. it has a wrong loop in at most 5 % of the drives, elsewhere included.
+
+Changes, before any evaluation recording was run (2026-12-30):
+- 0000 is left out: its archive has only the result of automatic loop closure (session-alc), no loops aligned by hand.
+  Evaluation is 0014, 0022 and 0011: 60 annotated loops.
+- The stand-in for the way between went out and back through the same points, so its own submaps closed loops with each
+  other and counted as right ones. It now comes back another way (checked for every drive). The runs on 0013 before that
+  are discarded, and the fitness limits are chosen on new ones. new_outdoor's two values came from a direct probe of the
+  loop module without that stand-in and stay as they are.
+- The stand-in's submaps now hold one point each. With more, KISS-Matcher (which adds up neighbouring submaps) matched
+  them with each other: errors of 120 m that were not its fault. Runs on 0013 with them are discarded too.
+- Many loops start off by some 0.1 m only, since the loops before them count as closed: an alignment that hardly moves
+  is right there. The table is also split at a drift of 0.5 m. The criteria above stay as they are.

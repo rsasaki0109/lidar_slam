@@ -500,6 +500,21 @@ if(BUILD_TESTING)
     target_include_directories(test_loop_verifier PRIVATE include ${EIGEN3_INCLUDE_DIR})
   endif()
   ament_add_gtest(
+    test_low_overlap_loop
+    ${GBS_CORE_TEST}/test_low_overlap_loop.cpp
+  )
+  if(TARGET test_low_overlap_loop)
+    target_include_directories(test_low_overlap_loop PRIVATE include ${EIGEN3_INCLUDE_DIR})
+  endif()
+  ament_add_gtest(
+    test_coarse_alignment
+    ${GBS_CORE_TEST}/test_coarse_alignment.cpp
+  )
+  if(TARGET test_coarse_alignment)
+    target_include_directories(test_coarse_alignment PRIVATE include ${EIGEN3_INCLUDE_DIR})
+    target_link_libraries(test_coarse_alignment ${PCL_LIBRARIES})
+  endif()
+  ament_add_gtest(
     test_map_saver
     ${GBS_CORE_TEST}/test_map_saver.cpp
   )

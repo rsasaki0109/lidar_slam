@@ -1256,6 +1256,7 @@ void readLoopSearchConfig(const RunnerParameters & node, RunnerConfig & config)
     "loop_search_from_optimized_poses", config.loop_search_from_optimized_poses, false);
   node.get_parameter_or(
     "prefer_scan_context_candidates", search_config.prefer_scan_context_candidates, false);
+  node.get_parameter_or("loop_coarse_alignment", search_config.coarse_alignment, false);
   node.get_parameter_or(
     "use_3d_bbs_for_scan_context", search_config.use_3d_bbs_for_scan_context, false);
   node.get_parameter_or(
@@ -1390,6 +1391,12 @@ void readLoopSearchConfig(const RunnerParameters & node, RunnerConfig & config)
   node.get_parameter_or(
     "triangle_verify_bev_max_distance", aggregator.triangle_verify_bev_max_distance, 0.30);
 
+  node.get_parameter_or(
+    "low_overlap_loop_closure", search_config.low_overlap_loop_closure, false);
+  node.get_parameter_or(
+    "low_overlap_min_explained", search_config.low_overlap.min_explained, 0.95);
+  node.get_parameter_or(
+    "low_overlap_min_information_ratio", search_config.low_overlap.min_information_ratio, 0.1);
   graphslam::loop_verifier::GateConfig & gates = search_config.gates;
   node.get_parameter_or("threshold_loop_closure_score", gates.generic_score_threshold, 1.0);
   node.get_parameter_or(
@@ -1416,6 +1423,7 @@ void readLoopSearchConfig(const RunnerParameters & node, RunnerConfig & config)
     "loop_max_drift_rotation_offset_deg", gates.max_drift_rotation_offset_deg, 5.0);
   node.get_parameter_or(
     "loop_min_translation_information_ratio", gates.min_translation_information_ratio, 0.0);
+  node.get_parameter_or("loop_min_upright_overlap", gates.min_upright_overlap, 0.0);
   node.get_parameter_or(
     "loop_max_translation_delta_descriptor", gates.max_translation_descriptor_m, -1.0);
   node.get_parameter_or(
@@ -1523,7 +1531,8 @@ bool readGnssConfig(const RunnerParameters & node, const RunnerLog & logger, Run
   node.get_parameter_or("gnss_antenna_offset_xyz", antenna, antenna);
   node.get_parameter_or(
     "gnss_interpolation_max_gap_sec", gnss.interpolation_max_gap_sec, 0.0);
-  node.get_parameter_or("gnss_robust_kernel_delta", gnss.robust_kernel_delta, 0.0);
+  node.get_parameter_or("gnss_robust_kernel_delta", gnss.robust_kernel_delta, 2.0);
+  node.get_parameter_or("gnss_correlation_time_sec", gnss.correlation_time_sec, 30.0);
   node.get_parameter_or("gravity_prior_info", config.gravity_prior_info, 0.0);
   node.get_parameter_or("pose_graph_iterations", config.pose_graph_iterations, 100);
 
@@ -1570,6 +1579,10 @@ bool readGnssConfig(const RunnerParameters & node, const RunnerLog & logger, Run
   }
   if (!std::isfinite(gnss.robust_kernel_delta) || gnss.robust_kernel_delta < 0.0) {
     GRAPHSLAM_LOG_ERROR(logger, "gnss_robust_kernel_delta must be finite and >= 0");
+    return false;
+  }
+  if (!std::isfinite(gnss.correlation_time_sec) || gnss.correlation_time_sec < 0.0) {
+    GRAPHSLAM_LOG_ERROR(logger, "gnss_correlation_time_sec must be finite and >= 0");
     return false;
   }
   if (!std::isfinite(config.gravity_prior_info) || config.gravity_prior_info < 0.0) {

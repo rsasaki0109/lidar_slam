@@ -333,3 +333,17 @@ above for a later release.
   of the threshold, and the default voxel sampler has changed since. Measure it
   first for the next release. The
   [v0.14.0 release notes](docs/releases/v0.14.0.md) record the gap.
+- **v0.15.0: `newer_college_math_hard` was not measured.** The data is still
+  offered only through the dataset's request form (checked on 2026-12-30),
+  which the release run did not submit. The maintainer chose on 2026-12-30 to
+  release with the other four blocking profiles measured at the carrier commit
+  `9c343c3c`; `run_release_readiness_checks.sh --fail-on-profiles` exited 2
+  with `NO_DATA` for this profile only. No release since v0.10.0 has measured
+  it. The [v0.15.0 release notes](docs/releases/v0.15.0.md) record the gap.
+- **v0.16.0: `newer_college_math_hard` was not measured.** The data is offered
+  only through the dataset's request form, which the release run did not
+  submit. The maintainer chose on 2026-12-30 to leave it out, with the other
+  four blocking profiles measured at the carrier commit `b980a081`;
+  `run_release_readiness_checks.sh --fail-on-profiles` exited 2 with `NO_DATA`
+  for this profile only. No release since v0.10.0 has measured it. The
+  [v0.16.0 release notes](docs/releases/v0.16.0.md) record the gap.

@@ -2,6 +2,18 @@
 Changelog for package graph_based_slam
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.16.0 (2026-12-31)
+-------------------
+* Run up to 100 steps per pose graph optimization instead of 10
+  (``pose_graph_iterations``), and go on from the last solution after each loop.
+* GNSS fixes without RTK share the weight of their correlation time
+  (``gnss_correlation_time_sec``), and ``gnss_robust_kernel_delta`` is 2.0.
+* Add opt-in loop search for long car drives: ``loop_translation_delta_at_query``,
+  ``loop_search_from_optimized_poses``, ``loop_coarse_alignment`` and
+  ``loop_min_upright_overlap``.
+* Add opt-in ``low_overlap_loop_closure`` for views that share little.
+* Contributors: Ryohei Sasaki
+
 0.15.0 (2026-12-30)
 -------------------
 * The backend keeps smaller records of submaps that left the map.

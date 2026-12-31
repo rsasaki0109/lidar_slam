@@ -54,6 +54,8 @@ struct GnssSample
   Eigen::Vector3d position {Eigen::Vector3d::Zero()};
   Eigen::Vector3d info {Eigen::Vector3d::Zero()};
   bool rtk_like {false};
+  // The error lasts from fix to fix (AnchorStoreConfig::correlation_time_sec).
+  bool correlated {false};
 };
 
 struct GnssAnchorMatchConfig
@@ -72,6 +74,7 @@ struct GnssAnchorMatch
   Eigen::Vector3d position {Eigen::Vector3d::Zero()};
   Eigen::Vector3d info {Eigen::Vector3d::Zero()};
   bool rtk_like {false};
+  bool correlated {false};
 };
 
 inline bool gnssSampleStampLess(const GnssSample & a, const GnssSample & b)
@@ -107,6 +110,7 @@ inline GnssAnchorMatch matchGnssAnchor(
       // Conservative: the weaker of the two fixes on each axis.
       match.info = a.info.cwiseMin(b.info);
       match.rtk_like = a.rtk_like && b.rtk_like;
+      match.correlated = a.correlated || b.correlated;
       return match;
     }
   }
@@ -130,6 +134,7 @@ inline GnssAnchorMatch matchGnssAnchor(
   match.position = best->position;
   match.info = best->info;
   match.rtk_like = best->rtk_like;
+  match.correlated = best->correlated;
   return match;
 }
 

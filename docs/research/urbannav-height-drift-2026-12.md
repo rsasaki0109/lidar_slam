@@ -243,8 +243,8 @@ goes on from there. UrbanNav-HK, live, with the recorded fixes of the F9P (`gnss
 | CPU time of `graph_based_slam_node` | 300 s | 199 s |
 | 2D / 3D ATE | 1.11 / 1.15 m | 1.10 / 1.14 m |
 
-With the same loops the two solutions differ by at most 3.3 mm, for the F9P and the M8T, on UrbanNav-HK and on CountryRoad2 (simulated fixes; only the last graph compared). `gnss_info_weight: 0.03`, below, gives a better
-trajectory than the default used here.
+With the same loops the two solutions differ by at most 3.3 mm, for the F9P and the M8T, on UrbanNav-HK and on CountryRoad2 (simulated fixes; only the last graph compared). These runs
+predate the [shared weight](#fixes-share-their-weight) below, with which the trajectory is better.
 
 ## Adding a GNSS receiver
 
@@ -262,13 +262,98 @@ trajectory than the default used here.
 
 (`gravity_prior_info: 1000.0`, `gnss_info_weight: 0.03`.)
 
-- **Turn `gnss_info_weight` down.** The backend takes the fixes as independent, but the F9P's error hardly changes within 10 s (correlation 0.9).
-  At the default weight of 1 it makes UrbanNav-HK worse, 1.15 m; 0.03 to 0.1 does no harm.
+- **`gnss_info_weight: 0.03` was needed here**: at the default weight of 1 the F9P made UrbanNav-HK worse, 1.15 m. [Since then](#fixes-share-their-weight) the backend does this itself; leave the weight at 1.
 - A better receiver adds little to the shape of a drive that closes loops. It does place the map on the earth, to about 2 m here.
 - **Without loops** the F9P takes CountryRoad2 from 14.7 to 2.4 m (simulated; no gravity prior), but only when the optimizer converges: 10 steps leave 12.8 m.
 - **A receiver that is tens of metres off in a city does harm**, also with the low weight and the robust kernel: the M8T gives its error as 7 m (median)
   where it is 36 m.
 - GNSS is off in the preset. With RTK fixes use `lidarslam_rtk_gnss.yaml`'s weights instead.
+
+### Fixes share their weight
+
+The backend took the fixes as independent, but a receiver's error lasts: in the Whampoa recordings its correlation is still 0.4 to 0.8 after 30 s. A minute of fixes then pulled like 60 measurements. Now the anchors within
+`gnss_correlation_time_sec` (30 s) share the weight of one. The robust kernel, on by default (`gnss_robust_kernel_delta: 2.0`, was 0), keeps its limit in metres; with the limit left in units of the
+lowered weight, the M8T gives 0.73 instead of 0.60 m on UrbanNav-HK. RTK-like fixes keep their weight.
+
+2D ATE with the default GNSS settings before and after:
+
+| Receiver (median error) | Drive | No GNSS | Before | After | No loops, no GNSS | Before | After |
+|---|---|---|---|---|---|---|---|
+| F9P (2.4 m) | UrbanNav-HK | 0.62 m | 1.11 m | **0.61 m** | 2.12 m | 1.88 m | **1.56 m** |
+| Mi 8 phone | UrbanNav-HK | 0.62 m | 2.16 m | **0.62 m** | 2.12 m | 4.23 m | **2.18 m** |
+| M8T (36 m) | UrbanNav-HK | 0.62 m | 44.8 m | **0.60 m** | 2.12 m | 54.1 m | **3.48 m** |
+| F9P, simulated | CountryRoad2 | 1.62 m | 1.51 m | 1.55 m | 14.7 m | 3.25 m | **2.10 m** |
+| Mi 8, simulated | CountryRoad2 | 1.62 m | 3.11 m | **1.82 m** | 14.7 m | 5.79 m | **3.39 m** |
+| M8T, simulated | CountryRoad2 | 1.62 m | 76.9 m | **4.43 m** | 14.7 m | 96.4 m | **25.6 m** |
+| F9P (2.4 m) | Whampoa | 0.99 m | 1.42 m | **0.97 m** | 5.19 m | 1.77 m | **1.19 m** |
+| Mi 8 phone (8.9 m) | Whampoa | 0.99 m | 3.47 m | **1.77 m** | 5.19 m | 4.39 m | **2.03 m** |
+| M8T (35 m) | Whampoa | 0.99 m | 26.0 m | **1.12 m** | 5.19 m | 28.1 m | **2.81 m** |
+
+- The 30 s were chosen on the first two drives (10 and 100 s are nearly as good) and fixed before Whampoa was looked at. A fourth recording, the F9P behind a splitter, behaves like the F9P.
+- The table solves only the pose graph, with the submaps and loops of the runs above. The whole offline pipeline, run for the F9P on both drives and the M8T on UrbanNav-HK, agrees to 0.04 m (0.2 m for the 44.8 m).
+- **RTK**: on RTK-SLAM Stadtgarten 2 (recorded RTK fixes, 19 surveyed points, SE3-aligned) `lidarslam_rtk_gnss.yaml` gives the same trajectory byte for byte, 0.072 m. The default backend with `use_gnss`, whose robust kernel was off,
+  improves from 1.23 to 0.44 m, still worse than 0.30 m without GNSS: use the preset.
+- **A receiver that claims 5 to 7 m and is off by 35 m still does harm** on a long drive, though much less.
+- Whoever lowered `gnss_info_weight` for this reason should set it back to 1. `gnss_correlation_time_sec: 0.0` and `gnss_robust_kernel_delta: 0.0` bring the old behaviour back.
+
+### Coming back with too much drift
+
+The good result on Whampoa was partly luck. The drive returns to its start about 10 m off, and GICP corrects a few metres at most: from there it settles in a wrong local minimum, the loop is rejected, the drift stays, and every later loop fails in the same way.
+Whether the first one succeeds depends on details. The run from the recording gives 0.99 m, a replay with its scans thinned to 0.1 m gives 4.1 m.
+
+`loop_coarse_alignment` acts when every loop candidate of a query has failed. It marks the 1 m cells that hold something upright around the robot and around the nearest candidate, tries every shift within `range_of_searching_loop_closure` and
+±4° of heading, and registers again from the best one. A match must cover 70 % and beat every place more than 3 m away by a fifth; the usual limits on loops still apply afterwards. On an open road several shifts fit equally well, and nothing is tried.
+
+Replays of the thinned recordings, with random heading drift added to the odometry (0.005 or 0.02° per √m). 2D error at the submaps:
+
+| Drive | Runs | Without | With |
+|---|---|---|---|
+| Whampoa | as recorded + 7 | 0.83 to 1.21 m in five runs, **4.0, 4.2 and 4.4 m in three** | 0.79 to 1.21 m |
+| UrbanNav-HK | as recorded + 3 (0.02°) | 0.35 to 0.53 m | 0.35 to 0.50 m |
+| CountryRoad2 | as recorded + 2 (0.005°) | 1.46, 2.01, 2.30 m | 1.46, 2.01, 2.31 m |
+
+- No loop was wrong with or without it: the distance between the two submaps of a loop is within 1.0 m of the ground truth.
+- `loop_edge_dedup_index_window` does not matter here. The car preset searches at every 10th submap, beyond the window of 8; with every 4th, a window of 2 instead of 8 gives 0.36 instead of 0.35 m on UrbanNav-HK.
+- The thresholds were set from pairs of places on the same drives; the next section tries others. It stays off outside the car preset.
+
+#### On drives it was not made on
+
+Four KITTI raw drives through residential streets, the ones of odometry sequences 00, 05, 06 and 07 (3.7, 2.2, 1.2 and 0.7 km), with the backend settings of the car preset. No front end ran here: the odometry is the recording's own GNSS/INS trajectory plus random heading
+drift of 0, 0.05, 0.1 or 0.2° per √m, 11 runs a drive, and the trajectory without the drift is the reference.
+
+- In 41 of the 44 runs the loops and the 2D error are the same with and without the search. Up to 0.05° GICP reaches the loops alone.
+- Three runs differ. Sequence 05 at 0.1° falls from 5.58 to 1.55 m and 00 at 0.2° from 4.23 to 2.56 m. Another run of 00 at 0.2° gets one more right loop and stays lost, at 20.0 and 20.2 m.
+- At 0.2° seven of the 16 runs keep an error above 4 m with it. Most of the places they miss are more than 20 m away in the estimate, outside `range_of_searching_loop_closure`, and some right answers of the search were refused by the gates after it.
+- It added no wrong loop. One run of 00 at 0.2° has two, with and without it: a parallel street 20 m away was taken for the same one (fitness 0.6, overlap 0.7 to 0.8).
+
+Odyssey InnerCity1 and Suburb1 never come back to a place, so they were not run again.
+
+UrbanNav-HK played in real time into the ROS 2 nodes, one run with the search on: it started 17 times, the loop search was at most 3.0 s behind the live scans (95 % within 1.2 s; 3.1 and 1.1 s before), `graph_based_slam_node` used 207 s of CPU instead of 186 s, and the error stays 0.62 m
+(2D) and 0.83 m (3D).
+
+### A parallel street taken for the same one
+
+The two wrong loops of sequence 00 above passed every gate: fitness 0.61 and 0.59 (right loops of the car drives reach 1.0) and overlap 0.80 and 0.71 (right ones go down to 0.80). The ground and the house fronts along the street fit either way. The walls, trees and poles around it do not.
+
+`loop_min_upright_overlap` (0.8 in the car preset, off by default) compares those. It cuts the registered clouds into 1 m cells seen from above, takes the cells with points at three heights or more, and asks how many within 60 m of the query lie on such a cell of the candidate (half for the
+cell next to one).
+
+- The wrong matches put the car within 5 m of the earlier pass and share 0.69 to 0.76 of the cells. Right loops that close share 0.81 or more on the drives here.
+- From another lane the other sides of things are seen, so right loops 17 m apart on a divided road share only 0.62 to 0.74. The share needed therefore falls by 0.02 for each metre beyond 5 m between the two passes. A fixed 0.8 threw away up to 8 right loops of a KITTI run.
+- 800 pairs of different places (12 to 150 m apart, the streets within 8° of parallel or square) were laid on each other with an error of up to 8 m and registered. Six passed the fitness limit; they share 0.43 to 0.70.
+- A place with fewer than 50 such cells is not judged. On CountryRoad2 that was 51 of 1503 candidates.
+
+The threshold and its fall with the distance were set on the KITTI drives. The same replays with and without the gate:
+
+| Drive | Runs | Change |
+|---|---:|---|
+| KITTI 00, 05, 06, 07 | 44 | 43 the same; one loses its two wrong loops and nothing else |
+| UrbanNav-HK | 4 | the same, no loop rejected |
+| UrbanNav-HK Whampoa | 8 | the same, no loop rejected |
+| Odyssey CountryRoad2 | 3 | no loop rejected, 2D error the same within 0.01 m |
+
+The run that loses its wrong loops stays lost: its drift is more than the search covers, and its 2D error is 16.2 m instead of 15.5 m.
+UrbanNav-HK and CountryRoad2 were run with the fixed 0.8, which is stricter; it rejected nothing there.
 
 ## Reproduce
 

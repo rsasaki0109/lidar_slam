@@ -262,7 +262,8 @@ if(LIDARSLAM_CORE_BUILD_TESTS AND LIDARSLAM_CORE_BUILD_BACKEND)
     test_submap_coverage
     test_loop_search_schedule test_serialized_work_drain test_background_work_drain
     test_triangle_descriptor test_triangle_descriptor_database test_submap_creation
-    test_gnss_alignment test_candidate_aggregator test_loop_verifier test_map_saver
+    test_gnss_alignment test_candidate_aggregator test_loop_verifier test_coarse_alignment
+    test_low_overlap_loop test_map_saver
     test_voxel_grid_overflow test_map_point test_graph_slam_application test_external_io_ports
     test_pose_graph_optimization test_se3_lie test_point_cluster test_scatter_eigen_cost
     test_plane_ba test_synthetic_degeneracy_fixtures test_localizability_analysis

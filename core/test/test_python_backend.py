@@ -165,6 +165,11 @@ def test_loop_search_from_optimized_poses(tmp_path: Path) -> None:
     tie the laps together, but only loop_search_from_optimized_poses looks where they put the robot.
     With the gravity prior, as in the car preset that turns the search on. The live pose follows the
     same loops.
+
+    The third lap drifts 0.09 m per submap. With the default loop_edge_dedup_index_window of 8 an
+    accepted loop holds off the next ones until the drift is close to the search range of 0.8 m, and
+    whether the loops go on is up to the noise. The submaps after the last loop keep their drift,
+    so the end error is about 0.13 m plus 0.09 m for each of them.
     """
     log = tmp_path / 'backend_input'
     _write_input(log, frames=240, laps=3, drift=lambda lap: float(
@@ -179,6 +184,7 @@ def test_loop_search_from_optimized_poses(tmp_path: Path) -> None:
         '    voxel_leaf_size: 0.2\n'
         '    submap_distance_threshold: 1.0\n'
         '    distance_loop_closure: 15.0\n'
+        '    loop_edge_dedup_index_window: 2\n'
         '    gravity_prior_info: 1000.0\n'
         '    causal_trajectory_output: true\n'
         '    range_of_searching_loop_closure: 0.8\n',
@@ -198,8 +204,8 @@ def test_loop_search_from_optimized_poses(tmp_path: Path) -> None:
         truth, _ = _path(round((live[-1, 0] - 1_700_000_000) * 10), 240, 3)
         live_error[on] = float(np.linalg.norm(live[-1, 1:4] - truth))
     assert last_query[True] <= 3 < last_query[False]
-    assert end_error[True] < 0.2 < 0.5 < end_error[False]
-    assert live_error[True] < 0.3 < 0.5 < live_error[False]
+    assert end_error[True] < 0.5 < 1.0 < end_error[False]
+    assert live_error[True] < 0.5 < 1.0 < live_error[False]
 
 
 def test_pose_graph_iterations(tmp_path: Path) -> None:

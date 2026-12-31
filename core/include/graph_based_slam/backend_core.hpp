@@ -61,10 +61,12 @@
 #include <lidarslam_plugin_interfaces/registration.hpp>
 
 #include "graph_based_slam/candidate_aggregator.hpp"
+#include "graph_based_slam/coarse_alignment.hpp"
 #include "graph_based_slam/floor_segmentation.hpp"
 #include "graph_based_slam/loop_edge_information.hpp"
 #include "graph_based_slam/loop_edge_set.hpp"
 #include "graph_based_slam/loop_verifier.hpp"
+#include "graph_based_slam/low_overlap_loop.hpp"
 #include "graph_based_slam/scan_context.hpp"
 #include "graph_based_slam/solid_descriptor.hpp"
 #include "graph_based_slam/submap_bev_descriptor.hpp"
@@ -221,6 +223,10 @@ struct LoopSearchConfig
   // voxel_leaf_size parameter without changing its default behavior.
   double target_voxel_leaf_size{0.2};
   bool prefer_scan_context_candidates{false};
+  // When no candidate gives a loop, search the shifts within
+  // aggregator.range_of_searching_loop_closure for the nearest distance candidate's place and
+  // register again from there (coarse_alignment.hpp).
+  bool coarse_alignment{false};
   bool use_3d_bbs_for_scan_context{false};
   // Off by default. With ScanContext on, each DISTANCE candidate takes its
   // heading from the two submaps' ScanContext alignment and registers from it
@@ -246,6 +252,11 @@ struct LoopSearchConfig
   double three_d_bbs_translation_search_margin_m{15.0};
   double three_d_bbs_roll_pitch_search_deg{10.0};
   double three_d_bbs_yaw_search_deg{180.0};
+  // Off by default. Registers and verifies the candidates with low_overlap_loop.hpp instead of the
+  // registration plugin and the gates: for places seen again from where little of the view is
+  // shared. The submap clouds must have the sensor at their origin (its rays are the evidence).
+  bool low_overlap_loop_closure{false};
+  low_overlap_loop::Config low_overlap;
   candidate_aggregator::Config aggregator;
   loop_verifier::GateConfig gates;
   RelocalizationConfig relocalization;
@@ -487,6 +498,80 @@ public:
     }
   }
 
+  // The candidates judged by low_overlap_loop.hpp (LoopSearchConfig::low_overlap_loop_closure);
+  // the accepted one with the highest score becomes the proposal.
+  static void searchLowOverlapLoop(
+    const std::vector<SubmapMeta> & submaps, int latest_idx,
+    const std::vector<loop_verifier::LoopCandidate> & candidates,
+    const LoopSearchConfig & search_config, const LocalSubmapProvider & raw_cloud_provider,
+    LoopSearchOutput & output)
+  {
+    const auto addScan = [&](int index, std::vector<low_overlap_loop::Scan> & scans) {
+        const CloudPtr cloud = raw_cloud_provider(index);
+        if (!cloud || cloud->empty()) {
+          return;
+        }
+        low_overlap_loop::Scan scan;
+        scan.pose = Eigen::Isometry3d(submaps[index].pose.matrix());
+        scan.points.reserve(cloud->size());
+        for (const auto & p : *cloud) {
+          scan.points.emplace_back(p.x, p.y, p.z);
+        }
+        scans.push_back(std::move(scan));
+      };
+    std::vector<low_overlap_loop::Scan> source;
+    std::vector<int> tried;
+    low_overlap_loop::Result best;
+    for (const auto & candidate : candidates) {
+      if (candidate.index < 0 || candidate.index >= latest_idx ||
+        std::find(tried.begin(), tried.end(), candidate.index) != tried.end())
+      {
+        continue;
+      }
+      tried.push_back(candidate.index);
+      const int first_source = std::max(0, latest_idx - search_config.search_submap_num + 1);
+      if (source.empty()) {
+        addScan(latest_idx, source);
+        if (source.empty()) {
+          return;
+        }
+        for (int i = latest_idx - 1; i >= first_source; --i) {
+          addScan(i, source);
+        }
+      }
+      std::vector<low_overlap_loop::Scan> target;
+      for (int i = std::max(0, candidate.index - search_config.search_submap_num);
+        i <= std::min(first_source - 1, candidate.index + search_config.search_submap_num); ++i)
+      {
+        addScan(i, target);
+      }
+      const double travel =
+        submaps[latest_idx].travel_distance - submaps[candidate.index].travel_distance;
+      const low_overlap_loop::Result result =
+        low_overlap_loop::closeLoop(source, target, travel, search_config.low_overlap);
+      std::ostringstream line;
+      line << "low_overlap_loop " << candidate.index << " -> " << latest_idx << ": "
+           << low_overlap_loop::verdictName(result.verdict) << " matched:" << result.matched
+           << " contradicted:" << result.contradicted << " explained:" << result.explained
+           << " runner_up:" << result.runner_up_ratio << " information_ratio:"
+           << result.information_ratio << " rmse_m:" << result.rmse_m;
+      output.logs.push_back({false, line.str()});
+      if (!result.accepted() || (output.proposal.found && result.score <= best.score)) {
+        continue;
+      }
+      best = result;
+      output.proposal.found = true;
+      output.proposal.pair_id = std::pair<int, int>(candidate.index, latest_idx);
+      output.proposal.relative_pose = loop_verifier::composeLoopRelativePose(
+        submaps[candidate.index].pose, submaps[latest_idx].pose,
+        result.correction.matrix().cast<float>());
+      // The graph weights a loop by 1 / fitness and replaces it by a neighbour with a lower one:
+      // more shared surface makes a stronger edge.
+      output.proposal.fitness_score = result.rmse_m * result.rmse_m + 20.0 / result.score;
+      output.proposal.source = candidate.source;
+    }
+  }
+
   // The complete loop search for one query submap: candidate generation
   // (pure aggregator calls over the descriptor databases), registration
   // verification and best-candidate selection. Raw submap clouds come
@@ -664,7 +749,24 @@ public:
       }
       candidates.swap(same_floor);
     }
+    if (search_config.low_overlap_loop_closure) {
+      searchLowOverlapLoop(
+        submaps, latest_idx, candidates, search_config, raw_cloud_provider, output);
+      return output;
+    }
     loop_verifier::addStoredPoseStarts(candidates);
+    if (search_config.coarse_alignment) {
+      const auto nearest = std::find_if(
+        candidates.begin(), candidates.end(), [](const LoopCandidate & candidate) {
+          return candidate.source == LoopCandidate::Source::DISTANCE &&
+                 !candidate.descriptor_guess;
+        });
+      if (nearest != candidates.end()) {
+        LoopCandidate coarse = *nearest;
+        coarse.coarse_start = true;
+        candidates.push_back(coarse);
+      }
+    }
     if (candidates.empty()) {
       return output;
     }
@@ -760,6 +862,9 @@ public:
         continue;
       }
       if (candidate.descriptor_guess && candidate.index == stored_pose_valid_index) {
+        continue;
+      }
+      if (candidate.coarse_start && selection.best_valid.valid) {
         continue;
       }
 
@@ -925,6 +1030,26 @@ public:
           }
         }
       }
+      if (candidate.coarse_start) {
+        coarse_alignment::Config coarse_config;
+        coarse_config.search_range_m =
+          search_config.aggregator.range_of_searching_loop_closure;
+        const coarse_alignment::Result coarse = coarse_alignment::align(
+          *registration_source, latest_submap_pos, *registration_target,
+          candidate_affine.translation(), coarse_config);
+        if (debug) {
+          std::snprintf(
+            log_buffer, sizeof(log_buffer),
+            "Coarse alignment of loop candidate %d -> %d: %s (score %.2f, elsewhere %.2f of it)",
+            candidate.index, latest_idx, coarse.found ? "found" : "no clear answer", coarse.score,
+            coarse.second_ratio);
+          output.logs.push_back({true, std::string(log_buffer)});
+        }
+        if (!coarse.found) {
+          continue;
+        }
+        initial_guess = coarse.correction;
+      }
       attempted_registration = true;
       std::string target_error;
       // The cloud cache is deliberately below the plugin boundary.  Every
@@ -948,7 +1073,7 @@ public:
       alignment_request.source = registration_source;
       alignment_request.initial_guess_enabled =
         loop_verifier::shouldUseInitialGuess(candidate.source, used_3d_bbs) ||
-        candidate.descriptor_guess;
+        candidate.descriptor_guess || candidate.coarse_start;
       if (alignment_request.initial_guess_enabled) {
         alignment_request.initial_guess = initial_guess;
       }
@@ -1121,6 +1246,29 @@ public:
           output.logs.push_back({true, std::string(log_buffer)});
         }
         continue;
+      }
+
+      if (search_config.gates.min_upright_overlap > 0.0) {
+        const Eigen::Vector3d aligned_pos =
+          (final_transformation.cast<double>() * latest_submap_pos.homogeneous()).head<3>();
+        const double upright_overlap = coarse_alignment::uprightOverlap(
+          *output_cloud_ptr, aligned_pos, *registration_target);
+        const double loop_distance =
+          (aligned_pos - candidate_affine.translation()).head<2>().norm();
+        const double required =
+          loop_verifier::requiredUprightOverlap(search_config.gates, loop_distance);
+        const bool rejected = upright_overlap < required;
+        if (debug) {
+          std::snprintf(
+            log_buffer, sizeof(log_buffer),
+            "%s loop candidate %d -> %d: upright overlap %.3f (at least %.3f) at %.1f m",
+            rejected ? "Rejected" : "Kept", candidate.index, latest_idx, upright_overlap,
+            required, loop_distance);
+          output.logs.push_back({true, std::string(log_buffer)});
+        }
+        if (rejected) {
+          continue;
+        }
       }
 
       candidate_result.valid = true;

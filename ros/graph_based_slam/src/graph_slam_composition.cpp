@@ -69,6 +69,7 @@ backend_core::LoopSearchConfig makeLoopSearchConfig(const GraphSlamConfig & conf
   backend_core::LoopSearchConfig result;
   result.search_submap_num = config.search_submap_num_;
   result.prefer_scan_context_candidates = config.prefer_scan_context_candidates_;
+  result.coarse_alignment = config.loop_coarse_alignment_;
   result.use_3d_bbs_for_scan_context = config.use_3d_bbs_for_scan_context_;
   result.three_d_bbs_source_submap_num = config.three_d_bbs_source_submap_num_;
   result.three_d_bbs_target_submap_radius = config.three_d_bbs_target_submap_radius_;
@@ -99,6 +100,10 @@ backend_core::LoopSearchConfig makeLoopSearchConfig(const GraphSlamConfig & conf
   result.floor_segmentation.floor_height_prior = config.floor_height_prior_;
   result.floor_segmentation.plateau_travel_m = config.floor_plateau_travel_m_;
   result.floor_segmentation.min_transition_slope = config.floor_min_transition_slope_;
+
+  result.low_overlap_loop_closure = config.low_overlap_loop_closure_;
+  result.low_overlap.min_explained = config.low_overlap_min_explained_;
+  result.low_overlap.min_information_ratio = config.low_overlap_min_information_ratio_;
 
   candidate_aggregator::Config & aggregator = result.aggregator;
   aggregator.debug = config.debug_flag_;
@@ -168,6 +173,7 @@ backend_core::LoopSearchConfig makeLoopSearchConfig(const GraphSlamConfig & conf
   gates.max_drift_rotation_deg_per_m = config.loop_max_drift_rotation_deg_per_m_;
   gates.max_drift_rotation_offset_deg = config.loop_max_drift_rotation_offset_deg_;
   gates.min_translation_information_ratio = config.loop_min_translation_information_ratio_;
+  gates.min_upright_overlap = config.loop_min_upright_overlap_;
   gates.max_translation_descriptor_m = config.loop_max_translation_delta_descriptor_;
   gates.max_rotation_descriptor_deg = config.loop_max_rotation_delta_deg_descriptor_;
   return result;
@@ -298,6 +304,7 @@ gnss::AnchorStoreConfig makeGnssAnchorStoreConfig(const GraphSlamConfig & config
   const std::vector<double> & antenna = config.gnss_antenna_offset_xyz_;
   result.antenna_offset = Eigen::Vector3d(antenna[0], antenna[1], antenna[2]);
   result.robust_kernel_delta = config.gnss_robust_kernel_delta_;
+  result.correlation_time_sec = config.gnss_correlation_time_sec_;
   result.align_yaw = config.gnss_align_yaw_;
   result.yaw_alignment_min_anchors = config.gnss_yaw_alignment_min_anchors_;
   result.yaw_alignment_min_baseline_m = config.gnss_yaw_alignment_min_baseline_m_;
