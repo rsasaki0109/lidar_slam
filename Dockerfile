@@ -73,10 +73,14 @@ COPY . .
 # Same package selection as scripts/run_default_ci_checks.sh (the Thirdparty
 # tree carries extra research packages whose deps are not installed here).
 # No --symlink-install: the runtime stage receives only install/.
+# Three source files of graph_based_slam need about 6 GB each to compile, and a
+# hosted runner has 16 GB: no tests, one package at a time, two compile jobs.
 RUN . "/opt/ros/${ROS_DISTRO}/setup.sh" \
-  && colcon build --packages-up-to lidarslam rko_lio \
+  && MAKEFLAGS=-j2 colcon build --packages-up-to lidarslam rko_lio \
+    --executor sequential \
     --cmake-args \
       -DCMAKE_BUILD_TYPE=Release \
+      -DBUILD_TESTING=OFF \
       -DLIDARSLAM_SOURCE_REVISION:STRING="${LIDARSLAM_SOURCE_REVISION}" \
       -DLIDARSLAM_SOURCE_DIRTY:STRING="${LIDARSLAM_SOURCE_DIRTY}" \
   && . install/setup.sh \
