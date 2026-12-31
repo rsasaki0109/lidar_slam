@@ -340,3 +340,10 @@ above for a later release.
   `9c343c3c`; `run_release_readiness_checks.sh --fail-on-profiles` exited 2
   with `NO_DATA` for this profile only. No release since v0.10.0 has measured
   it. The [v0.15.0 release notes](docs/releases/v0.15.0.md) record the gap.
+- **v0.16.0: `newer_college_math_hard` was not measured.** The data is offered
+  only through the dataset's request form, which the release run did not
+  submit. The maintainer chose on 2026-12-30 to leave it out, with the other
+  four blocking profiles measured at the carrier commit `b980a081`;
+  `run_release_readiness_checks.sh --fail-on-profiles` exited 2 with `NO_DATA`
+  for this profile only. No release since v0.10.0 has measured it. The
+  [v0.16.0 release notes](docs/releases/v0.16.0.md) record the gap.

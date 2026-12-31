@@ -1115,20 +1115,20 @@ after review confirms that none of those values is present.
 
 ## Release-gate accuracy snapshot
 
-Numbers from the release-gate profiles (`scripts/release_profiles.yaml`) at the v0.15.0
-candidate `9c343c3c`. Every release is blocked by these per-dataset thresholds; the releases
+Numbers from the release-gate profiles (`scripts/release_profiles.yaml`) at the v0.16.0
+candidate `b980a081`. Every release is blocked by these per-dataset thresholds; the releases
 since v0.11.0 left out Maths-Hard, and v0.14.0 also NTU VIRAL and Leo Drive, as recorded
 one-time exceptions (see `RELEASING.md`). v0.13.0 was never published.
 
 | Dataset | Sensor | Reference | APE RMSE | Gate (pass) |
 | --- | --- | --- | --- | --- |
-| NTU VIRAL `tnp_01` (outdoor, ~580 s) | Ouster OS1-16 + VN-100 | Leica prism ground truth | **0.995 m** (v0.13.0: 0.995) | ≤ 1.00 m |
-| RTK-SLAM Construction Hall 2 (indoor, ~600 s) | Livox MID-360 | total-station checkpoints¹ | **0.061 m** (median 0.056, 16/16; v0.14.0: 0.061) | ≤ 0.30 m |
-| RTK-SLAM Construction Hall 1 (indoor, ~741 s) | Livox MID-360 | total-station checkpoints¹ | **0.204 m** (median 0.101, 16/16; v0.14.0: 0.204) | ≤ 0.55 m |
+| NTU VIRAL `tnp_01` (outdoor, ~580 s) | Ouster OS1-16 + VN-100 | Leica prism ground truth | **0.995 m** (v0.15.0: 0.995) | ≤ 1.00 m |
+| RTK-SLAM Construction Hall 2 (indoor, ~600 s) | Livox MID-360 | total-station checkpoints¹ | **0.061 m** (median 0.056, 16/16; v0.15.0: 0.061) | ≤ 0.30 m |
+| RTK-SLAM Construction Hall 1 (indoor, ~741 s) | Livox MID-360 | total-station checkpoints¹ | **0.204 m** (median 0.101, 16/16; v0.15.0: 0.204) | ≤ 0.55 m |
 | RTK-SLAM Stadtgarten 2 (outdoor park, ~876 s) | Livox MID-360 | total-station checkpoints¹ | **0.426 m** (median 0.264, 19/19; earlier run) | report-only² |
 | RTK-SLAM Stadtgarten 1 (outdoor park, ~1 km loop) | Livox MID-360 | total-station checkpoints¹ | **0.838 m** (median 0.511, 36/36; earlier run) | report-only² |
 | Newer College `Maths-Hard` (~320 m loop) | Ouster OS0-128 | ICP registration to survey-grade map | not measured since v0.11.0 (v0.10.0: 0.070) | ≤ 0.10 m |
-| Leo Drive all-sensors bag 1 (~36 s) | Velodyne VLP-16 packets | Applanix GSOF49 (cross-validation) | **0.143 m** (v0.13.0: 0.142) | ≤ 1.50 m |
+| Leo Drive all-sensors bag 1 (~36 s) | Velodyne VLP-16 packets | Applanix GSOF49 (cross-validation) | **0.142 m** (v0.15.0: 0.143) | ≤ 1.50 m |
 
 ¹ Surveyed checkpoints from the public RTK-SLAM dataset (CC-BY 4.0), scored like
 its published baselines (dense odometry trajectory).
