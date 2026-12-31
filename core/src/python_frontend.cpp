@@ -170,14 +170,16 @@ public:
   {
     DictParameters parameters(params);
     const bool lidar_only = parameters.get_bool("lidar_only", false);
+    const bool with_imu = parameters.get_bool("plane_odometry", false) && !lidar_only;
     auto config = rko_lio::driver::declare_driver_config(parameters);
     unused_ = parameters.unused();
     const auto output = [this](const rko_lio::driver::OdometryOutput & o) {on_output(o);};
     const auto info = [](const std::string & m) {DictParameters::log("INFO", m);};
     const auto warn = [](const std::string & m) {DictParameters::log("WARN", m);};
-    if (lidar_only) {
+    if (lidar_only || with_imu) {
+      with_imu_ = with_imu;
       lidar_only_ = std::make_unique<lidarslam_core::LidarOnlyDriver>(
-        std::move(config), output, info, warn);
+        std::move(config), output, info, warn, with_imu);
     } else {
       driver_ = std::make_unique<rko_lio::driver::OfflineDriver>(
         std::move(config), output, info, warn, max_lidar_buffer_size);
@@ -186,11 +188,18 @@ public:
 
   void add_imu(const lidarslam_core::ImuSample & imu)
   {
-    if (lidar_only_) {throw std::logic_error("add_imu: the odometry runs without an IMU (lidar_only)");}
+    if (lidar_only()) {
+      throw std::logic_error("add_imu: the odometry runs without an IMU (lidar_only)");
+    }
     const auto & a = imu.linear_acceleration;
     const auto & w = imu.angular_velocity;
-    driver_->add_imu(
-      to_nsec(imu.header.stamp), Eigen::Vector3d(a[0], a[1], a[2]), Eigen::Vector3d(w[0], w[1], w[2]));
+    const Eigen::Vector3d acceleration(a[0], a[1], a[2]);
+    const Eigen::Vector3d rate(w[0], w[1], w[2]);
+    if (lidar_only_) {
+      lidar_only_->add_imu(to_nsec(imu.header.stamp), acceleration, rate);
+    } else {
+      driver_->add_imu(to_nsec(imu.header.stamp), acceleration, rate);
+    }
   }
 
   void add_lidar(const lidarslam_core::PackedCloud & cloud)
@@ -235,10 +244,13 @@ public:
 
   void write_tum(const std::string & path) const {driver().write_tum(path);}
   void stream_tum(const std::string & path, std::size_t block) {driver().stream_tum(path, block);}
-  std::size_t pending_lidar_frames() const {return driver().pending_lidar_frames();}
+  std::size_t pending_lidar_frames() const
+  {
+    return driver().pending_lidar_frames() + (lidar_only_ ? lidar_only_->waiting_scans() : 0);
+  }
   std::vector<std::string> unused_parameters() const {return unused_;}
   std::string lidar_topic() const {return driver().config().lidar_topic;}
-  bool lidar_only() const {return lidar_only_ != nullptr;}
+  bool lidar_only() const {return lidar_only_ != nullptr && !with_imu_;}
   std::size_t predicted_scans() const {return lidar_only_ ? lidar_only_->predicted_scans() : 0;}
   std::string imu_topic() const {return driver().config().imu_topic;}
 
@@ -279,6 +291,7 @@ private:
 
   std::unique_ptr<rko_lio::driver::OfflineDriver> driver_;
   std::unique_ptr<lidarslam_core::LidarOnlyDriver> lidar_only_;  // in place of driver_
+  bool with_imu_ = false;  // plane_odometry: lidar_only_ with the IMU
   std::vector<Output> outputs_;
   std::vector<std::string> unused_;
 };

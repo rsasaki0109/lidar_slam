@@ -7,12 +7,17 @@
 // gets the deskewed scan and IMU samples that make it predict that pose; it keeps the local map,
 // the trajectory, the checks on a scan and the covariance.
 // Gravity is not observed: the first scan's attitude is taken as level.
+//
+// The same registration can also use an IMU (`plane_odometry`), for scans RKO-LIO's point-to-point
+// registration does poorly on, such as those of a depth camera with its narrow view. The gyroscope
+// then predicts the turn between two scans, and the accelerometer gives the first scan's attitude.
 
 #ifndef LIDARSLAM_CORE__LIDAR_ONLY_ODOMETRY_HPP_
 #define LIDARSLAM_CORE__LIDAR_ONLY_ODOMETRY_HPP_
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <optional>
 #include <string>
@@ -88,13 +93,23 @@ class LidarOnlyDriver
 public:
   using Log = std::function<void(const std::string &)>;
 
-  // The configuration is passed through use_without_imu.
+  // The configuration is passed through use_without_imu, but for its IMU extrinsic and unit when
+  // `use_imu` is set.
   LidarOnlyDriver(
     rko_lio::driver::DriverConfig config, rko_lio::driver::OfflineDriver::OutputCallback on_output,
-    Log info, Log warn);
+    Log info, Log warn, bool use_imu = false);
 
-  // Registers the scan before it returns.
+  // Registers the scan before it returns; with an IMU, once a newer IMU sample is there. Scans from
+  // before the first IMU sample are left out.
   void add_lidar(const rko_lio::driver::PointCloudView & cloud, rko_lio::core::Nsec header_stamp);
+
+  // A sample in the IMU's frame, in time order. Only with `use_imu`.
+  void add_imu(
+    rko_lio::core::Nsec time, const Eigen::Vector3d & acceleration,
+    const Eigen::Vector3d & angular_velocity);
+
+  // Scans that still wait for a newer IMU sample.
+  std::size_t waiting_scans() const {return scans_.size();}
 
   rko_lio::driver::OfflineDriver & driver() {return driver_;}
   const rko_lio::driver::OfflineDriver & driver() const {return driver_;}
@@ -104,12 +119,32 @@ public:
 private:
   using Tangent = ScanMotion::Tangent;
 
+  struct Scan
+  {
+    rko_lio::driver::PointCloudView cloud;  // of `data`
+    std::vector<std::uint8_t> data;
+    rko_lio::core::Timestamps times;
+    rko_lio::core::Vector3dVector points;
+  };
+
+  // The scan's data, copied, and its points with their times; nothing when it cannot be used.
+  std::optional<Scan> read_scan(
+    const rko_lio::driver::PointCloudView & cloud, rko_lio::core::Nsec header_stamp) const;
+  void register_scan(Scan & scan);
+  void register_first_scan(Scan & scan);
+  void register_waiting_scans();
+  // The turn from `begin` to `end` by the gyroscope, in the base frame; nothing when samples miss.
+  std::optional<Sophus::SO3d> gyro_turn(rko_lio::core::Nsec begin, rko_lio::core::Nsec end) const;
+  // The specific force around `time` in the base frame there: upwards, but for the acceleration.
+  Eigen::Vector3d upwards(rko_lio::core::Nsec time) const;
+
   rko_lio::driver::OdometryOutput with_covariance(rko_lio::driver::OdometryOutput output) const;
   // The points within range, moved to the base frame.
   TimedPoints timed_points(
     const rko_lio::core::Vector3dVector & scan, const rko_lio::core::Timestamps & times,
     rko_lio::core::Nsec start) const;
-  ScanMotion scan_motion(const TimedPoints & scan, double interval);
+  ScanMotion scan_motion(
+    const TimedPoints & scan, double interval, const std::optional<Sophus::SO3d> & turn);
   // Hands RKO-LIO the cloud with every point where the LiDAR would have seen it at `end`.
   void add_deskewed(
     const rko_lio::driver::PointCloudView & cloud, const rko_lio::core::Vector3dVector & points,
@@ -117,6 +152,9 @@ private:
   // The IMU samples up to just after `end` that make RKO-LIO predict `pose` there.
   void feed_motion(const Sophus::SE3d & pose, rko_lio::core::Nsec end);
 
+  bool use_imu_;
+  Sophus::SO3d imu2base_;
+  std::string acceleration_unit_;
   rko_lio::driver::DriverConfig config_;  // as given; the driver's own does no deskewing
   rko_lio::driver::OfflineDriver driver_;
   Log warn_;
@@ -126,6 +164,10 @@ private:
   // The sample after the last scan's end, which RKO-LIO reads with the next scan.
   rko_lio::core::ImuControl waiting_sample_;
   std::vector<std::uint8_t> deskewed_data_;
+  std::deque<rko_lio::core::ImuControl> imu_;  // on base axes, from the last registered scan on
+  std::deque<Scan> scans_;                     // waiting for a newer IMU sample
+  Eigen::Vector3d gyro_bias_ = Eigen::Vector3d::Zero();
+  double acceleration_scale_ = 0.0;
   std::size_t predicted_scans_ = 0;
   double usual_agreement_ = 0.0;  // of the scans so far, the later ones counting more
 };

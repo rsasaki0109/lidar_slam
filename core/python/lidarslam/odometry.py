@@ -16,7 +16,7 @@ import sys
 from typing import Any, Callable
 
 from lidarslam import _core
-from lidarslam import ouster, run_report, setup_hint, velodyne
+from lidarslam import depth_camera, ouster, run_report, setup_hint, velodyne
 from lidarslam.io import IMU, LIDAR_TYPES, POINT_CLOUD2, SensorLog
 from lidarslam.params import load_parameters as _load_parameters
 
@@ -60,6 +60,36 @@ def make_driver(params: dict[str, Any], velodyne_packets: bool = False) -> Any:
     return driver
 
 
+def scan_without_times(message: Any) -> bool:
+    """Whether a scan has no per-point time, as a depth camera's points, all measured at once."""
+    return not {'t', 'timestamp', 'time', 'stamps', 'offset_time'} & {f.name for f in message.fields}
+
+
+def choose_deskew(params: dict[str, Any], types: dict[str, str], log_path: str | Path) -> None:
+    """Sets ``deskew: false`` when the scans have no per-point time: none would be registered.
+
+    Not when ``deskew`` is set, nor with ``lidar_timestamps.azimuth_spin``, which gives the time.
+    Depth images also get ``plane_odometry: true`` unless it is set: RKO-LIO's own registration
+    slides with their narrow view (``docs/research/depth-camera-2026-12.md``).
+    """
+    topic = params.get('lidar_topic')
+    if types.get(topic) == depth_camera.IMAGE and not params.get('lidar_only'):
+        params.setdefault('plane_odometry', True)
+    if 'deskew' in params or params.get('lidar_timestamps.azimuth_spin'):
+        return
+    why = 'depth images'
+    if types.get(topic) == POINT_CLOUD2:
+        with SensorLog(log_path) as log:
+            first = next(iter(log.records([topic])), None)
+        if first is None or not scan_without_times(first.message):
+            return
+        why = 'scans without point times (a spinning LiDAR needs lidar_timestamps.azimuth_spin)'
+    elif types.get(topic) != depth_camera.IMAGE:
+        return
+    params['deskew'] = False
+    print(f'[lidarslam] {topic}: {why}, taken as measured at once (deskew: false)', file=sys.stderr)
+
+
 def choose_sensors(params: dict[str, Any], types: dict[str, str], log_path: str | Path) -> None:
     """Sets ``lidar_only`` when the log has no IMU, and checks the IMU topic otherwise.
 
@@ -99,15 +129,20 @@ def drive(log_path: str | Path, params: dict[str, Any],
     the ROS 2 offline node republishes ``gnss_topic`` (topics the log lacks are skipped);
     ``on_imu`` gets each record of the odometry's own IMU topic before the odometry does. A
     ``velodyne_msgs/msg/VelodyneScan`` lidar_topic is decoded as velodyne_transform_node does, with
-    the ``velodyne.*`` parameters (:mod:`lidarslam.velodyne`). With ``lidar_only: true``, or a log
-    without any IMU topic, the odometry runs on the LiDAR alone.
+    the ``velodyne.*`` parameters (:mod:`lidarslam.velodyne`), an Image one is a depth camera's
+    (:mod:`lidarslam.depth_camera`, ``depth_camera.*``). With ``lidar_only: true``, or a log
+    without any IMU topic, the odometry runs on the LiDAR alone. ``plane_odometry: true`` is that
+    registration with the IMU's help.
     """
     velodyne_settings, params = velodyne.split_parameters(params)
+    depth_settings, params = depth_camera.split_parameters(params)
     skip_to_time = float(params.pop('skip_to_time', 0.0) or 0.0)
     fill_extrinsics(params, log_path)
     with SensorLog(log_path) as probe:
         types = {t.name: t.msgtype for t in probe.topics()}
     choose_sensors(params, types, log_path)
+    choose_deskew(params, types, log_path)
+    depth = types.get(params.get('lidar_topic')) == depth_camera.IMAGE
     setup = setup_hint.Monitor(params)
     driver = make_driver(params, types.get(params.get('lidar_topic')) == velodyne.VELODYNE_SCAN)
 
@@ -118,10 +153,11 @@ def drive(log_path: str | Path, params: dict[str, Any],
         decoder = velodyne.Decoder.from_settings(velodyne_settings)
         setup.packets = True
         result['velodyne_calibration'] = str(decoder.calibration_path)
-    with SensorLog(log_path, velodyne=decoder) as log:
-        if decoder is None and types.get(driver.lidar_topic) not in (POINT_CLOUD2, *LIDAR_TYPES):
+    with SensorLog(log_path, velodyne=decoder,
+                   depth=(driver.lidar_topic, depth_settings) if depth else None) as log:
+        if decoder is None and not depth and types.get(driver.lidar_topic) not in (POINT_CLOUD2, *LIDAR_TYPES):
             raise KeyError(f'{driver.lidar_topic}: not a {POINT_CLOUD2} topic of {log_path} '
-                           f'(or {velodyne.VELODYNE_SCAN})')
+                           f'(or {velodyne.VELODYNE_SCAN}, or {depth_camera.IMAGE} with depth)')
         sensors = [driver.lidar_topic] if driver.lidar_only else [driver.lidar_topic, driver.imu_topic]
         passthrough = {topic: handler for topic, handler in (passthrough or {}).items()
                        if topic in types and topic not in sensors}

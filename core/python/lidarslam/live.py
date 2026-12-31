@@ -30,12 +30,12 @@ from typing import Any, Callable
 
 import numpy as np
 
-from lidarslam import _core
+from lidarslam import _core, depth_camera
 from lidarslam.backend import barometer_handlers
 from lidarslam.disk_writer import DiskWriter
 from lidarslam.io import NAV_SAT_FIX, POINT_CLOUD2, SensorLog
 from lidarslam.mapping import deskewed_cloud, odometry_message
-from lidarslam.odometry import choose_sensors, make_driver
+from lidarslam.odometry import choose_deskew, choose_sensors, make_driver
 from lidarslam.params import overridden_names, warn_unread_overrides
 from lidarslam.store import NothingNew, SessionRefused, Store
 
@@ -941,6 +941,8 @@ def replay(log_path: str | Path, odometry_params: dict[str, Any],
     with SensorLog(log_path) as probe:
         types = {t.name: t.msgtype for t in probe.topics()}
     choose_sensors(odometry_params, types, log_path)
+    depth_settings, odometry_params = depth_camera.split_parameters(odometry_params)
+    choose_deskew(odometry_params, types, log_path)
     session = Session(odometry_params, backend_params, out, on_pose=on_pose, log=log,
                       store=store, initial_pose=initial_pose, track_store=track_store,
                       track_shared_surfaces=track_shared_surfaces, detect_changes=detect_changes,
@@ -953,9 +955,11 @@ def replay(log_path: str | Path, odometry_params: dict[str, Any],
                       height_profile=height_profile, assess_update=assess_update,
                       rollback_unless_update=rollback_unless_update)
     topics = [session.lidar_topic] if session.lidar_only else [session.lidar_topic, session.imu_topic]
-    if types.get(session.lidar_topic) != POINT_CLOUD2:
-        raise KeyError(f'{session.lidar_topic}: not a {POINT_CLOUD2} topic of {log_path}')
-    with SensorLog(log_path) as sensor_log:
+    depth = types.get(session.lidar_topic) == depth_camera.IMAGE
+    if not depth and types.get(session.lidar_topic) != POINT_CLOUD2:
+        raise KeyError(f'{session.lidar_topic}: not a {POINT_CLOUD2} topic of {log_path} '
+                       f'(or {depth_camera.IMAGE} with depth)')
+    with SensorLog(log_path, depth=(session.lidar_topic, depth_settings) if depth else None) as sensor_log:
         gnss = session.uses_gnss and types.get(session.gnss_topic) == NAV_SAT_FIX
         if gnss:
             topics.append(session.gnss_topic)

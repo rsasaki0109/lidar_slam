@@ -18,11 +18,15 @@
 - `python -m lidarslam map`, `live`, `backend` and `graph_slam_offline_runner`: `imu_smoothing` (off by default) solves the odometry of the whole run together with the IMU before the final pose graph, so gravity takes out the slow tilt
   that bends a map's height, and the map comes out level. With loops the ATE fell on all six recordings, for example from 0.172 to 0.103 m, and on two not used for tuning from 0.027 to 0.018 m and from 0.578 to 0.555 m. Without loops it can make a
   good odometry worse. The live ROS 2 node does not use it ([note](docs/research/imu-smoothing-2026-12.md)).
+- `python -m lidarslam odometry`, `map`, `live` and `check-setup` take depth cameras: a `PointCloud2`, or the depth `Image` with its `CameraInfo`. `plane_odometry` (off by default, on for depth images) registers scans point to plane with the gyroscope's
+  prediction, as a camera's narrow view needs. Over 30 m the ATE was 0.008 m for an Azure Kinect and 0.070 m for a Realsense L515 it was not tuned on (0.037 and 0.787 m with RKO-LIO's registration, 0.029 and 2.18 m with GLIM's CPU version). Stereo cameras are not reliable: 2.0 m for a D455.
+  The parameters are in `depth_camera_odometry.yaml` and `depth_camera_graph.yaml` ([note](docs/research/depth-camera-2026-12.md)).
 
 ### Fixed
 
 - `python -m lidarslam map` with an Ouster log whose own calibration is used (no extrinsics in the parameters) placed the scans in the map as if the LiDAR were at the origin of the sensor. The backend now gets the same extrinsics as the odometry.
 - `python -m lidarslam backend`, `map` and `live` now give the IMU to the odometry health gate when `odometry_health_gate_use_imu` is on, as the ROS 2 runner does. They ignored it before.
+- `python -m lidarslam odometry`, `map` and `live` dropped every scan of a log whose clouds have no per-point time. They now take such scans as measured at once, with a notice, unless `deskew` is set.
 
 ## 0.16.0 - 2026-12-31
 

@@ -113,7 +113,7 @@ Like the browser app, the pip package also:
   and whether the [sensor setup looks wrong](docs/setup-check.md#when-a-run-points-here);
 - takes an Ouster bag's extrinsics from its own `/ouster/metadata` when the parameter file gives
   neither extrinsic (`lidarslam/ouster.py`);
-- reads Livox `livox_ros_driver2/msg/CustomMsg` clouds, with their per-point `offset_time`;
+- reads Livox `livox_ros_driver2/msg/CustomMsg` clouds, with their per-point `offset_time`, and [depth cameras](docs/research/depth-camera-2026-12.md), as point clouds or depth images;
 - writes a report to share from a run's output directory:
   `python -m lidarslam share-report OUT_DIR [--lang ja]` gives `report.html` and `report.pdf`, which
   hold the map from above, gaps and jumps with close-ups, and the GNSS origin. A phone opens the PDF

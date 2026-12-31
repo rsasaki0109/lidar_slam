@@ -1,0 +1,18 @@
+# Odometry for depth cameras (Azure Kinect, RealSense, ZED, ...) with the lidarslam Python package:
+#   python3 -m lidarslam odometry <log> --params <this file> --lidar-topic <topic> --imu-topic <topic> --out <dir>
+# The LiDAR topic is a PointCloud2, or the depth Image with its CameraInfo (docs/research/depth-camera-2026-12.md).
+# Not for the rko_lio ROS 2 node, which knows neither plane_odometry nor depth images.
+#
+# Set the extrinsics [qx, qy, qz, qw, x, y, z]. The point cloud's frame is usually the camera's optical one
+# (z forward, x right, y down), the IMU's often another: a wrong rotation bends the map.
+extrinsic_imu2base_quat_xyzw_xyz: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
+extrinsic_lidar2base_quat_xyzw_xyz: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
+# Point-to-plane registration with the gyroscope's prediction. RKO-LIO's own point-to-point registration
+# slides with a camera's narrow view.
+plane_odometry: true
+# All points of an image are measured at once.
+deskew: false
+min_range: 0.3
+max_range: 20.0  # 4 to 6 for a stereo camera, whose far depth is coarse
+voxel_size: 0.25
+double_downsample: true

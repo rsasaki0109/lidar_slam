@@ -16,6 +16,7 @@
 #include <tuple>
 #include <utility>
 
+#include "rko_lio/core/imu_acceleration_unit.hpp"
 #include "rko_lio/core/preprocess_scan.hpp"
 #include "rko_lio/core/util.hpp"
 #include "rko_lio/core/voxel_down_sample.hpp"
@@ -42,11 +43,20 @@ constexpr double kUsualShare = 0.9;            // of the usual agreement: below 
 constexpr double kStartDistance = 3.0;         // before a first motion is known [m]
 constexpr int kSamplesPerScan = 10;
 constexpr Nsec kAfterScan{1};
+constexpr Nsec kStartStep{250'000};
 // A scan's residuals are correlated; this many of them count as one independent measurement.
 constexpr double kResidualsPerMeasurement = 10.0;
 constexpr double kResidualSigma = 0.03;        // of one such measurement [m]
 constexpr double kAccelerationSigma = 8.0;     // from one scan to the next [m/s^2]
 constexpr double kAngularAccelerationSigma = 20.0;  // [rad/s^2]
+// With an IMU:
+constexpr double kGyroRateSigma = 0.02;        // of the predicted turn [rad/s]
+constexpr double kGyroGapSigma = 0.005;        // ScanMotionOptions::gap_rotation_sigma [rad]
+constexpr double kGyroBiasTime = 10.0;         // the bias follows the scans' turns over this [s]
+constexpr double kMaxGyroBias = 0.05;          // [rad/s]
+constexpr Nsec kLevelWindow{300'000'000};      // before and after the first scan, for its attitude
+constexpr Nsec kMaxImuGap{100'000'000};        // longer ones: the turn is not predicted
+constexpr std::size_t kMaxWaitingScans = 20;
 
 // The point nearest to each voxel's centre, in the order the voxels are first seen.
 TimedPoints thin(const TimedPoints & scan, const double voxel)
@@ -332,17 +342,23 @@ namespace
 {
 
 rko_lio::driver::DriverConfig without_imu(
-  rko_lio::driver::DriverConfig config, const LidarOnlyDriver::Log & info)
+  rko_lio::driver::DriverConfig config, const LidarOnlyDriver::Log & info, const bool use_imu)
 {
   std::string names;
-  for (const auto & name : use_without_imu(config)) {names += (names.empty() ? "" : ", ") + name;}
-  if (!names.empty() && info) {info("no IMU: not used: " + names);}
+  for (const auto & name : use_without_imu(config)) {
+    if (use_imu && name == "initialization_phase") {continue;}  // always levels the first scan
+    names += (names.empty() ? "" : ", ") + name;
+  }
+  if (!names.empty() && info) {
+    info((use_imu ? "plane_odometry: not used: " : "no IMU: not used: ") + names);
+  }
   return config;
 }
 
 // RKO-LIO gets every scan deskewed, stamped at its last point, with the elevation offset corrected.
-rko_lio::driver::DriverConfig for_deskewed(rko_lio::driver::DriverConfig config)
+rko_lio::driver::DriverConfig for_deskewed(rko_lio::driver::DriverConfig config, const bool use_imu)
 {
+  config.lio.initialization_phase = use_imu;  // the first scan's attitude, see register_first_scan
   config.lio.deskew = false;
   // estimate_scan_motion has registered the scan against the same map, point to plane. RKO-LIO's
   // point-to-point iterations after it gain nothing (docs/research/lidar-only-odometry-2026-12.md)
@@ -360,9 +376,12 @@ rko_lio::driver::DriverConfig for_deskewed(rko_lio::driver::DriverConfig config)
 
 LidarOnlyDriver::LidarOnlyDriver(
   rko_lio::driver::DriverConfig config, rko_lio::driver::OfflineDriver::OutputCallback on_output,
-  Log info, Log warn)
-: config_(without_imu(std::move(config), info)),
-  driver_(for_deskewed(config_),
+  Log info, Log warn, const bool use_imu)
+: use_imu_(use_imu),
+  imu2base_(config.extrinsic_imu2base.pose.so3()),
+  acceleration_unit_(config.imu_acceleration_unit),
+  config_(without_imu(std::move(config), info, use_imu)),
+  driver_(for_deskewed(config_, use_imu),
     [this, on_output = std::move(on_output)](const rko_lio::driver::OdometryOutput & output) {
       on_output(config_.lio.point_to_plane_diagnostics ? output : with_covariance(output));
     }, info, [warn](const std::string & message) {
@@ -411,9 +430,11 @@ TimedPoints LidarOnlyDriver::timed_points(
   return result;
 }
 
-ScanMotion LidarOnlyDriver::scan_motion(const TimedPoints & scan, const double interval)
+ScanMotion LidarOnlyDriver::scan_motion(
+  const TimedPoints & scan, const double interval, const std::optional<Sophus::SO3d> & turn)
 {
-  const Tangent predicted = velocity_ * interval;
+  Tangent predicted = velocity_ * interval;
+  if (turn) {predicted.tail<3>() = turn->log();}
   const TimedPoints dense = thin(scan, kMinKeypointVoxel);
   TimedPoints keypoints;
   for (double voxel = kKeypointVoxel; voxel >= kMinKeypointVoxel; voxel *= 0.5) {
@@ -431,12 +452,16 @@ ScanMotion LidarOnlyDriver::scan_motion(const TimedPoints & scan, const double i
     options.twist_translation_sigma = 10.0;
     options.twist_rotation_sigma = 1.0;
   }
+  if (turn) {
+    options.twist_rotation_sigma = kGyroRateSigma * interval;
+    options.gap_rotation_sigma = kGyroGapSigma;
+  }
   ScanMotion motion =
     estimate_scan_motion(coarse_map_, lio.lidar_state.pose, keypoints, predicted, options);
   // Handheld, a step can turn a yaw rate of +70 deg/s into -20 deg/s from one scan to the next, and
   // the search from the constant-velocity prediction then settles in the wrong place, with fewer
   // points on the planes than usual. Such a scan is tried from other headings as well.
-  if (!motion.valid || motion.agreement < kUsualShare * usual_agreement_) {
+  if (!turn && (!motion.valid || motion.agreement < kUsualShare * usual_agreement_)) {
     const Eigen::Vector3d up =
       lio.lidar_state.pose.so3().inverse() * Eigen::Vector3d::UnitZ();
     for (const double degrees : {0.0, -5.0, 5.0, -10.0, 10.0, -15.0, 15.0}) {
@@ -540,45 +565,164 @@ void LidarOnlyDriver::feed_motion(const Sophus::SE3d & pose, const Nsec end)
   waiting_sample_ = add(end + kAfterScan, Eigen::Vector3d::Zero(), rate);
 }
 
-void LidarOnlyDriver::add_lidar(
-  const rko_lio::driver::PointCloudView & cloud, const Nsec header_stamp)
+std::optional<LidarOnlyDriver::Scan> LidarOnlyDriver::read_scan(
+  const rko_lio::driver::PointCloudView & cloud, const Nsec header_stamp) const
 {
-  const auto & lio = driver_.lio();
-  rko_lio::core::Timestamps times;
-  rko_lio::core::Vector3dVector points;
+  Scan scan;
   try {
-    std::tie(times, points) = rko_lio::driver::process_lidar_frame(
+    std::tie(scan.times, scan.points) = rko_lio::driver::process_lidar_frame(
       cloud, header_stamp, config_.lio.deskew, config_.timestamp_proc_config);
   } catch (const std::invalid_argument & error) {
     if (warn_) {warn_(std::string("dropping frame: ") + error.what());}
+    return std::nullopt;
+  }
+  if (config_.lio.lidar_elevation_offset_deg != 0.0) {
+    scan.points = rko_lio::core::correct_elevation_offset(
+      scan.points, config_.lio.lidar_elevation_offset_deg * M_PI / 180.0);
+  }
+  scan.cloud = cloud;
+  return scan;
+}
+
+void LidarOnlyDriver::add_lidar(
+  const rko_lio::driver::PointCloudView & cloud, const Nsec header_stamp)
+{
+  std::optional<Scan> scan = read_scan(cloud, header_stamp);
+  if (!scan) {return;}
+  if (!use_imu_) {
+    register_scan(*scan);
     return;
   }
+  if (scans_.size() >= kMaxWaitingScans) {
+    if (warn_) {warn_("dropping frame: no IMU samples for the scans that wait");}
+    scans_.pop_front();
+  }
+  scan->data.assign(cloud.data, cloud.data + cloud.data_size);
+  scan->cloud.data = scan->data.data();
+  scans_.push_back(std::move(*scan));
+  register_waiting_scans();
+}
+
+void LidarOnlyDriver::add_imu(
+  const Nsec time, const Eigen::Vector3d & acceleration, const Eigen::Vector3d & angular_velocity)
+{
+  if (!use_imu_) {throw std::logic_error("add_imu: the odometry runs without an IMU");}
+  if (!acceleration.allFinite() || !angular_velocity.allFinite()) {return;}
+  if (!imu_.empty() && time <= imu_.back().time) {return;}
+  if (!(acceleration_scale_ > 0.0)) {
+    acceleration_scale_ =
+      rko_lio::core::acceleration_scale(acceleration_unit_, acceleration.norm());
+  }
+  rko_lio::core::ImuControl sample;
+  sample.time = time;
+  sample.acceleration = imu2base_ * (acceleration_scale_ * acceleration);
+  sample.angular_velocity = imu2base_ * angular_velocity;
+  imu_.push_back(sample);
+  register_waiting_scans();
+}
+
+void LidarOnlyDriver::register_waiting_scans()
+{
+  while (!scans_.empty()) {
+    const bool first = !(driver_.lio().lidar_state.time > Nsec{0});
+    const Nsec end = scans_.front().times.max;
+    if (imu_.empty() || imu_.back().time <= end + (first ? kLevelWindow : Nsec{0})) {break;}
+    if (first && imu_.front().time > end) {  // no attitude to start with
+      scans_.pop_front();
+      continue;
+    }
+    Scan scan = std::move(scans_.front());  // its cloud still points to its data
+    scans_.pop_front();
+    register_scan(scan);
+    // The sample before the last scan's end reaches into the next interval.
+    const Nsec last = driver_.lio().lidar_state.time;
+    while (imu_.size() > 1 && imu_[1].time <= last) {imu_.pop_front();}
+  }
+  // A log whose scans start late: only the samples around the first one are needed.
+  if (scans_.empty() && !(driver_.lio().lidar_state.time > Nsec{0})) {
+    while (imu_.size() > 1 && imu_.front().time < imu_.back().time - 10 * kLevelWindow) {
+      imu_.pop_front();
+    }
+  }
+}
+
+std::optional<Sophus::SO3d> LidarOnlyDriver::gyro_turn(const Nsec begin, const Nsec end) const
+{
+  if (imu_.empty() || !(end > begin)) {return std::nullopt;}
+  Sophus::SO3d turn;
+  Nsec at = begin;
+  // Each sample's rate until the next one.
+  for (std::size_t i = 0; i < imu_.size() && at < end; ++i) {
+    const Nsec until = i + 1 < imu_.size() ? std::min(imu_[i + 1].time, end) : end;
+    if (until <= at) {continue;}
+    if (until - at > kMaxImuGap) {return std::nullopt;}
+    turn *= Sophus::SO3d::exp((imu_[i].angular_velocity - gyro_bias_) * to_seconds(until - at));
+    at = until;
+  }
+  return turn;
+}
+
+Eigen::Vector3d LidarOnlyDriver::upwards(const Nsec time) const
+{
+  Eigen::Vector3d sum = Eigen::Vector3d::Zero();
+  for (const auto & sample : imu_) {
+    if (sample.time < time - kLevelWindow || sample.time > time + kLevelWindow) {continue;}
+    const bool before = sample.time < time;
+    const auto turn = before ? gyro_turn(sample.time, time) : gyro_turn(time, sample.time);
+    const Eigen::Vector3d & force = sample.acceleration;
+    sum += !turn ? force : before ? Eigen::Vector3d(turn->inverse() * force) : *turn * force;
+  }
+  return sum;
+}
+
+void LidarOnlyDriver::register_first_scan(Scan & scan)
+{
+  // Nothing tells its motion yet: it is taken as it is.
+  const auto & lio = driver_.lio();
+  const Nsec end = scan.times.max;
+  const auto add = [&](const Nsec time, const Eigen::Vector3d & force) {
+      waiting_sample_.time = time;
+      waiting_sample_.acceleration = force;
+      waiting_sample_.angular_velocity.setZero();
+      driver_.add_imu(time, waiting_sample_.acceleration, waiting_sample_.angular_velocity);
+    };
+  const Eigen::Vector3d gravity = rko_lio::core::gravity();
+  if (use_imu_) {
+    // RKO-LIO takes its attitude from the samples between its first two scans: the same scan twice.
+    const Eigen::Vector3d force = upwards(end).normalized() * gravity.norm();
+    add_deskewed(scan.cloud, scan.points, end - 4 * kStartStep);
+    for (int i = 3; i > 0; --i) {add(end - i * kStartStep, force);}
+    add_deskewed(scan.cloud, scan.points, end);
+    add(end + kAfterScan, force);
+  } else {
+    add_deskewed(scan.cloud, scan.points, end);
+    add(end + kAfterScan, -gravity);
+  }
+  std::fill(scan.times.times.begin(), scan.times.times.end(), end);
+  coarse_map_.update(
+    thin(timed_points(scan.points, scan.times, end - Nsec{1}), kCoarseMapSpacing).points,
+    lio.lidar_state.pose);
+}
+
+void LidarOnlyDriver::register_scan(Scan & scan)
+{
+  const auto & lio = driver_.lio();
+  rko_lio::core::Timestamps & times = scan.times;
+  rko_lio::core::Vector3dVector & points = scan.points;
   const Nsec last = lio.lidar_state.time;
   const bool first = !(last > Nsec{0});
   if (points.empty() || (!first && times.max <= last)) {
     if (warn_) {warn_("dropping frame: empty, or not newer than the last one");}
     return;
   }
-  if (config_.lio.lidar_elevation_offset_deg != 0.0) {
-    points = rko_lio::core::correct_elevation_offset(
-      points, config_.lio.lidar_elevation_offset_deg * M_PI / 180.0);
-  }
   if (first) {
-    // Nothing tells its motion yet: it is taken as it is.
-    add_deskewed(cloud, points, times.max);
-    waiting_sample_.time = times.max + kAfterScan;
-    waiting_sample_.acceleration = -rko_lio::core::gravity();
-    waiting_sample_.angular_velocity.setZero();
-    driver_.add_imu(
-      waiting_sample_.time, waiting_sample_.acceleration, waiting_sample_.angular_velocity);
-    std::fill(times.times.begin(), times.times.end(), times.max);
-    coarse_map_.update(
-      thin(timed_points(points, times, times.max - Nsec{1}), kCoarseMapSpacing).points,
-      lio.lidar_state.pose);
+    register_first_scan(scan);
     return;
   }
   const double interval = to_seconds(times.max - last);
-  const ScanMotion motion = motion_ = scan_motion(timed_points(points, times, last), interval);
+  const std::optional<Sophus::SO3d> turn = gyro_turn(last, times.max);
+  const ScanMotion motion = motion_ =
+    scan_motion(timed_points(points, times, last), interval, turn);
   const Sophus::SE3d & lidar2base = *config_.extrinsic_lidar2base;
   const Sophus::SE3d base2lidar = lidar2base.inverse();
   tbb::parallel_for(
@@ -590,10 +734,17 @@ void LidarOnlyDriver::add_lidar(
         }
       }
     });
-  add_deskewed(cloud, points, times.max);
+  add_deskewed(scan.cloud, points, times.max);
+  const Sophus::SO3d before = lio.lidar_state.pose.so3();
   feed_motion(motion.end, times.max);
   if (lio.lidar_state.time != times.max) {return;}  // not registered: the next scan tries again
   velocity_ = motion.twist / interval;
+  if (turn && motion.valid) {
+    const Eigen::Vector3d missed =
+      (*turn * (before.inverse() * motion.end.so3()).inverse()).log() / interval;
+    gyro_bias_ += std::min(1.0, interval / kGyroBiasTime) * missed;
+    gyro_bias_ = gyro_bias_.cwiseMax(-kMaxGyroBias).cwiseMin(kMaxGyroBias);
+  }
   std::fill(times.times.begin(), times.times.end(), times.max);
   coarse_map_.update(
     thin(timed_points(points, times, last), kCoarseMapSpacing).points, lio.lidar_state.pose);

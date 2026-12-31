@@ -1,0 +1,29 @@
+Depth cameras, 2026-12-31. Note: docs/research/depth-camera-2026-12.md
+
+Data: K. Koide, "Mapping with various range sensors", https://zenodo.org/records/6864654 (CC BY 4.0), with its gt.tar.gz.
+  kinect: whole recording. l515: the first 5.0 of 5.58 GB of the bag; /camera/depth/color/points covers 49.7 s of it.
+  Clouds were stored again with their finite points only (x, y, z), as MCAP.
+Extrinsics: those GLIM's config_sensors.json lists for the sensor; identity for the D455, which it does not list.
+
+ATE RMSE [m] after SE(3) alignment, estimate interpolated to the ground truth's times. One run each, 2 CPU cores.
+  rko-lio: depth_camera_odometry.yaml with plane_odometry: false, initialization_phase: true, max_iterations: 50
+  plane:   depth_camera_odometry.yaml
+  no imu:  depth_camera_odometry.yaml with lidar_only: true
+  glim:    v1.2.2, CPU modules, default parameters but for initialization_mode LOOSE, global_shutter_lidar: true
+           (bench_report/data/joint_registration_2026-12-31/glim_driver.cpp), after its global optimization
+
+sensor  role                 scans  length  rko-lio  plane   no imu  glim
+kinect  development            866  34.3 m  0.0369   0.0078  0.0060  0.0291
+l515    held out              1498  31.0 m  0.7871   0.0695  0.0715  2.1790
+d455    held out               653  35.3 m  7.0726   1.9552  7.1347  8.7500
+
+l515, 10 Hz topic /camera/depth/color/points_throttle, its first 32 s:
+                               378          0.5372   0.0797  0.0507  0.8692
+d455 after that, plane with max_range 6 m: 0.6606, 4 m: 0.5531 (development from here on)
+kinect, plane, before scans older than the first IMU sample were left out: 0.0055 and 0.0065
+kinect, first 17 s, rko-lio with other settings: voxel_size 0.1 0.0296, 0.5 0.0359,
+  the close_scene_* and keypoint settings used on koide os0-32 0.0152 (plane 0.0043)
+koide os0-32 (spinning LiDAR), odometry settings for it: rko-lio 0.025, plane 0.0267, no imu 0.0261
+
+Seconds for the odometry (reading included, two runs at a time on two cores): kinect (58 s of data) 14 rko-lio, 24 plane
+kinect, python -m lidarslam map with depth_camera_graph.yaml, 2 cores: 39 s, 867 MB, 3 loop edges; live: 36 s, same map.pcd
