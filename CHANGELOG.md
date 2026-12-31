@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Added
+
+- Map store: `store export STORE --layer persistent --out DIR` writes a map of what lasts. Every session has one vote on each voxel (occupied, seen through, or did not look), and a voxel stays when at least 70% of its votes are occupied or only one session voted.
+  On nine NCLT sessions it had not seen, the share of the map that was gone fell by 26% (median) and 97% of what stood was kept ([docs](docs/long-term-maps.md#a-map-of-what-lasts-experimental)). Experimental.
+- Map store: `store repair STORE` aligns the latest session again when `store assess` finds it off the map across, and keeps the result only when it lies closer to the map. It moves submaps across and in heading only. The repaired session removes nothing from the map.
+  On two NCLT areas it had not seen, 21 of 23 sessions displaced by 3 m were brought back: to 0.50 m (drifted) and 0.46 m (turned) at the median, and none got worse; it has not been tested on more than one session that was really off
+  ([docs](docs/long-term-maps.md#repair-a-session-that-lies-off-the-map-experimental)). Experimental.
+- Loop closure with small_gicp (`registration_method: SMALL_GICP`, as in the walking preset) no longer gets slower as the odometry drifts: its neighbour search stops at the correspondence distance, with the same result to the bit. On two drives of 94 and 98 min a scan waited at most 2.0 s instead of 35 s and the live correction came at most 2.5 s late instead of 12 min; the maps are byte-identical. The live correction of `lidarslam` and `lidarslam_lifelong` also goes on from its last solution.
+- Walking preset (`lidarslam_mid360_rko_graph_walking.yaml`): loops with less than 60% overlap are refused (`loop_min_overlap_ratio: 0.6`). On a 98 min drive this drops a false loop to a look-alike place 25 m away: 1.94 m of error instead of 5.15 m, and no 23 m jump of the live pose. Three other long drives and the 8 MapsHD trials are unchanged.
+- Walking preset (`lidarslam_mid360_rko_graph_walking.yaml`): `loop_translation_delta_at_query: true`. Far from the start, right loops were refused because the size of a correction was measured at the map origin.
+  On six NCLT drives of 84 to 99 minutes the finished 3D error falls by 53% (geometric mean; 6.14 to 2.19 m and 6.44 to 1.72 m at the largest), and no drive is worse. The 8 MapsHD trials are unchanged ([measurements](bench_report/data/loop_correction_limit_2026-12/plan.md)).
+- Walking preset (`lidarslam_mid360_rko_graph_walking.yaml`): `loop_search_from_optimized_poses: true`. Loops are looked for around the corrected position. On four more NCLT drives, chosen before running them, trajectories of different days lie 57% closer together
+  (geometric mean), and the finished 3D error falls on each (3.14 to 1.29 m at the largest). On the 8 MapsHD trials it is at most 0.6% larger ([measurements](bench_report/data/loop_search_optimized_2026-12/plan.md)).
+- `lidarslam` and `lidarslam_lifelong`: with `loop_search_from_optimized_poses` the pose graph is optimized once per loop instead of twice. On an NCLT drive the slowest minute takes 67 instead of 103 ms per scan, with the same finished trajectory to the byte.
+- `lidarslam`: one LiDAR scan whose per-point times cannot be placed is dropped with a warning instead of ending the run (still an error for the first scan, or ten in a row).
+
 ### Changed
 
 - README and guides use v0.16.0: the Docker images `ghcr.io/rsasaki0109/lidar_slam:v0.16.0-humble` and `-jazzy`, and the wheel.

@@ -41,10 +41,13 @@
 #include <pclomp/ndt_omp.h>  // NOLINT(build/include_order)
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <limits>
 #include <list>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -64,6 +67,82 @@ namespace backend_core
 {
 
 #ifdef GRAPH_BASED_SLAM_HAVE_SMALL_GICP
+// Nearest neighbours of a small_gicp KD tree within the registration's correspondence distance.
+//
+// small_gicp looks for the nearest point however far it is and drops the pair afterwards when it
+// is too far. A point tens of metres from the cloud has no near one to prune with, so its search
+// walks most of the tree: a loop candidate that starts that far off took up to 35 s to be refused
+// (bench_report/data/long_session_2026-12). Here the search starts with that distance as the best
+// so far. It visits the nodes in the same order and finds the same point, or none where
+// small_gicp would drop the pair: the alignment is the same to the bit.
+template<typename Tree>
+struct BoundedKdTree
+{
+  const Tree & tree;  // a small_gicp::UnsafeKdTree
+  double max_sq_distance;
+
+  std::size_t nearest(
+    const Eigen::Vector4d & query, std::size_t * index, double * sq_distance) const
+  {
+    // small_gicp keeps a pair at exactly the distance.
+    *sq_distance = std::nextafter(max_sq_distance, std::numeric_limits<double>::infinity());
+    bool found = false;
+    search(query, tree.root, index, sq_distance, &found);
+    return found ? 1U : 0U;
+  }
+
+private:
+  template<typename NodeIndex>
+  void search(
+    const Eigen::Vector4d & query, NodeIndex node_index, std::size_t * index,
+    double * best, bool * found) const
+  {
+    const auto & node = tree.nodes[node_index];
+    if (node.left == small_gicp::INVALID_NODE) {
+      for (std::size_t i = node.node_type.lr.first; i < node.node_type.lr.last; ++i) {
+        const double sq_distance =
+          (small_gicp::traits::point(tree.points, tree.indices[i]) - query).squaredNorm();
+        if (sq_distance < *best) {
+          *best = sq_distance;
+          *index = tree.indices[i];
+          *found = true;
+        }
+      }
+      return;
+    }
+    const double diff = node.node_type.sub.proj(query) - node.node_type.sub.thresh;
+    search(query, diff < 0.0 ? node.left : node.right, index, best, found);
+    if (*best > diff * diff) {
+      search(query, diff < 0.0 ? node.right : node.left, index, best, found);
+    }
+  }
+};
+
+}  // namespace backend_core
+}  // namespace graphslam
+
+namespace small_gicp
+{
+namespace traits
+{
+template<typename Tree>
+struct Traits<graphslam::backend_core::BoundedKdTree<Tree>>
+{
+  static std::size_t nearest_neighbor_search(
+    const graphslam::backend_core::BoundedKdTree<Tree> & tree, const Eigen::Vector4d & point,
+    std::size_t * index, double * sq_distance)
+  {
+    return tree.nearest(point, index, sq_distance);
+  }
+};
+}  // namespace traits
+}  // namespace small_gicp
+
+namespace graphslam
+{
+namespace backend_core
+{
+
 // small_gicp's PCL registration that keeps the target state of its last few targets.
 //
 // Loop search registers the queries of consecutive submaps against the same few target
@@ -109,6 +188,45 @@ public:
   }
 
   std::size_t keptTargetCount() const {return kept_.size();}
+
+protected:
+  // RegistrationPCL::computeTransformation for GICP, with the bounded search.
+  void computeTransformation(
+    pcl::PointCloud<PointT> & output, const typename PclRegistration::Matrix4 & guess) override
+  {
+    if (this->registration_type_ != "GICP" ||
+      output.points.data() == this->input_->points.data() ||
+      output.points.data() == this->target_->points.data())
+    {
+      Base::computeTransformation(output, guess);
+      return;
+    }
+    small_gicp::PointCloudProxy<PointT> source(*this->input_, this->source_covs_);
+    small_gicp::PointCloudProxy<PointT> target(*this->target_, this->target_covs_);
+    if (this->source_covs_.size() != this->input_->size()) {
+      small_gicp::estimate_covariances_omp(
+        source, *this->source_tree_, this->k_correspondences_, this->num_threads_);
+    }
+    if (this->target_covs_.size() != this->target_->size()) {
+      small_gicp::estimate_covariances_omp(
+        target, *this->target_tree_, this->k_correspondences_, this->num_threads_);
+    }
+    small_gicp::Registration<small_gicp::GICPFactor, small_gicp::ParallelReductionOMP> registration;
+    registration.criteria.rotation_eps = this->rotation_epsilon_;
+    registration.criteria.translation_eps = this->transformation_epsilon_;
+    registration.reduction.num_threads = this->num_threads_;
+    registration.rejector.max_dist_sq = this->corr_dist_threshold_ * this->corr_dist_threshold_;
+    registration.optimizer.verbose = this->verbose_;
+    registration.optimizer.max_iterations = this->max_iterations_;
+    const BoundedKdTree<std::decay_t<decltype(this->target_tree_->kdtree)>> tree{
+      this->target_tree_->kdtree, registration.rejector.max_dist_sq};
+    this->result_ = registration.align(
+      target, source, tree, Eigen::Isometry3d(guess.template cast<double>()));
+    this->converged_ = this->result_.converged;
+    this->final_transformation_ =
+      this->result_.T_target_source.matrix().template cast<float>();
+    pcl::transformPointCloud(*this->input_, output, this->final_transformation_);
+  }
 
 private:
   struct KeptTarget
