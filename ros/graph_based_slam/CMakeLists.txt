@@ -428,6 +428,13 @@ if(BUILD_TESTING)
     target_include_directories(test_background_work_drain PRIVATE include)
   endif()
   ament_add_gtest(
+    test_loop_map_save_throttle
+    ${GBS_CORE_TEST}/test_loop_map_save_throttle.cpp
+  )
+  if(TARGET test_loop_map_save_throttle)
+    target_include_directories(test_loop_map_save_throttle PRIVATE include)
+  endif()
+  ament_add_gtest(
     test_cloud_input_extrinsic
     test/test_cloud_input_extrinsic.cpp
   )

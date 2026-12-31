@@ -13,6 +13,6 @@ graph_based_slam:
     # Must be on a disk: under a tmpfs /tmp the clouds would still take RAM. One directory per
     # running node. The files stay after the run and are overwritten by the next one.
     pcd_cache_dir: "/var/tmp/graph_slam_pcd_cache"
-    # Do not rewrite the whole map after every accepted loop closure. If the node dies before
+    # Do not write the whole map in the loop (otherwise up to a tenth of the time). If the node dies before
     # /map_save, the map is lost: call the service from time to time.
     use_save_map_in_loop: false

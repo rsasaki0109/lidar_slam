@@ -55,7 +55,7 @@ the header, then run the script; a test fails while the page is out of date.
 | --- | --- | --- | --- |
 | `num_adjacent_pose_cnstraints` | `int` | `5` | Each submap gets odometry edges to its previous N submaps; an edge across k submaps has 1/k of the information. |
 | `pose_graph_iterations` | `int` | `100` | The most steps of each pose graph optimization; it stops earlier once converged. A drive of kilometres takes 20 to 35 steps; with fewer the loops correct only part of the drift. On such a drive with an IMU, set gravity_prior_info too, or the largest height error grows. |
-| `use_save_map_in_loop` | `bool` | `true` | Write the whole map bundle (map, pose graph, trajectory, loop edges) to map_save_dir after every accepted loop edge, not only on the map_save service. The cost grows with the map: turn it off for long runs. |
+| `use_save_map_in_loop` | `bool` | `true` | Write the whole map bundle (map, pose graph, trajectory, loop edges) to map_save_dir after accepted loop edges, not only on the map_save service: when no submap waits to be searched, and in at most a tenth of the time, so the map on disk may lack the latest loops. |
 | `debug_flag` | `bool` | `false` | Extra loop-search logging; it changes no result. |
 | `adjacent_edge_info_weight` | `double` | `1000.0` | Information (times the identity) of an odometry edge between neighbouring submaps. The starting value when adjacent_edge_info_auto_scale is on. |
 | `adjacent_edge_info_auto_scale` | `bool` | `false` |  |

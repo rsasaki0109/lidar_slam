@@ -155,8 +155,8 @@ struct GraphSlamConfig
   // a drive with an IMU, set gravity_prior_info too, or the largest height error grows.
   int pose_graph_iterations_ {100};
   // Write the whole map bundle (map, pose graph, trajectory, loop edges) to map_save_dir after
-  // every accepted loop edge, not only on the map_save service. The cost grows with the map: turn
-  // it off for long runs.
+  // accepted loop edges, not only on the map_save service: when no submap waits to be searched,
+  // and in at most a tenth of the time, so the map on disk may lack the latest loops.
   bool use_save_map_in_loop_ {true};
   // Extra loop-search logging; it changes no result.
   bool debug_flag_ {false};
