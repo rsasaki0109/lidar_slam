@@ -38,3 +38,12 @@ Restarted (2026-12-31 15:01 UTC). The first start lost its results: annotated lo
 stood still, no submap exists there, whole.py stopped at it and dropped the runs that ended later. Such a loop is now left
 out for every method (it is the only one in the five), and a failing run no longer drops the others. Only the results of
 "none" had been seen. The settings, the option and the criteria are unchanged; the lost runs are repeated.
+
+Evaluation outcome (two_starts_evaluation.jsonl). 94 open loops. The ten runs of the first start whose trajectory was saved
+came out byte for byte the same in the repeat.
+  a. met, barely: 70 against 67 for street; per recording +2, 0, -2, +2, +1.   b. met: 9 of 316, 2.8 %.
+  c. not met: 74 %.   d. met.
+  Better than lidar_slam_car: not met (52 loops, but the smaller ATE in 0002, 0003 and 0021).
+  Better than icp_lio_sam: not met (72 loops, no wrong edge, the smaller ATE in 0002, 0003 and 0021).
+Not asked for beforehand, and it should have been: against street the ATE is larger in 4 of 5, for 1.8 times the run time.
+street has 12 clearly wrong edges in three recordings, but no recording ends worse than its odometry.
