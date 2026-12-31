@@ -33,9 +33,9 @@ import numpy as np
 from lidarslam import _core
 from lidarslam.backend import barometer_handlers
 from lidarslam.disk_writer import DiskWriter
-from lidarslam.io import IMU, NAV_SAT_FIX, POINT_CLOUD2, SensorLog
+from lidarslam.io import NAV_SAT_FIX, POINT_CLOUD2, SensorLog
 from lidarslam.mapping import deskewed_cloud, odometry_message
-from lidarslam.odometry import make_driver
+from lidarslam.odometry import choose_sensors, make_driver
 from lidarslam.params import overridden_names, warn_unread_overrides
 from lidarslam.store import NothingNew, SessionRefused, Store
 
@@ -407,6 +407,11 @@ class Session:
     @property
     def imu_topic(self) -> str:
         return self._driver.imu_topic
+
+    @property
+    def lidar_only(self) -> bool:
+        """Whether the odometry runs without an IMU (``lidar_only``): do not call add_imu then."""
+        return self._driver.lidar_only
 
     @property
     def uses_gnss(self) -> bool:
@@ -928,6 +933,9 @@ def replay(log_path: str | Path, odometry_params: dict[str, Any],
             reached = clock['wall_start'] + (pose['stamp_sec'] - clock['log_start_sec']) / speed
             lags.append(time.monotonic() - reached)
 
+    with SensorLog(log_path) as probe:
+        types = {t.name: t.msgtype for t in probe.topics()}
+    choose_sensors(odometry_params, types, log_path)
     session = Session(odometry_params, backend_params, out, on_pose=on_pose, log=log,
                       store=store, initial_pose=initial_pose, track_store=track_store,
                       track_shared_surfaces=track_shared_surfaces, detect_changes=detect_changes,
@@ -939,12 +947,10 @@ def replay(log_path: str | Path, odometry_params: dict[str, Any],
                       max_height_drift=max_height_drift, correct_tilt=correct_tilt,
                       height_profile=height_profile, assess_update=assess_update,
                       rollback_unless_update=rollback_unless_update)
-    topics = [session.lidar_topic, session.imu_topic]
+    topics = [session.lidar_topic] if session.lidar_only else [session.lidar_topic, session.imu_topic]
+    if types.get(session.lidar_topic) != POINT_CLOUD2:
+        raise KeyError(f'{session.lidar_topic}: not a {POINT_CLOUD2} topic of {log_path}')
     with SensorLog(log_path) as sensor_log:
-        types = {t.name: t.msgtype for t in sensor_log.topics()}
-        for topic, expected in ((session.lidar_topic, POINT_CLOUD2), (session.imu_topic, IMU)):
-            if types.get(topic) != expected:
-                raise KeyError(f'{topic}: not a {expected} topic of {log_path}')
         gnss = session.uses_gnss and types.get(session.gnss_topic) == NAV_SAT_FIX
         if gnss:
             topics.append(session.gnss_topic)
@@ -964,10 +970,10 @@ def replay(log_path: str | Path, odometry_params: dict[str, Any],
                 if delay > 0:
                     time.sleep(delay)
             dispatch_start = time.monotonic()
-            if record.topic == session.imu_topic:
-                session.add_imu(record.message)
-            elif record.topic == session.lidar_topic:
+            if record.topic == session.lidar_topic:
                 session.add_lidar(record.message)
+            elif record.topic == session.imu_topic:
+                session.add_imu(record.message)
             elif record.topic in barometer:
                 barometer[record.topic](record.message)
             else:

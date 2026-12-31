@@ -13,6 +13,8 @@
 - `python -m lidarslam live` and the lifelong node: `live_joint_registration` (off by default) corrects the live pose as soon as the robot is back at a place, without waiting for a loop. In 25 simulated drives the median error
   fell in four of five families and no drive became worse by more than 2 cm; on two real sequences with a good odometry it changed little. The final map stays the same
   ([note](docs/research/live-joint-registration-2026-12.md)).
+- `python -m lidarslam odometry`, `map`, `live` and the lifelong node run without an IMU: `lidar_only: true` (`odometry` and `map` also take `--lidar-only`), and by itself for a log that has no IMU. Off otherwise. The map is level only if the sensor
+  starts level, and dense scans can be slower than real time on two cores ([note](docs/research/lidar-only-odometry-2026-12.md)).
 
 ## 0.16.0 - 2026-12-31
 

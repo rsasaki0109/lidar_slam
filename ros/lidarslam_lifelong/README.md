@@ -22,7 +22,8 @@ On a computer with little memory and CPU time add `small_computer:=true` ("Small
 
 `out_dir` receives this run's own files; use a new one for each run. The RKO-LIO file must hold the
 sensor extrinsics (`extrinsic_lidar2base_quat_xyzw_xyz`, `extrinsic_imu2base_quat_xyzw_xyz`): the
-node does not read them from TF.
+node does not read them from TF. With `lidar_only: true` in it the node runs without an IMU and needs
+only the LiDAR's (`docs/research/lidar-only-odometry-2026-12.md`).
 
 ## Where the robot starts
 

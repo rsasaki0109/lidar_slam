@@ -248,6 +248,7 @@ def run(log_path: str | Path, odometry_params: dict[str, Any], backend_params: d
     return {
         'output_dir': str(out),
         'frames': frames['count'],
+        'lidar_only': state['driver'].lidar_only,
         'imu_messages': state['imu_messages'],
         'lidar_messages': state['lidar_messages'],
         'gnss_fixes': gnss_fixes['count'],

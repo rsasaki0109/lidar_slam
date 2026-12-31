@@ -45,6 +45,10 @@ def make_driver(params: dict[str, Any], velodyne_packets: bool = False) -> Any:
     # The ROS 2 node's dump/output switches are not used here; callers write their own files.
     for name in ('dump_results', 'results_dir', 'run_name'):
         params.pop(name, None)
+    if params.get('lidar_only'):
+        # No IMU to name. Without extrinsics the base frame is the LiDAR's.
+        params.setdefault('imu_topic', '')
+        params.setdefault('extrinsic_lidar2base_quat_xyzw_xyz', [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0])
     if velodyne_packets and not {'lidar_timestamps.force_absolute',
                                  'lidar_timestamps.force_relative'} & set(params):
         # The decoder's per-point time counts from the scan stamp, which RKO-LIO's automatic
@@ -54,6 +58,24 @@ def make_driver(params: dict[str, Any], velodyne_packets: bool = False) -> Any:
     for name in driver.unused_parameters:
         print(f'[lidarslam] parameter not used by the odometry: {name}', file=sys.stderr)
     return driver
+
+
+def choose_sensors(params: dict[str, Any], types: dict[str, str], log_path: str | Path) -> None:
+    """Sets ``lidar_only`` when the log has no IMU, and checks the IMU topic otherwise.
+
+    ``types``: message type by topic. A log with an IMU under another name than ``imu_topic`` is an
+    error, not a run without an IMU, unless ``lidar_only`` asks for one.
+    """
+    if params.get('lidar_only') or types.get(params.get('imu_topic', '')) == IMU:
+        return
+    others = sorted(topic for topic, msgtype in types.items() if msgtype == IMU)
+    if others or 'lidar_only' in params:
+        raise KeyError(f'{params.get("imu_topic")}: not a {IMU} topic of {log_path}'
+                       + (f' (it has {", ".join(others)})' if others else '')
+                       + '; lidar_only: true runs without an IMU')
+    params['lidar_only'] = True
+    print(f'[lidarslam] {log_path} has no IMU: LiDAR-only odometry (heights and tilt drift more, and '
+          'the map is level only if the sensor starts level)', file=sys.stderr)
 
 
 def drive(log_path: str | Path, params: dict[str, Any],
@@ -67,7 +89,8 @@ def drive(log_path: str | Path, params: dict[str, Any],
     maps other topics of the log to a callable that gets each of their messages as it is read, as
     the ROS 2 offline node republishes ``gnss_topic`` (topics the log lacks are skipped). A
     ``velodyne_msgs/msg/VelodyneScan`` lidar_topic is decoded as velodyne_transform_node does, with
-    the ``velodyne.*`` parameters (:mod:`lidarslam.velodyne`).
+    the ``velodyne.*`` parameters (:mod:`lidarslam.velodyne`). With ``lidar_only: true``, or a log
+    without any IMU topic, the odometry runs on the LiDAR alone.
     """
     velodyne_settings, params = velodyne.split_parameters(params)
     skip_to_time = float(params.pop('skip_to_time', 0.0) or 0.0)
@@ -78,6 +101,7 @@ def drive(log_path: str | Path, params: dict[str, Any],
               f'lidar {found["lidar"]}, imu {found["imu"]} (about {found["base"]})', file=sys.stderr)
     with SensorLog(log_path) as probe:
         types = {t.name: t.msgtype for t in probe.topics()}
+    choose_sensors(params, types, log_path)
     setup = setup_hint.Monitor(params)
     driver = make_driver(params, types.get(params.get('lidar_topic')) == velodyne.VELODYNE_SCAN)
 
@@ -89,16 +113,14 @@ def drive(log_path: str | Path, params: dict[str, Any],
         setup.packets = True
         result['velodyne_calibration'] = str(decoder.calibration_path)
     with SensorLog(log_path, velodyne=decoder) as log:
-        for topic, expected in ((driver.lidar_topic, POINT_CLOUD2), (driver.imu_topic, IMU)):
-            if types.get(topic) != expected and not (
-                    topic == driver.lidar_topic and (decoder is not None or types.get(topic) in LIDAR_TYPES)):
-                raise KeyError(f'{topic}: not a {expected} topic of {log_path}'
-                               + (f' (or {velodyne.VELODYNE_SCAN})'
-                                  if topic == driver.lidar_topic else ''))
+        if decoder is None and types.get(driver.lidar_topic) not in (POINT_CLOUD2, *LIDAR_TYPES):
+            raise KeyError(f'{driver.lidar_topic}: not a {POINT_CLOUD2} topic of {log_path} '
+                           f'(or {velodyne.VELODYNE_SCAN})')
+        sensors = [driver.lidar_topic] if driver.lidar_only else [driver.lidar_topic, driver.imu_topic]
         passthrough = {topic: handler for topic, handler in (passthrough or {}).items()
-                       if topic in types and topic not in (driver.lidar_topic, driver.imu_topic)}
+                       if topic in types and topic not in sensors}
         start_ns = None
-        for record in log.records([driver.lidar_topic, driver.imu_topic, *passthrough]):
+        for record in log.records([*sensors, *passthrough]):
             if start_ns is None:
                 start_ns = record.log_time_ns
             if record.log_time_ns < start_ns + int(skip_to_time * 1e9):
@@ -106,7 +128,7 @@ def drive(log_path: str | Path, params: dict[str, Any],
             if record.topic in passthrough:
                 passthrough[record.topic](record)
                 continue
-            if record.topic == driver.imu_topic:
+            if record.topic != driver.lidar_topic:
                 setup.add_imu(record.message)
                 driver.add_imu(record.message)
                 result['imu_messages'] += 1
@@ -173,6 +195,7 @@ def run(log_path: str | Path, params: dict[str, Any], out_dir: str | Path,
         'issues': len(issues),
         'setup_suspect': hint['suspect'],
         'poses': len(rows),
+        'lidar_only': driver.lidar_only,
         'imu_messages': result['imu_messages'],
         'lidar_messages': result['lidar_messages'],
         'dropped_trailing_frames': driver.pending_lidar_frames,

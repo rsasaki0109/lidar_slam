@@ -1026,3 +1026,16 @@ def test_imu_sample_from_a_serialized_message(frame: str) -> None:
     for broken in (b'', data[:4], data[:-1], b'\0\0' + data[2:]):  # the last says big-endian
         with pytest.raises(ValueError):
             core.ImuSample.from_cdr(broken)
+
+
+def test_a_log_without_an_imu_replays_live(tmp_path: Path) -> None:
+    from test_python_odometry import _write_moving_log
+
+    _write_moving_log(tmp_path / 'log')
+    odometry = {k: v for k, v in ODOMETRY_PARAMS.items() if not k.startswith('extrinsic_')}
+    summary = live.replay(tmp_path / 'log', {**odometry, 'lidar_timestamps.force_relative': True},
+                          BACKEND_PARAMS, tmp_path / 'out')
+    assert summary['imu_messages'] == 0
+    poses = np.loadtxt(tmp_path / 'out' / 'trajectory_live.tum')
+    assert len(poses) == 80 and poses[:, 1].max() > 0.8 and poses[:, 1].min() < -0.8
+    assert (tmp_path / 'out' / 'map.pcd').is_file()

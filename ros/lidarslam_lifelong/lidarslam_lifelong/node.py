@@ -175,7 +175,9 @@ class LifelongNode(Node):
             odometry['max_num_threads'] = threads
         if compact_map:
             odometry['local_map_compact_points'] = True
-        for sensor in ('lidar', 'imu'):
+        # lidar_only: true in the odometry file runs without an IMU.
+        lidar_only = bool(odometry.get('lidar_only'))
+        for sensor in ('lidar',) if lidar_only else ('lidar', 'imu'):
             name = f'extrinsic_{sensor}2base_quat_xyzw_xyz'
             if name not in odometry and text[f'{sensor}_frame'] != text['base_frame']:
                 raise ValueError(f"{text['odometry_params_file']}: {name} is required (this "
@@ -208,7 +210,8 @@ class LifelongNode(Node):
         sensor = QoSProfile(depth=400, reliability=ReliabilityPolicy.RELIABLE if reliable
                             else ReliabilityPolicy.BEST_EFFORT)
         self._imu = ImuBatches(lambda batch: self._worker.post(self._add_imu, batch))
-        self.create_subscription(Imu, text['imu_topic'], self._imu.add, sensor, raw=True)
+        if not lidar_only:
+            self.create_subscription(Imu, text['imu_topic'], self._imu.add, sensor, raw=True)
         self.create_subscription(PointCloud2, text['lidar_topic'], self._on_lidar, sensor)
         self.create_subscription(PoseWithCovarianceStamped, '/initialpose',
                                  self._on_initial_pose, 5)

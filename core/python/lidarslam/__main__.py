@@ -108,6 +108,8 @@ def main(argv: list[str] | None = None) -> int:
     odometry.add_argument('--out', required=True, help='output directory')
     odometry.add_argument('--lidar-topic', help='overrides lidar_topic')
     odometry.add_argument('--imu-topic', help='overrides imu_topic')
+    odometry.add_argument('--lidar-only', action='store_true',
+                         help='do not use the IMU (as lidar_only: true; a log without one needs no option)')
     odometry.add_argument('--run-name', default='odometry', help='output file stem')
     backend = sub.add_parser(
         'backend', help='graph_based_slam offline backend on a recorded backend input (no ROS 2)')
@@ -119,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
                          help='parameter override, as ROS 2 -p (YAML value)')
     mapping = sub.add_parser(
         'map', help='odometry, then the backend on its deskewed scans, in one pass (no ROS 2)')
-    mapping.add_argument('log', help='rosbag2 directory or ROS 1 .bag file (LiDAR + IMU)')
+    mapping.add_argument('log', help='rosbag2 directory or ROS 1 .bag file (LiDAR, IMU if it has one)')
     mapping.add_argument('--odometry-params', required=True,
                          help='RKO-LIO parameter file (ROS 2 ros__parameters layout or flat YAML)')
     mapping.add_argument('--backend-params', required=True, action='append',
@@ -127,13 +129,15 @@ def main(argv: list[str] | None = None) -> int:
     mapping.add_argument('--out', required=True, help='output directory')
     mapping.add_argument('--lidar-topic', help='overrides lidar_topic')
     mapping.add_argument('--imu-topic', help='overrides imu_topic')
+    mapping.add_argument('--lidar-only', action='store_true',
+                         help='do not use the IMU (as lidar_only: true; a log without one needs no option)')
     mapping.add_argument('-p', '--param', action='append', default=[], metavar='NAME:=VALUE',
                          help='backend parameter override, as ROS 2 -p (YAML value)')
     mapping.add_argument('--backend-input', metavar='DIR',
                          help='also record the backend input (rosbag2, MCAP) for later replays')
     live = sub.add_parser(
         'live', help='live mapping: play a log into a live session, poses as they come (no ROS 2)')
-    live.add_argument('log', help='rosbag2 directory or ROS 1 .bag file (LiDAR + IMU)')
+    live.add_argument('log', help='rosbag2 directory or ROS 1 .bag file (LiDAR, IMU if it has one)')
     live.add_argument('--odometry-params', required=True,
                       help='RKO-LIO parameter file (ROS 2 ros__parameters layout or flat YAML)')
     live.add_argument('--backend-params', required=True, action='append',
@@ -319,6 +323,8 @@ def main(argv: list[str] | None = None) -> int:
             params['lidar_topic'] = args.lidar_topic
         if args.imu_topic:
             params['imu_topic'] = args.imu_topic
+        if args.lidar_only:
+            params['lidar_only'] = True
         summary = run(args.log, params, args.out, run_name=args.run_name)
         print(json.dumps(summary, indent=2))
     elif args.command == 'backend':
@@ -336,6 +342,8 @@ def main(argv: list[str] | None = None) -> int:
             odometry_params['lidar_topic'] = args.lidar_topic
         if args.imu_topic:
             odometry_params['imu_topic'] = args.imu_topic
+        if args.lidar_only:
+            odometry_params['lidar_only'] = True
         backend_params = apply_overrides(
             backend_module.load_parameters(*args.backend_params), args.param)
         summary = mapping_module.run(args.log, odometry_params, backend_params, args.out,

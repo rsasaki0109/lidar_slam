@@ -13,9 +13,11 @@
 #include <iostream>
 #include <memory>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "lidarslam_core/lidar_only_odometry.hpp"
 #include "lidarslam_core/sensor_messages.hpp"
 #include "rko_lio/driver/driver_config.hpp"
 #include "rko_lio/driver/offline_driver.hpp"
@@ -167,18 +169,24 @@ public:
   OdometryDriver(py::dict params, std::size_t max_lidar_buffer_size)
   {
     DictParameters parameters(params);
+    const bool lidar_only = parameters.get_bool("lidar_only", false);
     auto config = rko_lio::driver::declare_driver_config(parameters);
     unused_ = parameters.unused();
-    driver_ = std::make_unique<rko_lio::driver::OfflineDriver>(
-      std::move(config),
-      [this](const rko_lio::driver::OdometryOutput & output) {on_output(output);},
-      [](const std::string & m) {DictParameters::log("INFO", m);},
-      [](const std::string & m) {DictParameters::log("WARN", m);},
-      max_lidar_buffer_size);
+    const auto output = [this](const rko_lio::driver::OdometryOutput & o) {on_output(o);};
+    const auto info = [](const std::string & m) {DictParameters::log("INFO", m);};
+    const auto warn = [](const std::string & m) {DictParameters::log("WARN", m);};
+    if (lidar_only) {
+      lidar_only_ = std::make_unique<lidarslam_core::LidarOnlyDriver>(
+        std::move(config), output, info, warn);
+    } else {
+      driver_ = std::make_unique<rko_lio::driver::OfflineDriver>(
+        std::move(config), output, info, warn, max_lidar_buffer_size);
+    }
   }
 
   void add_imu(const lidarslam_core::ImuSample & imu)
   {
+    if (lidar_only_) {throw std::logic_error("add_imu: the odometry runs without an IMU (lidar_only)");}
     const auto & a = imu.linear_acceleration;
     const auto & w = imu.angular_velocity;
     driver_->add_imu(
@@ -187,7 +195,11 @@ public:
 
   void add_lidar(const lidarslam_core::PackedCloud & cloud)
   {
-    driver_->add_lidar(view_of(cloud), to_nsec(cloud.header.stamp));
+    if (lidar_only_) {
+      lidar_only_->add_lidar(view_of(cloud), to_nsec(cloud.header.stamp));
+    } else {
+      driver_->add_lidar(view_of(cloud), to_nsec(cloud.header.stamp));
+    }
   }
 
   py::list take_outputs()
@@ -221,12 +233,14 @@ public:
     return result;
   }
 
-  void write_tum(const std::string & path) const {driver_->write_tum(path);}
-  void stream_tum(const std::string & path, std::size_t block) {driver_->stream_tum(path, block);}
-  std::size_t pending_lidar_frames() const {return driver_->pending_lidar_frames();}
+  void write_tum(const std::string & path) const {driver().write_tum(path);}
+  void stream_tum(const std::string & path, std::size_t block) {driver().stream_tum(path, block);}
+  std::size_t pending_lidar_frames() const {return driver().pending_lidar_frames();}
   std::vector<std::string> unused_parameters() const {return unused_;}
-  std::string lidar_topic() const {return driver_->config().lidar_topic;}
-  std::string imu_topic() const {return driver_->config().imu_topic;}
+  std::string lidar_topic() const {return driver().config().lidar_topic;}
+  bool lidar_only() const {return lidar_only_ != nullptr;}
+  std::size_t predicted_scans() const {return lidar_only_ ? lidar_only_->predicted_scans() : 0;}
+  std::string imu_topic() const {return driver().config().imu_topic;}
 
 private:
   struct Output
@@ -258,7 +272,13 @@ private:
         output.deskewed_scan});
   }
 
+  rko_lio::driver::OfflineDriver & driver() const
+  {
+    return lidar_only_ ? lidar_only_->driver() : *driver_;
+  }
+
   std::unique_ptr<rko_lio::driver::OfflineDriver> driver_;
+  std::unique_ptr<lidarslam_core::LidarOnlyDriver> lidar_only_;  // in place of driver_
   std::vector<Output> outputs_;
   std::vector<std::string> unused_;
 };
@@ -269,7 +289,8 @@ void bind_frontend(py::module_ & m)
 {
   py::class_<OdometryDriver>(m, "OdometryDriver",
     "RKO-LIO offline odometry. `params` uses the ROS 2 node's parameter names "
-    "(imu_topic, lidar_topic, base_frame, extrinsic_*2base_quat_xyzw_xyz, voxel_size, ...).")
+    "(imu_topic, lidar_topic, base_frame, extrinsic_*2base_quat_xyzw_xyz, voxel_size, ...); "
+    "`lidar_only` runs without an IMU: do not call add_imu then.")
   .def(py::init<py::dict, std::size_t>(), py::arg("params"), py::arg("max_lidar_buffer_size") = 10)
   .def("add_imu", &OdometryDriver::add_imu, py::arg("imu"))
   .def("add_lidar", &OdometryDriver::add_lidar, py::arg("cloud"))
@@ -288,6 +309,9 @@ void bind_frontend(py::module_ & m)
     "same. Poses that cannot be written stay in memory.")
   .def_property_readonly("pending_lidar_frames", &OdometryDriver::pending_lidar_frames)
   .def_property_readonly("unused_parameters", &OdometryDriver::unused_parameters)
+  .def_property_readonly("lidar_only", &OdometryDriver::lidar_only)
+  .def_property_readonly("predicted_scans", &OdometryDriver::predicted_scans,
+    "With lidar_only: scans whose motion could not be estimated from the points.")
   .def_property_readonly("lidar_topic", &OdometryDriver::lidar_topic)
   .def_property_readonly("imu_topic", &OdometryDriver::imu_topic);
 }
