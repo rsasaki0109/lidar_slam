@@ -4,7 +4,7 @@
 
 ### Changed
 
-- README and guides use v0.15.0: the Docker images `ghcr.io/rsasaki0109/lidar_slam:v0.15.0-humble` and `-jazzy`, and the wheel.
+- README and guides use v0.16.0: the Docker images `ghcr.io/rsasaki0109/lidar_slam:v0.16.0-humble` and `-jazzy`, and the wheel.
 - `lidarslam_kitti_velodyne.yaml` now sets `loop_search_from_optimized_poses`. On KITTI raw drive 2011_09_30_0018 with heading drift added to the odometry, three of six replays closed no loop on a 117 m revisit;
   with it these three do, and their 2D error falls from 2.0-4.7 to 1.1-1.8 m. The drive as recorded goes from 1.03 to 0.93 m. Only this drive was measured
   ([note](docs/research/kitti-preset-lost-loops-2026-12.md)).
