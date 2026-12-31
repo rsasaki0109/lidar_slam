@@ -6,6 +6,7 @@
 #include <tbb/parallel_for.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -13,7 +14,6 @@
 #include <optional>
 #include <string>
 #include <tuple>
-#include <unordered_map>
 #include <utility>
 
 #include "rko_lio/core/preprocess_scan.hpp"
@@ -56,7 +56,7 @@ TimedPoints thin(const TimedPoints & scan, const double voxel)
     std::size_t index;
     double distance;
   };
-  std::unordered_map<Eigen::Vector3i, std::size_t, rko_lio::core::VoxelHash> slots;
+  tsl::robin_map<Eigen::Vector3i, std::size_t, rko_lio::core::VoxelHash> slots;
   std::vector<Kept> kept;
   slots.reserve(scan.points.size() / 8 + 16);
   for (std::size_t i = 0; i < scan.points.size(); ++i) {
@@ -66,8 +66,8 @@ TimedPoints thin(const TimedPoints & scan, const double voxel)
     const auto [slot, inserted] = slots.try_emplace(key, kept.size());
     if (inserted) {
       kept.push_back({i, distance});
-    } else if (distance < kept[slot->second].distance) {
-      kept[slot->second] = {i, distance};
+    } else if (distance < kept[slot.value()].distance) {
+      kept[slot.value()] = {i, distance};
     }
   }
   TimedPoints result;
@@ -82,6 +82,87 @@ TimedPoints thin(const TimedPoints & scan, const double voxel)
 
 }  // namespace
 
+std::optional<Eigen::Vector3d> surface_normal(
+  const rko_lio::core::VoxelHashMap & map, const Eigen::Vector3d & point)
+{
+  constexpr std::size_t kNearest = 10;
+  constexpr double kMinPlanarity = 0.5;
+  struct Near
+  {
+    double distance2;
+    std::size_t order;  // breaks ties: the voxel's place in local_normal's list, the point's in it
+    Eigen::Vector3d point;
+  };
+  std::array<Near, kNearest> nearest;
+  std::size_t count = 0;
+  const double size = map.voxel_size_;
+  const Eigen::Vector3i voxel = rko_lio::core::point_to_voxel(point, map.inv_voxel_size_);
+  const auto visit = [&](const Eigen::Vector3d & p, const std::size_t order) {
+      const double distance2 = (p - point).squaredNorm();
+      if (count == kNearest && (distance2 > nearest[count - 1].distance2 ||
+        (distance2 == nearest[count - 1].distance2 && order > nearest[count - 1].order)))
+      {
+        return;
+      }
+      std::size_t place = count < kNearest ? count++ : count - 1;
+      for (; place > 0; --place) {
+        const Near & before = nearest[place - 1];
+        if (before.distance2 < distance2 ||
+          (before.distance2 == distance2 && before.order < order))
+        {
+          break;
+        }
+        nearest[place] = before;
+      }
+      nearest[place] = {distance2, order, p};
+    };
+  const auto visit_voxel = [&](const int dx, const int dy, const int dz) {
+      const Eigen::Vector3i around = voxel + Eigen::Vector3i(dx, dy, dz);
+      const Eigen::Vector3d corner = around.cast<double>() * size;
+      if (count == kNearest) {
+        const Eigen::Vector3d outside =
+          (corner - point).cwiseMax(point - corner - Eigen::Vector3d::Constant(size)).cwiseMax(0.0);
+        // A point can lie outside its voxel by rounding.
+        if (outside.squaredNorm() > nearest[count - 1].distance2 + 1e-6) {return;}
+      }
+      std::size_t order = static_cast<std::size_t>((dx + 1) * 9 + (dy + 1) * 3 + dz + 1) << 32;
+      if (map.compact_points_) {
+        const auto found = map.compact_map_.find(around);
+        if (found == map.compact_map_.end()) {return;}
+        for (const Eigen::Vector3f & offset : found.value()) {
+          visit(corner + offset.cast<double>(), order++);
+        }
+      } else {
+        const auto found = map.map_.find(around);
+        if (found == map.map_.end()) {return;}
+        for (const Eigen::Vector3d & p : found.value()) {visit(p, order++);}
+      }
+    };
+  visit_voxel(0, 0, 0);
+  for (int dx = -1; dx <= 1; ++dx) {
+    for (int dy = -1; dy <= 1; ++dy) {
+      for (int dz = -1; dz <= 1; ++dz) {
+        if (dx != 0 || dy != 0 || dz != 0) {visit_voxel(dx, dy, dz);}
+      }
+    }
+  }
+  if (count < kNearest) {return std::nullopt;}
+  Eigen::Vector3d mean = Eigen::Vector3d::Zero();
+  for (const Near & near : nearest) {mean += near.point;}
+  mean /= static_cast<double>(kNearest);
+  Eigen::Matrix3d covariance = Eigen::Matrix3d::Zero();
+  for (const Near & near : nearest) {
+    const Eigen::Vector3d d = near.point - mean;
+    covariance += d * d.transpose();
+  }
+  const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> solver(covariance);
+  const Eigen::Vector3d & values = solver.eigenvalues();  // ascending
+  if (!(values(2) > 0.0) || values(1) - values(0) < kMinPlanarity * values(2)) {
+    return std::nullopt;
+  }
+  return Eigen::Vector3d(solver.eigenvectors().col(0));
+}
+
 ScanMotion estimate_scan_motion(
   const rko_lio::core::VoxelHashMap & map, const Sophus::SE3d & previous, const TimedPoints & scan,
   const Tangent & predicted, const ScanMotionOptions & options, const ScanMotion * initial)
@@ -89,8 +170,12 @@ ScanMotion estimate_scan_motion(
   struct Match
   {
     bool used = false;
-    Eigen::Vector3d neighbor = Eigen::Vector3d::Constant(std::numeric_limits<double>::max());
-    std::optional<Eigen::Vector3d> normal;
+    // The search goes back and forth between a few neighbours: the last two with their normals.
+    std::array<Eigen::Vector3d, 2> neighbors{
+      Eigen::Vector3d::Constant(std::numeric_limits<double>::max()),
+      Eigen::Vector3d::Constant(std::numeric_limits<double>::max())};
+    std::array<std::optional<Eigen::Vector3d>, 2> normals;
+    rko_lio::core::VoxelHashMap::NeighborhoodCache around;
     Vector12 jacobian = Vector12::Zero();  // end pose, twist
     double residual = 0.0;
     double weight = 0.0;
@@ -132,17 +217,22 @@ ScanMotion estimate_scan_motion(
           const Sophus::SE3d from_end = Sophus::SE3d::exp(s * result.twist);
           const Eigen::Vector3d at_end = from_end * scan.points[i];
           const Eigen::Vector3d point = result.end * at_end;
-          const auto [neighbor, distance] = map.get_closest_neighbor(point);
+          const auto [neighbor, distance] = map.get_closest_neighbor(point, match.around);
           if (!(distance < reach)) {continue;}
-          if (neighbor != match.neighbor) {
-            match.neighbor = neighbor;
-            match.normal = map.local_normal(neighbor);
+          if (neighbor != match.neighbors[0]) {
+            std::swap(match.neighbors[0], match.neighbors[1]);
+            std::swap(match.normals[0], match.normals[1]);
+            if (neighbor != match.neighbors[0]) {
+              match.neighbors[0] = neighbor;
+              match.normals[0] = surface_normal(map, neighbor);
+            }
           }
-          if (!match.normal) {continue;}
-          match.residual = match.normal->dot(point - neighbor);
+          const std::optional<Eigen::Vector3d> & normal = match.normals[0];
+          if (!normal) {continue;}
+          match.residual = normal->dot(point - neighbor);
           const double w = scale2 / (scale2 + match.residual * match.residual);
           match.weight = w * w;
-          const Eigen::Vector3d normal_end = result.end.so3().inverse() * *match.normal;
+          const Eigen::Vector3d normal_end = result.end.so3().inverse() * *normal;
           const Eigen::Vector3d normal_own = from_end.so3().inverse() * normal_end;
           match.jacobian.segment<3>(0) = normal_end;
           match.jacobian.segment<3>(3) = at_end.cross(normal_end);
@@ -185,6 +275,16 @@ ScanMotion estimate_scan_motion(
     reach = std::max(options.end_distance, reach * 0.7);
     if (settled && step.segment<3>(0).norm() < 3e-3 && step.segment<3>(3).norm() < 3e-4) {break;}
   }
+  // Of the last iteration's matches; its step is too small to matter here.
+  for (std::size_t i = 0; i < matches.size(); ++i) {
+    if (!matches[i].used) {continue;}
+    const Eigen::Vector3d normal = result.end.so3() * matches[i].jacobian.segment<3>(0);
+    Tangent row;
+    row.head<3>() = normal;
+    row.tail<3>() = result.end.so3() * matches[i].jacobian.segment<3>(3);
+    result.information.noalias() += row * row.transpose();
+  }
+  result.information /= static_cast<double>(std::max<std::size_t>(result.correspondences, 1));
   return result;
 }
 
@@ -246,9 +346,11 @@ rko_lio::driver::DriverConfig for_deskewed(rko_lio::driver::DriverConfig config)
   config.lio.deskew = false;
   // estimate_scan_motion has registered the scan against the same map, point to plane. RKO-LIO's
   // point-to-point iterations after it gain nothing (docs/research/lidar-only-odometry-2026-12.md)
-  // and take a third of the time; without them its covariance comes from the plane Hessian.
+  // and take a third of the time. The covariance comes from estimate_scan_motion as well, so its
+  // map needs no normals.
   config.lio.max_iterations = 0;
-  config.lio.point_to_plane_diagnostics = true;
+  config.lio.localizability_weighting = false;
+  config.lio.close_scene_max_median_range = 0.0;
   config.lio.lidar_elevation_offset_deg = 0.0;
   config.timestamp_proc_config.offset_seconds = 0.0;
   return config;
@@ -260,13 +362,32 @@ LidarOnlyDriver::LidarOnlyDriver(
   rko_lio::driver::DriverConfig config, rko_lio::driver::OfflineDriver::OutputCallback on_output,
   Log info, Log warn)
 : config_(without_imu(std::move(config), info)),
-  driver_(for_deskewed(config_), std::move(on_output), info, [warn](const std::string & message) {
+  driver_(for_deskewed(config_),
+    [this, on_output = std::move(on_output)](const rko_lio::driver::OdometryOutput & output) {
+      on_output(config_.lio.point_to_plane_diagnostics ? output : with_covariance(output));
+    }, info, [warn](const std::string & message) {
       // The scans are deskewed before the driver gets them.
       if (warn && message.rfind("Deskewing is disabled", 0) != 0) {warn(message);}
     }),
   warn_(warn),
   coarse_map_(kCoarseVoxel, config_.lio.max_range, kCoarsePoints)
 {
+}
+
+rko_lio::driver::OdometryOutput LidarOnlyDriver::with_covariance(
+  rko_lio::driver::OdometryOutput output) const
+{
+  // What RKO-LIO's point_to_plane_diagnostics would have put there.
+  rko_lio::core::State state = driver_.lio().lidar_state;
+  if (state.icp_diagnostics) {
+    state.icp_diagnostics->plane_computed = true;
+    state.icp_diagnostics->plane_H = motion_.information;
+    state.icp_diagnostics->plane_correspondences = motion_.valid ? motion_.correspondences : 0;
+  }
+  output.pose_covariance = rko_lio::driver::pose_covariance_from_state(state);
+  output.twist_covariance = rko_lio::driver::twist_covariance_from_state(
+    state, *config_.extrinsic_lidar2base, config_.twist_covariance);
+  return output;
 }
 
 TimedPoints LidarOnlyDriver::timed_points(
@@ -457,7 +578,7 @@ void LidarOnlyDriver::add_lidar(
     return;
   }
   const double interval = to_seconds(times.max - last);
-  const ScanMotion motion = scan_motion(timed_points(points, times, last), interval);
+  const ScanMotion motion = motion_ = scan_motion(timed_points(points, times, last), interval);
   const Sophus::SE3d & lidar2base = *config_.extrinsic_lidar2base;
   const Sophus::SE3d base2lidar = lidar2base.inverse();
   tbb::parallel_for(

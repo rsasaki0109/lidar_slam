@@ -80,7 +80,35 @@ TEST(LidarOnlyOdometry, FindsTheMotionDuringTheScan)
   EXPECT_LT(error.so3().log().norm(), 0.003);
   EXPECT_LT((motion.twist - twist).head<3>().norm(), 0.03);
   EXPECT_LT((motion.twist - twist).tail<3>().norm(), 0.01);
+  // The translation block averages n n^T over unit normals in all directions.
+  EXPECT_NEAR((motion.information.topLeftCorner<3, 3>().trace()), 1.0, 1e-9);
+  EXPECT_GT(motion.information.diagonal().minCoeff(), 0.1);
   EXPECT_GT(motion.agreement, 0.6);  // not 1: no single plane at the edges
+}
+
+TEST(LidarOnlyOdometry, NormalsAreThoseOfTheMap)
+{
+  for (const bool compact : {false, true}) {
+    rko_lio::core::VoxelHashMap map(0.5, 100.0, 20);
+    map.set_compact_points(compact);
+    auto points = room(4000, 3);
+    // Some exactly as far from each other as others: the order decides which ones count.
+    for (std::size_t i = 0; i < points.size(); i += 2) {
+      points[i] = (points[i] * 8.0).array().round() / 8.0;
+    }
+    map.add_points(points);
+    std::size_t with_normal = 0;
+    for (const Eigen::Vector3d & point : map.pointcloud()) {
+      const auto expected = map.local_normal(point);
+      const auto found = lidarslam_core::surface_normal(map, point);
+      ASSERT_EQ(found.has_value(), expected.has_value());
+      if (expected) {
+        ASSERT_EQ(*found, *expected);
+        ++with_normal;
+      }
+    }
+    EXPECT_GT(with_normal, 500u);
+  }
 }
 
 TEST(LidarOnlyOdometry, GivesNoMotionWithoutEnoughMatches)

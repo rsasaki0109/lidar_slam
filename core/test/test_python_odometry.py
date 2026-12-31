@@ -192,6 +192,7 @@ def _write_moving_log(path: Path, imu_topic: str | None = None) -> np.ndarray:
 
 
 def test_a_log_without_an_imu_is_registered_from_the_scans(tmp_path: Path, capsys) -> None:
+    from lidarslam.odometry import drive
     from scipy.spatial.transform import Rotation
 
     truth = _write_moving_log(tmp_path / 'log')
@@ -209,6 +210,10 @@ def test_a_log_without_an_imu_is_registered_from_the_scans(tmp_path: Path, capsy
     assert np.linalg.norm(fit.apply(a - a.mean(0)) - (b - b.mean(0)), axis=1).max() < 0.06
     turned = (fit * Rotation.from_quat(poses[2:, 4:8])).inv() * Rotation.from_quat(truth[2:, 3:])
     assert np.degrees((turned * turned.mean().inv()).magnitude()).max() < 1.0
+    covariances = []
+    drive(tmp_path / 'log', dict(params), lambda out, _: covariances.append(out['pose_covariance']))
+    sigmas = np.sqrt([np.diag(np.reshape(c, (6, 6))) for c in covariances[1:]])
+    assert np.all((sigmas > 0.5) & (sigmas < 5.0))  # unscaled, and not the value for "not known"
     # The threads do not change it.
     assert Path(results[0]['tum']).read_bytes() == Path(results[1]['tum']).read_bytes()
 

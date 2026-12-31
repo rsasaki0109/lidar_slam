@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -30,6 +31,12 @@ struct TimedPoints
   std::vector<Eigen::Vector3d> points;
   std::vector<double> fractions;
 };
+
+// VoxelHashMap::local_normal(point) with its default arguments, the same to the last bit, without
+// listing all the points around: only the nearest are kept, and a voxel that is farther than those
+// is left out.
+std::optional<Eigen::Vector3d> surface_normal(
+  const rko_lio::core::VoxelHashMap & map, const Eigen::Vector3d & point);
 
 struct ScanMotionOptions
 {
@@ -58,6 +65,9 @@ struct ScanMotion
   Sophus::SE3d end;                   // pose at fraction 1
   Tangent twist = Tangent::Zero();  // log of the motion over the interval, body frame
   std::size_t correspondences = 0;
+  // Mean of J^T J over the correspondences, J = [n, (p - end) x n] on world axes: which directions
+  // the scan measures.
+  Eigen::Matrix<double, 6, 6> information = Eigen::Matrix<double, 6, 6>::Zero();
   double agreement = 0.0;  // mean robust weight over all the points: 1 = every one on a plane
 };
 
@@ -94,6 +104,7 @@ public:
 private:
   using Tangent = ScanMotion::Tangent;
 
+  rko_lio::driver::OdometryOutput with_covariance(rko_lio::driver::OdometryOutput output) const;
   // The points within range, moved to the base frame.
   TimedPoints timed_points(
     const rko_lio::core::Vector3dVector & scan, const rko_lio::core::Timestamps & times,
@@ -110,6 +121,7 @@ private:
   rko_lio::driver::OfflineDriver driver_;
   Log warn_;
   rko_lio::core::VoxelHashMap coarse_map_;
+  ScanMotion motion_;  // of the scan being registered
   Tangent velocity_ = Tangent::Zero();  // body twist during the last registered scan [m/s, rad/s]
   // The sample after the last scan's end, which RKO-LIO reads with the next scan.
   rko_lio::core::ImuControl waiting_sample_;
