@@ -130,10 +130,10 @@ def case(path, k, repairs, limits, before, levelled):
 
     row['raw'] = score(traced(poses[-1])[0])
     for saved in sorted(Path(repairs).glob(f'{k:04d}_*.json')) if repairs else []:
-        from repair import taken_round
+        from repair import is_off, taken_round
         result = json.loads(saved.read_text())
         end = taken_round(result['cells'])
-        if not end:
+        if not end or is_off(result['cells'][end]):  # still off: it gets no evidence
             continue
         with np.load(saved.with_suffix('.npz')) as moved:
             track = moved['poses']

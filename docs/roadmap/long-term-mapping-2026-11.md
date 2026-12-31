@@ -4477,3 +4477,42 @@ The first version of the drift turned the submaps about their own, slightly tilt
 their heights drifted too, by up to 2.8 m (95th percentile of a session). Odometry that uses gravity does not do that.
 Its runs on G and H are kept (`dev_drift_tilted/`) and count for nothing; the drift is now about the
 vertical and leaves heights and tilts as they were.
+
+### A repair that keeps the heights, and its change evidence (preregistered 2026-12-31, before the holdout)
+
+With drift that leaves the heights alone (G and H, `dev_drift/`), the repair as shipped **moved them**: by 0.9 m at the median
+and 2.9 m at the 95th percentile of the worst session, and it left the headings 0.4-0.7 degrees off in most, 2.1
+in the worst. The registrations tilt the session a little, and stretches
+that nothing registers swing up or down with it. The check compares across only and did not see it. The
+evidence traced after such a repair stood in 0.224 of its judged removals (0.186 live).
+
+**Method.** As before, but each round keeps the heights, rolls and pitches the session was committed with
+(they were fitted to the stored ground when it was added): a submap moves across and turns about the
+vertical only (`level.py`). The change evidence is then traced from the repaired poses, in **all**
+cells; the 0.3 m limit per cell of the failed attempt is dropped. A session that is still off after the repair gets none.
+
+**Development** (G and H, `dev_level/`).
+
+| | off | repaired | median RMSE | within 1 m | heading left (median session) |
+|---|---|---|---|---|---|
+| drifted 3 m | 12 of 13 | 12 | 1.55 -> 0.45 m | 0 -> 11 | 0.16 degrees |
+| turned 3 m (G only) | 6 of 6 | 5 | 1.98 -> 0.52 m | 0 -> 5 | 0.13 |
+
+Of its judged removals 0.143 stood after the drift (live 0.186), with 0.90 of live's right ones, and no case more than 0.05
+above live; after the turn 0.056 (live 0.083) with 0.80.
+
+**Holdout.** Two more areas, stores built, nothing scored: **K**, x -240..-90, y -750..-600 m, and **L**,
+x -240..-90, y -360..-210 m (`windows_K.txt`, `windows_L.txt`), eight sessions each. K >= 1 (14), drifted and
+turned by 3 m. The rule, all of, for the drifted and for the turned cases where both are named:
+
+- **(a)** the median RMSE over the cases that are off is at most half of that before, for both;
+- **(b)** no repair taken raises the RMSE by more than 0.05 m;
+- **(c)** of the repaired cases that are no longer off, at least 90% are within 1.0 m;
+- **(d)** the heading left, the median over the repaired sessions of each one's median, is at most 0.3 degrees, for both;
+- **(e)** the pooled share of removals that stood is at most 0.03 above live's, for both, and at most 20% of
+  all cases are more than 0.05 above;
+- **(f)** the right removals are at least 60% of live's, for both.
+
+(a) to (d) decide whether the repair keeps the heights from now on. (e) and (f), if (a) to (d) hold,
+decide whether it writes the evidence. If (a) to (d) fail, `store repair` is withdrawn, since the
+shipped one is known to move heights.
