@@ -78,27 +78,33 @@ def choose_sensors(params: dict[str, Any], types: dict[str, str], log_path: str 
           'the map is level only if the sensor starts level)', file=sys.stderr)
 
 
+def fill_extrinsics(params: dict[str, Any], log_path: str | Path) -> None:
+    """An Ouster bag's own calibration, when the parameters give no extrinsics (lidarslam.ouster)."""
+    found = ouster.fill_parameters(params, log_path)
+    if found is not None:
+        print(f'[lidarslam] LiDAR/IMU extrinsics from the Ouster metadata in the log: '
+              f'lidar {found["lidar"]}, imu {found["imu"]} (about {found["base"]})', file=sys.stderr)
+
+
 def drive(log_path: str | Path, params: dict[str, Any],
           on_output: Callable[[dict[str, Any], dict[str, Any]], None],
-          passthrough: dict[str, Callable[[Any], None]] | None = None) -> dict[str, Any]:
+          passthrough: dict[str, Callable[[Any], None]] | None = None,
+          on_imu: Callable[[Any], None] | None = None) -> dict[str, Any]:
     """Runs the odometry over a log and hands each output to ``on_output(output, state)`` in order.
 
     ``state`` (also returned) holds the driver and counters: ``{'driver', 'imu_messages',
     'lidar_messages', 'lidar_frame_id', 'setup'}`` (``lidar_frame_id``: the header frame of the first
     LiDAR message; ``setup``: the :class:`lidarslam.setup_hint.Monitor` of the run). ``passthrough``
     maps other topics of the log to a callable that gets each of their messages as it is read, as
-    the ROS 2 offline node republishes ``gnss_topic`` (topics the log lacks are skipped). A
+    the ROS 2 offline node republishes ``gnss_topic`` (topics the log lacks are skipped);
+    ``on_imu`` gets each record of the odometry's own IMU topic before the odometry does. A
     ``velodyne_msgs/msg/VelodyneScan`` lidar_topic is decoded as velodyne_transform_node does, with
     the ``velodyne.*`` parameters (:mod:`lidarslam.velodyne`). With ``lidar_only: true``, or a log
     without any IMU topic, the odometry runs on the LiDAR alone.
     """
     velodyne_settings, params = velodyne.split_parameters(params)
     skip_to_time = float(params.pop('skip_to_time', 0.0) or 0.0)
-    # An Ouster bag's own calibration, when the parameters give no extrinsics (lidarslam.ouster).
-    found = ouster.fill_parameters(params, log_path)
-    if found is not None:
-        print(f'[lidarslam] LiDAR/IMU extrinsics from the Ouster metadata in the log: '
-              f'lidar {found["lidar"]}, imu {found["imu"]} (about {found["base"]})', file=sys.stderr)
+    fill_extrinsics(params, log_path)
     with SensorLog(log_path) as probe:
         types = {t.name: t.msgtype for t in probe.topics()}
     choose_sensors(params, types, log_path)
@@ -129,6 +135,8 @@ def drive(log_path: str | Path, params: dict[str, Any],
                 passthrough[record.topic](record)
                 continue
             if record.topic != driver.lidar_topic:
+                if on_imu is not None:
+                    on_imu(record)
                 setup.add_imu(record.message)
                 driver.add_imu(record.message)
                 result['imu_messages'] += 1

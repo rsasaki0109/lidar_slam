@@ -239,6 +239,14 @@ public:
     fix.position_covariance_type = in.position_covariance_type;
     pipeline_->addGnssFix(fix);
   }
+  void addImu(const lidarslam_core::ImuSample & in)
+  {
+    pipeline_->addImu(
+      in.header.stamp.sec + in.header.stamp.nanosec * 1.0e-9,
+      Eigen::Vector3d(in.angular_velocity[0], in.angular_velocity[1], in.angular_velocity[2]),
+      Eigen::Vector3d(
+        in.linear_acceleration[0], in.linear_acceleration[1], in.linear_acceleration[2]));
+  }
   void addBarometer(const lidarslam_core::FluidPressure & in)
   {
     pipeline_->addBarometer(
@@ -1307,6 +1315,15 @@ void bind_backend(py::module_ & m)
   .def_property_readonly("gnss_topic", [](const BackendPipeline & b) {
       return b.pipeline().gnssTopic();
     })
+  .def_property_readonly("uses_imu", [](const BackendPipeline & b) {
+      return b.pipeline().usesImu();
+    }, "odometry_health_gate_use_imu or imu_smoothing is on.")
+  .def_property_readonly("uses_imu_smoothing", [](const BackendPipeline & b) {
+      return b.pipeline().usesImuSmoothing();
+    })
+  .def_property_readonly("imu_topic", [](const BackendPipeline & b) {
+      return b.pipeline().imuTopic();
+    }, "offline_imu_topic.")
   .def_property_readonly("barometer_topic", [](const BackendPipeline & b) {
       return b.pipeline().barometerTopic();
     }, "barometer_topic; empty: no barometer.")
@@ -1319,6 +1336,8 @@ void bind_backend(py::module_ & m)
   .def("add_cloud", &BackendPipeline::addCloud, py::arg("cloud"))
   .def("add_gnss_fix", &BackendPipeline::addGnssFix, py::arg("fix"),
     "With use_gnss: a NavSatFix of gnss_topic, in recorded order with the odometry and clouds.")
+  .def("add_imu", &BackendPipeline::addImu, py::arg("imu"),
+    "With uses_imu: an ImuSample of imu_topic, in recorded order with the odometry and clouds.")
   .def("add_barometer", &BackendPipeline::addBarometer, py::arg("pressure"),
     "A FluidPressure of barometer_topic, in recorded order with the odometry and clouds.")
   .def("add_barometer_reference", &BackendPipeline::addBarometerReference, py::arg("pressure"),

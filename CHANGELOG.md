@@ -15,6 +15,14 @@
   ([note](docs/research/live-joint-registration-2026-12.md)).
 - `python -m lidarslam odometry`, `map`, `live` and the lifelong node run without an IMU: `lidar_only: true` (`odometry` and `map` also take `--lidar-only`), and by itself for a log that has no IMU. Off otherwise. The map is level only if the sensor
   starts level, and it takes about as long as with an IMU. On three recordings it was not tuned on, the ATE was 0.037 (with IMU 0.126), 0.029 (0.028) and 0.580 m (0.730); on a fourth it was worse, 0.264 (0.152) ([note](docs/research/lidar-only-odometry-2026-12.md)).
+- `python -m lidarslam map`, `live`, `backend` and `graph_slam_offline_runner`: `imu_smoothing` (off by default) solves the odometry of the whole run together with the IMU before the final pose graph, so gravity takes out the slow tilt
+  that bends a map's height, and the map comes out level. With loops the ATE fell on all six recordings, for example from 0.172 to 0.103 m, and on two not used for tuning from 0.027 to 0.018 m and from 0.578 to 0.555 m. Without loops it can make a
+  good odometry worse. The live ROS 2 node does not use it ([note](docs/research/imu-smoothing-2026-12.md)).
+
+### Fixed
+
+- `python -m lidarslam map` with an Ouster log whose own calibration is used (no extrinsics in the parameters) placed the scans in the map as if the LiDAR were at the origin of the sensor. The backend now gets the same extrinsics as the odometry.
+- `python -m lidarslam backend`, `map` and `live` now give the IMU to the odometry health gate when `odometry_health_gate_use_imu` is on, as the ROS 2 runner does. They ignored it before.
 
 ## 0.16.0 - 2026-12-31
 

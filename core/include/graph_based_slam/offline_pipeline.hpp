@@ -176,9 +176,11 @@ public:
   bool usesGnss() const;
   const std::string & gnssTopic() const;
   void addGnssFix(const gnss::Fix & fix);
-  // odometry_health_gate_use_imu: the sensor_msgs/Imu messages of imuTopic(), in recorded order
-  // with the odometry and the clouds (gyro in rad/s; ignored when the gate does not use the IMU).
+  // odometry_health_gate_use_imu or imu_smoothing: the sensor_msgs/Imu messages of imuTopic(), in
+  // recorded order with the odometry and the clouds (gyro in rad/s; ignored when neither is on).
+  // usesImuSmoothing(): of the two, imu_smoothing, which cannot do without them.
   bool usesImu() const;
+  bool usesImuSmoothing() const;
   const std::string & imuTopic() const;
   void addImu(double stamp_sec, const Eigen::Vector3d & gyro, const Eigen::Vector3d & accel);
 

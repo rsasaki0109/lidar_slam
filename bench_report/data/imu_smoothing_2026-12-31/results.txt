@@ -1,0 +1,39 @@
+imu_smoothing with the defaults, one run each. ATE after SE(3) alignment [m]; z: its vertical part.
+off/on: loops of the present search, the same loop_edges.csv for both (fixed_loop_edges_path); J: with joint_registration.
+Backend: ros/lidarslam/param/lidarslam_mid360_rko_graph_walking.yaml. Scorers: ../joint_registration_2026-12-31/score_oxford.py,
+../lidar_only_odometry_2026-12-31/score_kitti07.py.
+
+# Development (Oxford Spires: bl5 blenheim-palace-05, bo2h bodleian-library-02, ob1 observatory-quarter-01, k05 keble-college-05)
+bl5/r_J n=7078/7083 rmse=0.0556 max=0.235 z=0.026 len=386m
+bl5/r_off n=7078/7083 rmse=0.0351 max=0.248 z=0.020 len=386m
+bl5/r_on n=7078/7083 rmse=0.0325 max=0.248 z=0.014 len=386m
+bl5/r_onJ n=7078/7083 rmse=0.0576 max=0.238 z=0.029 len=386m
+bo2h/r_J n=7713/7716 rmse=0.1954 max=0.510 z=0.188 len=689m
+bo2h/r_off n=7713/7716 rmse=0.1722 max=0.905 z=0.165 len=689m
+bo2h/r_on n=7713/7716 rmse=0.1033 max=0.420 z=0.091 len=689m
+bo2h/r_onJ n=7713/7716 rmse=0.1772 max=0.472 z=0.169 len=689m
+k05/r_J n=14738/14762 rmse=0.0542 max=0.180 z=0.041 len=706m
+k05/r_off n=14738/14762 rmse=0.0498 max=0.192 z=0.035 len=706m
+k05/r_on n=14738/14762 rmse=0.0404 max=0.191 z=0.019 len=706m
+k05/r_onJ n=14738/14762 rmse=0.0537 max=0.181 z=0.040 len=706m
+ob1/r_J n=7400/7430 rmse=0.0678 max=0.200 z=0.061 len=397m
+ob1/r_off n=7400/7430 rmse=0.1240 max=0.262 z=0.114 len=397m
+ob1/r_on n=7400/7430 rmse=0.0619 max=0.173 z=0.035 len=397m
+ob1/r_onJ n=7400/7430 rmse=0.0533 max=0.183 z=0.046 len=397m
+
+# Not used for the settings
+cc3, odometry: n=7963/7969 rmse=0.0280 max=0.124 z=0.025 len=266m
+cc3, odometry smoothed, no loops: n=7963/7969 rmse=0.0478 max=0.195 z=0.046 len=266m
+d_imu_cc3.off/dense.tum n=7963/7969 rmse=0.0269 max=0.117 z=0.024 len=266m
+d_imu_cc3.on/dense.tum n=7963/7969 rmse=0.0177 max=0.103 z=0.014 len=266m
+d_imu_kt.odo 1101 rmse 0.730 max 1.710 t_rel 0.876% r_rel 0.00414 deg/m
+d_imu_kt.off 1101 rmse 0.578 max 0.953 t_rel 0.715% r_rel 0.00355 deg/m
+d_imu_kt.on 1101 rmse 0.555 max 0.913 t_rel 0.620% r_rel 0.00244 deg/m
+
+# What it logged
+135429 IMU samples, 339 keyframes (0 spans without IMU), 5 steps; the attitude moved by up to 0.83 deg, the odometry frame by 2.80 deg to level; biases [0.129 -0.086 -0.145] m/s^2, [0.0044 0.0014 0.0001] rad/s
+199368 IMU samples, 499 keyframes (0 spans without IMU), 6 steps; the attitude moved by up to 2.12 deg, the odometry frame by 2.19 deg to level; biases [0.113 -0.090 -0.156] m/s^2, [0.0042 0.0013 0.0002] rad/s
+115459 IMU samples, 289 keyframes (0 spans without IMU), 4 steps; the attitude moved by up to 1.20 deg, the odometry frame by 2.00 deg to level; biases [0.117 -0.075 -0.144] m/s^2, [0.0042 0.0010 0.0002] rad/s
+232128 IMU samples, 581 keyframes (0 spans without IMU), 6 steps; the attitude moved by up to 0.52 deg, the odometry frame by 2.52 deg to level; biases [0.123 -0.089 -0.142] m/s^2, [0.0042 0.0016 0.0003] rad/s
+124651 IMU samples, 312 keyframes (0 spans without IMU), 5 steps; the attitude moved by up to 0.49 deg, the odometry frame by 11.27 deg to level; biases [0.126 -0.079 -0.148] m/s^2, [0.0040 -0.0001 0.0002] rad/s
+11555 IMU samples, 115 keyframes (0 spans without IMU), 4 steps; the attitude moved by up to 0.82 deg, the odometry frame by 1.33 deg to level; biases [0.025 -0.030 0.003] m/s^2, [0.0001 -0.0004 -0.0001] rad/s

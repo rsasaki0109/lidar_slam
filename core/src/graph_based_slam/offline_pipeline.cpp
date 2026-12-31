@@ -80,6 +80,7 @@
 #include "graph_based_slam/loop_search_poses.hpp"
 #include "graph_based_slam/loop_search_schedule.hpp"
 #include "graph_based_slam/hand_added_loop.hpp"
+#include "graph_based_slam/imu_smoothing.hpp"
 #include "graph_based_slam/joint_registration.hpp"
 #include "graph_based_slam/live_joint_registration.hpp"
 #include "graph_based_slam/map_refiner.hpp"
@@ -574,6 +575,11 @@ struct RunnerConfig
   // odometry_health_gate_use_imu: the IMU topic the gate compares the odometry rotation with.
   bool use_imu = false;
   std::string imu_topic = "/imu";
+  // imu_smoothing: the final pose graph takes the odometry after a batch solve with all samples of
+  // imu_topic (imu_smoothing.hpp).
+  bool use_imu_smoothing = false;
+  graphslam::imu_smoothing::Config imu_smoothing;
+  Eigen::Isometry3d base_from_imu = Eigen::Isometry3d::Identity();
   // barometer_topic (FluidPressure; empty: none): the filtered height is each submap's height
   // observation, as in the live node (barometric_height.hpp).
   std::string barometer_topic;
@@ -1170,6 +1176,48 @@ void readRefineConfig(const RunnerParameters & node, RunnerConfig & config)
 }
 
 // Reads the joint registration parameters. Returns false, after logging why, for an invalid value.
+bool readImuSmoothingConfig(
+  const RunnerParameters & node, const RunnerLog & logger, RunnerConfig & config)
+{
+  graphslam::imu_smoothing::Config & smoothing = config.imu_smoothing;
+  const graphslam::imu_smoothing::Config defaults;
+  node.get_parameter_or("imu_smoothing", config.use_imu_smoothing, false);
+  node.get_parameter_or(
+    "imu_smoothing_odometry_rotation_noise", smoothing.odometry_rotation_noise,
+    defaults.odometry_rotation_noise);
+  node.get_parameter_or(
+    "imu_smoothing_odometry_translation_noise", smoothing.odometry_translation_noise,
+    defaults.odometry_translation_noise);
+  node.get_parameter_or("imu_smoothing_gyro_noise", smoothing.gyro_noise, defaults.gyro_noise);
+  node.get_parameter_or("imu_smoothing_accel_noise", smoothing.accel_noise, defaults.accel_noise);
+  std::vector<double> extrinsic {0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0};
+  node.get_parameter_or("extrinsic_imu2base_quat_xyzw_xyz", extrinsic, extrinsic);
+  if (!config.use_imu_smoothing) {
+    return true;
+  }
+  const auto positive = [](double value) {return std::isfinite(value) && value > 0.0;};
+  if (!positive(smoothing.odometry_rotation_noise) ||
+    !positive(smoothing.odometry_translation_noise) || !positive(smoothing.gyro_noise) ||
+    !positive(smoothing.accel_noise))
+  {
+    GRAPHSLAM_LOG_ERROR(logger, "imu_smoothing_*: the noises must be positive");
+    return false;
+  }
+  if (extrinsic.size() != 7U ||
+    !std::all_of(extrinsic.begin(), extrinsic.end(), [](double v) {return std::isfinite(v);}) ||
+    Eigen::Vector4d(extrinsic[0], extrinsic[1], extrinsic[2], extrinsic[3]).norm() < 1.0e-6)
+  {
+    GRAPHSLAM_LOG_ERROR(
+      logger, "extrinsic_imu2base_quat_xyzw_xyz must be 7 finite values [qx, qy, qz, qw, x, y, z] "
+      "with a non-zero quaternion");
+    return false;
+  }
+  config.base_from_imu.linear() = Eigen::Quaterniond(
+    extrinsic[3], extrinsic[0], extrinsic[1], extrinsic[2]).normalized().toRotationMatrix();
+  config.base_from_imu.translation() << extrinsic[4], extrinsic[5], extrinsic[6];
+  return true;
+}
+
 bool readJointRegistrationConfig(
   const RunnerParameters & node, const RunnerLog & logger, RunnerConfig & config)
 {
@@ -2176,6 +2224,9 @@ struct DroppedSubmap
 
 struct BagPassResult
 {
+  // imu_smoothing: every odometry pose and IMU sample of the run, increasing stamps.
+  std::vector<graphslam::imu_smoothing::StampedPose> odometry;
+  std::vector<graphslam::imu_smoothing::ImuSample> imu;
   graphslam::backend_core::LoopEdgeSet edge_set;
   // drop_covered_submaps, after the pass: what left, and which of the submaps in driving order
   // each of records was (empty when nothing left).
@@ -2395,6 +2446,9 @@ struct BagPass
   // its second message arrives.
   void addOdometry(const graphslam::msg::Odometry & odom)
   {
+    if (config.use_imu_smoothing) {
+      keepOdometry(odom);
+    }
     const uint64_t key =
       static_cast<uint64_t>(odom.header.stamp.sec) * 1000000000ull + odom.header.stamp.nanosec;
     const auto cloud_it = pending_clouds.find(key);
@@ -2420,10 +2474,38 @@ struct BagPass
     }
   }
 
-  // An IMU sample of imu_topic for the odometry health gate.
+  // An IMU sample of imu_topic for the odometry health gate and imu_smoothing.
   void addImu(double stamp_sec, const Eigen::Vector3d & gyro, const Eigen::Vector3d & accel)
   {
-    odometry_gate.observeImu(stamp_sec, gyro, accel);
+    if (config.use_imu) {
+      odometry_gate.observeImu(stamp_sec, gyro, accel);
+    }
+    if (config.use_imu_smoothing && std::isfinite(stamp_sec) && gyro.allFinite() &&
+      accel.allFinite() && (bag.imu.empty() || stamp_sec > bag.imu.back().stamp_sec))
+    {
+      graphslam::imu_smoothing::ImuSample sample;
+      sample.stamp_sec = stamp_sec;
+      sample.gyro = gyro;
+      sample.accel = accel;
+      bag.imu.push_back(sample);
+    }
+  }
+
+  void keepOdometry(const graphslam::msg::Odometry & odom)
+  {
+    graphslam::imu_smoothing::StampedPose pose;
+    pose.stamp_sec = graphslam::cloud_msg::stampSeconds(odom.header.stamp);
+    const auto & p = odom.pose.pose.position;
+    const auto & q = odom.pose.pose.orientation;
+    pose.translation = Eigen::Vector3d(p.x, p.y, p.z);
+    pose.rotation = Eigen::Quaterniond(q.w, q.x, q.y, q.z);
+    if (pose.translation.allFinite() && pose.rotation.coeffs().allFinite() &&
+      pose.rotation.norm() > 1.0e-6 &&
+      (bag.odometry.empty() || pose.stamp_sec > bag.odometry.back().stamp_sec))
+    {
+      pose.rotation.normalize();
+      bag.odometry.push_back(pose);
+    }
   }
 
   // A sample of barometer_topic / barometer_reference_topic, as the live node takes them.
@@ -4266,6 +4348,41 @@ void registerJointly(
     result.elevation_offset * 180.0 / M_PI);
 }
 
+// imu_smoothing: the odometry solved with the IMU samples of the run; not ok (after a warning) when
+// it cannot be, and the pose graph then takes the odometry as it is.
+graphslam::imu_smoothing::Result smoothOdometry(
+  const RunnerConfig & config, const BagPassResult & bag, const RunnerLog & logger)
+{
+  graphslam::imu_smoothing::Result result;
+  if (!config.use_imu_smoothing) {
+    return result;
+  }
+  if (std::any_of(
+      bag.records.begin(), bag.records.end(),
+      [](const SubmapRecord & record) {return record.odometry_break_before;}))
+  {
+    result.error = "the odometry failed during the run";
+  } else {
+    result = graphslam::imu_smoothing::smooth(
+      bag.odometry, bag.imu, config.base_from_imu, config.imu_smoothing);
+  }
+  if (!result.ok) {
+    GRAPHSLAM_LOG_WARN(
+      logger, "IMU smoothing: not used, the pose graph takes the odometry as it is: %s",
+      result.error.c_str());
+    return result;
+  }
+  GRAPHSLAM_LOG_INFO(
+    logger, "IMU smoothing: %zu IMU samples, %zu keyframes (%zu spans without IMU), %d steps; the "
+    "attitude moved by up to %.2f deg, the odometry frame by %.2f deg to level; biases "
+    "[%.3f %.3f %.3f] m/s^2, [%.4f %.4f %.4f] rad/s",
+    bag.imu.size(), result.keyframes, result.spans_without_imu, result.iterations,
+    result.max_rotation * 180.0 / M_PI, result.initial_tilt * 180.0 / M_PI,
+    result.accel_bias.x(), result.accel_bias.y(), result.accel_bias.z(),
+    result.gyro_bias.x(), result.gyro_bias.y(), result.gyro_bias.z());
+  return result;
+}
+
 // --- Final pose-graph optimization from raw odometry poses plus the
 // accumulated loop edges, like the live doPoseAdjustment with IMU off: with use_gnss the GNSS
 // anchors of the submap stamps and the yaw alignment, and the gravity prior.
@@ -4273,10 +4390,12 @@ void optimizeFinalPoseGraph(
   const RunnerConfig & config, BagPassResult & bag, const RunnerLog & logger,
   FinalPoseGraph & graph)
 {
+  const graphslam::imu_smoothing::Result smoothing = smoothOdometry(config, bag, logger);
   graph.submap_nodes.reserve(bag.records.size());
   for (const auto & record : bag.records) {
     graphslam::pose_graph::SubmapNode submap_node;
-    submap_node.pose = Eigen::Isometry3d(record.meta.pose.matrix());
+    submap_node.pose = smoothing.correct(
+      record.stamp_sec, Eigen::Isometry3d(record.meta.pose.matrix()));
     submap_node.odometry_covariance = *record.odometry_covariance;
     submap_node.odometry_break_before = record.odometry_break_before;
     submap_node.odometry_steps = record.odometry_steps;
@@ -5294,7 +5413,9 @@ bool OfflinePipeline::configure()
   readSurfelMapConfig(p.node, p.config);
   readDenseScanConfig(p.node, p.config);
   readRefineConfig(p.node, p.config);
-  if (!readJointRegistrationConfig(p.node, p.logger, p.config)) {
+  if (!readImuSmoothingConfig(p.node, p.logger, p.config) ||
+    !readJointRegistrationConfig(p.node, p.logger, p.config))
+  {
     return false;
   }
   readPlaneRevisitConfig(p.node, p.config);
@@ -5379,13 +5500,17 @@ void OfflinePipeline::addCloud(msg::PointCloud2 && cloud)
 bool OfflinePipeline::usesGnss() const {return impl_->config.use_gnss;}
 const std::string & OfflinePipeline::gnssTopic() const {return impl_->config.gnss_topic;}
 
-bool OfflinePipeline::usesImu() const {return impl_->config.use_imu;}
+bool OfflinePipeline::usesImu() const
+{
+  return impl_->config.use_imu || impl_->config.use_imu_smoothing;
+}
+bool OfflinePipeline::usesImuSmoothing() const {return impl_->config.use_imu_smoothing;}
 const std::string & OfflinePipeline::imuTopic() const {return impl_->config.imu_topic;}
 
 void OfflinePipeline::addImu(
   double stamp_sec, const Eigen::Vector3d & gyro, const Eigen::Vector3d & accel)
 {
-  if (impl_->config.use_imu) {
+  if (usesImu()) {
     impl_->bag_pass->addImu(stamp_sec, gyro, accel);
   }
 }

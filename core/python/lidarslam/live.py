@@ -304,6 +304,9 @@ class Session:
         extrinsic = odometry_params.get('extrinsic_lidar2base_quat_xyzw_xyz')
         if extrinsic is not None:
             backend_params['extrinsic_lidar2base_quat_xyzw_xyz'] = [float(v) for v in extrinsic]
+        if odometry_params.get('extrinsic_imu2base_quat_xyzw_xyz') is not None:
+            backend_params['extrinsic_imu2base_quat_xyzw_xyz'] = [
+                float(v) for v in odometry_params['extrinsic_imu2base_quat_xyzw_xyz']]
         self.walking_points = np.zeros((0, 3), dtype=np.float32)
         self._walking = None
         if ignore_walking:
@@ -530,6 +533,8 @@ class Session:
         """An IMU message (``lidarslam._core.Imu``, as :class:`lidarslam.io.SensorLog` reads)."""
         if self._startup is not None:
             self._startup.receive(imu.header)
+        if self._pipeline.uses_imu:
+            self._pipeline.add_imu(imu)
         self._driver.add_imu(imu)
         self.imu_messages += 1
         self._forward()

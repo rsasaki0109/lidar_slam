@@ -291,6 +291,13 @@ if(BUILD_TESTING)
     target_include_directories(test_odometry_health_gate PRIVATE include ${EIGEN3_INCLUDE_DIR})
   endif()
   ament_add_gtest(
+    test_imu_smoothing
+    ${GBS_CORE_TEST}/test_imu_smoothing.cpp
+  )
+  if(TARGET test_imu_smoothing)
+    target_include_directories(test_imu_smoothing PRIVATE include ${EIGEN3_INCLUDE_DIR})
+  endif()
+  ament_add_gtest(
     test_slam_health_monitor
     ${GBS_CORE_TEST}/test_slam_health_monitor.cpp
   )
