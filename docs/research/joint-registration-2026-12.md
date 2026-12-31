@@ -85,7 +85,8 @@ python3 -m lidarslam map <log> --odometry-params <file> --backend-params <file> 
   -p joint_registration:=true
 ```
 
-or `joint_registration: true` for `graph_slam_offline_runner`. The live node does not have it. The result is in
+or `joint_registration: true` for `graph_slam_offline_runner`. For the pose while driving there is
+[`live_joint_registration`](live-joint-registration-2026-12.md); the final map does not change with that. The result is in
 `joint_registration_report.yaml`. Try it when the map shows a double wall although no loop was found there, and compare
 the maps; where the loops are good, leave it off.
 

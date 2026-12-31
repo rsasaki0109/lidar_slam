@@ -169,8 +169,9 @@ def read_edges(path):
     return edges
 
 
-def backend(drive, out, overrides):
-    """graph_based_slam on the drive; the optimized poses and its loop edges."""
+def backend(drive, out, overrides, period=1):
+    """graph_based_slam on the drive, with a submap every ``period`` s: the optimized poses and the
+    loop edges."""
     from lidarslam import _core
     params = yaml.safe_load(PRESET.read_text())['graph_based_slam']['ros__parameters']
     params |= {'distance_loop_closure': MIN_TRAVEL, 'range_of_searching_loop_closure': RADIUS,
@@ -188,7 +189,7 @@ def backend(drive, out, overrides):
     for k, (pose, scan) in enumerate(zip(drive.odometry, drive.scans)):
         header = _core.Header()
         stamp = _core.Stamp()
-        stamp.sec, stamp.nanosec = 1000 + k, 0
+        stamp.sec, stamp.nanosec = 1000 + period * k, 0
         header.stamp, header.frame_id = stamp, 'odom'
         odometry = _core.Odometry()
         odometry.header, odometry.child_frame_id = header, 'base'

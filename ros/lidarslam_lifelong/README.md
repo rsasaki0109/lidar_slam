@@ -124,6 +124,13 @@ adjust them when that frame is not at the sensor. The same grid as files for `ma
 python3 -m lidarslam.nav_grid $HOME/maps/site --out /tmp/grid
 ```
 
+## Corrections without a loop
+
+`live_joint_registration: true` in a file of `backend_params_files` corrects `map -> odom` whenever the robot comes back
+to a place, also where the loop search finds no loop or is still busy. It takes about a CPU core at each new submap for a
+fraction of a second, and memory for the submaps' surfaces. It cannot be combined with `drop_covered`, so not with
+`small_computer` either. Results and limits: `docs/research/live-joint-registration-2026-12.md`.
+
 ## Small computers
 
 `small_computer:=true` for the launch file turns on the settings of the next two sections together: `config/small_computer.yaml` is loaded after `params_file`, and `malloc_arenas`

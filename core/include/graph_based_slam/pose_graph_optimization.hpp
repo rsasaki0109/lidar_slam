@@ -235,6 +235,8 @@ struct SolverConfig
   double initial_damping {0.0};
   // > 0: stop once a step improves the error by less than this fraction.
   double min_relative_improvement {0.0};
+  // OptimizationResult::pose_graph_g2o; writing it takes as long as a few steps.
+  bool write_g2o {true};
 };
 
 // For the optimization after each loop, which starts from the solution of the one before
@@ -587,9 +589,11 @@ inline OptimizationResult optimizePoseGraphOnce(
   }
 
   OptimizationResult result;
-  std::ostringstream graph_stream;
-  optimizer.save(graph_stream);
-  result.pose_graph_g2o = graph_stream.str();
+  if (solver_cfg.write_g2o) {
+    std::ostringstream graph_stream;
+    optimizer.save(graph_stream);
+    result.pose_graph_g2o = graph_stream.str();
+  }
   result.plane_revisit_edges = static_cast<int>(plane_edges.size());
   result.plane_revisit_chi2_before = plane_chi2_before;
   result.poses.reserve(submaps_size);

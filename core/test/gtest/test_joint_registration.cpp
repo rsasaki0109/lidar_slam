@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "graph_based_slam/joint_registration.hpp"
+#include "graph_based_slam/live_joint_registration.hpp"
 
 namespace jr = graphslam::joint_registration;
 namespace pg = graphslam::pose_graph;
@@ -253,4 +254,89 @@ TEST(JointRegistration, TheEdgeHasTheCostsHessian)
   const Eigen::Matrix<double, 6, 1> error =
     g2o::internal::toVectorMQT(jr::detail::expRight(step));
   EXPECT_NEAR(error.dot(edge.information * error), step.dot(linear.hessian * step), 1e-9);
+}
+
+namespace
+{
+
+// The newest pose after each submap, as a robot would have had it.
+jr::Poses drivenLive(const Drive & drive, const jr::LiveConfig & config, double * offset = nullptr)
+{
+  jr::LiveJointRegistration live(config);
+  jr::Poses newest;
+  for (std::size_t i = 0; i < drive.clouds.size(); ++i) {
+    live.add(drive.clouds[i]);
+    const jr::Poses odometry(drive.odometry.begin(), drive.odometry.begin() + i + 1);
+    live.update(live.predicted(odometry), false, false, poseGraph(odometry));
+    newest.push_back(live.poses().back());
+  }
+  if (offset != nullptr) {*offset = live.elevationOffset();}
+  return newest;
+}
+
+}  // namespace
+
+TEST(LiveJointRegistration, CorrectsThePoseWhileDriving)
+{
+  const Drive drive = twiceRound(0.15 * M_PI / 180.0);
+  jr::LiveConfig config;
+  config.registration.min_travel = 10.0;
+  const jr::Poses newest = drivenLive(drive, config);
+  // Nothing to compare with in the first round.
+  EXPECT_LT((newest[3].translation() - drive.odometry[3].translation()).norm(), 1e-6);
+  EXPECT_LT(
+    (newest.back().translation() - drive.truth.back().translation()).norm(),
+    0.3 * (drive.odometry.back().translation() - drive.truth.back().translation()).norm());
+  config.registration.num_threads = 1;
+  const jr::Poses one = drivenLive(drive, config);
+  for (std::size_t i = 0; i < one.size(); ++i) {
+    EXPECT_EQ(one[i].matrix(), newest[i].matrix());
+  }
+}
+
+TEST(LiveJointRegistration, FindsTheElevationOffsetOfTheBeams)
+{
+  constexpr double kOffset = 0.5 * M_PI / 180.0;
+  jr::LiveConfig config;
+  config.registration.min_travel = 10.0;
+  config.registration.information_scale = 0.1;
+  double offset = 0.0;
+  drivenLive(twiceRound(0.05 * M_PI / 180.0, kOffset), config, &offset);
+  EXPECT_NEAR(offset, kOffset, 0.15 * kOffset);
+}
+
+// Two passes 6 m apart in the odometry: only the poses the loop gives bring them together.
+TEST(LiveJointRegistration, StartsAfreshFromTheLoop)
+{
+  Drive drive = twiceRound(0.05 * M_PI / 180.0);
+  for (std::size_t i = 16; i < drive.odometry.size(); ++i) {
+    drive.odometry[i] = Eigen::Translation3d(0.0, 0.0, 6.0) * drive.odometry[i];
+  }
+  jr::LiveConfig config;
+  config.registration.min_travel = 10.0;
+  jr::LiveJointRegistration live(config);
+  for (const jr::Points & cloud : drive.clouds) {live.add(cloud);}
+  live.update(live.predicted(drive.odometry), false, false, poseGraph(drive.odometry));
+  jr::Poses looped = drive.odometry;
+  jr::Poses odometry = drive.odometry;
+  for (std::size_t i = 16; i < looped.size(); ++i) {
+    odometry[i] = looped[i] = Eigen::Translation3d(0.0, 0.0, -6.0) * looped[i];
+  }
+  live.update(looped, true, true, poseGraph(odometry));
+  EXPECT_GT(live.pairs(), 10U);
+  EXPECT_LT(worstPosition(live.poses(), drive.truth), 0.08);
+}
+
+TEST(LiveJointRegistration, KeepsThePosesWhenTheSolverFails)
+{
+  const Drive drive = twiceRound(0.15 * M_PI / 180.0);
+  jr::LiveConfig config;
+  config.registration.min_travel = 10.0;
+  jr::LiveJointRegistration live(config);
+  for (const jr::Points & cloud : drive.clouds) {live.add(cloud);}
+  live.update(
+    drive.odometry, false, false,
+    [](const std::vector<pg::RegistrationConstraint> &, const jr::Poses &) {return jr::Poses();});
+  ASSERT_EQ(live.poses().size(), drive.odometry.size());
+  EXPECT_LT(worstPosition(live.poses(), drive.odometry), 1e-12);
 }

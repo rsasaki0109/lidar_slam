@@ -10,6 +10,9 @@
 - Map preview and `lidarslam-map edit`: add a missing loop by picking two poses of the same place. The scans are aligned around the guess, and a pair that does not fit is refused with the reason
   ([how to](docs/golden-path-cli.md#adding-a-missing-loop)). The backend parameter is `added_loop_edges_path`; it needs no ROS. One loop brought Oxford Spires bodleian-library-02 from 0.790 to 0.218 m ATE,
   but look-alike places can be joined wrongly, so check the result ([note](docs/research/hand-added-loops-2026-12.md)).
+- `python -m lidarslam live` and the lifelong node: `live_joint_registration` (off by default) corrects the live pose as soon as the robot is back at a place, without waiting for a loop. In 25 simulated drives the median error
+  fell in four of five families and no drive became worse by more than 2 cm; on two real sequences with a good odometry it changed little. The final map stays the same
+  ([note](docs/research/live-joint-registration-2026-12.md)).
 
 ## 0.16.0 - 2026-12-31
 

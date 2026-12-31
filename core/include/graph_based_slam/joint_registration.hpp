@@ -500,6 +500,24 @@ inline pose_graph::RegistrationConstraint toConstraint(
   return constraint;
 }
 
+// Of a submap's pairs the best overlapping ones that are not next to each other.
+inline std::vector<Pair> bestSpread(std::vector<Pair> found, const Config & config)
+{
+  std::stable_sort(
+    found.begin(), found.end(),
+    [](const Pair & a, const Pair & b) {return a.overlap > b.overlap;});
+  std::vector<Pair> best;
+  for (const Pair & pair : found) {
+    if (static_cast<int>(best.size()) >= config.max_pairs_per_submap) {break;}
+    const bool close = std::any_of(
+      best.begin(), best.end(), [&](const Pair & kept) {
+        return std::abs(kept.from - pair.from) < config.pair_spacing;
+      });
+    if (!close) {best.push_back(pair);}
+  }
+  return best;
+}
+
 inline std::vector<Pair> selectPairs(
   const std::vector<Surface> & surfaces, const std::vector<Cells> & cells, const Poses & poses,
   const std::vector<double> & travel, double elevation, const Config & config)
@@ -523,17 +541,7 @@ inline std::vector<Pair> selectPairs(
         cells[f], surfaces[t], poses[f].inverse() * poses[t], elevation, config);
       if (pair.overlap >= config.min_overlap) {found.push_back(pair);}
     }
-    std::stable_sort(
-      found.begin(), found.end(),
-      [](const Pair & a, const Pair & b) {return a.overlap > b.overlap;});
-    for (const Pair & pair : found) {
-      if (static_cast<int>(per_submap[t].size()) >= config.max_pairs_per_submap) {break;}
-      const bool close = std::any_of(
-        per_submap[t].begin(), per_submap[t].end(), [&](const Pair & kept) {
-          return std::abs(kept.from - pair.from) < config.pair_spacing;
-        });
-      if (!close) {per_submap[t].push_back(pair);}
-    }
+    per_submap[t] = bestSpread(std::move(found), config);
   }
   std::vector<Pair> pairs;
   for (const auto & found : per_submap) {

@@ -106,6 +106,34 @@ def test_background_loop_search_keeps_the_final_outputs(tmp_path: Path) -> None:
     assert len([line for line in causal if line]) > 0 and len(raw) > 0
 
 
+@pytest.mark.parametrize('background', [False, True])
+def test_live_joint_registration_keeps_the_final_outputs(
+        tmp_path: Path, background: bool) -> None:
+    log = tmp_path / 'log'
+    _write_log(log)
+    params = {**BACKEND_PARAMS, 'causal_trajectory_output': True,
+              # The robot of the log stands still.
+              'joint_registration_min_travel': 0.001}
+    mapping.run(log, ODOMETRY_PARAMS, params, tmp_path / 'without')
+    messages: list[str] = []
+    mapping.run(log, ODOMETRY_PARAMS,
+                {**params, 'live_joint_registration': True, 'background_loop_search': background},
+                tmp_path / 'with', log=lambda _, text: messages.append(text))
+    line = next(m for m in messages if m.startswith('Live joint registration'))
+    assert int(line.split(' pairs')[0].split()[-1]) > 0, line
+    for name in ('trajectory_raw.tum', 'trajectory_optimized.tum', 'loop_edges.csv', 'map.pcd'):
+        assert ((tmp_path / 'without' / name).read_bytes()
+                == (tmp_path / 'with' / name).read_bytes()), name
+
+
+def test_live_joint_registration_needs_a_live_trajectory(tmp_path: Path) -> None:
+    log = tmp_path / 'log'
+    _write_log(log)
+    with pytest.raises(RuntimeError, match='causal_trajectory_output'):
+        mapping.run(log, ODOMETRY_PARAMS, {**BACKEND_PARAMS, 'live_joint_registration': True},
+                    tmp_path / 'out')
+
+
 def test_a_realtime_replay_runs_the_backend_loop_search_on_a_worker(tmp_path: Path) -> None:
     # The flag reaches the backend for this live run only; the store would keep the plain
     # parameters (the session's _backend_params).
