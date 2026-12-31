@@ -27,6 +27,10 @@
 #   the 2% above allow 122 m, and a look-alike place was joined that way (49%).
 #   Some right loops are as low (47%), so it is not proof either way
 #   (bench_report/data/loop_overlap_2026-12).
+# - The size of a correction is measured where the robot is: at the map's
+#   origin 1.5 deg counts as 17 m from 650 m away, and right loops were refused.
+#   On six NCLT drives of 84 to 99 minutes the error is 53% smaller
+#   (bench_report/data/loop_correction_limit_2026-12).
 graph_based_slam:
   ros__parameters:
     registration_method: "SMALL_GICP"
@@ -47,6 +51,7 @@ graph_based_slam:
     loop_max_drift_ratio: 0.02
     loop_max_drift_offset_m: 0.5
     loop_min_overlap_ratio: 0.6
+    loop_translation_delta_at_query: true
     distance_loop_closure: 60.0
     loop_edge_info_constant_trans: 200.0
     loop_edge_info_constant_rot: 100000.0

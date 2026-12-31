@@ -31,3 +31,28 @@ Drives: the four seen ones, and 2012-03-31 and 2012-08-20, not run as long drive
    long sessions (no minute above 100 ms per scan, live correction at most 30 s behind).
 
 Limits stay as written, and both arms are reported whatever comes out.
+
+## Result
+
+3D error in m, finished / live. "Now" is the preset with the overlap check.
+
+| Drive | Now | A | B |
+|---|---|---|---|
+| 2012-01-22 | 6.139 / 6.249 | 2.187 / 2.260 | 1.081 / 1.857 |
+| 2012-01-08 | 2.331 / 2.411 | 1.355 / 1.299 | 1.458 / 1.464 |
+| 2012-02-02 | 1.942 / 1.940 | 1.092 / 1.410 | 1.019 / 1.393 |
+| 2012-05-26 | 0.998 / 1.742 | 0.996 / 1.746 | 1.093 / 1.714 |
+| 2012-03-31 (new) | 4.701 / 4.837 | 1.580 / 1.963 | 1.231 / 1.709 |
+| 2012-08-20 (new) | 6.436 / 6.619 | 1.718 / 1.811 | 1.125 / 1.650 |
+
+**A holds and goes into the preset.** The finished error is 53% smaller (geometric mean), the live one 50%; the largest increase
+is 0.2% (live, 2012-05-26). No loop in the final graph is more than 1 m off the ground truth's distance. The eight MapsHD trials
+give the same pose graph, byte for byte. The busiest minute is 71 to 96 ms per scan and the live correction at most
+6.2 s behind, with two or three runs at a time on the machine.
+
+**B fails and stays off.** Against A the finished error is 19% smaller (geometric mean), but 7.6% larger on 2012-01-08 (live
+12.7%) and 9.7% larger on 2012-05-26. Three drives have a minute above 100 ms per scan (102.7, 104.0 and 114.6). None of its
+loops is more than 1 m off, so wrong loops are not the reason; the reason was not found.
+
+The cause was found on the four seen drives. The two new ones are the ones it was not chosen on.
+All six are one robot on one campus.
