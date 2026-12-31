@@ -227,6 +227,37 @@ def test_pose_graph_iterations(tmp_path: Path) -> None:
     assert digests['one']['loop_edges.csv'] == digests['hundred']['loop_edges.csv']
 
 
+def test_joint_registration(tmp_path: Path) -> None:
+    """The second lap's drift of 0.4 m goes without any loop edge, the same for any threads."""
+    log = tmp_path / 'backend_input'
+    _write_input(log, drift=lambda lap: 0.4 * max(0.0, lap - 1.0))
+    params_file = tmp_path / 'params.yaml'
+    params_file.write_text(
+        'graph_based_slam:\n'
+        '  ros__parameters:\n'
+        '    registration_method: "SMALL_GICP"\n'
+        '    ndt_num_threads: 1\n'
+        '    submap_distance_threshold: 1.5\n'
+        '    range_of_searching_loop_closure: 0.0\n',  # no loop search
+        encoding='utf-8')
+    end_error, digests = {}, {}
+    for name, overrides in (
+            ('off', []), ('on', ['joint_registration:=true']),
+            ('one', ['joint_registration:=true', 'joint_registration_num_threads:=1'])):
+        out = tmp_path / name
+        run(log, apply_overrides(load_parameters(params_file), overrides), out,
+            log=lambda level, msg: None)
+        poses = np.loadtxt(out / 'trajectory_optimized.tum', ndmin=2)
+        end_error[name] = abs(poses[-1, 3])
+        digests[name] = _digests(out)
+        assert len((out / 'loop_edges.csv').read_text().splitlines()) == 1
+    assert end_error['off'] > 0.3
+    assert end_error['on'] < 0.05
+    assert digests['on'] == digests['one']
+    assert not (tmp_path / 'off' / 'joint_registration_report.yaml').exists()
+    assert 'status: refined' in (tmp_path / 'on' / 'joint_registration_report.yaml').read_text()
+
+
 def test_pose_uncertainty_outputs(tmp_path: Path) -> None:
     """
     Check pose_uncertainty_output and pose_uncertainty_timeline.

@@ -19,6 +19,9 @@ Added after the held-out runs:
   new_prune      new with loop_prune_inconsistent: true
   new_outdoor    new with the limits for streets (real.py): explained 0.75, information 0.03
 
+  joint            lidar_slam, then joint_registration: true
+  new_joint        new_prune, then joint_registration: true
+
   python run.py --families crossing backside --seeds 100-119 --out results.jsonl
 """
 
@@ -40,7 +43,7 @@ import sim
 ROOT = Path(__file__).resolve().parents[2]
 PRESET = ROOT / 'ros/lidarslam/param/lidarslam_mid360_rko_graph_walking.yaml'
 METHODS = ('none', 'lidar_slam', 'lidar_slam_ndt', 'icp_lio_sam', 'kiss', 'kiss_open',
-           'new', 'lidar_slam_open', 'new_prune', 'new_outdoor')
+           'new', 'lidar_slam_open', 'new_prune', 'new_outdoor', 'joint', 'new_joint')
 MIN_TRAVEL, RADIUS, CANDIDATES, WINDOW = 30.0, 20.0, 3, 3
 
 
@@ -251,6 +254,11 @@ def run_drive(job):
                     overrides = {'low_overlap_loop_closure': True}
                 elif method == 'new_prune':
                     overrides = {'low_overlap_loop_closure': True, 'loop_prune_inconsistent': True}
+                elif method == 'joint':
+                    overrides = {'joint_registration': True}
+                elif method == 'new_joint':
+                    overrides = {'low_overlap_loop_closure': True, 'loop_prune_inconsistent': True,
+                                 'joint_registration': True}
                 elif method == 'new_outdoor':
                     overrides = {'low_overlap_loop_closure': True,
                                  'low_overlap_min_explained': 0.75,

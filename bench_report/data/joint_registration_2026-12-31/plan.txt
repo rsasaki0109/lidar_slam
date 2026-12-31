@@ -1,0 +1,20 @@
+Joint registration: plan, written before any of the evaluation data was run (2026-12-31)
+
+Development data (settings chosen on these): simulated drives of tools/low_overlap_loop_bench, seeds 0-5;
+Oxford Spires 2024-03-12-keble-college-05.
+Frozen settings: the defaults in joint_registration.hpp (information_scale 0.03, min_overlap 0.15,
+estimate_elevation true, voxel sizes 2.0 / 1.0 / 0.5 m); loops and odometry weights from
+lidarslam_mid360_rko_graph_walking.yaml; odometry sota_v7/rko_lio_global_G22_2026-11-10.yaml.
+
+Evaluation data, each run once:
+  simulation  seeds 300-309 of crossing, backside, retrace, aisles, aisles_long;
+              methods none, lidar_slam, joint, new_prune, new_joint
+  real        Oxford Spires christ-church-03, bodleian-library-02, blenheim-palace-05,
+              observatory-quarter-01 (all with the dataset's dense ground truth)
+              odometry; loops (present backend); joint (loops + joint registration);
+              joint_nl (joint registration without any loop edge); joint_noelev (joint without the
+              elevation offset); GLIM v1.2.2, CPU odometry + CPU submapping + matching-cost global mapping,
+              its default settings, same scans and IMU samples and extrinsic
+Measure: ATE RMSE after SE(3) alignment, trajectory in the dataset's base frame.
+What counts: joint is no worse than loops by more than 10 % or 1 cm on any real sequence, and better than
+GLIM on most. All results are reported, whatever they are.

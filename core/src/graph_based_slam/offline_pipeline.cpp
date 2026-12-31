@@ -78,6 +78,7 @@
 #include "graph_based_slam/gnss_anchor_store.hpp"
 #include "graph_based_slam/loop_search_poses.hpp"
 #include "graph_based_slam/loop_search_schedule.hpp"
+#include "graph_based_slam/joint_registration.hpp"
 #include "graph_based_slam/map_refiner.hpp"
 #include "graph_based_slam/map_quality_metrics.hpp"
 #include "graph_based_slam/map_thickness_attribution.hpp"
@@ -664,6 +665,11 @@ struct RunnerConfig
   double refine_relative_rotation_sigma_rad = 0.0;
   bool refine_save_maps = false;
 
+  // Registration of all overlapping submaps together after the final pose graph
+  // (joint_registration.hpp); off by default.
+  bool use_joint_registration = false;
+  graphslam::joint_registration::Config joint_registration;
+
   // Optional long-baseline plane re-observation factors. Disabled by default
   // so historical deterministic outputs remain unchanged until explicitly
   // enabled for an A/B run.
@@ -1146,6 +1152,48 @@ void readRefineConfig(const RunnerParameters & node, RunnerConfig & config)
     "refine_window_max_adjacent_change_m", config.refine_window_max_adjacent_change_m, 0.10);
   node.get_parameter_or(
     "refine_window_max_adjacent_change_deg", config.refine_window_max_adjacent_change_deg, 1.0);
+}
+
+// Reads the joint registration parameters. Returns false, after logging why, for an invalid value.
+bool readJointRegistrationConfig(
+  const RunnerParameters & node, const RunnerLog & logger, RunnerConfig & config)
+{
+  graphslam::joint_registration::Config & joint = config.joint_registration;
+  const graphslam::joint_registration::Config defaults;
+  node.get_parameter_or("joint_registration", config.use_joint_registration, false);
+  node.get_parameter_or(
+    "joint_registration_downsample", joint.cloud_downsample, defaults.cloud_downsample);
+  node.get_parameter_or(
+    "joint_registration_voxel_sizes", joint.voxel_sizes, defaults.voxel_sizes);
+  node.get_parameter_or("joint_registration_min_travel", joint.min_travel, defaults.min_travel);
+  node.get_parameter_or(
+    "joint_registration_max_distance", joint.max_distance, defaults.max_distance);
+  node.get_parameter_or("joint_registration_min_overlap", joint.min_overlap, defaults.min_overlap);
+  node.get_parameter_or(
+    "joint_registration_max_pairs", joint.max_pairs_per_submap, defaults.max_pairs_per_submap);
+  node.get_parameter_or(
+    "joint_registration_target_window", joint.target_window, defaults.target_window);
+  node.get_parameter_or(
+    "joint_registration_information_scale", joint.information_scale, defaults.information_scale);
+  node.get_parameter_or(
+    "joint_registration_estimate_elevation", joint.estimate_elevation,
+    defaults.estimate_elevation);
+  node.get_parameter_or(
+    "joint_registration_num_threads", joint.num_threads, defaults.num_threads);
+  const auto positive = [](double value) {return std::isfinite(value) && value > 0.0;};
+  if (!positive(joint.cloud_downsample) || joint.voxel_sizes.empty() ||
+    !std::all_of(joint.voxel_sizes.begin(), joint.voxel_sizes.end(), positive) ||
+    !positive(joint.min_travel) || !positive(joint.max_distance) ||
+    !positive(joint.min_overlap) || joint.min_overlap > 1.0 ||
+    joint.max_pairs_per_submap < 1 || joint.target_window < 0 ||
+    !positive(joint.information_scale) || joint.num_threads < 1)
+  {
+    GRAPHSLAM_LOG_ERROR(
+      logger, "joint_registration_*: sizes, distances, the overlap (at most 1), the information "
+      "scale, the pairs and the threads must be positive, the window not negative");
+    return false;
+  }
+  return true;
 }
 
 // Reads the plane revisit factor parameters
@@ -3839,6 +3887,56 @@ void writePoseUncertainty(
   csv << pgu::formatCsv(report);
 }
 
+// joint_registration: all overlapping submaps registered together, within the pose graph that has
+// just been solved (without the loops it pruned). Leaves the poses as they are when the clouds do
+// not fit better afterwards.
+void registerJointly(
+  const RunnerConfig & config, const PlaneRevisitFactors & plane_revisit,
+  const std::vector<int> & pruned_loops, const RunnerLog & logger, FinalPoseGraph & graph)
+{
+  std::vector<graphslam::pose_graph::LoopConstraint> loops;
+  for (std::size_t i = 0; i < graph.loop_constraints.size(); ++i) {
+    if (!std::binary_search(pruned_loops.begin(), pruned_loops.end(), static_cast<int>(i))) {
+      loops.push_back(graph.loop_constraints[i]);
+    }
+  }
+  std::vector<graphslam::pose_graph::SubmapNode> nodes = graph.submap_nodes;
+  std::string pose_graph_g2o;
+  const auto solve =
+    [&](const std::vector<graphslam::pose_graph::RegistrationConstraint> & constraints,
+      const graphslam::joint_registration::Poses & poses) {
+      for (std::size_t i = 0; i < nodes.size(); ++i) {
+        nodes[i].has_estimate = true;
+        nodes[i].estimate = poses[i];
+      }
+      graphslam::pose_graph::OptimizationResult result =
+        graphslam::pose_graph::optimizePoseGraphOnce(
+        nodes, loops, {}, graph.gnss_constraints, config.adjacent_config, config.loop_config,
+        config.imu_config, graphslam::pose_graph::Chi2Collection::NONE, graph.fix_first_vertex,
+        config.pose_graph_iterations, plane_revisit.result.constraints, 0, false,
+        graphslam::pose_graph::resumedSolverConfig(), constraints);
+      pose_graph_g2o = std::move(result.pose_graph_g2o);
+      return result.poses;
+    };
+  graphslam::joint_registration::Config joint = config.joint_registration;
+  joint.sensor_pose = config.cloud_extrinsic.base_from_lidar;
+  const graphslam::joint_registration::Result result = graphslam::joint_registration::refine(
+    graph.local_clouds, graph.optimized_poses, joint, solve);
+  if (result.accepted) {
+    graph.optimized_poses = result.poses;
+    if (config.map_bundle) {
+      graph.pose_graph_g2o = pose_graph_g2o;
+    }
+  }
+  std::ofstream(config.output_dir + "/joint_registration_report.yaml") <<
+    graphslam::joint_registration::reportYaml(result);
+  GRAPHSLAM_LOG_INFO(
+    logger, "Joint registration %s: %zu pairs, %d rounds, largest move %.3f m, "
+    "LiDAR elevation offset %.3f deg",
+    result.status.c_str(), result.pairs.size(), result.rounds, result.max_translation,
+    result.elevation_offset * 180.0 / M_PI);
+}
+
 // --- Final pose-graph optimization from raw odometry poses plus the
 // accumulated loop edges, like the live doPoseAdjustment with IMU off: with use_gnss the GNSS
 // anchors of the submap stamps and the yaw alignment, and the gravity prior.
@@ -3889,7 +3987,7 @@ void optimizeFinalPoseGraph(
     graph.loop_constraints.push_back(loop_constraint);
   }
 
-  if (config.use_plane_revisit_constraints || config.refine) {
+  if (config.use_plane_revisit_constraints || config.refine || config.use_joint_registration) {
     // The submap clouds are not read after this copy, so each is released as
     // it is copied: the two are not held whole at the same time.
     graph.local_clouds.reserve(bag.records.size());
@@ -3946,6 +4044,9 @@ void optimizeFinalPoseGraph(
     }
     if (config.use_plane_revisit_constraints) {
       writePlaneRevisitReport(config, plane_revisit, result);
+    }
+    if (config.use_joint_registration) {
+      registerJointly(config, plane_revisit, result.pruned_loops, logger, graph);
     }
   }
 }
@@ -4863,6 +4964,9 @@ bool OfflinePipeline::configure()
   readSurfelMapConfig(p.node, p.config);
   readDenseScanConfig(p.node, p.config);
   readRefineConfig(p.node, p.config);
+  if (!readJointRegistrationConfig(p.node, p.logger, p.config)) {
+    return false;
+  }
   readPlaneRevisitConfig(p.node, p.config);
   p.degeneracy_sink.configure(p.node, p.logger);
   readDescriptorConfig(p.node, p.config.descriptor_config);

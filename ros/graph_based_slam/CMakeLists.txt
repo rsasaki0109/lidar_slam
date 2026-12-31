@@ -664,6 +664,23 @@ if(BUILD_TESTING)
     )
   endif()
   ament_add_gtest(
+    test_joint_registration
+    ${GBS_CORE_TEST}/test_joint_registration.cpp
+  )
+  if(TARGET test_joint_registration)
+    target_include_directories(
+      test_joint_registration PRIVATE include ${EIGEN3_INCLUDE_DIR} ${PCL_INCLUDE_DIRS}
+    )
+    target_link_libraries(
+      test_joint_registration
+      ${PCL_LIBRARIES}
+      g2o::core
+      g2o::types_slam3d
+      g2o::solver_eigen
+      g2o::stuff
+    )
+  endif()
+  ament_add_gtest(
     test_se3_lie
     ${GBS_CORE_TEST}/test_se3_lie.cpp
   )

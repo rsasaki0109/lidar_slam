@@ -143,6 +143,16 @@ struct PlaneRevisitConstraint
   double robust_kernel_delta {1.0};
 };
 
+// A pair of overlapping submaps linearized at its current poses (joint_registration.hpp):
+// the minimum of its registration cost and the cost's Hessian, in g2o EdgeSE3 order.
+struct RegistrationConstraint
+{
+  int from {0};
+  int to {0};
+  Eigen::Isometry3d relative_pose {Eigen::Isometry3d::Identity()};
+  Eigen::Matrix<double, 6, 6> information {Eigen::Matrix<double, 6, 6>::Zero()};
+};
+
 struct AdjacentEdgeConfig
 {
   int num_adjacent_pose_constraints {5};
@@ -331,7 +341,8 @@ inline OptimizationResult optimizePoseGraphOnce(
   // Off by default: it costs one more linearization and a sparse solve per submap, and the
   // optimized poses are the same either way.
   bool compute_marginals = false,
-  const SolverConfig & solver_cfg = {})
+  const SolverConfig & solver_cfg = {},
+  const std::vector<RegistrationConstraint> & registration_constraints = {})
 {
   g2o::SparseOptimizer optimizer;
   optimizer.setVerbose(false);
@@ -443,6 +454,16 @@ inline OptimizationResult optimizePoseGraphOnce(
         loop_kernel_type, loop_cfg.robust_kernel_delta));
     edge_se3->vertices()[0] = optimizer.vertex(loop_constraint.from);
     edge_se3->vertices()[1] = optimizer.vertex(loop_constraint.to);
+    optimizer.addEdge(edge_se3);
+  }
+
+  /* Overlapping submaps (joint registration). The robust kernel is on their points already. */
+  for (const RegistrationConstraint & constraint : registration_constraints) {
+    g2o::EdgeSE3 * edge_se3 = new g2o::EdgeSE3();
+    edge_se3->setMeasurement(constraint.relative_pose);
+    edge_se3->setInformation(constraint.information);
+    edge_se3->vertices()[0] = optimizer.vertex(constraint.from);
+    edge_se3->vertices()[1] = optimizer.vertex(constraint.to);
     optimizer.addEdge(edge_se3);
   }
 
