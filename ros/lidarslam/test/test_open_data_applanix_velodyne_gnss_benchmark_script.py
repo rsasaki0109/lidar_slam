@@ -30,6 +30,8 @@
 """Regression tests for the open-data Applanix GNSS benchmark wrapper."""
 
 from pathlib import Path
+import re
+import subprocess
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -144,3 +146,27 @@ def test_open_data_benchmark_script_supports_gnss_toggle_and_packet_conversion()
     assert 'imu_static_tf.log' in script
     assert 'TF_BAG=""' in script
     assert '--tf-bag PATH' in script
+
+
+def test_open_data_benchmark_script_leaves_no_node_behind(tmp_path):
+    """Ending a run must end the nodes too, not only the ros2 command."""
+    script = SCRIPT_PATH.read_text(encoding='utf-8')
+    for command in ('ros2 run velodyne_pointcloud', 'ros2 run tf2_ros', 'ros2 launch'):
+        lines = re.findall(rf'^ *(?:setsid )?{command} .*', script, re.MULTILINE)
+        assert lines and all(line.strip().startswith('setsid ') for line in lines)
+
+    function = re.search(r'^terminate_group\(\) \{.*?^\}', script, re.MULTILINE | re.DOTALL)
+    assert function
+    # This stand-in for ros2 dies on the signal and leaves its child running.
+    harness = function.group(0) + """
+setsid bash -c 'sleep 300 & echo $! > "$0"; wait' "$1" &
+leader=$!
+until [[ -s "$1" ]]; do sleep 0.1; done
+node="$(cat "$1")"
+kill -0 "$node" || exit 3
+terminate_group "$leader"
+! kill -0 -- "-$leader" 2>/dev/null
+"""
+    result = subprocess.run(
+        ['bash', '-c', harness, 'bash', str(tmp_path / 'node.pid')], check=False, timeout=60)
+    assert result.returncode == 0

@@ -508,6 +508,23 @@ terminate_pid() {
   wait "${pid}" 2>/dev/null || true
 }
 
+# `ros2 run` and `ros2 launch` leave their nodes running when only they are
+# killed, and such a node takes part in the next measurement. They are started
+# with setsid, so the whole process group can be ended here.
+terminate_group() {
+  local pgid="$1"
+  [[ -n "${pgid}" ]] || return 0
+
+  if kill -- "-${pgid}" 2>/dev/null; then
+    for _ in $(seq 1 20); do
+      kill -0 -- "-${pgid}" 2>/dev/null || break
+      sleep 0.5
+    done
+    kill -9 -- "-${pgid}" 2>/dev/null || true
+  fi
+  wait "${pgid}" 2>/dev/null || true
+}
+
 stage_playback_bag() {
   local bag_path="$1"
   local staging_root="$2"
@@ -1054,12 +1071,12 @@ cleanup() {
     "${IMU_PLAY_PID}" \
     "${MAIN_PLAY_PID}" \
     "${RAW_LOGGER_PID}" \
-    "${CORRECTED_LOGGER_PID}" \
-    "${IMU_STATIC_TF_PID}" \
-    "${VELODYNE_PID}" \
-    "${LAUNCH_PID}"
+    "${CORRECTED_LOGGER_PID}"
   do
     terminate_pid "${pid}"
+  done
+  for pid in "${IMU_STATIC_TF_PID}" "${VELODYNE_PID}" "${LAUNCH_PID}"; do
+    terminate_group "${pid}"
   done
   rm -f "${TMP_PARAM}" "${VELODYNE_PARAM}" "${QOS_FILE}"
   cleanup_playback_staging
@@ -1154,7 +1171,7 @@ if [[ "${PUBLISH_IMU_STATIC_TF}" == "true" ]]; then
 fi
 echo "  output_dir:          ${OUTPUT_DIR}"
 
-ros2 run velodyne_pointcloud velodyne_transform_node \
+setsid ros2 run velodyne_pointcloud velodyne_transform_node \
   --ros-args \
   --params-file "${VELODYNE_PARAM}" \
   -r "velodyne_packets:=${PACKET_TOPIC}" \
@@ -1163,7 +1180,7 @@ ros2 run velodyne_pointcloud velodyne_transform_node \
 VELODYNE_PID="$!"
 
 if [[ "${PUBLISH_IMU_STATIC_TF}" == "true" ]]; then
-  ros2 run tf2_ros static_transform_publisher \
+  setsid ros2 run tf2_ros static_transform_publisher \
     "${STATIC_IMU_TF_X}" \
     "${STATIC_IMU_TF_Y}" \
     "${STATIC_IMU_TF_Z}" \
@@ -1177,7 +1194,7 @@ if [[ "${PUBLISH_IMU_STATIC_TF}" == "true" ]]; then
   IMU_STATIC_TF_PID="$!"
 fi
 
-ros2 launch lidarslam lidarslam.launch.py \
+setsid ros2 launch lidarslam lidarslam.launch.py \
   "main_param_dir:=${TMP_PARAM}" \
   "input_cloud:=${POINTS_TOPIC}" \
   "imu_topic:=${IMU_TOPIC}" \
@@ -1297,9 +1314,9 @@ terminate_pid "${RAW_LOGGER_PID}"
 RAW_LOGGER_PID=""
 terminate_pid "${CORRECTED_LOGGER_PID}"
 CORRECTED_LOGGER_PID=""
-terminate_pid "${VELODYNE_PID}"
+terminate_group "${VELODYNE_PID}"
 VELODYNE_PID=""
-terminate_pid "${LAUNCH_PID}"
+terminate_group "${LAUNCH_PID}"
 LAUNCH_PID=""
 
 BENCH_T1="$(python3 - <<'PY'

@@ -271,7 +271,7 @@ RELEASE_PROMOTION_SCHEMA = (
 )
 V09_ROADMAP_DOC = REPO_ROOT / 'docs' / 'roadmap' / 'v0.9.md'
 SOCIAL_POST_DOC = (
-    REPO_ROOT / 'docs' / 'social' / 'autoware_map_authoring_post_v0.15.0.md'
+    REPO_ROOT / 'docs' / 'social' / 'autoware_map_authoring_post_v0.16.0.md'
 )
 ISSUE_TEMPLATE_DIR = REPO_ROOT / '.github' / 'ISSUE_TEMPLATE'
 PUBLIC_AUTOWARE_ENTRYPOINT = REPO_ROOT / 'scripts' / 'run_autoware_quickstart.sh'
@@ -1346,7 +1346,7 @@ def test_release_metadata_and_core_package_versions_match(tmp_path: Path):
         'docs/rosdistro-release.md',
         'docs/roadmap/v0.9.md',
         'docs/autoware-foxglove.md',
-        'docs/social/autoware_map_authoring_post_v0.15.0.md',
+        'docs/social/autoware_map_authoring_post_v0.16.0.md',
         'docs/workflows.md',
         'ros/lidarslam/images/dynamic_object_filter_bag6_summary.svg',
         'ros/lidarslam/images/social_autoware_map_authoring.png',
@@ -1478,8 +1478,8 @@ def test_release_metadata_and_core_package_versions_match(tmp_path: Path):
     assert f'v{version}: releases/v{version}.md' in mkdocs_config
     assert 'v0.2.2: releases/v0.2.2.md' in mkdocs_config
     assert (
-        'v0.15.0 Media Kit: '
-        'social/autoware_map_authoring_post_v0.15.0.md'
+        'v0.16.0 Media Kit: '
+        'social/autoware_map_authoring_post_v0.16.0.md'
         in mkdocs_config
     )
     assert 'v0.2.2 Post Kit:' not in mkdocs_config
@@ -2288,7 +2288,7 @@ def test_source_quickstart_bootstraps_dependencies_and_keeps_dev_tests():
         encoding='utf-8'
     ).strip() + "'" in onboarding
     assert (
-        "SOURCE_COMMIT='10a50d7763deb43619f34ed20eb2ab1ff009b279'"
+        "SOURCE_COMMIT='8bdd3bd64d5de7c660bd0f74455fb097c0b6919b'"
         in onboarding
     )
     assert onboarding.count('--product-version "$SOURCE_VERSION"') == 3
