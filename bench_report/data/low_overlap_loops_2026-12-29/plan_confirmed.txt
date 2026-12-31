@@ -1,0 +1,13 @@
+Loops that must be confirmed before the search follows them (2026-12-31).
+
+Written before the option exists and before any of the recordings below was downloaded; of them only the archives' file
+lists have been read (all hold hand-annotated loops, session-mlc.mjs).
+
+Why: with loop_search_from_optimized_poses one accepted wrong loop moves the poses every later search starts from
+(plan_street.txt, recording 0014).
+What: a new loop moves the search only once another loop agrees with it.
+Development: recording 0013 and simulated drives only. The five recordings measured before (0011, 0014, 0016, 0019, 0022)
+are known and count for nothing here.
+Evaluation, once: 0002, 0003, 0009, 0017, 0021, the five longest of the eight whose lists were read first.
+Held back: 0004, 0018, 0020 and those not listed yet.
+The expectations are added below before the evaluation recordings are unpacked.
