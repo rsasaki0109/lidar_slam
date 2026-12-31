@@ -165,7 +165,9 @@ until [[ -s "$1" ]]; do sleep 0.1; done
 node="$(cat "$1")"
 kill -0 "$node" || exit 3
 terminate_group "$leader"
-! kill -0 -- "-$leader" 2>/dev/null
+# Where process 1 does not collect orphans, as in a CI container, an ended node stays as a zombie.
+state="$(sed 's/.*) //; s/ .*//' "/proc/$node/stat" 2>/dev/null)"
+[[ -z "$state" || "$state" == Z ]]
 """
     result = subprocess.run(
         ['bash', '-c', harness, 'bash', str(tmp_path / 'node.pid')], check=False, timeout=60)
