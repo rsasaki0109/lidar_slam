@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `graph_slam_offline_runner` and `python -m lidarslam map`: `joint_registration` (off by default) registers all overlapping submaps together, as GLIM's global mapping does, and so closes revisits that no loop was accepted for.
+  In 50 simulated drives it was never worse than the odometry. On four Oxford Spires sequences it was not tuned on it had a lower ATE than GLIM on three, but on two a higher one than the present loops alone,
+  so use it where loops are missing ([note](docs/research/joint-registration-2026-12.md)).
+
 ## 0.16.0 - 2026-12-31
 
 One blocking release profile was not measured (one-time exception; see the release notes).

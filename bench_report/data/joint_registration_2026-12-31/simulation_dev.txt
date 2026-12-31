@@ -1,0 +1,30 @@
+150 runs
+crossing    none      ate 0.229 gap 0.700 max 1.94 worse(ate) 0/6 worst x1.00
+crossing    base      ate 0.209 gap 0.597 max 1.74 worse(ate) 0/6 worst x0.97
+crossing    i.01o.15  ate 0.200 gap 0.563 max 1.72 worse(ate) 0/6 worst x0.95
+crossing    i.03o.15  ate 0.171 gap 0.418 max 1.55 worse(ate) 0/6 worst x0.87
+crossing    i.1o.15   ate 0.111 gap 0.227 max 1.15 worse(ate) 0/6 worst x0.65
+backside    none      ate 0.137 gap 0.548 max 1.36 worse(ate) 0/6 worst x1.00
+backside    base      ate 0.038 gap 0.089 max 0.27 worse(ate) 0/6 worst x0.75
+backside    i.01o.15  ate 0.034 gap 0.092 max 0.21 worse(ate) 0/6 worst x0.73
+backside    i.03o.15  ate 0.016 gap 0.039 max 0.17 worse(ate) 0/6 worst x0.31
+backside    i.1o.15   ate 0.009 gap 0.021 max 0.05 worse(ate) 0/6 worst x0.17
+retrace     none      ate 0.212 gap 0.431 max 1.42 worse(ate) 0/6 worst x1.00
+retrace     base      ate 0.104 gap 0.039 max 0.14 worse(ate) 0/6 worst x0.93
+retrace     i.01o.15  ate 0.099 gap 0.043 max 0.15 worse(ate) 0/6 worst x0.92
+retrace     i.03o.15  ate 0.082 gap 0.042 max 0.17 worse(ate) 0/6 worst x0.88
+retrace     i.1o.15   ate 0.056 gap 0.034 max 0.16 worse(ate) 0/6 worst x0.71
+aisles_long none      ate 0.318 gap 0.438 max 0.75 worse(ate) 0/6 worst x1.00
+aisles_long base      ate 0.098 gap 0.076 max 0.09 worse(ate) 0/6 worst x0.56
+aisles_long i.01o.15  ate 0.068 gap 0.104 max 0.11 worse(ate) 0/6 worst x0.47
+aisles_long i.03o.15  ate 0.032 gap 0.063 max 0.15 worse(ate) 0/6 worst x0.19
+aisles_long i.1o.15   ate 0.013 gap 0.023 max 0.05 worse(ate) 0/6 worst x0.06
+aisles      none      ate 0.069 gap 0.219 max 0.41 worse(ate) 0/6 worst x1.00
+aisles      base      ate 0.052 gap 0.127 max 0.20 worse(ate) 0/6 worst x0.94
+aisles      i.01o.15  ate 0.041 gap 0.103 max 0.18 worse(ate) 0/6 worst x0.88
+aisles      i.03o.15  ate 0.024 gap 0.048 max 0.18 worse(ate) 0/6 worst x0.70
+aisles      i.1o.15   ate 0.012 gap 0.022 max 0.10 worse(ate) 0/6 worst x0.31
+
+real	1m30.125s
+user	3m59.409s
+sys	0m8.396s

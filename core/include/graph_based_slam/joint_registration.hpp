@@ -49,9 +49,9 @@
 //
 // A LiDAR whose beams all read a little too high or low sees flat ground as a shallow cone.
 // Matched from places next to each other, the cones tilt the poses against each other, and the
-// whole map becomes a bowl. The offset is therefore an unknown of the same problem (`estimate_elevation`):
-// by the envelope theorem the cost's derivative by the offset is, after a solve, the sum over the
-// pairs at their solved poses, and it is linear in the offset, so two solves give its zero.
+// whole map becomes a bowl. The offset is therefore an unknown of the same problem
+// (`estimate_elevation`): by the envelope theorem the cost's derivative by the offset is, after a solve, the sum
+// over the pairs at their solved poses, and it is linear in the offset, so two solves give its zero.
 //
 // Deterministic: pairs are linearized in parallel, each into its own slot, and
 // nothing depends on the thread count.

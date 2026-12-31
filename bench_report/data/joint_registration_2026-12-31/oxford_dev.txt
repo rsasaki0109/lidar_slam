@@ -1,0 +1,9 @@
+# development sequence, settings chosen on it
+k05/loops/odometry_tum.txt                         n=14738/14762 rmse=0.0520 max=0.196 z=0.036 len=706m
+k05/loops/dense.tum                                n=14738/14762 rmse=0.0498 max=0.192 z=0.035 len=706m
+k05/joint/dense.tum                                n=14738/14762 rmse=0.0542 max=0.180 z=0.041 len=706m
+k05/n01off/dense.tum                               n=14738/14762 rmse=0.0860 max=0.251 z=0.078 len=706m
+k05/n01/dense.tum                                  n=14738/14762 rmse=0.0514 max=0.183 z=0.037 len=706m
+k05/n01nl/dense.tum                                n=14738/14762 rmse=0.0515 max=0.183 z=0.037 len=706m
+k05/glim_cpu/glim_odom.tum                         n=14677/14762 rmse=0.4056 max=0.693 z=0.370 len=706m
+k05/glim_cpu/glim_global.tum                       n=14676/14762 rmse=0.1616 max=0.357 z=0.157 len=706m
