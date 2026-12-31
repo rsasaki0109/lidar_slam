@@ -81,8 +81,8 @@ of candidate means and when to keep or remove it; what it is unsure about it lea
 for a person.
 
 ```bash
-pip install "lidarslam[agent]==0.14.0" --find-links \
-  https://github.com/rsasaki0109/lidar_slam/releases/expanded_assets/v0.14.0   # with the MCP SDK
+pip install "lidarslam[agent]==0.15.0" --find-links \
+  https://github.com/rsasaki0109/lidar_slam/releases/expanded_assets/v0.15.0   # with the MCP SDK
 claude mcp add lidarslam-review -- python -m lidarslam mcp /path/to/store --propose-only
 ```
 
