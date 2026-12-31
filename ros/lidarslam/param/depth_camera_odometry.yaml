@@ -13,6 +13,6 @@ plane_odometry: true
 # All points of an image are measured at once.
 deskew: false
 min_range: 0.3
-max_range: 20.0  # 4 to 6 for a stereo camera, whose far depth is coarse
+max_range: 20.0
 voxel_size: 0.25
 double_downsample: true

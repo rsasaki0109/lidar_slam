@@ -2,6 +2,7 @@ Depth cameras, 2026-12-31. Note: docs/research/depth-camera-2026-12.md
 
 Data: K. Koide, "Mapping with various range sensors", https://zenodo.org/records/6864654 (CC BY 4.0), with its gt.tar.gz.
   kinect: whole recording. l515: the first 5.0 of 5.58 GB of the bag; /camera/depth/color/points covers 49.7 s of it.
+  d455: whole recording. zed2i: the first 1.29 of 1.89 GB (35 s), with /zed2i/zed_node/imu/data.
   Clouds were stored again with their finite points only (x, y, z), as MCAP.
 Extrinsics: those GLIM's config_sensors.json lists for the sensor; identity for the D455, which it does not list.
 
@@ -16,10 +17,12 @@ sensor  role                 scans  length  rko-lio  plane   no imu  glim
 kinect  development            866  34.3 m  0.0369   0.0078  0.0060  0.0291
 l515    held out              1498  31.0 m  0.7871   0.0695  0.0715  2.1790
 d455    held out               653  35.3 m  7.0726   1.9552  7.1347  8.7500
+zed2i   held out               349  22.9 m  1.6173   0.2611  0.9164  1.5507
 
 l515, 10 Hz topic /camera/depth/color/points_throttle, its first 32 s:
                                378          0.5372   0.0797  0.0507  0.8692
 d455 after that, plane with max_range 6 m: 0.6606, 4 m: 0.5531 (development from here on)
+zed2i, plane with max_range 6 m: 0.4258
 kinect, plane, before scans older than the first IMU sample were left out: 0.0055 and 0.0065
 kinect, first 17 s, rko-lio with other settings: voxel_size 0.1 0.0296, 0.5 0.0359,
   the close_scene_* and keypoint settings used on koide os0-32 0.0152 (plane 0.0043)

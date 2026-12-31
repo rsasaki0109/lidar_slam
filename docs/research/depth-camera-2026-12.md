@@ -35,12 +35,14 @@ looked at while this was written; the others were run once with the same paramet
 |---|---|---|---|---|---|
 | Azure Kinect (development) | time of flight | 0.037 | 0.008 | **0.006** | 0.029 |
 | Realsense L515 | time of flight | 0.787 | **0.070** | 0.072 | 2.18 |
-| Realsense D455 | stereo | 7.07 | 1.96 | 7.13 | 8.75 |
+| Realsense D455 | stereo | 7.07 | **1.96** | 7.13 | 8.75 |
+| ZED2i (first 35 s, 23 m) | stereo | 1.62 | **0.26** | 0.92 | 1.55 |
 
 - **Time-of-flight cameras work**, within centimetres over 30 m.
-- **Stereo cameras are not reliable**, as GLIM's documentation says too. Leaving out the far, coarse depth helps: with
-  `max_range` 4 to 6 m the D455's error fell to 0.55 to 0.66 m, which is still too much for a map.
-- **GLIM ran with its default CPU parameters**, not tuned for these cameras, and without its GPU modules. Its two lost runs do
+- **Stereo cameras are not reliable**, as GLIM's documentation says too. `plane_odometry`
+  is the best of the four there, but not good enough for a map. Leaving out the far depth is no general remedy: with
+  `max_range` 6 m the D455's error fell to 0.66 m, and the ZED2i's rose to 0.43 m.
+- **GLIM ran with its default CPU parameters**, not tuned for these cameras, and without its GPU modules. Its lost runs do
   not show its best. On the L515's 10 Hz topic it reached 0.87 m, `plane_odometry` 0.080 m.
 - `map` took 39 s for the 58 s of Kinect data on two cores, with 3 loops. `live` gives the same map.
 
