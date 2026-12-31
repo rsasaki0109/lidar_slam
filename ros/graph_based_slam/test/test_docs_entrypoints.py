@@ -2288,7 +2288,7 @@ def test_source_quickstart_bootstraps_dependencies_and_keeps_dev_tests():
         encoding='utf-8'
     ).strip() + "'" in onboarding
     assert (
-        "SOURCE_COMMIT='10a50d7763deb43619f34ed20eb2ab1ff009b279'"
+        "SOURCE_COMMIT='8bdd3bd64d5de7c660bd0f74455fb097c0b6919b'"
         in onboarding
     )
     assert onboarding.count('--product-version "$SOURCE_VERSION"') == 3
