@@ -25,6 +25,11 @@
   with it these three do, and their 2D error falls from 2.0-4.7 to 1.1-1.8 m. The drive as recorded goes from 1.03 to 0.93 m. Only this drive was measured
   ([note](docs/research/kitti-preset-lost-loops-2026-12.md)).
 
+### Documentation
+
+- `low_overlap_loop_closure`: the street settings were tested on five fresh street recordings, and LIO-SAM's rule did better there: 72 of 94 loops with no wrong one, against 67 with 12 clearly wrong ones, and the smaller ATE in 4 of 5.
+  Two ways to keep one wrong loop from misleading later searches did not help and are not in the code ([note](docs/research/low-overlap-loop-closure-2026-12.md#five-fresh-recordings)).
+
 ## 0.16.0 - 2026-12-31
 
 One blocking release profile was not measured (one-time exception; see the release notes).
