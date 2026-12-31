@@ -31,7 +31,6 @@
 #define GRAPH_BASED_SLAM__LOOP_SEARCH_POSES_HPP_
 
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <utility>
 #include <vector>
@@ -39,7 +38,6 @@
 #include <Eigen/Geometry>
 
 #include "graph_based_slam/backend_core.hpp"
-#include "graph_based_slam/loop_edge_set.hpp"
 #include "graph_based_slam/pose_graph_optimization.hpp"
 
 namespace graphslam
@@ -106,55 +104,6 @@ private:
   std::vector<Eigen::Isometry3d> optimized_;
   bool fixed_first_ {true};
 };
-
-// When two loops agree: going out over one, along the odometry and back over the other ends where
-// it began, within what the odometry drifts on the way. Loops with more odometry between them than
-// max_travel_m say nothing about each other: it could have drifted by as much as a wrong loop is
-// off.
-struct LoopAgreementConfig
-{
-  double max_travel_m {150.0};
-  double offset_m {0.5};
-  double drift_ratio {0.02};
-  double max_rotation_deg {3.0};
-};
-
-// The loops that at least one other loop agrees with. `submaps` carry the odometry poses.
-inline std::vector<backend_core::LoopEdgeSet::Edge> confirmedLoops(
-  const std::vector<backend_core::LoopEdgeSet::Edge> & edges,
-  const std::vector<backend_core::SubmapMeta> & submaps,
-  const LoopAgreementConfig & config = LoopAgreementConfig())
-{
-  const auto agree = [&](
-    const backend_core::LoopEdgeSet::Edge & a, const backend_core::LoopEdgeSet::Edge & b) {
-      const auto & a_from = submaps[a.pair_id.first];
-      const auto & a_to = submaps[a.pair_id.second];
-      const auto & b_from = submaps[b.pair_id.first];
-      const auto & b_to = submaps[b.pair_id.second];
-      const double travel = std::abs(a_from.travel_distance - b_from.travel_distance) +
-        std::abs(a_to.travel_distance - b_to.travel_distance);
-      if (travel > config.max_travel_m) {
-        return false;
-      }
-      const Eigen::Isometry3d from_step((a_from.pose.inverse() * b_from.pose).matrix());
-      const Eigen::Isometry3d to_step((a_to.pose.inverse() * b_to.pose).matrix());
-      const Eigen::Isometry3d gap =
-        (from_step * b.relative_pose).inverse() * (a.relative_pose * to_step);
-      const double angle = Eigen::AngleAxisd(gap.linear()).angle() * 180.0 / M_PI;
-      return gap.translation().norm() <= config.offset_m + config.drift_ratio * travel &&
-             angle <= config.max_rotation_deg;
-    };
-  std::vector<backend_core::LoopEdgeSet::Edge> confirmed;
-  for (std::size_t i = 0; i < edges.size(); ++i) {
-    for (std::size_t j = 0; j < edges.size(); ++j) {
-      if (i != j && agree(edges[i], edges[j])) {
-        confirmed.push_back(edges[i]);
-        break;
-      }
-    }
-  }
-  return confirmed;
-}
 
 }  // namespace graphslam
 

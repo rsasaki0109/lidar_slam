@@ -19,3 +19,6 @@ a right loop had no partner, so the drift stayed.
 One change is tried, once: compare up to 150 m apart. It goes on to the evaluation only if 0013 closes at least 11 with
 no clearly wrong edge and no simulated drive has more wrong loops than without the option. Otherwise the option is
 dropped and the evaluation recordings stay unused.
+
+Outcome (2026-12-31, confirmed_dev.jsonl): dropped. With 150 m, 0013 closes 10 of 12 with 3 clearly wrong edges, and
+aisles_long 304 still has 2 wrong loops instead of 0. The evaluation recordings were not downloaded and stay unused.

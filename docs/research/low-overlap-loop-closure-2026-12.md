@@ -226,6 +226,25 @@ at the map origin. The limit at the origin is the default and can refuse right l
 many loops as the recommended settings, but accepts nothing clearly wrong and is never worse than the odometry. The new
 search has the smaller ATE in 3 of 5; 4 were asked for to call it better.
 
+### Tried and dropped: following only confirmed loops
+
+One wrong loop moves the poses every later search starts from. So a new loop was made to move them only once another loop
+agreed with it: out over one, along the odometry and back over the other had to end within 0.5 m + 2 % of the odometry
+travelled and 3°. An unconfirmed loop still counted in the final graph. Tried with the street settings on 0013 and 12
+simulated drives only (aisles and junctions, seeds 300 to 305), with the condition for going on
+[written down before the second form](https://github.com/rsasaki0109/lidar_slam/blob/develop/bench_report/data/low_overlap_loops_2026-12-29/plan_confirmed.txt).
+
+| | 0013, closed (of 12) | clearly wrong edges | simulated drives with more wrong loops |
+|---|---|---|---|
+| without | 11 | 1 of 33 | |
+| loops compared up to 75 m of odometry apart | 11 | 0 of 25 | 1 of 12 |
+| up to 150 m apart | 10 | 3 of 35 | 1 of 12 |
+
+It holds back right loops as well as wrong ones. The first right loop after a long way has no partner yet, so the drift
+stays, and the next search starts from the wrong place: in the simulated drive it then took the neighbouring aisle, twice,
+and those two agreed with each other. Up to 75 m two right loops of 0013, about 100 m apart, could not confirm each other,
+and the loops after them were missed. The option was removed, and the five recordings set aside for judging it stay unused.
+
 ## Limits
 
 - The simulation has no real frontend, moving objects, vegetation, sloping ground or glass, and its odometry drifts at a

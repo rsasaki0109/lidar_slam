@@ -687,8 +687,6 @@ struct RunnerConfig
   // Optimize the graph after every accepted loop and search for the next ones from its poses
   // (loop_search_poses.hpp). drop_covered_submaps does so already.
   bool loop_search_from_optimized_poses = false;
-  // With it: a loop moves those poses only once another loop agrees with it (confirmedLoops()).
-  bool loop_search_confirmed_only = false;
 
   int loop_edge_dedup_index_window;
   graphslam::pose_graph::AdjacentEdgeConfig adjacent_config;
@@ -1255,8 +1253,6 @@ void readLoopSearchConfig(const RunnerParameters & node, RunnerConfig & config)
   config.loop_search_query_stride = std::max(1, config.loop_search_query_stride);
   node.get_parameter_or(
     "loop_search_from_optimized_poses", config.loop_search_from_optimized_poses, false);
-  node.get_parameter_or(
-    "loop_search_confirmed_only", config.loop_search_confirmed_only, false);
   node.get_parameter_or(
     "prefer_scan_context_candidates", search_config.prefer_scan_context_candidates, false);
   node.get_parameter_or("loop_coarse_alignment", search_config.coarse_alignment, false);
@@ -3174,7 +3170,7 @@ struct BagPass
         } else {
           edges_changed = true;
           if (config.loop_search_from_optimized_poses && !config.drop_covered_submaps) {
-            updateLoopSearchPoses(records, query_idx + 1);
+            loop_search_poses.update(optimizeSoFar(records, query_idx + 1, true).poses);
           }
         }
       }
@@ -3498,31 +3494,10 @@ struct BagPass
       Eigen::Isometry3d(records.back().meta.pose.matrix()).inverse());
   }
 
-  // The poses the next loop searches start from, after the loops of the first `count` submaps
-  // changed.
-  void updateLoopSearchPoses(const std::vector<SubmapRecord> & records, std::size_t count)
-  {
-    if (!config.loop_search_confirmed_only) {
-      loop_search_poses.update(optimizeSoFar(records, count, true).poses);
-      return;
-    }
-    std::vector<graphslam::backend_core::SubmapMeta> submaps;
-    submaps.reserve(count);
-    for (std::size_t i = 0; i < count; ++i) {
-      submaps.push_back(records[i].meta);
-    }
-    const std::vector<graphslam::backend_core::LoopEdgeSet::Edge> confirmed =
-      graphslam::confirmedLoops(bag.edge_set.edges(), submaps);
-    if (!confirmed.empty()) {
-      loop_search_poses.update(optimizeSoFar(records, count, true, &confirmed).poses);
-    }
-  }
-
-  // Optimizes the graph of the first `count` submaps with the loop edges so far, or only_edges;
-  // resume: from the latest optimization in loop_search_poses.
+  // Optimizes the graph of the first `count` submaps with the loop edges so far; resume: from the
+  // latest optimization in loop_search_poses.
   graphslam::pose_graph::OptimizationResult optimizeSoFar(
-    const std::vector<SubmapRecord> & all_records, std::size_t count, bool resume = false,
-    const std::vector<graphslam::backend_core::LoopEdgeSet::Edge> * only_edges = nullptr) const
+    const std::vector<SubmapRecord> & all_records, std::size_t count, bool resume = false) const
   {
     const std::vector<SubmapRecord> prefix = count < all_records.size() ?
       std::vector<SubmapRecord>(all_records.begin(), all_records.begin() + count) :
@@ -3543,8 +3518,7 @@ struct BagPass
       nodes.push_back(submap_node);
     }
     correctFloorHeights(config, records, nodes);
-    const std::vector<graphslam::pose_graph::LoopConstraint> constraints =
-      only_edges != nullptr ? loopConstraints(*only_edges) : loopConstraintsSoFar();
+    const std::vector<graphslam::pose_graph::LoopConstraint> constraints = loopConstraintsSoFar();
     graphslam::pose_graph::SolverConfig solver_config;
     if (resume && loop_search_poses.startFrom(nodes)) {
       solver_config = graphslam::pose_graph::resumedSolverConfig();
