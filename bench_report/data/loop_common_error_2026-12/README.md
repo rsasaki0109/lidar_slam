@@ -49,7 +49,7 @@ In brackets the 95% interval over 50 m blocks. So in x about half may be the map
 
 - Below about 1 m this ground truth does not rank two settings over a whole NCLT drive. Agreement between days does it better, but it
   does not see an error all days share.
-- It does not change A: its gains were 1 to 5 m on four of the drives.
+- It does not change A: its gains were 0.9 to 4.7 m on five of the drives, and the sixth did not change.
 - B stays off: it failed the rule it was given. It also had a minute of 102 to 115 ms per scan on three drives,
   with two or three runs at a time on the machine. Trying again takes a new rule and drives not used here.
 
