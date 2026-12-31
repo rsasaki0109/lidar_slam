@@ -188,9 +188,10 @@ public:
 
   void add_lidar(const lidarslam_core::PackedCloud & cloud)
   {
-    // The driver throws std::runtime_error when it cannot tell whether per-point times are
-    // relative to its stamp or absolute. For the first scan that is a setting to correct. Later it is
-    // an odd scan, such as one that lost its first packets, and must not end hours of driving.
+    // The driver throws std::runtime_error when it cannot tell whether a scan's per-point times
+    // are relative to its stamp or absolute. For the first scan that is a setting to correct.
+    // Later it is an odd scan, such as one that lost its first packets, and must not end hours of
+    // driving.
     try {
       driver_->add_lidar(view_of(cloud), to_nsec(cloud.header.stamp));
     } catch (const std::runtime_error & error) {
