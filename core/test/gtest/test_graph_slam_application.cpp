@@ -706,6 +706,42 @@ TEST(LoopSearchPoses, ResumedAfterEachLoopReachesTheSolutionFromTheOdometry)
   }
 }
 
+// There and back along a line, 3 m between submaps; submap i is passed again as submap 80 - i. The
+// odometry has drifted by 10 m on the way back.
+TEST(LoopSearchPoses, OnlyLoopsAnotherOneAgreesWithAreConfirmed)
+{
+  using Edge = backend_core::LoopEdgeSet::Edge;
+  std::vector<backend_core::SubmapMeta> odometry(81);
+  std::vector<Eigen::Isometry3d> truth(81, Eigen::Isometry3d::Identity());
+  for (int i = 0; i <= 80; ++i) {
+    truth[i].translation().x() = 3.0 * std::min(i, 80 - i);
+    if (i > 40) {
+      truth[i].linear() = Eigen::AngleAxisd(M_PI, Eigen::Vector3d::UnitZ()).matrix();
+    }
+    odometry[i].travel_distance = 3.0 * i;
+    odometry[i].pose = Eigen::Affine3d(truth[i].matrix());
+    odometry[i].pose.translation().y() = i > 40 ? 10.0 : 0.0;
+  }
+  const auto loop = [&truth](int first, double wrong_by_m) {
+      Edge edge;
+      edge.pair_id = {first, 80 - first};
+      edge.relative_pose = Eigen::Translation3d(wrong_by_m, 0.0, 0.0) *
+        (truth[first].inverse() * truth[80 - first]);
+      return edge;
+    };
+
+  EXPECT_TRUE(confirmedLoops({}, odometry).empty());
+  EXPECT_TRUE(confirmedLoops({loop(30, 0.0)}, odometry).empty());
+  EXPECT_EQ(confirmedLoops({loop(30, 0.0), loop(26, 0.3)}, odometry).size(), 2U);
+  // The odd one out stays unconfirmed, and so do two loops too far apart to tell.
+  const std::vector<Edge> kept =
+    confirmedLoops({loop(30, 0.0), loop(28, 19.0), loop(26, 0.3)}, odometry);
+  ASSERT_EQ(kept.size(), 2U);
+  EXPECT_EQ(kept[0].pair_id.first, 30);
+  EXPECT_EQ(kept[1].pair_id.first, 26);
+  EXPECT_TRUE(confirmedLoops({loop(30, 0.0), loop(10, 0.0)}, odometry).empty());
+}
+
 TEST(LoopSearchPoses, StartFromKeepsTheFirstSubmapAndCarriesOnTheOdometry)
 {
   std::vector<pose_graph::SubmapNode> nodes(3);
