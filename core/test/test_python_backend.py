@@ -163,7 +163,8 @@ def test_loop_search_from_optimized_poses(tmp_path: Path) -> None:
 
     The odometry drifts 0.4 m over the second lap and 1.6 m over the third. The loops up to there
     tie the laps together, but only loop_search_from_optimized_poses looks where they put the robot.
-    With the gravity prior, as in the car preset that turns the search on.
+    With the gravity prior, as in the car preset that turns the search on. The live pose follows the
+    same loops.
     """
     log = tmp_path / 'backend_input'
     _write_input(log, frames=240, laps=3, drift=lambda lap: float(
@@ -179,9 +180,10 @@ def test_loop_search_from_optimized_poses(tmp_path: Path) -> None:
         '    submap_distance_threshold: 1.0\n'
         '    distance_loop_closure: 15.0\n'
         '    gravity_prior_info: 1000.0\n'
+        '    causal_trajectory_output: true\n'
         '    range_of_searching_loop_closure: 0.8\n',
         encoding='utf-8')
-    last_query, end_error = {}, {}
+    last_query, end_error, live_error = {}, {}, {}
     for on in (False, True):
         out = tmp_path / str(on)
         params = apply_overrides(
@@ -192,8 +194,12 @@ def test_loop_search_from_optimized_poses(tmp_path: Path) -> None:
         last_query[on] = len(poses) - 1 - int(edges[:, 1].max())
         truth, _ = _path(round((poses[-1, 0] - 1_700_000_000) * 10), 240, 3)
         end_error[on] = float(np.linalg.norm(poses[-1, 1:4] - truth))
+        live = np.loadtxt(out / 'trajectory_causal.tum', ndmin=2)
+        truth, _ = _path(round((live[-1, 0] - 1_700_000_000) * 10), 240, 3)
+        live_error[on] = float(np.linalg.norm(live[-1, 1:4] - truth))
     assert last_query[True] <= 3 < last_query[False]
     assert end_error[True] < 0.2 < 0.5 < end_error[False]
+    assert live_error[True] < 0.3 < 0.5 < live_error[False]
 
 
 def test_pose_graph_iterations(tmp_path: Path) -> None:
