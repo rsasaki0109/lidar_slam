@@ -68,3 +68,15 @@ within 2 cm of one of the first.
 One long log. The wrong last loop is gone in it, which is part of the gain in the finished error. Not run again: the MapsHD recordings the
 preset was chosen on. Still there: single scans that wait up to 4.6 s when the loop search runs in line (`run`, `replay` without
 real time); played live it runs beside the scans.
+
+## A second long drive, and played at the speed of the sensor (rule written before either was run)
+
+- **Second drive**: the whole of NCLT 2012-01-08, the first session of the dataset, taken for that and not for a result. Same
+  build, the walking preset with `loop_search_from_optimized_poses` off and on, as fast as it goes, side by side. It holds if with it on
+  the finished error (3D) is not more than 5% larger, no minute takes more than 100 ms per scan, and the live correction comes at most
+  30 s late.
+- **Real time**: 2012-02-02 played at the speed of the sensor (`replay(realtime=True)`, the loop search beside the scans), off
+  and on, side by side on 4 cores. It holds if with it on 99% of the poses come less than 100 ms after their scan
+  could have been handled, and the finished error (3D) is at most 5% above the 1.02 m of the run above.
+
+If the second drive's error or the real-time run fails, the preset goes back to the odometry's poses.
