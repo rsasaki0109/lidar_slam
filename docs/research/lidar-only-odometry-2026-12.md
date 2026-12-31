@@ -15,7 +15,9 @@ RKO-LIO gets the deskewed scan and synthetic IMU samples that make it predict th
 other headings are tried too: a walking step can reverse the yaw rate between two scans.
 
 RKO-LIO's own ICP iterations are switched off then. On three of four development pieces they gained nothing after this
-registration, and they took a third of the time.
+registration, and they took a third of the time. The covariance comes from the plane matches of this
+registration; its standard deviations were 0.82 to 1.08 times those of `point_to_plane_diagnostics` in the median, 0.5 to
+1.6 times for single scans. With that parameter set, RKO-LIO computes them as before, which is slower.
 
 ## Results
 
@@ -39,14 +41,17 @@ ATE RMSE in metres, SE(3)-aligned, odometry only (no loops), one run each.
   show its best. Its usual odometry uses an IMU and is
   not in this table; [this note](joint-registration-2026-12.md) has results with it.
 
-Seconds of processing on two CPU cores, reading included, with another run on the other two:
+Seconds of processing on two CPU cores, reading included (files already in memory), with another run on the other two cores:
 
-| Recording | length | with IMU | LiDAR only | GLIM CT |
-|---|---|---|---|---|
-| observatory-quarter-01 | 289 | 185 | 379 | 323 |
-| christ-church-03 | 312 | 182 | 364 | 308 |
-| blenheim-palace-05 | 339 | 135 | 368 | 308 |
-| KITTI 07 | 114 | 76 | 160 | 133 |
+| Recording | length | with IMU | LiDAR only |
+|---|---|---|---|
+| observatory-quarter-01 | 289 | 152 | 132 |
+| christ-church-03 | 312 | 172 | 166 |
+| blenheim-palace-05 | 339 | 135 | 157 |
+| KITTI 07 | 114 | 70 | 68 |
+
+The first version took 379, 364, 368 and 160 s, with the files still to be read from disk. The present one gives the same
+trajectories to the last byte. GLIM CT, timed with that first version, took 323, 308, 308 and 133 s.
 
 Data: `bench_report/data/lidar_only_odometry_2026-12-31/`. GLIM was run with the driver in
 `bench_report/data/joint_registration_2026-12-31/`.
@@ -56,6 +61,5 @@ Data: `bench_report/data/lidar_only_odometry_2026-12-31/`. GLIM was run with the
 - Gravity is not observed: the map is level only if the sensor starts level.
 - The first scan cannot be deskewed, so a start in motion tilts or turns the odometry frame slightly.
 - Parameters that need an IMU are ignored, with a notice, and so are the ICP iteration settings.
-- **Not real time on two CPU cores:** all four recordings in the table took longer than they last, 2 to 2.7 times as long as
-  with an IMU. More cores were not measured.
+- Single scans can take longer than the average, above all those tried from other headings. Their times were not measured.
 - The lifelong node's `lidar_only` path has not been run under ROS 2.

@@ -14,7 +14,7 @@
   fell in four of five families and no drive became worse by more than 2 cm; on two real sequences with a good odometry it changed little. The final map stays the same
   ([note](docs/research/live-joint-registration-2026-12.md)).
 - `python -m lidarslam odometry`, `map`, `live` and the lifelong node run without an IMU: `lidar_only: true` (`odometry` and `map` also take `--lidar-only`), and by itself for a log that has no IMU. Off otherwise. The map is level only if the sensor
-  starts level, and two CPU cores are too slow for real time. On three recordings it was not tuned on, the ATE was 0.037 (with IMU 0.126), 0.029 (0.028) and 0.580 m (0.730); on a fourth it was worse, 0.264 (0.152) ([note](docs/research/lidar-only-odometry-2026-12.md)).
+  starts level, and it takes about as long as with an IMU. On three recordings it was not tuned on, the ATE was 0.037 (with IMU 0.126), 0.029 (0.028) and 0.580 m (0.730); on a fourth it was worse, 0.264 (0.152) ([note](docs/research/lidar-only-odometry-2026-12.md)).
 
 ## 0.16.0 - 2026-12-31
 
