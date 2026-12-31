@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.16.0 - 2026-12-31
 
-To be released as 0.16.0.
+One blocking release profile was not measured (one-time exception; see the release notes).
 
 ### Added
 
