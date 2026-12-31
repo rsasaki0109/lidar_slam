@@ -102,7 +102,7 @@ three immutable identities are derived from the same validated report bytes:
 
 ```bash
 python3 scripts/check_published_release.py \
-  --version 0.15.0 --json --require-published | \
+  --version 0.16.0 --json --require-published | \
 python3 scripts/prepare_onboarding_matrix_packet.py \
   --published-release-report - --render \
   --output /tmp/g0-onboarding-observer-packet.md
@@ -221,7 +221,7 @@ rows instead use this reviewed public identity:
 
 ~~~bash
 SOURCE_COMMIT='10a50d7763deb43619f34ed20eb2ab1ff009b279'
-SOURCE_VERSION='0.15.0'
+SOURCE_VERSION='0.16.0'
 export SOURCE_COMMIT SOURCE_VERSION
 ~~~
 

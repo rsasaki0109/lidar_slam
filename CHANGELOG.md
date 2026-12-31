@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+To be released as 0.16.0.
+
 ### Added
 
 - `low_overlap_loop_closure` (off by default) closes loops where the two views share little, such as a junction entered from the other corridor. It accepts a loop by the surfaces both views share and the free space of their rays.
