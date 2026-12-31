@@ -18,3 +18,9 @@ It goes on to an evaluation only if on the ten it
   3. has an ATE more than 10 % and 0.1 m above that of LIO-SAM's rule in at most 2 of the ten.
 Otherwise it is dropped after both_checked; no third form on this data.
 Evaluation: 0004, 0005, 0006, 0007, 0008, not downloaded so far; its criteria are written down before they are.
+
+0013, before the ten (both_rules_dev.jsonl): LIO-SAM's rule accepts nothing there, so all three methods give the same: 4 of
+12, no wrong edge, against 11 for the backend's "street". The first dozen loops are nearly the same in both; the backend
+looks for loops at submaps 3, 7, 11..., this harness at 0, 4, 8... and stops finding any after submap 2016. How far the
+result moves with nothing but the first query is measured on 0013 (first query 1, 2, 3). The ten run with 0, as the runs of
+LIO-SAM's rule they are compared with, whatever that shows.
