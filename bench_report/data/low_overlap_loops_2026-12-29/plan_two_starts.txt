@@ -33,3 +33,8 @@ It is recommended for streets if besides
 "Better than the present search" is said only if it closes at least 1.2 times as many loops as lidar_slam_car and has the
 smaller ATE in at least 4 of 5; the same against icp_lio_sam for "better than LIO-SAM's rule".
 If street shows no recording harmed by a wrong loop, there was nothing to repair, and that is said.
+
+Restarted (2026-12-31 15:01 UTC). The first start lost its results: annotated loop 63-286 of 0021 begins where the car
+stood still, no submap exists there, whole.py stopped at it and dropped the runs that ended later. Such a loop is now left
+out for every method (it is the only one in the five), and a failing run no longer drops the others. Only the results of
+"none" had been seen. The settings, the option and the criteria are unchanged; the lost runs are repeated.

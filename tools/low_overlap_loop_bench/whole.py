@@ -156,7 +156,8 @@ def run_whole(job):
     clouds = Clouds(cache / f'{name}.npy', part.start, part.stop)
     drive = SimpleNamespace(truth=truth, odometry=odometry, scans=clouds)
     loops = real.read_loops(folder, real.read_poses(folder / 'session-mlc_poses.mrp'))
-    loops = [p for p in loops if p[0] >= chunks[0] and p[1] <= chunks[-1]]
+    # A chunk in which the car stood still has no submap, so a loop at it cannot be measured.
+    loops = [p for p in loops if set(p) <= set(chunks.tolist())]
     start, edges, poses, log = time.perf_counter(), [], odometry, []
     if method in EXTERNAL:
         edges = external_edges(drive, EXTERNAL[method])
@@ -201,7 +202,7 @@ def main():
     args = parser.parse_args()
     for folder in filter(None, (args.cache, args.keep_poses)):
         Path(folder).mkdir(parents=True, exist_ok=True)
-    done = set()
+    done, failed = set(), []
     if args.resume and Path(args.out).exists():
         done = {(r['recording'], r['method'])
                 for r in map(json.loads, Path(args.out).read_text().splitlines())}
@@ -213,6 +214,10 @@ def main():
         for ready in [pool.submit(prepare, root, args.cache) for root in args.roots]:
             ready.result()
         for finished in as_completed([pool.submit(run_whole, w) for w in work]):
+            if finished.exception():  # the other runs take hours: keep them
+                failed.append(finished.exception())
+                print('FAILED', repr(failed[-1]), file=sys.stderr, flush=True)
+                continue
             row = finished.result()
             stream.write(json.dumps(row, default=float) + '\n')
             stream.flush()
@@ -222,6 +227,9 @@ def main():
                   np.median(gaps[:, 0]) if len(gaps) else None, 'edges', len(row['edges']),
                   'judged', sum(bool(e[5]) for e in row['edges']), 'wrong', len(wrong),
                   row['seconds'], file=sys.stderr, flush=True)
+
+    if failed:
+        raise SystemExit(f'{len(failed)} of {len(work)} runs failed')
 
 
 if __name__ == '__main__':
