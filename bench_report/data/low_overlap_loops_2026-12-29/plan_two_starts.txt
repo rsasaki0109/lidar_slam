@@ -15,3 +15,21 @@ It goes on to the evaluation (0002, 0003, 0009, 0017, 0021, still not downloaded
   2. all of 0013 closes at least 11 of 12 with at most 1 clearly wrong edge;
   3. none of 12 simulated drives (aisles_long and crossing, seeds 300-305) has more wrong loops than without.
 Otherwise it is dropped. No second form will be tried on this data.
+
+Development outcome (two_starts_dev.jsonl): all three met.
+1. Planted at 1864: 0 of 5 loops closed without, 5 of 5 with. Planted at 1884: the loop was refused, 5 of 5 either way.
+2. 0013: 11 of 12, 0 clearly wrong of 34 judged (without: 11, 1 of 33). One edge that is not near an annotated loop, and
+   so not judged, is 11 m off.
+3. No simulated drive has more wrong loops.
+
+Evaluation, written before any of 0002, 0003, 0009, 0017, 0021 was downloaded. One run each of: none, street, street_two,
+lidar_slam_car, icp_lio_sam (as published). Measures as in plan_whole.txt. "Open" loops: those the odometry leaves open.
+The option is worth keeping if street_two
+  a. closes at least as many open loops as street over the five, and in no recording more than 2 fewer;
+  b. has at most 5 % clearly wrong edges among the judged ones.
+It is recommended for streets if besides
+  c. it closes at least 80 % of the open loops;
+  d. no recording has an ATE more than 10 % above the odometry's.
+"Better than the present search" is said only if it closes at least 1.2 times as many loops as lidar_slam_car and has the
+smaller ATE in at least 4 of 5; the same against icp_lio_sam for "better than LIO-SAM's rule".
+If street shows no recording harmed by a wrong loop, there was nothing to repair, and that is said.
