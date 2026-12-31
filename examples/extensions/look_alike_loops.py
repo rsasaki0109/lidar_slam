@@ -7,8 +7,9 @@ Context, Kim and Kim, IROS 2018), at every heading. The most similar pairs are p
 registers their scans and leaves out what does not fit.
 
 That two scans fit does not prove that they show one place: corridors, rooms and aisles repeat. So a pair is
-proposed only if the odometry, with max_drift of the way between, may have been there. The next one of equal aisles can still be near enough: not for warehouses, and always look
-at the result (docs/extensions.md has the numbers).
+proposed only if the odometry, with max_drift of the way between, may have been there. The next one of equal
+aisles can still be near enough: not for warehouses, and always look at the result (docs/extensions.md has the
+numbers).
 
 Parameters (--extension-param LookAlikeLoops.NAME:=VALUE):
   max_range        [m] of the grid (default 40)
