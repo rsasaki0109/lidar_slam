@@ -21,7 +21,7 @@ graph has to be the same, byte for byte, as before.
 
 1. **Between days, finished.** For a drive: the rms distance between its trajectory and another day's at the same place (ground truths
    within 3 m), after a rigid fit; the median over the other nine days (the three others here and the six earlier ones), each arm with its
-   own arm's maps. B is at least 10% smaller in the geometric mean and on no drive more than 5% larger.
+   own arm's maps (`score.py`, as `between_days.py` of the analysis: the gap between the two paths is taken out). B is at least 10% smaller in the geometric mean and on no drive more than 5% larger.
 2. **Between days, live.** The live trajectory against the finished ones of the same arm: on no drive more than 5% larger.
 3. **Ground truth as a guard.** Neither the finished nor the live 3D error is more than 0.3 m larger on any drive, and no loop in the final graph
    is more than 3 m off the ground truth's distance.
