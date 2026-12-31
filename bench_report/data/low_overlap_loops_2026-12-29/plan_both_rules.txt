@@ -24,3 +24,10 @@ Evaluation: 0004, 0005, 0006, 0007, 0008, not downloaded so far; its criteria ar
 looks for loops at submaps 3, 7, 11..., this harness at 0, 4, 8... and stops finding any after submap 2016. How far the
 result moves with nothing but the first query is measured on 0013 (first query 1, 2, 3). The ten run with 0, as the runs of
 LIO-SAM's rule they are compared with, whatever that shows.
+
+First query 1, 2, 3 on 0013 (both_rules_dev.jsonl, rows with first_query): 7 of 12 each, no wrong edge, ATE 5.42, 5.86,
+5.19; with 0 it was 4 of 12 and 5.04. The backend's 11 of 12 is not reached by any of the four.
+
+both on the ten (both_rules_ten.jsonl): 1. 145 of 167, met. 2. 15 of 566 judged edges clearly wrong (2.65 %), all 15 from
+the second rule: not met. 3. ATE worse than with LIO-SAM's rule in 7 of the ten: not met. So both_checked runs next, as
+written above, against the same three conditions.
