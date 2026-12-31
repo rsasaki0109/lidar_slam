@@ -1,0 +1,12 @@
+k05/loops/odometry_tum.txt                         n=14738/14762 rmse=0.0520 max=0.196 z=0.036 len=706m
+k05/loops/dense.tum                                n=14738/14762 rmse=0.0498 max=0.192 z=0.035 len=706m
+k05/hand1/dense.tum                                n=14738/14762 rmse=0.0478 max=0.192 z=0.032 len=706m
+bo2h/loops/odometry_tum.txt                        n=7713/7716 rmse=0.7900 max=2.662 z=0.786 len=689m
+bo2h/loops/dense.tum                               n=7713/7716 rmse=0.1722 max=0.905 z=0.165 len=689m
+bo2h/hand1/dense.tum                               n=7713/7716 rmse=0.2177 max=0.929 z=0.210 len=689m
+bo2h/hand1j/dense.tum                              n=7713/7716 rmse=0.1959 max=0.510 z=0.189 len=689m
+bo2h/auto1/dense.tum                               n=7713/7716 rmse=0.1644 max=0.831 z=0.155 len=689m
+[INFO] [graph_based_slam]: Added loop 164-425: registered 0.06 m and 0.0 deg from the guess, matched 5888, explained 1.00, rmse 0.035 m
+[INFO] [graph_based_slam]: Added loop 73-368: registered 0.25 m and 0.2 deg from the guess, matched 7123, explained 1.00, rmse 0.032 m
+[INFO] [graph_based_slam]: Added loop 6-303: registered 0.22 m and 0.1 deg from the guess, matched 4845, explained 1.00, rmse 0.029 m
+[INFO] [graph_based_slam]: Added loop 39-436: registered 0.88 m and 1.1 deg from the guess, matched 7385, explained 0.99, rmse 0.035 m

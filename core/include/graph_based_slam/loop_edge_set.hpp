@@ -63,6 +63,8 @@ public:
     // Not a registration: the relative pose of the optimized graph, standing in for the edges of
     // submaps that left it (drop_covered_submaps). It neither replaces a found edge nor blocks one.
     bool carried{false};
+    // Added by a person (hand_added_loop.hpp): LoopConstraint::trusted.
+    bool trusted{false};
   };
 
   void configure(int dedup_index_window) {dedup_index_window_ = dedup_index_window;}
@@ -110,6 +112,18 @@ public:
   }
 
   const std::vector<Edge> & edges() const {return edges_;}
+
+  // An edge a person added: it takes the place of an edge between the same two submaps, and the
+  // edges near it stay. The pair must be in order.
+  void addTrusted(Edge edge)
+  {
+    edge.trusted = true;
+    edges_.erase(
+      std::remove_if(
+        edges_.begin(), edges_.end(),
+        [&](const Edge & existing) {return existing.pair_id == edge.pair_id;}), edges_.end());
+    edges_.push_back(std::move(edge));
+  }
 
   // Replaces the edges as they are: submaps left the graph, or their indices changed.
   void assign(std::vector<Edge> edges) {edges_ = std::move(edges);}

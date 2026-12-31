@@ -546,10 +546,11 @@ inline void judge(
 }  // namespace detail
 
 // source: the query submap first, then its predecessors; target: the submaps around the
-// candidate. travel_m: the odometry's travel between them.
+// candidate. travel_m: the odometry's travel between them. tried: takes every refined pose, best
+// score first.
 inline Result closeLoop(
   const std::vector<Scan> & source_scans, const std::vector<Scan> & target_scans,
-  double travel_m, const Config & config)
+  double travel_m, const Config & config, std::vector<detail::Hypothesis> * tried = nullptr)
 {
   Result result;
   if (source_scans.empty() || target_scans.empty()) {
@@ -660,6 +661,9 @@ inline Result closeLoop(
   std::stable_sort(
     poses.begin(), poses.end(),
     [](const detail::Hypothesis & a, const detail::Hypothesis & b) {return a.score > b.score;});
+  if (tried != nullptr) {
+    *tried = poses;
+  }
   detail::Hypothesis best = poses.front();
   detail::refine(source, target_index, center, config, best);
   detail::judge(

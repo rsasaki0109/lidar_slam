@@ -78,6 +78,7 @@
 #include "graph_based_slam/gnss_anchor_store.hpp"
 #include "graph_based_slam/loop_search_poses.hpp"
 #include "graph_based_slam/loop_search_schedule.hpp"
+#include "graph_based_slam/hand_added_loop.hpp"
 #include "graph_based_slam/joint_registration.hpp"
 #include "graph_based_slam/map_refiner.hpp"
 #include "graph_based_slam/map_quality_metrics.hpp"
@@ -593,6 +594,9 @@ struct RunnerConfig
   std::string odom_topic;
   std::string cloud_topic;
   std::string fixed_loop_edges_path;
+  // Loops a person added (hand_added_loop.hpp), beside those of the search or of
+  // fixed_loop_edges_path.
+  std::string added_loop_edges_path;
 
   std::string registration_method;
   double ndt_resolution;
@@ -807,6 +811,7 @@ bool readInputConfig(const RunnerParameters & node, const RunnerLog & logger, Ru
     "offline_odom_topic", config.odom_topic, std::string("/rko_lio/odometry"));
   node.get_parameter_or("offline_cloud_topic", config.cloud_topic, std::string("/rko_lio/frame"));
   node.get_parameter_or("fixed_loop_edges_path", config.fixed_loop_edges_path, std::string());
+  node.get_parameter_or("added_loop_edges_path", config.added_loop_edges_path, std::string());
   if (config.bag_path.empty()) {
     GRAPHSLAM_LOG_ERROR(logger, "bag_path parameter is required");
     return false;
@@ -2197,11 +2202,13 @@ struct BagPass
     }
     if (config.drop_covered_submaps &&
       (!config.causal_trajectory_output || config.use_gnss || config.retain_dense_scans ||
-      config.pose_uncertainty_timeline || !config.fixed_loop_edges_path.empty()))
+      config.pose_uncertainty_timeline || !config.fixed_loop_edges_path.empty() ||
+      !config.added_loop_edges_path.empty()))
     {
       throw std::runtime_error(
         "drop_covered_submaps needs causal_trajectory_output and cannot be combined with use_gnss, "
-        "retained dense scans, pose_uncertainty_timeline or fixed_loop_edges_path");
+        "retained dense scans, pose_uncertainty_timeline, fixed_loop_edges_path or "
+        "added_loop_edges_path");
     }
   }
 
@@ -2422,6 +2429,85 @@ struct BagPass
     }
   }
 
+  // added_loop_edges_path: registers the loops a person added and puts them into the graph.
+  // Returns false, after logging every refusal, when one does not fit: a map without it would not
+  // be the one that was asked for. added_loop_edges.csv holds the poses found, with radius 0, so
+  // that it can be given again as it is.
+  bool addLoopsByHand()
+  {
+    namespace added = graphslam::hand_added_loop;
+    std::vector<added::Request> requests;
+    try {
+      requests = added::load(config.added_loop_edges_path, bag.records.size());
+    } catch (const std::exception & error) {
+      GRAPHSLAM_LOG_ERROR(logger, "%s", error.what());
+      return false;
+    }
+    const auto viewsAround = [&](int center, int side) {
+        std::vector<graphslam::low_overlap_loop::Scan> views;
+        for (int step = 0; step <= 2 * side; ++step) {
+          // center, center - 1, center + 1, ...
+          const int i = center + ((step % 2 == 0) ? step / 2 : -(step + 1) / 2);
+          if (i < 0 || i >= static_cast<int>(bag.records.size())) {
+            continue;
+          }
+          graphslam::low_overlap_loop::Scan scan;
+          scan.pose = Eigen::Isometry3d(bag.records[i].meta.pose.matrix());
+          for (const auto & p : *submapCloud(bag.records[i], bag.cloud_stats)) {
+            scan.points.emplace_back(p.x, p.y, p.z);
+          }
+          views.push_back(std::move(scan));
+        }
+        return views;
+      };
+    std::ofstream csv(config.output_dir + "/added_loop_edges.csv");
+    csv << added::csvHeader() << "\n";
+    added::Config added_config;
+    added_config.registration = config.search_config.low_overlap;
+    bool all_fit = true;
+    for (const added::Request & request : requests) {
+      graphslam::backend_core::LoopEdgeSet::Edge edge;
+      edge.pair_id = {request.from, request.to};
+      edge.relative_pose = request.relative_pose;
+      if (request.search_radius_m > 0.0) {
+        const int side = added::sideWindow(request, config.search_config.search_submap_num);
+        const added::Result result = added::registerViews(
+          viewsAround(request.from, side), viewsAround(request.to, side), request,
+          added_config);
+        const auto & fit = result.registration;
+        if (!fit.accepted()) {
+          GRAPHSLAM_LOG_ERROR(
+            logger, "Added loop %d-%d refused (%s): %s. matched %.0f, explained %.2f, "
+            "runner-up %.2f", request.from, request.to,
+            graphslam::low_overlap_loop::verdictName(fit.verdict),
+            added::advice(fit.verdict).c_str(), fit.matched, fit.explained, fit.runner_up_ratio);
+          all_fit = false;
+          continue;
+        }
+        const Eigen::Isometry3d moved = request.relative_pose.inverse() * result.relative_pose;
+        GRAPHSLAM_LOG_INFO(
+          logger, "Added loop %d-%d: registered %.2f m and %.1f deg from the guess, matched %.0f, "
+          "explained %.2f, rmse %.3f m", request.from, request.to, moved.translation().norm(),
+          Eigen::AngleAxisd(moved.rotation()).angle() * 180.0 / M_PI, fit.matched, fit.explained,
+          fit.rmse_m);
+        edge.relative_pose = result.relative_pose;
+        edge.fitness_score = fit.rmse_m * fit.rmse_m;
+      } else {
+        GRAPHSLAM_LOG_INFO(
+          logger, "Added loop %d-%d: taken as given", request.from, request.to);
+      }
+      const Eigen::Vector3d t = edge.relative_pose.translation();
+      const Eigen::Quaterniond q(edge.relative_pose.rotation());
+      char line[320];
+      std::snprintf(
+        line, sizeof(line), "%d,%d,0,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g\n",
+        request.from, request.to, t.x(), t.y(), t.z(), q.x(), q.y(), q.z(), q.w());
+      csv << line;
+      bag.edge_set.addTrusted(std::move(edge));
+    }
+    return all_fit;
+  }
+
   // After the last message: takes the fixed loop edges when they are given. Returns false,
   // after logging why, when those cannot be loaded.
   bool finish()
@@ -2452,6 +2538,9 @@ struct BagPass
         GRAPHSLAM_LOG_ERROR(logger, "%s", error.what());
         return false;
       }
+    }
+    if (!config.added_loop_edges_path.empty() && !addLoopsByHand()) {
+      return false;
     }
 
     if (config.use_gnss) {
@@ -2767,6 +2856,7 @@ struct BagPass
       constraint.fitness_score = edge.fitness_score;
       constraint.registration_information_valid = edge.registration_information_valid;
       constraint.registration_information = edge.registration_information;
+      constraint.trusted = edge.trusted;
       constraints.push_back(constraint);
     }
     return constraints;
@@ -3984,6 +4074,7 @@ void optimizeFinalPoseGraph(
     loop_constraint.fitness_score = edge.fitness_score;
     loop_constraint.registration_information_valid = edge.registration_information_valid;
     loop_constraint.registration_information = edge.registration_information;
+    loop_constraint.trusted = edge.trusted;
     graph.loop_constraints.push_back(loop_constraint);
   }
 

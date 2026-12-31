@@ -1007,6 +1007,44 @@ TEST(PoseGraphOptimization, PruningKeepsConsistentLoopsAndALoneLoop)
   EXPECT_TRUE(stiff.pruned_loops.empty());
 }
 
+TEST(PoseGraphOptimization, ALoopAddedByAPersonIsFirmAndNeverPruned)
+{
+  const auto submaps = makeDriftedChain();
+  LoopEdgeConfig loop_cfg;
+  loop_cfg.robust_kernel_type = "Cauchy";
+  loop_cfg.robust_kernel_delta = 0.01;
+  loop_cfg.prune_inconsistent = true;
+  loop_cfg.prune_max_translation = 0.05;
+  // A weak loop of the search agrees with the drift, the person's does not.
+  std::vector<LoopConstraint> loops;
+  for (const int from : {0, 1}) {
+    LoopConstraint loop;
+    loop.from = from;
+    loop.to = 10 - from;
+    loop.relative_pose = submaps[from].pose.inverse() * submaps[10 - from].pose;
+    loop.fitness_score = 10.0;
+    loops.push_back(loop);
+  }
+  LoopConstraint added = makeClosingLoop();
+  added.fitness_score = 10.0;
+  added.trusted = true;
+  loops[0] = added;
+  const auto result = optimizePoseGraph(
+    submaps, loops, {}, {}, AdjacentEdgeConfig(), loop_cfg, ImuEdgeConfig(),
+    Chi2Collection::NONE);
+  EXPECT_LT((result.poses[10].translation() - result.poses[0].translation()).norm(), 0.05);
+  for (const int pruned : result.pruned_loops) {
+    EXPECT_NE(pruned, 0);
+  }
+
+  // The same loop from the search is held back.
+  loops[0].trusted = false;
+  const auto ordinary = optimizePoseGraph(
+    submaps, loops, {}, {}, AdjacentEdgeConfig(), loop_cfg, ImuEdgeConfig(),
+    Chi2Collection::NONE);
+  EXPECT_GT((ordinary.poses[10].translation() - ordinary.poses[0].translation()).norm(), 0.2);
+}
+
 TEST(PoseGraphOptimization, LoopResidualMeasuresTheMeasurementAgainstThePoses)
 {
   std::vector<Eigen::Isometry3d> poses(2, Eigen::Isometry3d::Identity());
