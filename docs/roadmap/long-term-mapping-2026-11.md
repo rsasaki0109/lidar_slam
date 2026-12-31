@@ -4132,3 +4132,37 @@ examined; surfaces steeper than 37 degrees, `UP_Z`, are not counted, and rough g
 near that). Volumes still tend
 to come out low: 28 of the 32 NCLT patches of the new runs are short.
 One flat patch of -0.30 m is 22% short, as before.
+
+### Volumes on sides too steep for a core (preregistered 2026-12-31, before the runs)
+
+On a site whose soil is moved by a simulation that conserves it (banks up to about 60 degrees, loose
+soil at 33 degrees; bucket by bucket, a pit of 49 m³ and a heap of 59 m³), `store displacement`
+measured the pit as 80% and the heap as 83% of the truth.
+
+**Cause (that site, development).** Volumes come from up-facing cores (normal z above `UP_Z`, 37
+degrees). A plan square without one took its neighbours' mean, or nothing where covered squares do
+not lie on opposite sides. Over the three changes these squares lose 9.8 of the pit's 9.8 m³ and 6
+of the heap's 10 m³; setting insignificant cores to 0 loses 0.3 m³. Both maps have points in nearly all
+of them.
+
+**Change.** Within `FILL_SQUARES` of a square that changed significantly, a square without an
+up-facing core takes the mean height difference of the 0.1 m plan cells both maps have, if the cells
+of each map lie within `STEEP_RESIDUAL_M` = 0.2 m (rms) of a plane. Without that condition the
+volumes of the NCLT pair 2012-04-29 -> 05-11 (development; no earthwork) grew from +133 / -21 m³ to +162 / -49:
+plants and the edges of things; with it they are +133 / -21 (0.15 to 0.25 m differ little). On the development
+site the pit is then 97% and the heap 92%.
+
+**Check, on data not measured so far** (without the change, then with it):
+
+- **Site C** (`simulated_site/{ground,soil,world,drive}_c.py`): soil resting at 36 degrees, a pit 2.3
+  instead of 1.75 m deep, in other places, LiDAR noise of 35 instead of 25 mm, other seeds.
+- **NCLT** 2012-01-22 -> 08-04 and 2012-04-29 -> 06-15: `slope_volume_check.py` with sides of 40
+  degrees (not run before) and of 25, at the places of the earlier check; and the volumes of the
+  pairs as recorded.
+- **Site B** of the previous section.
+- **Rule:** the change is **adopted** when (a) on site C both totals are within 10% of the truth and closer to
+  it than without the change; (b) at 40 degrees the mean absolute error of the 8 heaps and pits is
+  lower than without the change on both pairs; (c) at 25 degrees that error, and the one of the 6
+  flat patches of 0.30 m or more, are at most 1 point above those without the change; (d) neither
+  the fill nor the cut of a pair as recorded grows by more than 5%; (e) neither of site B's totals is
+  further from the truth by more than 1 point. Nothing is varied after the runs.

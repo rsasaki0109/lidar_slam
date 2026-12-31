@@ -1,7 +1,7 @@
 """Volumes of flat patches and of growing heaps and pits, injected into a real pair of sessions
 (roadmap, "Volumes on slopes").
 
-  slope_volume_check.py FROM.npy TO.npy OUT.json [REPORT.json]
+  slope_volume_check.py FROM.npy TO.npy OUT.json [REPORT.json [DEGREES]]
 
 FROM and TO are two sessions' store-frame points. At bare ground (volume_check.py's rule) three runs
 are compared with the pair as recorded: 8 flat patches as in volume_check.py; and 4 heaps and 4 pits
@@ -9,7 +9,8 @@ that are already there in FROM and larger in TO (truncated cones: 4 m radius and
 1.8 m high in TO, sides at 25 degrees; points move vertically, so nothing else changes). The
 estimated volume is the method's within 1 m of the changed area, less that of the reference run (FROM's heap
 in both); the true volume is integrated from the shapes. With REPORT, an earlier output, the places
-are taken from it, so that two versions of the method are compared at the same ones.
+are taken from it, so that two versions of the method are compared at the same ones; DEGREES is the
+slope of the sides, 25 by default.
 """
 import json
 import sys
@@ -18,7 +19,7 @@ import numpy as np
 
 from volume_check import BARE, HALF, HEIGHTS, SPACING, bare, coverage
 
-SLOPE = np.tan(np.radians(25.0))
+SLOPE = np.tan(np.radians(float(sys.argv[5]) if len(sys.argv) > 5 else 25.0))
 FROM_M, TO_M, TOP_M = 1.0, 1.8, 1.0
 
 
@@ -82,9 +83,13 @@ def main() -> int:
         rows.append(('heap' if sign > 0 else 'pit', sign * (TO_M - FROM_M),
                      sign * (cone_volume(TO_M) - cone_volume(FROM_M)),
                      total(after, d, c, reach, False) - total(before, d, c, reach, False)))
+    totals = list(d.volume_squares(base).values())
+    area = d.CORE_SPACING_M ** 2
     report = {'centres': [[float(v) for v in c] for c in centres],
               'median_lod_m': round(float(np.median(base['lod'])), 4),
               'registration_m': round(base['registration'], 4),
+              'pair_fill_cut_m3': [round(sum(v for v in totals if v > 0) * area, 1),
+                                   round(sum(v for v in totals if v < 0) * area, 1)],
               'patches': [{'kind': k, 'height_m': h, 'true_m3': round(t, 2), 'estimated_m3': round(e, 2),
                            'error_share': round(e / t - 1, 3)} for k, h, t, e in rows]}
     with open(sys.argv[3], 'w') as handle:
