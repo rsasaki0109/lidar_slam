@@ -249,6 +249,8 @@ if(LIDARSLAM_CORE_BUILD_FRONTEND)
   add_subdirectory(${RKO_LIO_ROOT} rko_lio EXCLUDE_FROM_ALL)
   set(BUILD_TESTING "${_lidarslam_core_build_testing}")
   # RKO-LIO fed from the scans alone (lidarslam_core/lidar_only_odometry.hpp).
+  # RKO-LIO's own find_package(TBB) is not visible outside its directory.
+  find_package(TBB REQUIRED CONFIG)
   add_library(lidarslam_lidar_only STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/lidar_only_odometry.cpp)
   target_include_directories(lidarslam_lidar_only PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
   target_link_libraries(lidarslam_lidar_only PUBLIC rko_lio::driver TBB::tbb)

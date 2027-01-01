@@ -22,7 +22,7 @@ python3 -m lidarslam live <log> --odometry-params <file> --backend-params <file>
   -p live_joint_registration:=true
 ```
 
-In ROS 2 the [lifelong node](../../ros/lidarslam_lifelong/README.md#corrections-without-a-loop) takes it from its backend
+In ROS 2 the [lifelong node](https://github.com/rsasaki0109/lidar_slam/blob/develop/ros/lidarslam_lifelong/README.md#corrections-without-a-loop) takes it from its backend
 parameter file. The older `graph_based_slam` node does not have it. It cannot be combined with `drop_covered`. The
 `joint_registration_*` parameters apply.
 
