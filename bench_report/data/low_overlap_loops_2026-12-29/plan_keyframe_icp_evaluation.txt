@@ -18,3 +18,10 @@ Whatever comes out is written into the note. No second run with other settings o
 
 First start, 04:42 UTC: the disk ran full, one run failed and the other three under way were stopped. Of the results only
 "none" had been written. Both methods are run again from the start with the same settings.
+
+Outcome (keyframe_icp_evaluation.jsonl): all four conditions met. 120 open loops in the five recordings.
+  1. 95 against 78: 1.22 times as many. Met, by two loops (94 were needed).
+  2. No clearly wrong edge in 170 judged. Met.
+  3. ATE below the odometry's in all five. Met.
+  4. In none clearly above lidar_slam_car's. Met, but 0006 (0.96 against 0.87 m) and 0007 (0.85 against 0.76 m) are more
+     than 10 % above it and only just within the 0.1 m.
