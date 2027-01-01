@@ -18,3 +18,9 @@ Checks, all on recordings used already:
 If 2 fails, the tool is run with its first query at 3 as well, to tell the search places from the rest. That explains a
 difference; it does not turn 2 into a pass.
 This shows that the option is the same rule, not how good the rule is: the recordings are used. 0004 to 0008 stay unused.
+
+Outcome (2027-01-01). A trial on the first 320 chunks of 0021 ran before the ten, to see that the option works.
+  1. keyframe_icp_pairs.csv: 240 queries, the decision is the same in all, 45 accepted by both; there the poses differ by at
+     most 0.3 mm and 0.001 deg. Met.
+  2. keyframe_icp_ten.jsonl: 124 of 167, no clearly wrong edge in 280 judged, ATE worse than the tool's in one recording
+     (0019, 1.16 against 0.94 m). Met.
