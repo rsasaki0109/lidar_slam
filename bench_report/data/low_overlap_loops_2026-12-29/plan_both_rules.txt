@@ -31,3 +31,6 @@ First query 1, 2, 3 on 0013 (both_rules_dev.jsonl, rows with first_query): 7 of 
 both on the ten (both_rules_ten.jsonl): 1. 145 of 167, met. 2. 15 of 566 judged edges clearly wrong (2.65 %), all 15 from
 the second rule: not met. 3. ATE worse than with LIO-SAM's rule in 7 of the ten: not met. So both_checked runs next, as
 written above, against the same three conditions.
+
+both_checked on the ten (both_rules_ten.jsonl): 1. 146 of 167, met. 2. 12 of 557 clearly wrong (2.15 %): not met. 3. ATE
+worse in the same 7 of the ten: not met. Dropped. 0004, 0005, 0006, 0007 and 0008 were not downloaded.
