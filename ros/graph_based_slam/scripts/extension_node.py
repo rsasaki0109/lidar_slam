@@ -95,10 +95,12 @@ class ExtensionNode(Node):
                 message = self._queue.get(timeout=self._idle_sec)
             except queue.Empty:
                 message = None  # the robot stands still, or the drive is over
+            idle = message is None
             try:
-                if message is not None:
+                while message is not None:  # all that waits: after a slow answer, catch up first
                     self._add(message)
-                if self._new and (message is None or self._new >= self._every):
+                    message = None if self._queue.empty() else self._queue.get()
+                if self._new and (idle or self._new >= self._every):
                     self._new = 0
                     self._propose()
             except Exception as error:  # noqa: B902 (the next submap may be fine)
@@ -114,7 +116,7 @@ class ExtensionNode(Node):
         p, q = message.submap.pose.position, message.submap.pose.orientation
         self._live.add(message.index, stamp.sec + 1e-9 * stamp.nanosec,
                        [p.x, p.y, p.z, q.x, q.y, q.z, q.w], xyz(message.submap.cloud))
-        self._live.loops = list(zip(message.loop_from, message.loop_to))
+        self._live.add_loops(zip(message.loop_from, message.loop_to))
         self._new += 1
 
     def _propose(self):
@@ -127,7 +129,9 @@ class ExtensionNode(Node):
             if response is None:
                 return
             self._asked += 1
-            self._accepted += int(response.accepted)
+            if response.accepted:
+                self._accepted += 1
+                self._live.add_loops([(loop.from_, loop.to)])
             self.get_logger().info(f'loop {loop.from_}-{loop.to}: {response.message}')
 
     def _call(self, request):
@@ -143,6 +147,9 @@ class ExtensionNode(Node):
         """Stop calling the extensions, and let them finish."""
         self._stop.set()
         self._thread.join(timeout=10.0)
+        if not self._queue.empty():
+            print(f'{self._queue.qsize()} submaps were still waiting for the extensions',
+                  file=sys.stderr, flush=True)
         summary = self._extensions.finish({
             'submaps': len(self._live), 'loops_proposed': self._asked,
             'loops_accepted': self._accepted})

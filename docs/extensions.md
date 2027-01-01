@@ -100,9 +100,12 @@ In both nodes:
 - `self.run.node` is the rclpy node, to publish or subscribe with: `topics` and `on_message` are not called, as there
   is no log. Its callbacks come from another thread than the methods above, so protect what both use.
 
-`look_alike_loops.py` was run this way on the recording of blenheim-palace-05 below, at five times its speed, with the
-loop search off: two loops were accepted and two proposals refused, and the ATE was 0.035 m (0.152 m without loops,
-0.033 m with the same extension after the drive). It has not been run on a robot.
+`look_alike_loops.py` was run this way on the four Oxford Spires recordings [below](#examples), with the loop search off.
+The corrected trajectory had the same ATE as with the extension after the drive, to 1 mm, twice each at five times the
+speed of the recording, and once at its own speed on keble-college-05. Every accepted loop agreed with the ground truth to 4 cm. Which of several neighbouring loops it
+takes depends on the timing. One registration took up to several seconds on keble-college-05, so at five times the speed
+its last loops came after the end of the drive. It has not been run on a robot. Raw results:
+`bench_report/data/extension_node_2027-01-01/`.
 
 ### Loops from any program
 

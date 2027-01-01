@@ -347,7 +347,8 @@ def test_live_loops_ask_for_each_pair_once():
     assert item.seen == (3, [], [2.0, 2.0, 2.0])
     assert live.propose() == []
     live.add(3, 3.0, [3, 0, 0, 0, 0, 0, 1], np.full((4, 3), 3.5))
-    live.loops = [(0, 2)]
+    live.add_loops([(2, 0)])
+    live.add_loops([])  # a message from before that loop
     assert [(loop.from_, loop.to, loop.search_radius_m) for loop in live.propose()] == [(3, 0, 1.0)]
     assert item.seen == (4, [(0, 2)], [3.5, 3.5, 3.5])
     assert live.points(1).tolist() == [[1.0] * 3] * 4
