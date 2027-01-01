@@ -22,8 +22,9 @@ In 30 simulated drives whose only loop shares 12 to 50 % of the view:
   it closes 60 of 73 loops the odometry leaves open, LIO-SAM's rule 54 with a retuned and 52 with its published
   limit, and this repository's present search 19. One recording came out worse than the odometry alone, because of wrong
   loops. Of the three criteria set beforehand one is met.
-- **No street settings can be recommended without checking the result.** The set this note first recommended was run as a
-  whole afterwards ([below](#the-recommended-settings-together)): 56 of 73, and one recording worse than its odometry.
+- **No street settings of the low-overlap rule can be recommended without checking the result.** The set this note first
+  recommended was run as a whole afterwards ([below](#the-recommended-settings-together)): 56 of 73, and one recording
+  worse than its odometry.
 - **On five fresh recordings LIO-SAM's rule does better** ([below](#five-fresh-recordings)). It closes 72 of 94 loops with
   no wrong one, the street settings 67 with 12 wrong ones, and its ATE is the smaller in 4 of 5. Over all ten the two
   close the same number (124 and 123 of 167), with 0 and 20 clearly wrong edges.
@@ -33,6 +34,8 @@ In 30 simulated drives whose only loop shares 12 to 50 % of the view:
   in 7 of 10 recordings, so it was dropped ([below](#tried-and-dropped-both-rules-together)).
 - **LIO-SAM's rule is now an option of the backend**, `keyframe_icp_loop_closure`, and closes the same 124 of 167 there with
   no clearly wrong edge ([below](#lio-sams-rule-in-the-backend)).
+  **On five unused recordings it closes 95 of 120**, the present search as set for a car 78, both without a clearly wrong
+  edge. It can be recommended for long recordings on foot in streets ([below](#the-option-on-five-unused-recordings)).
 - Loop modules were compared, not the complete systems.
 
 ![Walls of the first and last metres of two drives, per method](../assets/images/low_overlap_loops_maps.png)
@@ -343,6 +346,44 @@ against the benchmark tool were written down first, and both are met:
   less than the low-overlap rule ([above](#split-by-overlap)).
 - On plain walls the ICP stops early and can leave about 0.1 m, in the backend as in Open3D.
 
+### The option on five unused recordings
+
+The last five recordings (0004 to 0008, 120 open loops) had not been downloaded before the
+[conditions](https://github.com/rsasaki0109/lidar_slam/blob/develop/bench_report/data/low_overlap_loops_2026-12-29/plan_keyframe_icp_evaluation.txt)
+for recommending the option in streets were written down. It was compared with the present search as set for a car, one run
+each. All four are met, two of them narrowly:
+
+| condition | `keyframe_icp_loop_closure` | present search, set for a car |
+|---|---|---|
+| closes at least 1.2 times as many open loops | 95 of 120 (1.22 times; 94 needed) | 78 of 120 |
+| at most 1 % of the judged edges clearly wrong | 0 of 170 | 0 of 90 |
+| ATE in no recording clearly worse than the odometry alone | none | none |
+| ATE clearly worse than the car settings in at most one | none | |
+
+| ATE [m] | 0004 | 0005 | 0006 | 0007 | 0008 |
+|---|---|---|---|---|---|
+| odometry alone | 19.97 | 16.23 | 7.83 | 6.25 | 4.36 |
+| present search, set for a car | 3.40 | 5.58 | **0.87** | **0.76** | 2.53 |
+| `keyframe_icp_loop_closure` | **0.59** | **1.04** | 0.96 | 0.85 | **1.67** |
+
+- "Clearly" is more than 10 % and 0.1 m. In 0006 and 0007 the option is 10 to 12 % worse, but by 0.09 m.
+- So for long recordings on foot in streets these settings can be recommended, on top of the walking preset:
+
+```yaml
+keyframe_icp_loop_closure: true
+loop_search_from_optimized_poses: true
+range_of_searching_loop_closure: 60.0
+distance_loop_closure: 130.0          # more than twice the range
+loop_search_query_stride: 4
+loop_edge_info_constant_trans: 10000.0
+loop_edge_info_constant_rot: 1000000.0
+loop_edge_robust_kernel_delta: 100.0
+```
+
+- The loop edges are as firm as the odometry chain and the robust kernel hardly acts, so a wrong loop would bend the map.
+  None was accepted here or in the ten recordings before; another place can differ.
+- Same city and sensor as all others. Other sensors, a car's speed and indoor places were not tested.
+
 ## Limits
 
 - The simulation has no real frontend, moving objects, vegetation, sloping ground or glass, and its odometry drifts at a
@@ -384,6 +425,8 @@ python whole.py 0014 0022 0011 0016 0019 0002 0003 0009 0017 0021 --methods both
     --cache clouds --out both.jsonl   # about 2.5 hours; needs low_overlap_module.cpp built
 python whole.py 0014 0022 0011 0016 0019 0002 0003 0009 0017 0021 --methods keyframe_icp \
     --cache clouds --out keyframe_icp.jsonl   # about 25 minutes
+python whole.py 0004 0005 0006 0007 0008 --methods none keyframe_icp lidar_slam_car \
+    --cache clouds --out unused.jsonl   # about 40 minutes; 20 GB of free disk space
 ```
 
 The results are in `bench_report/data/low_overlap_loops_2026-12-29`.
