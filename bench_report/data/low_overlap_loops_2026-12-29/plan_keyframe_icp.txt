@@ -1,0 +1,20 @@
+LIO-SAM's rule in the backend (2027-01-01). Written before any run of it.
+
+Why: in the benchmark tool LIO-SAM's published rule (run.icp_lio_sam, with the optimizer of whole.py) closes 124 of the 167
+open loops of the ten evaluation recordings with no clearly wrong edge. Does the backend do the same with it?
+What: keyframe_icp_loop_closure (off by default): the newest submap against the 25 submaps on each side of the nearest
+candidate, point-to-point ICP, accepted at a mean squared distance of at most keyframe_icp_max_fitness (0.3 m^2). Written
+anew from the rule's description, with the tool's 0.2 m voxels, 30 m, 100 iterations and stopping rule.
+Run as: loop_search_from_optimized_poses, search every 4th submap, range 60 m, 130 m of travel, no pruning, no other
+loop gate. Method keyframe_icp of whole.py.
+Known differences from the tool: first query at submap 3, not 0; g2o instead of gtsam.
+
+Checks, all on recordings used already:
+  1. Same clouds, same start: on at least 200 queries of the ten recordings (spread evenly over the odometry's candidates)
+     the C++ and the tool agree on accepting in at least 99 %, and where both accept, the poses differ by less than 5 cm and
+     0.5 deg in at least 99 %.
+  2. On the ten recordings it closes at least 118 of the 167 (0.95 times the tool's 124), with at most 1 % clearly wrong
+     edges among the judged, and an ATE more than 10 % and 0.1 m above the tool's in at most 2 of the ten.
+If 2 fails, the tool is run with its first query at 3 as well, to tell the search places from the rest. That explains a
+difference; it does not turn 2 into a pass.
+This shows that the option is the same rule, not how good the rule is: the recordings are used. 0004 to 0008 stay unused.
