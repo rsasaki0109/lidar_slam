@@ -22,8 +22,9 @@ In 30 simulated drives whose only loop shares 12 to 50 % of the view:
   it closes 60 of 73 loops the odometry leaves open, LIO-SAM's rule 54 with a retuned and 52 with its published
   limit, and this repository's present search 19. One recording came out worse than the odometry alone, because of wrong
   loops. Of the three criteria set beforehand one is met.
-- **No street settings of the low-overlap rule can be recommended without checking the result.** The set this note first recommended was run as a
-  whole afterwards ([below](#the-recommended-settings-together)): 56 of 73, and one recording worse than its odometry.
+- **No street settings of the low-overlap rule can be recommended without checking the result.** The set this note first
+  recommended was run as a whole afterwards ([below](#the-recommended-settings-together)): 56 of 73, and one recording
+  worse than its odometry.
 - **On five fresh recordings LIO-SAM's rule does better** ([below](#five-fresh-recordings)). It closes 72 of 94 loops with
   no wrong one, the street settings 67 with 12 wrong ones, and its ATE is the smaller in 4 of 5. Over all ten the two
   close the same number (124 and 123 of 167), with 0 and 20 clearly wrong edges.
