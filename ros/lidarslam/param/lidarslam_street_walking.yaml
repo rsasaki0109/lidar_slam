@@ -1,8 +1,8 @@
 # graph_based_slam parameters for long recordings on foot in streets: several km with returns to
 # the same places. Loops are closed by LIO-SAM's published rule (keyframe_icp_loop_closure).
 #
-# On five street recordings of 5 to 7 km that were unused until then (Livox MID-360 class sensor,
-# one city) it closed 95 of the 120 loops the odometry left open, with no clearly wrong one; the
+# On five street recordings of 5 to 7 km that were unused until then (MID-360, one
+# city centre) it closed 95 of the 120 loops the odometry left open, with no clearly wrong one; the
 # present search as set for a car closed 78
 # (docs/research/low-overlap-loop-closure-2026-12.md, "The option on five unused recordings").
 # Not tested: other sensors, a car's speed, indoors. For those see the other presets here.
