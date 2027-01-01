@@ -109,6 +109,9 @@ struct LoopConstraint
   // (loop_edge_information.hpp), when it reports one.
   bool registration_information_valid {false};
   Eigen::Matrix<double, 6, 6> registration_information {Eigen::Matrix<double, 6, 6>::Zero()};
+  // Added by a person: weighted by LoopEdgeConfig::trusted_info_*, without the robust kernel, and
+  // never pruned.
+  bool trusted {false};
 };
 
 // Pre-built relative measurement between submap `from` and `to` whose
@@ -143,6 +146,16 @@ struct PlaneRevisitConstraint
   double robust_kernel_delta {1.0};
 };
 
+// A pair of overlapping submaps linearized at its current poses (joint_registration.hpp):
+// the minimum of its registration cost and the cost's Hessian, in g2o EdgeSE3 order.
+struct RegistrationConstraint
+{
+  int from {0};
+  int to {0};
+  Eigen::Isometry3d relative_pose {Eigen::Isometry3d::Identity()};
+  Eigen::Matrix<double, 6, 6> information {Eigen::Matrix<double, 6, 6>::Zero()};
+};
+
 struct AdjacentEdgeConfig
 {
   int num_adjacent_pose_constraints {5};
@@ -168,6 +181,10 @@ struct LoopEdgeConfig
   // (bench_report chapter 19). 0 keeps the fitness-based information.
   double constant_info_trans {0.0};
   double constant_info_rot {0.0};
+  // Information of LoopConstraint::trusted edges: 2 cm and 0.2 deg (g2o's rotation error is half
+  // the angle), so that one of them closes the drift of a long drive.
+  double trusted_info_trans {2.5e3};
+  double trusted_info_rot {3.3e5};
   // Post-optimization pruning of loop edges the rest of the graph disagrees
   // with (optimizePoseGraph). After optimizing, the loop whose measurement
   // is furthest from the optimized relative pose is dropped and the graph
@@ -199,6 +216,12 @@ inline Eigen::Matrix<double, 6, 6> loopEdgeInformation(
 inline Eigen::Matrix<double, 6, 6> loopEdgeInformation(
   const LoopEdgeConfig & loop_cfg, const LoopConstraint & loop_constraint)
 {
+  if (loop_constraint.trusted) {
+    LoopEdgeConfig trusted = loop_cfg;
+    trusted.constant_info_trans = loop_cfg.trusted_info_trans;
+    trusted.constant_info_rot = loop_cfg.trusted_info_rot;
+    return loopEdgeInformation(trusted, loop_constraint.fitness_score);
+  }
   return loopEdgeInformation(loop_cfg, loop_constraint.fitness_score);
 }
 
@@ -212,6 +235,8 @@ struct SolverConfig
   double initial_damping {0.0};
   // > 0: stop once a step improves the error by less than this fraction.
   double min_relative_improvement {0.0};
+  // OptimizationResult::pose_graph_g2o; writing it takes as long as a few steps.
+  bool write_g2o {true};
 };
 
 // For the optimization after each loop, which starts from the solution of the one before
@@ -331,7 +356,8 @@ inline OptimizationResult optimizePoseGraphOnce(
   // Off by default: it costs one more linearization and a sparse solve per submap, and the
   // optimized poses are the same either way.
   bool compute_marginals = false,
-  const SolverConfig & solver_cfg = {})
+  const SolverConfig & solver_cfg = {},
+  const std::vector<RegistrationConstraint> & registration_constraints = {})
 {
   g2o::SparseOptimizer optimizer;
   optimizer.setVerbose(false);
@@ -438,11 +464,23 @@ inline OptimizationResult optimizePoseGraphOnce(
     g2o::EdgeSE3 * edge_se3 = new g2o::EdgeSE3();
     edge_se3->setMeasurement(loop_constraint.relative_pose);
     edge_se3->setInformation(loopEdgeInformation(loop_cfg, loop_constraint));
-    edge_se3->setRobustKernel(
-      graphslam::robust::makeLoopEdgeKernel(
-        loop_kernel_type, loop_cfg.robust_kernel_delta));
+    if (!loop_constraint.trusted) {
+      edge_se3->setRobustKernel(
+        graphslam::robust::makeLoopEdgeKernel(
+          loop_kernel_type, loop_cfg.robust_kernel_delta));
+    }
     edge_se3->vertices()[0] = optimizer.vertex(loop_constraint.from);
     edge_se3->vertices()[1] = optimizer.vertex(loop_constraint.to);
+    optimizer.addEdge(edge_se3);
+  }
+
+  /* Overlapping submaps (joint registration). The robust kernel is on their points already. */
+  for (const RegistrationConstraint & constraint : registration_constraints) {
+    g2o::EdgeSE3 * edge_se3 = new g2o::EdgeSE3();
+    edge_se3->setMeasurement(constraint.relative_pose);
+    edge_se3->setInformation(constraint.information);
+    edge_se3->vertices()[0] = optimizer.vertex(constraint.from);
+    edge_se3->vertices()[1] = optimizer.vertex(constraint.to);
     optimizer.addEdge(edge_se3);
   }
 
@@ -551,9 +589,11 @@ inline OptimizationResult optimizePoseGraphOnce(
   }
 
   OptimizationResult result;
-  std::ostringstream graph_stream;
-  optimizer.save(graph_stream);
-  result.pose_graph_g2o = graph_stream.str();
+  if (solver_cfg.write_g2o) {
+    std::ostringstream graph_stream;
+    optimizer.save(graph_stream);
+    result.pose_graph_g2o = graph_stream.str();
+  }
   result.plane_revisit_edges = static_cast<int>(plane_edges.size());
   result.plane_revisit_chi2_before = plane_chi2_before;
   result.poses.reserve(submaps_size);
@@ -720,6 +760,9 @@ inline OptimizationResult optimizePoseGraph(
     std::size_t worst = active.size();
     double worst_excess = 1.0;
     for (std::size_t k = 0; k < active.size(); ++k) {
+      if (loop_constraints[static_cast<std::size_t>(active[k])].trusted) {
+        continue;
+      }
       const double excess = loopResidualExcess(
         loopResidual(current.poses, loop_constraints[static_cast<std::size_t>(active[k])]),
         loop_cfg);
@@ -775,6 +818,7 @@ inline bool mostLoopsHeldBack(
   std::size_t held_back = 0;
   for (const LoopConstraint & loop : loops) {
     if (loop.from < 0 || loop.to < 0 || loop.from >= count || loop.to >= count) {continue;}
+    if (loop.trusted) {continue;}
     const Eigen::Isometry3d delta = loop.relative_pose.inverse() *
       (poses[static_cast<std::size_t>(loop.from)].inverse() *
       poses[static_cast<std::size_t>(loop.to)]);

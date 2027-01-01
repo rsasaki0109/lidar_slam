@@ -182,7 +182,16 @@ sha256_param_overrides() {
   if (( ${#PARAM_OVERRIDES[@]} == 0 )); then
     printf '' | sha256sum | awk '{print $1}'
   else
-    printf '%s\0' "${PARAM_OVERRIDES[@]}" | sha256sum | awk '{print $1}'
+    {
+      printf '%s\0' "${PARAM_OVERRIDES[@]}"
+      # The loops added by hand count by their content, not only by the path.
+      local override
+      for override in "${PARAM_OVERRIDES[@]}"; do
+        if [[ "${override}" == added_loop_edges_path:=* ]]; then
+          sha256sum < "${override#*:=}"
+        fi
+      done
+    } | sha256sum | awk '{print $1}'
   fi
 }
 

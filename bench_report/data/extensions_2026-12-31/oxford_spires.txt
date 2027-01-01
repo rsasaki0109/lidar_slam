@@ -1,0 +1,41 @@
+# examples/extensions/look_alike_loops.py with default settings; backend on the recorded backend inputs
+# (python3 -m lidarslam backend, lidarslam_mid360_rko_graph_walking.yaml, fixed_loop_edges_path: an empty list, refine: false)
+# ATE: SE(3) alignment, RMSE [m]. 'truth' is the distance between the two submaps in the ground truth.
+
+bodleian-library-02
+odometry: rmse 0.7901 max 2.663
+loop search: rmse 0.1722 max 0.905
+extension only: rmse 0.1913 max 0.995
+39 436 truth 0.88 loop 0.88 m
+
+blenheim-palace-05
+odometry: rmse 0.1519 max 0.421
+loop search: rmse 0.0349 max 0.242
+extension only: rmse 0.0333 max 0.239
+1 242 truth 0.24 loop 0.22 m
+109 131 truth 1.33 loop 1.34 m
+
+observatory-quarter-01
+odometry: rmse 0.1262 max 0.261
+loop search: rmse 0.1243 max 0.261
+extension only: rmse 0.1256 max 0.261
+66 242 truth 0.42 loop 0.38 m
+22 207 truth 0.61 loop 0.63 m
+33 219 truth 0.70 loop 0.70 m
+2 188 truth 1.22 loop 1.24 m
+
+keble-college-05
+odometry: rmse 0.0525 max 0.200
+loop search: rmse 0.0505 max 0.203
+extension only: rmse 0.0500 max 0.203
+121 145 truth 0.26 loop 0.25 m
+164 425 truth 0.05 loop 0.06 m
+68 363 truth 0.27 loop 0.28 m
+8 305 truth 0.32 loop 0.33 m
+77 372 truth 0.54 loop 0.54 m
+294 435 truth 0.25 loop 0.25 m
+113 410 truth 0.50 loop 0.48 m
+175 290 truth 0.36 loop 0.35 m
+155 416 truth 1.15 loop 1.16 m
+0 296 truth 1.61 loop 1.62 m
+174 433 truth 5.39 loop 5.40 m

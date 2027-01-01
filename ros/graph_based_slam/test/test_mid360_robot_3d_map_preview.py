@@ -212,6 +212,7 @@ def test_map_preview_exporter_writes_browser_artifacts(tmp_path: Path):
     assert 'Download edit plan' in html
     assert "type: 'remove_box'" in html
     assert "type: 'disable_loop_edge'" in html
+    assert "type: 'add_loop_edge'" in html
     assert overlay['loop_candidates'][0]['midpoint'] == [0.0, 0.0, 0.0]
     assert overlay['accepted_loop_edges'][0]['from'] == 0
     assert overlay['accepted_loop_edges'][0]['to'] == 3

@@ -51,6 +51,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "graph_based_slam/cloud_message.hpp"
@@ -78,6 +79,36 @@ struct LivePose
   std::size_t submaps {0U};
   std::size_t corrections_applied {0U};
 };
+
+// The submaps and loops of the whole run, for a LoopProposer.
+struct LoopProposalInput
+{
+  struct Submap
+  {
+    int index {0};
+    double stamp_sec {0.0};
+    Eigen::Isometry3d pose {Eigen::Isometry3d::Identity()};  // by the odometry
+  };
+  std::vector<Submap> submaps;
+  std::vector<std::pair<int, int>> loops;  // found so far, by submap index
+  // The scan of a submap by its index, in the submap's frame. Valid during the call.
+  std::function<std::vector<Eigen::Vector3f>(int)> points;
+};
+
+// Two submaps that see the same place, with the pose of `to` in the frame of `from`. The scans
+// are registered within search_radius_m (at most 20) of it, and the loop is left out with a
+// warning when they do not fit; 0 takes the pose as given.
+struct LoopProposal
+{
+  int from {-1};
+  int to {-1};
+  Eigen::Isometry3d relative_pose {Eigen::Isometry3d::Identity()};
+  double search_radius_m {2.0};
+  // Firm, as a loop a person added: no robust kernel, and loop_prune_inconsistent keeps it.
+  bool firm {false};
+};
+
+using LoopProposer = std::function<std::vector<LoopProposal>(const LoopProposalInput &)>;
 
 using LivePoseListener = std::function<void (const LivePose &)>;
 
@@ -136,6 +167,11 @@ public:
   // outputs are the same with or without a listener.
   void setLivePoseListener(LivePoseListener listener);
 
+  // Called once by finish(), after the last loop search and before the pose graph, for loops the
+  // search did not find. Set before begin(). A proposal with an impossible index, radius or pose
+  // throws std::invalid_argument out of finish().
+  void setLoopProposer(LoopProposer proposer);
+
   // With active_exploration_timeline (and pose_uncertainty_timeline): the goal the explorer
   // would choose now for a robot at robot_xy (odometry frame), from the coverage grid of the
   // submaps so far and the latest uncertainty state. For a closed loop in which a controller
@@ -176,9 +212,11 @@ public:
   bool usesGnss() const;
   const std::string & gnssTopic() const;
   void addGnssFix(const gnss::Fix & fix);
-  // odometry_health_gate_use_imu: the sensor_msgs/Imu messages of imuTopic(), in recorded order
-  // with the odometry and the clouds (gyro in rad/s; ignored when the gate does not use the IMU).
+  // odometry_health_gate_use_imu or imu_smoothing: the sensor_msgs/Imu messages of imuTopic(), in
+  // recorded order with the odometry and the clouds (gyro in rad/s; ignored when neither is on).
+  // usesImuSmoothing(): of the two, imu_smoothing, which cannot do without them.
   bool usesImu() const;
+  bool usesImuSmoothing() const;
   const std::string & imuTopic() const;
   void addImu(double stamp_sec, const Eigen::Vector3d & gyro, const Eigen::Vector3d & accel);
 

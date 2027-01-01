@@ -74,7 +74,7 @@ if(NOT g2o_FOUND)
   endif()
 endif()
 
-set(CMAKE_CXX_FLAGS "-O2 -g ${CMAKE_CXX_FLAGS}")
+set(CMAKE_CXX_FLAGS "-O2 ${CMAKE_CXX_FLAGS}")
 
 if(OPENMP_FOUND)
   set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${OpenMP_C_FLAGS}")

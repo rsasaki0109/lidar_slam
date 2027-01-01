@@ -11,11 +11,13 @@
        [--store STORE]                  live mapping: the log played message by message, live
                                         (causal) poses as they come (lidarslam.live); with
                                         --store the session is added to a long-term map store
-  store info|export|rollback|candidates|edit|apply-edit|rollback-edit|review-pack|assess STORE
+  store info|export|rollback|candidates|edit|apply-edit|rollback-edit|review-pack|assess|repair STORE
                                         a long-term map store (lidarslam.store): list its
                                         sessions, export its Autoware bundle, take the latest
                                         session off the map; assess: should a session update
-                                        the map, and where (lidarslam.update_assessment)
+                                        the map, and where (lidarslam.update_assessment);
+                                        repair: align the latest session again where it lies
+                                        off the map (lidarslam.session_repair; experimental)
   colmap <log> --run DIR --image-topic T --out OUT
                                         a COLMAP scene for 3D Gaussian Splatting: the log's
                                         camera posed by a lidar_slam run, its map as the
@@ -108,6 +110,8 @@ def main(argv: list[str] | None = None) -> int:
     odometry.add_argument('--out', required=True, help='output directory')
     odometry.add_argument('--lidar-topic', help='overrides lidar_topic')
     odometry.add_argument('--imu-topic', help='overrides imu_topic')
+    odometry.add_argument('--lidar-only', action='store_true',
+                         help='do not use the IMU (as lidar_only: true; a log without one needs no option)')
     odometry.add_argument('--run-name', default='odometry', help='output file stem')
     backend = sub.add_parser(
         'backend', help='graph_based_slam offline backend on a recorded backend input (no ROS 2)')
@@ -119,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
                          help='parameter override, as ROS 2 -p (YAML value)')
     mapping = sub.add_parser(
         'map', help='odometry, then the backend on its deskewed scans, in one pass (no ROS 2)')
-    mapping.add_argument('log', help='rosbag2 directory or ROS 1 .bag file (LiDAR + IMU)')
+    mapping.add_argument('log', help='rosbag2 directory or ROS 1 .bag file (LiDAR, IMU if it has one)')
     mapping.add_argument('--odometry-params', required=True,
                          help='RKO-LIO parameter file (ROS 2 ros__parameters layout or flat YAML)')
     mapping.add_argument('--backend-params', required=True, action='append',
@@ -127,13 +131,15 @@ def main(argv: list[str] | None = None) -> int:
     mapping.add_argument('--out', required=True, help='output directory')
     mapping.add_argument('--lidar-topic', help='overrides lidar_topic')
     mapping.add_argument('--imu-topic', help='overrides imu_topic')
+    mapping.add_argument('--lidar-only', action='store_true',
+                         help='do not use the IMU (as lidar_only: true; a log without one needs no option)')
     mapping.add_argument('-p', '--param', action='append', default=[], metavar='NAME:=VALUE',
                          help='backend parameter override, as ROS 2 -p (YAML value)')
     mapping.add_argument('--backend-input', metavar='DIR',
                          help='also record the backend input (rosbag2, MCAP) for later replays')
     live = sub.add_parser(
         'live', help='live mapping: play a log into a live session, poses as they come (no ROS 2)')
-    live.add_argument('log', help='rosbag2 directory or ROS 1 .bag file (LiDAR + IMU)')
+    live.add_argument('log', help='rosbag2 directory or ROS 1 .bag file (LiDAR, IMU if it has one)')
     live.add_argument('--odometry-params', required=True,
                       help='RKO-LIO parameter file (ROS 2 ros__parameters layout or flat YAML)')
     live.add_argument('--backend-params', required=True, action='append',
@@ -190,7 +196,7 @@ def main(argv: list[str] | None = None) -> int:
         'store', help='a long-term map store: info, export, rollback, and reviewed edits')
     store.add_argument('action', choices=['info', 'export', 'rollback', 'candidates', 'edit',
                                           'apply-edit', 'rollback-edit', 'review-pack',
-                                          'displacement', 'assess'],
+                                          'displacement', 'assess', 'repair'],
                        help='candidates: what the change evidence and the latest session '
                             'changed, as clusters to review; edit: keep or remove candidates or '
                             'boxes; apply-edit: an edit file (e.g. from the map editor); '
@@ -198,7 +204,8 @@ def main(argv: list[str] | None = None) -> int:
                             'file the map editor opens (--out); displacement: how far the surfaces '
                             'moved from one session to another (--from, --to, --out); assess: '
                             'whether a session should update the map, and where (--session, '
-                            '--out)')
+                            '--out); repair (experimental): align the latest session again when '
+                            'assess finds it off the map across, if that brings it closer')
     store.add_argument('store', help='map store directory')
     serve = sub.add_parser('serve', help='map server: share a long-term map store over HTTP '
                                          'with several robots (no authentication)')
@@ -218,6 +225,9 @@ def main(argv: list[str] | None = None) -> int:
                                      'assess: where to write report.md, summary.json, cells.csv')
     store.add_argument('--before', metavar='ID',
                        help='export: the map as it was before session ID (needs --out)')
+    store.add_argument('--layer', choices=['live', 'persistent'], default='live',
+                       help='export: live: the place as last seen (default); persistent: without '
+                            'what most sessions that looked did not see (needs --out)')
     store.add_argument('--min-voxels', type=int, default=5,
                        help='candidates / edit: smallest cluster listed (0.15 m voxels)')
     store.add_argument('--author', help="edit: 'human:<name>' or 'agent:<name>'")
@@ -292,7 +302,17 @@ def main(argv: list[str] | None = None) -> int:
     join.add_argument('-p', '--param', action='append', default=[], metavar='NAME:=VALUE',
                       help='parameter, as ROS 2 -p (YAML value): session_bag_paths, '
                            'session_backend_dirs, output_dir, ...')
+    for command in (odometry, backend, mapping, live):
+        command.add_argument('--extension', action='append', default=[], metavar='FILE.py[:Class]',
+                             help='run this extension with it (lidarslam.extension; a Python file or '
+                                  'module, repeatable); it is executed, so load only code you trust')
+        command.add_argument('--extension-param', action='append', default=[], metavar='CLASS.NAME:=VALUE',
+                             help="an argument of an extension's constructor (YAML value)")
     args = parser.parse_args(argv)
+    extensions = None
+    if getattr(args, 'extension_param', None) or getattr(args, 'extension', None):
+        from lidarslam.extension import load
+        extensions = load(args.extension, args.extension_param)
 
     if args.command == 'check-setup':
         from lidarslam import setup_check
@@ -319,13 +339,15 @@ def main(argv: list[str] | None = None) -> int:
             params['lidar_topic'] = args.lidar_topic
         if args.imu_topic:
             params['imu_topic'] = args.imu_topic
-        summary = run(args.log, params, args.out, run_name=args.run_name)
+        if args.lidar_only:
+            params['lidar_only'] = True
+        summary = run(args.log, params, args.out, run_name=args.run_name, extensions=extensions)
         print(json.dumps(summary, indent=2))
     elif args.command == 'backend':
         from lidarslam import backend as backend_module
         from lidarslam.params import apply_overrides
         params = apply_overrides(backend_module.load_parameters(*args.params), args.param)
-        summary = backend_module.run(args.log, params, args.out)
+        summary = backend_module.run(args.log, params, args.out, extensions=extensions)
         print(json.dumps(summary, indent=2))
     elif args.command == 'map':
         from lidarslam import backend as backend_module, mapping as mapping_module
@@ -336,10 +358,12 @@ def main(argv: list[str] | None = None) -> int:
             odometry_params['lidar_topic'] = args.lidar_topic
         if args.imu_topic:
             odometry_params['imu_topic'] = args.imu_topic
+        if args.lidar_only:
+            odometry_params['lidar_only'] = True
         backend_params = apply_overrides(
             backend_module.load_parameters(*args.backend_params), args.param)
         summary = mapping_module.run(args.log, odometry_params, backend_params, args.out,
-                                     backend_input=args.backend_input)
+                                     backend_input=args.backend_input, extensions=extensions)
         print(json.dumps(summary, indent=2))
     elif args.command == 'live':
         from lidarslam import backend as backend_module, live as live_module
@@ -358,7 +382,7 @@ def main(argv: list[str] | None = None) -> int:
                 refine_visibility=args.refine_visibility, max_height_drift=args.max_height_drift,
                 correct_tilt=args.correct_tilt, height_profile=args.height_profile,
                 assess_update=args.assess_update,
-                rollback_unless_update=args.rollback_unless_update)
+                rollback_unless_update=args.rollback_unless_update, extensions=extensions)
 
         if args.map_server:
             if not args.store:
@@ -422,8 +446,16 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({k: v for k, v in summary.items()
                               if k not in ('all_cells', 'changed_cells', 'params')}, indent=2))
             print(update_assessment.NEXT_STEPS[summary['recommendation']])
+        elif args.action == 'repair':
+            from lidarslam import session_repair
+            try:
+                result = session_repair.repair(
+                    map_store, log=lambda line: print(line, file=sys.stderr, flush=True))
+            except ValueError as error:
+                raise SystemExit(f'store repair: {error}') from None
+            print(json.dumps(result, indent=2))
         elif args.action == 'export':
-            print(map_store.export(args.out, before=args.before))
+            print(map_store.export(args.out, before=args.before, layer=args.layer))
         elif args.action == 'rollback':
             print(json.dumps(map_store.rollback(), indent=2))
         else:

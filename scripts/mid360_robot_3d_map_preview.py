@@ -424,6 +424,7 @@ def _render_html(
     .status { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #244a32; color: #9df1b5; }
     .toolbar { display: flex; gap: 6px; flex-wrap: wrap; }
     .bounds { display: grid; grid-template-columns: 22px 1fr 1fr; gap: 5px; align-items: center; font-size: 12px; margin: 8px 0; }
+    .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; font-size: 12px; margin: 8px 0; }
     .bounds .head { color: #8e9aac; text-align: center; }
     .panel { border: 1px solid #2d3645; border-radius: 8px; padding: 10px; background: #12161d; }
     .message { min-height: 18px; margin: 8px 0; color: #9ed3ff; font-size: 12px; line-height: 1.4; }
@@ -467,6 +468,26 @@ def _render_html(
       <h2>Accepted loop constraints</h2>
       <p class="hint">Uncheck a constraint to disable it. This requires retained backend input so the poses and map can be optimized again.</p>
       <ul id="loops" class="loops"></ul>
+      <h2>Add a missing loop</h2>
+      <div class="panel">
+        <p class="hint">Where one place shows up twice, pick a pose of the first pass and one of the second. Then say how the second pass has to move: “Bring together” puts it on the first pose. The scans are aligned from there, and a pair that does not fit is refused.</p>
+        <div class="toolbar">
+          <button id="pick-first">Pick first pass</button>
+          <button id="pick-second">Pick second pass</button>
+          <button id="snap-loop">Bring together</button>
+        </div>
+        <div class="fields">
+          <label>First pose<input id="loop-from" type="number" min="0" step="1"></label>
+          <label>Second pose<input id="loop-to" type="number" min="0" step="1"></label>
+          <label>Move X [m]<input id="loop-x" type="number" step="any" value="0"></label>
+          <label>Move Y [m]<input id="loop-y" type="number" step="any" value="0"></label>
+          <label>Move Z [m]<input id="loop-z" type="number" step="any" value="0"></label>
+          <label>Turn [deg]<input id="loop-yaw" type="number" step="any" value="0"></label>
+          <label>Search within [m]<input id="loop-radius" type="number" min="0" max="20" step="any" value="2"></label>
+        </div>
+        <p class="hint">Green is the first pose, yellow the second pass as moved. Search within 0 takes the pose exactly as entered.</p>
+        <div class="toolbar"><button id="add-loop">Add loop</button><button id="undo-loop">Undo last loop</button></div>
+      </div>
       <h2>Edit plan</h2>
       <div class="panel">
         <ul id="operations" class="operations"></ul>
@@ -495,6 +516,9 @@ def _render_html(
     const command = document.getElementById('command');
     let yaw = -0.7, pitch = 0.85, zoom = 1.0, dragging = false, lastX = 0, lastY = 0;
     let selecting = false, selectedCorners = [], removalOperations = [];
+    let picking = '', addedLoops = [];
+    const loopInput = (name) => document.getElementById(`loop-${name}`);
+    const poseByIndex = new Map(data.trajectory.map((pose) => [Math.round(pose.index), pose]));
 
     function resize() {
       const ratio = window.devicePixelRatio || 1;
@@ -587,6 +611,84 @@ def _render_html(
         if (!edge.start || !edge.end) continue;
         drawPolyline([edge.start, edge.end], '#f275ff', 2);
       }
+      for (const loop of addedLoops) drawAddedLoop(loop, false);
+      const pending = pendingLoop();
+      if (pending) drawAddedLoop(pending, true);
+      for (const [name, color] of [['from', '#52e07c'], ['to', '#ffd84a']]) {
+        const pose = selectedPose(name);
+        if (pose) drawDot(pose, color, cs);
+      }
+    }
+
+    function drawDot(item, color, cs) {
+      const p = project(item, cs);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 5 * (window.devicePixelRatio || 1), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function selectedPose(name) {
+      const text = loopInput(name).value.trim();
+      return text === '' ? undefined : poseByIndex.get(Number(text));
+    }
+
+    // The loop in the fields, with the earlier pose first; null while it is incomplete.
+    function pendingLoop() {
+      const from = selectedPose('from'), to = selectedPose('to');
+      const values = ['x', 'y', 'z', 'yaw', 'radius'].map((name) => (
+        loopInput(name).value.trim() === '' ? NaN : Number(loopInput(name).value)));
+      if (!from || !to || from.index >= to.index || !values.every(Number.isFinite)) return null;
+      if (Math.abs(values[3]) > 180 || values[4] < 0 || values[4] > 20) return null;
+      return {
+        id: `add-loop-${from.index}-${to.index}`,
+        type: 'add_loop_edge',
+        from: from.index,
+        to: to.index,
+        shift_xyz: values.slice(0, 3),
+        yaw_deg: values[3],
+        search_radius_m: values[4],
+      };
+    }
+
+    // The path about the second pose, moved as the loop says, and a line from the first pose.
+    function drawAddedLoop(loop, pending) {
+      const from = poseByIndex.get(loop.from), to = poseByIndex.get(loop.to);
+      if (!from || !to) return;
+      const angle = loop.yaw_deg * Math.PI / 180, c = Math.cos(angle), s = Math.sin(angle);
+      const moved = (pose) => {
+        const dx = pose.x - to.x, dy = pose.y - to.y;
+        return {
+          x: to.x + loop.shift_xyz[0] + c * dx - s * dy,
+          y: to.y + loop.shift_xyz[1] + s * dx + c * dy,
+          z: pose.z + loop.shift_xyz[2],
+        };
+      };
+      const center = data.trajectory.findIndex((pose) => pose.index === loop.to);
+      drawPolyline(
+        data.trajectory.slice(Math.max(0, center - 15), center + 16).map(moved), '#ffd84a',
+        pending ? 3 : 2);
+      drawPolyline([from, moved(to)], '#52e07c', 2);
+    }
+
+    // Keeps the earlier pose first, whichever pass was picked first.
+    function orderLoopPoses() {
+      const from = selectedPose('from'), to = selectedPose('to');
+      if (from && to && from.index > to.index) {
+        loopInput('from').value = to.index; loopInput('to').value = from.index;
+      }
+    }
+
+    function nearestPose(event) {
+      const ratio = window.devicePixelRatio || 1;
+      const cs = centerAndScale();
+      let nearest = null, distance = Infinity;
+      for (const pose of data.trajectory) {
+        const p = project(pose, cs);
+        const candidate = Math.hypot(p.x - event.offsetX * ratio, p.y - event.offsetY * ratio);
+        if (candidate < distance) { nearest = pose; distance = candidate; }
+      }
+      return nearest;
     }
 
     function setMessage(text, error = false) {
@@ -649,7 +751,7 @@ def _render_html(
         }));
     }
 
-    function allOperations() { return [...removalOperations, ...disabledLoopOperations()]; }
+    function allOperations() { return [...removalOperations, ...disabledLoopOperations(), ...addedLoops]; }
 
     function renderOperations() {
       operationsElement.replaceChildren();
@@ -661,9 +763,13 @@ def _render_html(
       }
       for (const operation of operations) {
         const item = document.createElement('li');
-        item.textContent = operation.type === 'remove_box'
-          ? `Remove box: ${operation.min_xyz.join(', ')} → ${operation.max_xyz.join(', ')}`
-          : `Disable accepted loop: ${operation.from} → ${operation.to}`;
+        if (operation.type === 'remove_box') {
+          item.textContent = `Remove box: ${operation.min_xyz.join(', ')} → ${operation.max_xyz.join(', ')}`;
+        } else if (operation.type === 'add_loop_edge') {
+          item.textContent = `Add loop: ${operation.from} → ${operation.to}, moved ${operation.shift_xyz.map((v) => v.toFixed(2)).join(', ')} m`;
+        } else {
+          item.textContent = `Disable accepted loop: ${operation.from} → ${operation.to}`;
+        }
         operationsElement.appendChild(item);
       }
     }
@@ -698,6 +804,16 @@ def _render_html(
     }
 
     canvas.addEventListener('mousedown', (event) => {
+      if (picking) {
+        const pose = nearestPose(event);
+        if (pose) loopInput(picking).value = pose.index;
+        picking = ''; canvas.style.cursor = 'grab';
+        orderLoopPoses(); draw();
+        setMessage(selectedPose('from') && selectedPose('to')
+          ? 'Both passes picked. Choose “Bring together” or enter how the second one has to move.'
+          : 'Pose picked. Pick the other pass.');
+        return;
+      }
       if (selecting) {
         const point = nearestPoint(event);
         if (point) selectedCorners.push(point);
@@ -707,7 +823,7 @@ def _render_html(
       }
       dragging = true; lastX = event.clientX; lastY = event.clientY; canvas.style.cursor = 'grabbing';
     });
-    window.addEventListener('mouseup', () => { dragging = false; canvas.style.cursor = selecting ? 'crosshair' : 'grab'; });
+    window.addEventListener('mouseup', () => { dragging = false; canvas.style.cursor = selecting || picking ? 'crosshair' : 'grab'; });
     window.addEventListener('mousemove', (event) => {
       if (!dragging) return;
       yaw += (event.clientX - lastX) * 0.008;
@@ -735,11 +851,34 @@ def _render_html(
     document.getElementById('undo').addEventListener('click', () => { removalOperations.pop(); renderOperations(); });
     document.getElementById('clear').addEventListener('click', () => { removalOperations = []; renderOperations(); });
     inputIds.forEach((id) => inputs[id].addEventListener('input', draw));
+    for (const [button, name] of [['pick-first', 'from'], ['pick-second', 'to']]) {
+      document.getElementById(button).addEventListener('click', () => {
+        picking = name; selecting = false; canvas.style.cursor = 'crosshair';
+        setMessage('Click the path where it passes the place.');
+      });
+    }
+    document.getElementById('snap-loop').addEventListener('click', () => {
+      const from = selectedPose('from'), to = selectedPose('to');
+      if (!from || !to) { setMessage('Pick both passes first.', true); return; }
+      for (const axis of ['x', 'y', 'z']) loopInput(axis).value = (from[axis] - to[axis]).toFixed(3);
+      draw();
+    });
+    document.getElementById('add-loop').addEventListener('click', () => {
+      const loop = pendingLoop();
+      if (!loop) { setMessage('Pick two different poses of the path, the earlier one first, and enter numbers for the move (search within 0 to 20 m).', true); return; }
+      addedLoops = [...addedLoops.filter((other) => other.id !== loop.id), loop];
+      for (const name of ['from', 'to']) loopInput(name).value = '';
+      for (const name of ['x', 'y', 'z', 'yaw']) loopInput(name).value = '0';
+      setMessage('Loop added to the plan. The source map is still unchanged.');
+      renderOperations(); draw();
+    });
+    document.getElementById('undo-loop').addEventListener('click', () => { addedLoops.pop(); renderOperations(); draw(); });
+    ['from', 'to', 'x', 'y', 'z', 'yaw', 'radius'].forEach((name) => loopInput(name).addEventListener('input', draw));
 
     document.getElementById('download').addEventListener('click', () => {
       if (!source.editable) { setMessage(source.reason || 'This preview is not backed by an editable map bundle.', true); return; }
       const operations = allOperations();
-      if (!operations.length) { setMessage('Select at least one removal or disabled loop first.', true); return; }
+      if (!operations.length) { setMessage('Select at least one removal, disabled loop or added loop first.', true); return; }
       const plan = {
         schema_version: 1,
         created_at: new Date().toISOString(),

@@ -1,0 +1,8 @@
+{"day": "2012-01-08", "exit": 0, "wall_s": 26, "session": "0000", "store_refused": null, "height_check": null}
+{"day": "2012-02-02", "exit": 0, "wall_s": 39, "session": "0001", "store_refused": null, "height_check": null}
+{"day": "2012-02-12", "exit": 0, "wall_s": 34, "session": "0002", "store_refused": null, "height_check": {"compared_submaps": 202, "limit_m": 1.5, "refused": false, "compared_ground_submaps": 202, "median_dz_m": 0.001, "p95_abs_dz_m": 0.025}}
+{"day": "2012-03-17", "exit": 0, "wall_s": 42, "session": "0003", "store_refused": null, "height_check": null}
+{"day": "2012-05-11", "exit": 0, "wall_s": 37, "session": "0004", "store_refused": null, "height_check": {"compared_submaps": 241, "limit_m": 1.5, "refused": false, "compared_ground_submaps": 195, "median_dz_m": 0.001, "p95_abs_dz_m": 0.033}}
+{"day": "2012-08-04", "exit": 0, "wall_s": 48, "session": "0005", "store_refused": null, "height_check": {"compared_submaps": 315, "limit_m": 1.5, "refused": false, "compared_ground_submaps": 194, "median_dz_m": 0.0, "p95_abs_dz_m": 0.058}}
+{"day": "2012-11-04", "exit": 0, "wall_s": 60, "session": "0006", "store_refused": null, "height_check": {"compared_submaps": 223, "limit_m": 1.5, "refused": false, "compared_ground_submaps": 191, "median_dz_m": 0.0, "p95_abs_dz_m": 0.03}}
+{"day": "2013-02-23", "exit": 0, "wall_s": 66, "session": "0007", "store_refused": null, "height_check": {"compared_submaps": 126, "limit_m": 1.5, "refused": false, "compared_ground_submaps": 97, "median_dz_m": -0.0, "p95_abs_dz_m": 0.058}}

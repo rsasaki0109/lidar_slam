@@ -44,6 +44,8 @@ the header, then run the script; a test fails while the page is out of date.
 | `low_overlap_loop_closure` | `bool` | `false` | Registers and verifies loop candidates by the surfaces both views share and the free space of their rays (low_overlap_loop.hpp) instead of registration_method and the loop gates: for places seen again from where the views share little. Needs submap clouds with the sensor at their origin. Look-alike aisles can still close wrongly. |
 | `low_overlap_min_explained` | `double` | `0.95` | low_overlap_loop_closure: share of the judged surface that must be matched rather than seen through. 0.75 closes more among people, cars and trees, and more wrongly. |
 | `low_overlap_min_information_ratio` | `double` | `0.1` | low_overlap_loop_closure: least constrained horizontal direction against the most constrained. 0.03 closes more across a street, and more wrongly. |
+| `keyframe_icp_loop_closure` | `bool` | `false` | Registers and verifies the nearest distance candidate by LIO-SAM's published rule (keyframe_icp_loop.hpp) instead of registration_method and the loop gates: point-to-point ICP of the newest submap against the 25 submaps on each side of the candidate. With low_overlap_loop_closure also on, that one is used. |
+| `keyframe_icp_max_fitness` | `double` | `0.3` | keyframe_icp_loop_closure: largest mean squared distance (m^2) of the submap's points to the submaps it came back to. |
 | `loop_min_translation_information_ratio` | `double` | `0.0` | If above 0, rejects a loop whose registration constrains its weakest translation direction less than this fraction of its strongest (loop_verifier GateConfig, the degeneracy gate). |
 | `loop_min_upright_overlap` | `double` | `0.0` | If above 0, rejects a loop unless this share of the upright things around the robot (1 m cells with points at three heights or more: walls, trees, poles) stands on those of the candidate after the registration, 0.02 less for each metre beyond 5 m between the two. The ground and a row of houses fit a parallel street as well. |
 | `loop_max_translation_delta_descriptor` | `double` | `-1.0` |  |
@@ -55,7 +57,7 @@ the header, then run the script; a test fails while the page is out of date.
 | --- | --- | --- | --- |
 | `num_adjacent_pose_cnstraints` | `int` | `5` | Each submap gets odometry edges to its previous N submaps; an edge across k submaps has 1/k of the information. |
 | `pose_graph_iterations` | `int` | `100` | The most steps of each pose graph optimization; it stops earlier once converged. A drive of kilometres takes 20 to 35 steps; with fewer the loops correct only part of the drift. On such a drive with an IMU, set gravity_prior_info too, or the largest height error grows. |
-| `use_save_map_in_loop` | `bool` | `true` | Write the whole map bundle (map, pose graph, trajectory, loop edges) to map_save_dir after every accepted loop edge, not only on the map_save service. The cost grows with the map: turn it off for long runs. |
+| `use_save_map_in_loop` | `bool` | `true` | Write the whole map bundle (map, pose graph, trajectory, loop edges) to map_save_dir after accepted loop edges, not only on the map_save service: when no submap waits to be searched, and in at most a tenth of the time, so the map on disk may lack the latest loops. |
 | `debug_flag` | `bool` | `false` | Extra loop-search logging; it changes no result. |
 | `adjacent_edge_info_weight` | `double` | `1000.0` | Information (times the identity) of an odometry edge between neighbouring submaps. The starting value when adjacent_edge_info_auto_scale is on. |
 | `adjacent_edge_info_auto_scale` | `bool` | `false` |  |
@@ -267,4 +269,4 @@ the header, then run the script; a test fails while the page is out of date.
 | `degeneracy_diagnostics_csv_path` | `std::string` | `""` |  |
 | `save_degeneracy_report` | `bool` | `false` |  |
 
-213 parameters.
+215 parameters.

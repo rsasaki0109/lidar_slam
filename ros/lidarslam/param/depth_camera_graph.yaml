@@ -1,0 +1,20 @@
+# Backend for depth cameras in rooms and corridors, with depth_camera_odometry.yaml: small submaps, and loops
+# only between places a few metres apart.
+graph_based_slam:
+  ros__parameters:
+    registration_method: "SMALL_GICP"
+    ndt_resolution: 0.5
+    ndt_num_threads: 2
+    voxel_leaf_size: 0.1
+    submap_distance_threshold: 0.3
+    num_adjacent_pose_cnstraints: 5
+    search_submap_num: 3
+    distance_loop_closure: 3.0
+    range_of_searching_loop_closure: 3.0
+    threshold_loop_closure_score: 0.05
+    max_loop_candidate_count: 1
+    loop_search_query_stride: 5
+    loop_max_translation_delta: 1.0
+    loop_max_rotation_delta_deg: 20.0
+    loop_edge_robust_kernel_delta: 1.0
+    use_save_map_in_loop: false

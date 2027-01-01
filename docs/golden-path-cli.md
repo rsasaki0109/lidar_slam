@@ -451,6 +451,38 @@ lidarslam-map edit output/my_map \
   --output-dir output/my_map_without_bad_loop
 ```
 
+#### Adding a missing loop
+
+Where the map shows one place twice, the loop search found nothing there. In the
+preview, under *Add a missing loop*:
+
+1. Pick a pose of the first pass and one of the second.
+2. Press *Bring together*, or enter how the second pass has to move. The yellow
+   path shows where it goes.
+3. Add the loop, download the plan and apply it with `edit` as above.
+
+The scans around the two poses are then aligned within 2 m of that guess, and the
+loop goes into the pose graph as a firm one: neither the robust kernel nor
+`loop_prune_inconsistent` weakens it. If the scans do not fit, `edit` stops with
+the reason and writes nothing:
+
+| Refusal | What to do |
+|---|---|
+| `few_matches` | Pick poses that see more of the same surfaces, or a closer guess |
+| `contradicted` | One view sees through walls of the other: check that it is the same place |
+| `degenerate` | A plain corridor, or no common floor: pick poses that share a corner |
+| `ambiguous` | Two poses fit about equally near: move closer and lower *Search within* |
+
+Look at the result before using it. In rows of identical aisles the next aisle
+fits perfectly too, and only the guess tells them apart. *Search within* 0 takes
+the pose exactly as entered, without any check.
+
+Without the browser, give the backend parameter `added_loop_edges_path` a CSV with
+the header `from,to,search_radius_m,tx,ty,tz,qx,qy,qz,qw`: submap indices as in
+`loop_edges.csv`, and the pose of `to` in the frame of `from`. It works with
+`python3 -m lidarslam map` and `backend` without ROS, beside the loop search. The
+output `added_loop_edges.csv` holds the aligned poses and can be given again.
+
 Source the built or installed ROS environment first. Replay summaries, runner
 logs, and retained constraints are copied into `map_edit_replay_evidence/` in
 the candidate. Path overrides for older/manual outputs appear under

@@ -41,6 +41,9 @@ graph_based_slam:
       threshold_loop_closure_score: 0.7
       distance_loop_closure: 100.0
       range_of_searching_loop_closure: 20.0
+      # Search from the poses the loops so far have corrected: the odometry drifts too far off to
+      # register a later revisit.
+      loop_search_from_optimized_poses: true
       search_submap_num: 2
       max_loop_candidate_count: 3
       loop_edge_dedup_index_window: 8

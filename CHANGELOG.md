@@ -1,5 +1,67 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `graph_slam_offline_runner` and `python -m lidarslam map`: `joint_registration` (off by default) registers all overlapping submaps together, as GLIM's global mapping does, and so closes revisits that no loop was accepted for.
+  In 50 simulated drives it was never worse than the odometry. On four Oxford Spires sequences it was not tuned on it had a lower ATE than GLIM on three, but on two a higher one than the present loops alone,
+  so use it where loops are missing ([note](docs/research/joint-registration-2026-12.md)).
+- Map preview and `lidarslam-map edit`: add a missing loop by picking two poses of the same place. The scans are aligned around the guess, and a pair that does not fit is refused with the reason
+  ([how to](docs/golden-path-cli.md#adding-a-missing-loop)). The backend parameter is `added_loop_edges_path`; it needs no ROS. One loop brought Oxford Spires bodleian-library-02 from 0.790 to 0.218 m ATE,
+  but look-alike places can be joined wrongly, so check the result ([note](docs/research/hand-added-loops-2026-12.md)).
+- `python -m lidarslam live` and the lifelong node: `live_joint_registration` (off by default) corrects the live pose as soon as the robot is back at a place, without waiting for a loop. In 25 simulated drives the median error
+  fell in four of five families and no drive became worse by more than 2 cm; on two real sequences with a good odometry it changed little. The final map stays the same
+  ([note](docs/research/live-joint-registration-2026-12.md)).
+- `python -m lidarslam odometry`, `map`, `live` and the lifelong node run without an IMU: `lidar_only: true` (`odometry` and `map` also take `--lidar-only`), and by itself for a log that has no IMU. Off otherwise. The map is level only if the sensor
+  starts level, and it takes about as long as with an IMU. On three recordings it was not tuned on, the ATE was 0.037 (with IMU 0.126), 0.029 (0.028) and 0.580 m (0.730); on a fourth it was worse, 0.264 (0.152) ([note](docs/research/lidar-only-odometry-2026-12.md)).
+- `python -m lidarslam map`, `live`, `backend` and `graph_slam_offline_runner`: `imu_smoothing` (off by default) solves the odometry of the whole run together with the IMU before the final pose graph, so gravity takes out the slow tilt
+  that bends a map's height, and the map comes out level. With loops the ATE fell on all six recordings, for example from 0.172 to 0.103 m, and on two not used for tuning from 0.027 to 0.018 m and from 0.578 to 0.555 m. Without loops it can make a
+  good odometry worse. The live ROS 2 node does not use it ([note](docs/research/imu-smoothing-2026-12.md)).
+- `python -m lidarslam odometry`, `map`, `live` and `check-setup` take depth cameras: a `PointCloud2`, or the depth `Image` with its `CameraInfo`. `plane_odometry` (off by default, on for depth images) registers scans point to plane with the gyroscope's
+  prediction, as a camera's narrow view needs. Over 30 m the ATE was 0.008 m for an Azure Kinect and 0.070 m for a Realsense L515 it was not tuned on (0.037 and 0.787 m with RKO-LIO's registration, 0.029 and 2.18 m with GLIM's CPU version). Stereo cameras are not reliable: 0.26 m for a ZED2i over 23 m, 2.0 m for a D455.
+  The parameters are in `depth_camera_odometry.yaml` and `depth_camera_graph.yaml` ([note](docs/research/depth-camera-2026-12.md)).
+- `python -m lidarslam odometry`, `map`, `live` and `backend` take extensions, as GLIM does: `--extension FILE.py` loads a Python class that can change or drop scans, read other topics of the log, follow the poses, stop the run, and propose loops,
+  which the backend checks by aligning the scans. Nothing changes without one. Two examples are in `examples/extensions/`. A loop whose scans fit can still join two look-alike places. The ROS 2 nodes do not load extensions ([guide](docs/extensions.md)).
+- Map store: `store export STORE --layer persistent --out DIR` writes a map of what lasts. Every session has one vote on each voxel (occupied, seen through, or did not look), and a voxel stays when at least 70% of its votes are occupied or only one session voted.
+  On nine NCLT sessions it had not seen, the share of the map that was gone fell by 26% (median) and 97% of what stood was kept ([docs](docs/long-term-maps.md#a-map-of-what-lasts-experimental)). Experimental.
+- Map store: `store repair STORE` aligns the latest session again when `store assess` finds it off the map across, and keeps the result only when it lies closer to the map. It moves submaps across and in heading only. The repaired session removes nothing from the map.
+  On two NCLT areas it had not seen, 21 of 23 sessions displaced by 3 m were brought back: to 0.50 m (drifted) and 0.46 m (turned) at the median, and none got worse; it has not been tested on more than one session that was really off
+  ([docs](docs/long-term-maps.md#repair-a-session-that-lies-off-the-map-experimental)). Experimental.
+- Loop closure with small_gicp (`registration_method: SMALL_GICP`, as in the walking preset) no longer gets slower as the odometry drifts: its neighbour search stops at the correspondence distance, with the same result to the bit. On two drives of 94 and 98 min a scan waited at most 2.0 s instead of 35 s and the live correction came at most 2.5 s late instead of 12 min; the maps are byte-identical. The live correction of `lidarslam` and `lidarslam_lifelong` also goes on from its last solution.
+- Walking preset (`lidarslam_mid360_rko_graph_walking.yaml`): loops with less than 60% overlap are refused (`loop_min_overlap_ratio: 0.6`). On a 98 min drive this drops a false loop to a look-alike place 25 m away: 1.94 m of error instead of 5.15 m, and no 23 m jump of the live pose. Three other long drives and the 8 MapsHD trials are unchanged.
+- Walking preset (`lidarslam_mid360_rko_graph_walking.yaml`): `loop_translation_delta_at_query: true`. Far from the start, right loops were refused because the size of a correction was measured at the map origin.
+  On six NCLT drives of 84 to 99 minutes the finished 3D error falls by 53% (geometric mean; 6.14 to 2.19 m and 6.44 to 1.72 m at the largest), and no drive is worse. The 8 MapsHD trials are unchanged ([measurements](bench_report/data/loop_correction_limit_2026-12/plan.md)).
+- Walking preset (`lidarslam_mid360_rko_graph_walking.yaml`): `loop_search_from_optimized_poses: true`. Loops are looked for around the corrected position. On four more NCLT drives, chosen before running them, trajectories of different days lie 57% closer together
+  (geometric mean), and the finished 3D error falls on each (3.14 to 1.29 m at the largest). On the 8 MapsHD trials it is at most 0.6% larger ([measurements](bench_report/data/loop_search_optimized_2026-12/plan.md)).
+- `lidarslam` and `lidarslam_lifelong`: with `loop_search_from_optimized_poses` the pose graph is optimized once per loop instead of twice. On an NCLT drive the slowest minute takes 67 instead of 103 ms per scan, with the same finished trajectory to the byte.
+- `keyframe_icp_loop_closure` (off by default) closes loops by LIO-SAM's published rule: point-to-point ICP of the newest submap against the 51 submaps around the place it came back to, accepted at a mean squared distance of at most `keyframe_icp_max_fitness` (0.3 m²).
+  On ten street recordings of 5 to 7 km it closes 124 of the 167 loops the odometry leaves open with no clearly wrong one, as the same rule did outside the backend. It was not tested indoors. Use it with `loop_search_from_optimized_poses` ([note](docs/research/low-overlap-loop-closure-2026-12.md#lio-sams-rule-in-the-backend)).
+- `lidarslam`: one LiDAR scan whose per-point times cannot be placed is dropped with a warning instead of ending the run (still an error for the first scan, or ten in a row).
+
+### Changed
+
+- Live ROS 2 node: `use_save_map_in_loop` (on by default) no longer holds up the loop closure. The map was written after every loop, and no loop was searched meanwhile. Now it is written when no submap waits, in at most a tenth of the time, so the map on disk may lack the latest loops until `/map_save`.
+  On a 78-minute drive at real time the corrections come at most 10.5 s late instead of 670 s, with the same finished result to the byte ([measurements](bench_report/data/live_node_2026-12/README.md)).
+- A build from source no longer adds debug information by itself (`-g` in `core`, `graph_based_slam`, `scanmatcher` and `lidarslam`). The largest file needs 5.4 instead of 8.7 GB of memory to compile, and the machine code is the same.
+  For line numbers in a debugger build with `RelWithDebInfo` or `-DCMAKE_CXX_FLAGS=-g1` ([memory of a build](docs/getting-started.md#1-install-and-build-from-source)).
+- README and guides use v0.16.0: the Docker images `ghcr.io/rsasaki0109/lidar_slam:v0.16.0-humble` and `-jazzy`, and the wheel.
+- `lidarslam_kitti_velodyne.yaml` now sets `loop_search_from_optimized_poses`. On KITTI raw drive 2011_09_30_0018 with heading drift added to the odometry, three of six replays closed no loop on a 117 m revisit;
+  with it these three do, and their 2D error falls from 2.0-4.7 to 1.1-1.8 m. The drive as recorded goes from 1.03 to 0.93 m. Only this drive was measured
+  ([note](docs/research/kitti-preset-lost-loops-2026-12.md)).
+
+### Fixed
+
+- `python -m lidarslam map` with an Ouster log whose own calibration is used (no extrinsics in the parameters) placed the scans in the map as if the LiDAR were at the origin of the sensor. The backend now gets the same extrinsics as the odometry.
+- `python -m lidarslam backend`, `map` and `live` now give the IMU to the odometry health gate when `odometry_health_gate_use_imu` is on, as the ROS 2 runner does. They ignored it before.
+- `python -m lidarslam odometry`, `map` and `live` dropped every scan of a log whose clouds have no per-point time. They now take such scans as measured at once, with a notice, unless `deskew` is set.
+
+### Documentation
+
+- `low_overlap_loop_closure`: the street settings were tested on five fresh street recordings, and LIO-SAM's rule did better there: 72 of 94 loops with no wrong one, against 67 with 12 clearly wrong ones, and the smaller ATE in 4 of 5.
+  Two ways to keep one wrong loop from misleading later searches did not help and are not in the code.
+  Asking LIO-SAM's rule first and this one only where that finds nothing closes more loops (146 against 124 of 167), but the trajectory is worse in 7 of 10 recordings, so it was dropped too ([note](docs/research/low-overlap-loop-closure-2026-12.md#five-fresh-recordings)).
+
 ## 0.16.0 - 2026-12-31
 
 One blocking release profile was not measured (one-time exception; see the release notes).

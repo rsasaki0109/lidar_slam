@@ -16,7 +16,7 @@ if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   #add_compile_options(-Wextra -Wpedantic)
 endif()
 
-set(CMAKE_CXX_FLAGS "-O2 -g ${CMAKE_CXX_FLAGS}")
+set(CMAKE_CXX_FLAGS "-O2 ${CMAKE_CXX_FLAGS}")
 add_compile_definitions(G2O_USE_VENDORED_CERES)
 
 # Find missing symbols during link time
@@ -291,6 +291,13 @@ if(BUILD_TESTING)
     target_include_directories(test_odometry_health_gate PRIVATE include ${EIGEN3_INCLUDE_DIR})
   endif()
   ament_add_gtest(
+    test_imu_smoothing
+    ${GBS_CORE_TEST}/test_imu_smoothing.cpp
+  )
+  if(TARGET test_imu_smoothing)
+    target_include_directories(test_imu_smoothing PRIVATE include ${EIGEN3_INCLUDE_DIR})
+  endif()
+  ament_add_gtest(
     test_slam_health_monitor
     ${GBS_CORE_TEST}/test_slam_health_monitor.cpp
   )
@@ -428,6 +435,13 @@ if(BUILD_TESTING)
     target_include_directories(test_background_work_drain PRIVATE include)
   endif()
   ament_add_gtest(
+    test_loop_map_save_throttle
+    ${GBS_CORE_TEST}/test_loop_map_save_throttle.cpp
+  )
+  if(TARGET test_loop_map_save_throttle)
+    target_include_directories(test_loop_map_save_throttle PRIVATE include)
+  endif()
+  ament_add_gtest(
     test_cloud_input_extrinsic
     test/test_cloud_input_extrinsic.cpp
   )
@@ -505,6 +519,14 @@ if(BUILD_TESTING)
   )
   if(TARGET test_low_overlap_loop)
     target_include_directories(test_low_overlap_loop PRIVATE include ${EIGEN3_INCLUDE_DIR})
+  endif()
+  ament_add_gtest(
+    test_keyframe_icp_loop
+    ${GBS_CORE_TEST}/test_keyframe_icp_loop.cpp
+  )
+  if(TARGET test_keyframe_icp_loop)
+    target_include_directories(test_keyframe_icp_loop PRIVATE include ${EIGEN3_INCLUDE_DIR})
+    target_link_libraries(test_keyframe_icp_loop ${PCL_LIBRARIES})
   endif()
   ament_add_gtest(
     test_coarse_alignment
@@ -657,6 +679,23 @@ if(BUILD_TESTING)
     )
     target_link_libraries(
       test_pose_graph_optimization
+      g2o::core
+      g2o::types_slam3d
+      g2o::solver_eigen
+      g2o::stuff
+    )
+  endif()
+  ament_add_gtest(
+    test_joint_registration
+    ${GBS_CORE_TEST}/test_joint_registration.cpp
+  )
+  if(TARGET test_joint_registration)
+    target_include_directories(
+      test_joint_registration PRIVATE include ${EIGEN3_INCLUDE_DIR} ${PCL_INCLUDE_DIRS}
+    )
+    target_link_libraries(
+      test_joint_registration
+      ${PCL_LIBRARIES}
       g2o::core
       g2o::types_slam3d
       g2o::solver_eigen

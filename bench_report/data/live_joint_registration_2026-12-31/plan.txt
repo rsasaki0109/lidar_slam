@@ -1,0 +1,25 @@
+Written before the runs below. The method was developed on simulated seeds 0-2 (the five families), bodleian-library-02
+and keble-college-05. The settings are those of joint_registration, unchanged; nothing was tuned.
+What is scored: the pose known when the robot was there (trajectory_causal.tum), not the map corrected afterwards.
+
+Simulation: python live.py --seeds 520-524 --out simulation_heldout.jsonl
+Wanted: the median RMSE falls in every family, and no drive is worse than with the loops alone by more than 2 cm.
+
+Real, not used for this method before: Oxford Spires blenheim-palace-05 and observatory-quarter-01, walking preset
+(loop search on), with and without live_joint_registration, each run on two cores of its own. Loop search and joint
+registration run in line and their times are counted as two workers: a correction counts only after the time it took.
+ATE RMSE after SE(3) alignment.
+Wanted: not worse than the loops alone by more than 10 % or 1 cm, and the registration keeps up (an update takes
+less time than driving to the next submap).
+
+On bodleian-library-02 the loop search alone fell 647 s behind, and a first version, which registered after it in the
+same worker, waited with it. Changed before any run below: the registration has its own worker.
+Second change: bodleian-library-02 became worse than with the loops (0.628 against 0.462 m). Pairs of places passed one
+after the other had made the height drift larger, so only places the robot came back to are paired now. A held-out
+run on seeds 500-504 was running with the old rule; it was stopped after 14 drives (simulation_stopped_500.jsonl) and
+new seeds are used. Of the real sequences only the run of blenheim-palace-05 without the registration had finished.
+Other weights were tried on the development data, but the one of joint_registration (0.03) was kept.
+Third change: seeds 510-514 were stopped after 4 drives (simulation_stopped_510.jsonl). They showed that a loop found
+between two submaps waited for the next submap; it is now taken as soon as the registration is free. New seeds again.
+The real runs of blenheim-palace-05 and observatory-quarter-01 had finished (oxford_before_third_change.txt) and are
+repeated, so they are no longer unseen; the change only makes loops count earlier.

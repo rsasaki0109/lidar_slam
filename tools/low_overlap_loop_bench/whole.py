@@ -30,15 +30,20 @@ import numpy as np
 
 import real
 import run
+from whole_summary import closed
 
 MIN_TRAVEL = 130.0  # m; twice RADIUS and a bit: the street just walked is not a loop
 STRIDE = 4          # every 4th submap, 6 m, looks for loops
 NEAR = 8            # chunks of about 8 m
+SECOND = 1e3        # added to the fitness of the second rule's loops, so that the first's stay
 WRONG = (2.0, 5.0)  # m, deg
 # The rules outside graph_based_slam, with the published fitness limit and the one from 0013.
 EXTERNAL = {'icp_lio_sam': lambda d, q: run.icp_lio_sam(d, q, 0.3),
             'icp_lio_sam_tuned': lambda d, q: run.icp_lio_sam(d, q, 1.2156),
-            'kiss': run.kiss, 'kiss_open': lambda d, q: run.kiss(d, q, 0.0)}
+            'kiss': run.kiss, 'kiss_open': lambda d, q: run.kiss(d, q, 0.0),
+            # Both rules (plan_both_rules.txt); these need low_overlap_module.cpp.
+            'both': lambda d, q: both(d, q), 'both_checked': lambda d, q: both(d, q),
+            'low_overlap': lambda d, q: low_overlap(d, q)}
 OVERRIDES = {**real.OVERRIDES,
              # The fitness limit chosen on 0013 with real_summary.py (thresholds.json).
              'lidar_slam_tuned': {'threshold_loop_closure_score': 16.8983},
@@ -49,6 +54,9 @@ OVERRIDES = {**real.OVERRIDES,
 # lidar_slam_car: the loop search of lidarslam_urbannav_hk.yaml, made for a car that comes back
 # with a large drift.
 OPTIMIZED = {'street': {**OVERRIDES['new_outdoor_prune'], 'loop_search_from_optimized_poses': True},
+             # LIO-SAM's rule in the backend (plan_keyframe_icp.txt).
+             'keyframe_icp': {'keyframe_icp_loop_closure': True,
+                              'loop_search_from_optimized_poses': True},
              'lidar_slam_car': {'loop_search_from_optimized_poses': True,
                                 'loop_translation_delta_at_query': True,
                                 'loop_coarse_alignment': True, 'threshold_loop_closure_score': 1.0,
@@ -120,8 +128,36 @@ def optimize(odometry, edges, start):
     return np.array([result.atPose3(k).matrix() for k in range(len(start))])
 
 
-def external_edges(drive, step):
-    """run.external_edges, but every new loop corrects the poses the next one starts from."""
+def low_overlap(drive, query):
+    """The backend's low_overlap_loop_closure with the limits for streets, for one query."""
+    from low_overlap_module import close_loop  # low_overlap_module.cpp
+
+    def scans(indices):
+        return [(drive.scans[k], drive.odometry[k]) for k in indices]
+    source, best = scans(k for k in range(query, query - run.WINDOW, -1) if k >= 0), None
+    for index in run.candidates(drive, query):
+        accepted, t, score, rmse = close_loop(
+            source, scans(run.around(drive, index, query, run.WINDOW)),
+            drive.travel[query] - drive.travel[index], 0.75, 0.03)
+        if accepted and (best is None or score > best[0]):
+            best = score, index, t, rmse
+    return best and (best[1], best[2], best[3] ** 2 + 20.0 / best[0])
+
+
+def both(drive, query):
+    """LIO-SAM's rule and, where it finds nothing, the low-overlap one, which ranks below it."""
+    found = run.icp_lio_sam(drive, query)
+    if found is not None:
+        return found
+    found = low_overlap(drive, query)
+    return found and (*found[:2], SECOND + found[2])
+
+
+def external_edges(drive, step, check=False):
+    """run.external_edges, but every new loop corrects the poses the next one starts from.
+
+    check: take out the second rule's loops that do not agree with a new one of the first rule.
+    """
     run.MIN_TRAVEL, run.RADIUS = MIN_TRAVEL, real.RADIUS
     now = SimpleNamespace(odometry=np.array(drive.odometry), scans=drive.scans,
                           travel=real.distance_walked(drive.odometry))
@@ -137,6 +173,12 @@ def external_edges(drive, step):
         if len(before) == len(edges) and all(a is b for a, b in zip(before, edges)):
             continue
         solved = optimize(drive.odometry[:query + 1], edges, now.odometry[:query + 1])
+        if check and fitness < SECOND:
+            agree = [e for e in edges if e[2] < SECOND or closed(
+                run.pose_error(e[3], solved, e[0], e[1]))]
+            if len(agree) < len(edges):
+                edges = agree
+                solved = optimize(drive.odometry[:query + 1], edges, now.odometry[:query + 1])
         now.odometry[query + 1:] = (solved[-1] @ np.linalg.inv(drive.odometry[query])
                                     @ drive.odometry[query + 1:])
         now.odometry[:query + 1] = solved
@@ -153,10 +195,11 @@ def run_whole(job):
     clouds = Clouds(cache / f'{name}.npy', part.start, part.stop)
     drive = SimpleNamespace(truth=truth, odometry=odometry, scans=clouds)
     loops = real.read_loops(folder, real.read_poses(folder / 'session-mlc_poses.mrp'))
-    loops = [p for p in loops if p[0] >= chunks[0] and p[1] <= chunks[-1]]
+    # A chunk in which the car stood still has no submap, so a loop at it cannot be measured.
+    loops = [p for p in loops if set(p) <= set(chunks.tolist())]
     start, edges, poses, log = time.perf_counter(), [], odometry, []
     if method in EXTERNAL:
-        edges = external_edges(drive, EXTERNAL[method])
+        edges = external_edges(drive, EXTERNAL[method], method == 'both_checked')
         if edges:
             poses = optimize(odometry, edges, odometry)
     elif method != 'none':
@@ -198,7 +241,7 @@ def main():
     args = parser.parse_args()
     for folder in filter(None, (args.cache, args.keep_poses)):
         Path(folder).mkdir(parents=True, exist_ok=True)
-    done = set()
+    done, failed = set(), []
     if args.resume and Path(args.out).exists():
         done = {(r['recording'], r['method'])
                 for r in map(json.loads, Path(args.out).read_text().splitlines())}
@@ -210,6 +253,10 @@ def main():
         for ready in [pool.submit(prepare, root, args.cache) for root in args.roots]:
             ready.result()
         for finished in as_completed([pool.submit(run_whole, w) for w in work]):
+            if finished.exception():  # the other runs take hours: keep them
+                failed.append(finished.exception())
+                print('FAILED', repr(failed[-1]), file=sys.stderr, flush=True)
+                continue
             row = finished.result()
             stream.write(json.dumps(row, default=float) + '\n')
             stream.flush()
@@ -219,6 +266,9 @@ def main():
                   np.median(gaps[:, 0]) if len(gaps) else None, 'edges', len(row['edges']),
                   'judged', sum(bool(e[5]) for e in row['edges']), 'wrong', len(wrong),
                   row['seconds'], file=sys.stderr, flush=True)
+
+    if failed:
+        raise SystemExit(f'{len(failed)} of {len(work)} runs failed')
 
 
 if __name__ == '__main__':

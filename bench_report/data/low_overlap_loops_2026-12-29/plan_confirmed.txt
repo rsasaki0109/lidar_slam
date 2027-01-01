@@ -1,0 +1,24 @@
+Loops that must be confirmed before the search follows them (2026-12-31).
+
+Written before the option exists and before any of the recordings below was downloaded; of them only the archives' file
+lists have been read (all hold hand-annotated loops, session-mlc.mjs).
+
+Why: with loop_search_from_optimized_poses one accepted wrong loop moves the poses every later search starts from
+(plan_street.txt, recording 0014).
+What: a new loop moves the search only once another loop agrees with it.
+Development: recording 0013 and simulated drives only. The five recordings measured before (0011, 0014, 0016, 0019, 0022)
+are known and count for nothing here.
+Evaluation, once: 0002, 0003, 0009, 0017, 0021, the five longest of the eight whose lists were read first.
+Held back: 0004, 0018, 0020 and those not listed yet.
+The expectations are added below before the evaluation recordings are unpacked.
+
+Development, first form (loops compared up to 75 m of odometry apart), against the same settings without the option:
+0013: 11 of 12 closed either way, clearly wrong edges 1 -> 0, but good loops lost as well (34 -> 26 edges). Simulated
+drives (aisles_long, crossing, seeds 300-305): one of 12 worse (aisles_long 304, wrong loops 0 -> 2), none better. In both
+a right loop had no partner, so the drift stayed.
+One change is tried, once: compare up to 150 m apart. It goes on to the evaluation only if 0013 closes at least 11 with
+no clearly wrong edge and no simulated drive has more wrong loops than without the option. Otherwise the option is
+dropped and the evaluation recordings stay unused.
+
+Outcome (2026-12-31, confirmed_dev.jsonl): dropped. With 150 m, 0013 closes 10 of 12 with 3 clearly wrong edges, and
+aisles_long 304 still has 2 wrong loops instead of 0. The evaluation recordings were not downloaded and stay unused.

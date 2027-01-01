@@ -51,6 +51,9 @@
           },
           {
             "$ref": "#/definitions/disable_loop_edge"
+          },
+          {
+            "$ref": "#/definitions/add_loop_edge"
           }
         ]
       }
@@ -98,6 +101,21 @@
         "type": {"const": "disable_loop_edge"},
         "from": {"type": "integer", "minimum": 0},
         "to": {"type": "integer", "minimum": 0}
+      }
+    },
+    "add_loop_edge": {
+      "description": "Poses from and to see the same place. The guess is the current map with pose to moved by shift_xyz (map frame, metres) and turned by yaw_deg about its own position; the scans are registered within search_radius_m of it, or the guess is taken as it is when that is 0.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "from", "to", "shift_xyz", "yaw_deg", "search_radius_m"],
+      "properties": {
+        "id": {"$ref": "#/definitions/operation_id"},
+        "type": {"const": "add_loop_edge"},
+        "from": {"type": "integer", "minimum": 0},
+        "to": {"type": "integer", "minimum": 1},
+        "shift_xyz": {"$ref": "#/definitions/xyz"},
+        "yaw_deg": {"type": "number", "minimum": -180, "maximum": 180},
+        "search_radius_m": {"type": "number", "minimum": 0, "maximum": 20}
       }
     }
   }

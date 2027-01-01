@@ -104,6 +104,8 @@ backend_core::LoopSearchConfig makeLoopSearchConfig(const GraphSlamConfig & conf
   result.low_overlap_loop_closure = config.low_overlap_loop_closure_;
   result.low_overlap.min_explained = config.low_overlap_min_explained_;
   result.low_overlap.min_information_ratio = config.low_overlap_min_information_ratio_;
+  result.keyframe_icp_loop_closure = config.keyframe_icp_loop_closure_;
+  result.keyframe_icp.max_fitness = config.keyframe_icp_max_fitness_;
 
   candidate_aggregator::Config & aggregator = result.aggregator;
   aggregator.debug = config.debug_flag_;
