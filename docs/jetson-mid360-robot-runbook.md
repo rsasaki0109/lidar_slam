@@ -955,3 +955,19 @@ Keep these files with each field run:
 
 Do not replace the robot profile silently between readiness and mapping. If the
 profile changes, rerun readiness.
+
+### When The Live Odometry Falls Behind
+
+If the robot runs the SLAM nodes live and its computer is short of CPU time (RKO-LIO
+logs `Dropping oldest`, or `/rko_lio/odometry` arrives late), set this in the
+RKO-LIO parameter file:
+
+```yaml
+max_num_threads: 1
+```
+
+The poses stay the same and the odometry needs about 15% less CPU time. Keep
+the default (`0`, all cores) when the computer keeps up: each scan is then
+finished sooner. This was measured on a PC with each node held to a third of a
+core, not on a Jetson, so compare both on yours
+([measurements](https://github.com/rsasaki0109/lidar_slam/blob/develop/bench_report/data/live_node_2026-12/README.md#one-thread-for-the-odometry)).
