@@ -27,6 +27,10 @@ In 30 simulated drives whose only loop shares 12 to 50 % of the view:
 - **On five fresh recordings LIO-SAM's rule does better** ([below](#five-fresh-recordings)). It closes 72 of 94 loops with
   no wrong one, the street settings 67 with 12 wrong ones, and its ATE is the smaller in 4 of 5. Over all ten the two
   close the same number (124 and 123 of 167), with 0 and 20 clearly wrong edges.
+- **The two rules are good at different loops** ([below](#split-by-overlap), split after the results were seen). Of the
+  loops that share less than half of the view the street settings close 42 of 56 and LIO-SAM's rule 23; of the others 81
+  and 101 of 111. Using them together closes more loops, 146, but the trajectory is worse than with LIO-SAM's rule alone
+  in 7 of 10 recordings, so it was dropped ([below](#tried-and-dropped-both-rules-together)).
 - Loop modules were compared, not the complete systems.
 
 ![Walls of the first and last metres of two drives, per method](../assets/images/low_overlap_loops_maps.png)
@@ -276,6 +280,46 @@ were committed before the download. This is also the first fresh test of the str
 
 One annotated loop of 0021 was left out for every method: the car stood still there, and that chunk has no submap.
 
+### Split by overlap
+
+The open loops of all ten evaluation recordings, by the share of the later view that the earlier one has within 0.3 m
+(`whole_overlap.py`, measured as for the short drives). **The split was made after the results were seen, so it is a lead
+and not a test.** Closed in the final trajectory:
+
+| overlap | loops | street settings | LIO-SAM's rule | present search as set for a car |
+|---|---|---|---|---|
+| below 0.3 | 16 | **8** | 2 | 0 |
+| 0.3 to 0.5 | 40 | **34** | 21 | 12 |
+| 0.5 and more | 111 | 81 | **101** | 68 |
+
+- Both halves of the recordings show it: below 0.5 it is 24 against 15 of 32 in the first five and 18 against 8 of 24 in
+  the fresh five; from 0.5 on 32 against 37 of 41, and 49 against 64 of 70.
+- Most annotated loops share much of the view, so the totals above are decided there.
+- A few recordings carry much of it. Of the 24 low-overlap loops only the street settings close, 14 are in 0009 and 0016.
+  Of the 27 others only LIO-SAM's rule closes, 15 are in 0002. Loops of one recording are not independent: one closed
+  loop brings the next within reach, and one wrong loop puts them out of it.
+- 17 of the 20 clearly wrong edges of the street settings lie near loops that share half of the view or more.
+
+### Tried and dropped: both rules together
+
+The split suggests asking LIO-SAM's rule first and the low-overlap rule, with the street limits, only where the first finds
+nothing. This was tried in the benchmark tool only (`whole.py`, methods `both` and `both_checked`), on the ten recordings
+used already. `both_checked` also takes out a low-overlap loop that the graph leaves open once LIO-SAM's rule has added one.
+The three conditions for going on to unused recordings were written down first (`plan_both_rules.txt`):
+
+| condition | LIO-SAM's rule | `both` | `both_checked` |
+|---|---|---|---|
+| closes at least 137 of the 167 open loops | 124 | 145 | 146 |
+| at most 2 % of the judged edges clearly wrong | 0 of 285 | **15 of 566 (2.7 %)** | **12 of 557 (2.2 %)** |
+| ATE clearly worse than LIO-SAM's rule in at most 2 of ten | | **7** | **7** |
+
+- It closes more loops, but the trajectory gets worse: the ATE goes from 1.0 to 4.7 m in 0002 and from 1.4 to 6.7 m in
+  0021 (`both_checked`). It is clearly better in one recording, 0017 (7.2 to 6.2 m).
+- Every clearly wrong edge comes from the low-overlap rule. The check took out few of them.
+- On 0013, LIO-SAM's rule accepts nothing, so this is the low-overlap rule alone: 4 of 12 loops when the search starts at
+  submap 0 and 7 of 12 when it starts at 1, 2 or 3. The backend with the same limits closes 11; the reason was not found.
+  A few loops more or less in one run say little.
+
 ## Limits
 
 - The simulation has no real frontend, moving objects, vegetation, sloping ground or glass, and its odometry drifts at a
@@ -284,7 +328,8 @@ One annotated loop of 0021 was left out for every method: the car stood still th
   the ones the annotators chose.
 - By default the backend looks for loops at the odometry's poses, not the corrected ones, and would miss most of the loops
   of the whole recordings. `loop_search_from_optimized_poses` changes that.
-- Every method ran once per recording. How far the numbers move with small changes was seen only for the street limits.
+- Every method ran once per recording. How far the numbers move with small changes was seen only for the street limits and
+  on 0013.
 - Views that share nothing cannot be closed by any rule on the two clouds.
 - The clouds must have the sensor at their origin, one view per submap, or the free space is wrong.
 - It takes longer: a median of 11 s against 5 s per junction drive of about 60 submaps, and 32 s against 4 s in the
@@ -311,6 +356,9 @@ python whole.py 0014 0022 0011 0016 0019 --cache clouds --keep-poses poses --out
 python whole_summary.py whole.jsonl
 python whole.py 0002 0003 0009 0017 0021 --methods none icp_lio_sam lidar_slam_car street \
     --cache clouds --out fresh.jsonl   # about 3 hours with four at a time
+python whole_overlap.py 0014 0022 0011 0016 0019 0002 0003 0009 0017 0021 --cache clouds --results whole.jsonl fresh.jsonl
+python whole.py 0014 0022 0011 0016 0019 0002 0003 0009 0017 0021 --methods both both_checked \
+    --cache clouds --out both.jsonl   # about 2.5 hours; needs low_overlap_module.cpp built
 ```
 
 The results are in `bench_report/data/low_overlap_loops_2026-12-29`.

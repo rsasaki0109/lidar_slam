@@ -30,7 +30,8 @@
 ### Documentation
 
 - `low_overlap_loop_closure`: the street settings were tested on five fresh street recordings, and LIO-SAM's rule did better there: 72 of 94 loops with no wrong one, against 67 with 12 clearly wrong ones, and the smaller ATE in 4 of 5.
-  Two ways to keep one wrong loop from misleading later searches did not help and are not in the code ([note](docs/research/low-overlap-loop-closure-2026-12.md#five-fresh-recordings)).
+  Two ways to keep one wrong loop from misleading later searches did not help and are not in the code.
+  Asking LIO-SAM's rule first and this one only where that finds nothing closes more loops (146 against 124 of 167), but the trajectory is worse in 7 of 10 recordings, so it was dropped too ([note](docs/research/low-overlap-loop-closure-2026-12.md#five-fresh-recordings)).
 
 ## 0.16.0 - 2026-12-31
 

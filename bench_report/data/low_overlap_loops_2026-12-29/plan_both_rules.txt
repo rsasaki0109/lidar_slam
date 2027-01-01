@@ -1,0 +1,36 @@
+Both rules together (2026-12-31). Written before any run of it.
+
+Why: split by overlap (whole_overlap.py, after the fact) the low-overlap rule with the street limits closes 42 of the 56
+open loops below half of the view and LIO-SAM's rule 23; of the 111 others 81 and 101. LIO-SAM's rule accepted no
+clearly wrong edge in ten recordings, the street limits 20.
+What: at every query LIO-SAM's published rule is asked first. Only if it finds nothing, low_overlap_loop.hpp is asked, with
+the street limits (explained 0.75, information 0.03), the same three candidates and submaps as in the backend. In the
+benchmark tool only (whole.py, methods both and both_checked); nothing in core or ros changes.
+  both          of neighbouring loops (LoopEdgeSet's 8 submaps) one from LIO-SAM's rule always stays before a
+                low-overlap one; there is no other bookkeeping, and no pruning.
+  both_checked  besides: once a loop from LIO-SAM's rule is added, a low-overlap loop that the optimized graph leaves more
+                than 0.5 m or 5 deg open is taken out for good. On 0013 it runs along; on the ten only if "both" fails.
+  low_overlap   the second rule alone in the same loop, on 0013 only: does this harness behave like the backend's "street"?
+Development: the eleven recordings used already. 0013 first, then the ten.
+It goes on to an evaluation only if on the ten it
+  1. closes at least 137 of the 167 open loops (1.1 times LIO-SAM's rule, which closes 124);
+  2. has at most 2 % clearly wrong edges among the judged ones;
+  3. has an ATE more than 10 % and 0.1 m above that of LIO-SAM's rule in at most 2 of the ten.
+Otherwise it is dropped after both_checked; no third form on this data.
+Evaluation: 0004, 0005, 0006, 0007, 0008, not downloaded so far; its criteria are written down before they are.
+
+0013, before the ten (both_rules_dev.jsonl): LIO-SAM's rule accepts nothing there, so all three methods give the same: 4 of
+12, no wrong edge, against 11 for the backend's "street". The first dozen loops are nearly the same in both; the backend
+looks for loops at submaps 3, 7, 11..., this harness at 0, 4, 8... and stops finding any after submap 2016. How far the
+result moves with nothing but the first query is measured on 0013 (first query 1, 2, 3). The ten run with 0, as the runs of
+LIO-SAM's rule they are compared with, whatever that shows.
+
+First query 1, 2, 3 on 0013 (both_rules_dev.jsonl, rows with first_query): 7 of 12 each, no wrong edge, ATE 5.42, 5.86,
+5.19; with 0 it was 4 of 12 and 5.04. The backend's 11 of 12 is not reached by any of the four.
+
+both on the ten (both_rules_ten.jsonl): 1. 145 of 167, met. 2. 15 of 566 judged edges clearly wrong (2.65 %), all 15 from
+the second rule: not met. 3. ATE worse than with LIO-SAM's rule in 7 of the ten: not met. So both_checked runs next, as
+written above, against the same three conditions.
+
+both_checked on the ten (both_rules_ten.jsonl): 1. 146 of 167, met. 2. 12 of 557 clearly wrong (2.15 %): not met. 3. ATE
+worse in the same 7 of the ten: not met. Dropped. 0004, 0005, 0006, 0007 and 0008 were not downloaded.
