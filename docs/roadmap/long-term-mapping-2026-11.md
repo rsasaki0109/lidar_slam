@@ -4631,3 +4631,53 @@ known: the sessions are eight months apart and their true changes were not surve
 
 It is kept as an option, `store displacement --steep-sides`, off by default; without it nothing
 changes.
+
+### The repair and the persistent layer at a second site (preregistered 2027-01-01, before the runs)
+
+`store assess`, `store repair` and `store export --layer persistent` were built and checked on NCLT only
+(one campus, a Segway, a 32-beam LiDAR). The store itself failed when it first met another site. This
+runs the three on Oxford Spires (handheld Hesai QT64, CC BY-NC-SA 4.0), as they are in `develop`. Nothing is tuned
+on it, and no code of them is changed.
+
+**Stores** (`oxford/second_site_chain.sh`; odometry settings of the earlier Oxford Spires runs, the walking
+preset, `live` with `--relocalize-anywhere --detect-changes` after the first session):
+
+- **Christ Church** 01, 02, 03, 04 (2024-03-18), 05, 06 (two days later). Ground truth for 02, 03 and 05.
+- **Keble** 02, 03, 04, 05 (one day). Ground truth for all.
+- **Blenheim** 01, 02, 05 (one day). Ground truth for all.
+- **Observatory** 01, 02 (one day). Ground truth for both.
+
+The recordings are known to this project (the store, the heights); the repair and the layer have not seen them.
+A session that does not anchor is reported as missing and left out.
+
+**Repair** (`oxford/second_site_repair.py`). For each session K >= 1 the store is cut after K, and the
+shipped `repair` runs on three placements of K: as committed, **drifted** and **turned** by 3 m (made as for NCLT,
+`repair_eval.py`). Its error is the horizontal RMSE against the ground truth, one transform per
+store, fitted to the sessions as committed.
+
+These sessions share less ground than NCLT's windows, and where K is alone nothing can be registered. So the
+error is taken over K's submaps that lie, as committed, within 10 m across and 2 m in height of a submap of
+an earlier session; the one over all submaps is reported beside it. A session with fewer than 10 cells
+of structure shared with the map (what the repair's check needs) cannot be repaired by design: it is counted
+apart and not in (a).
+
+The rule, all of:
+
+- **(a)** the median error over the cases that are off is at most half of that before, drifted and turned each;
+- **(b)** no repair taken raises the error by more than 0.05 m;
+- **(c)** of the repaired cases that are no longer off, at least 90% are within 1.0 m;
+- **(d)** the heading left, the median over the repaired sessions of each one's median, is at most 0.3
+  degrees, for both;
+- **(e)** no session as committed that is within 1.0 m of the ground truth is called off. One without ground truth
+  that is called off is reported.
+
+(a) to (d) are those of the last NCLT check. (e) is new: a repair that starts where nothing is wrong would do harm.
+
+**Persistent layer** (`lifelong/persistence/prefix_eval.py`, unchanged). Judges: every K >= 2 with change
+evidence, 7 at most. The rule is the one for NCLT: at least 6 judges; (a) the median relative reduction of G
+is at least 25%; (b) the median S is at least 0.95 and none below 0.90; (c) G falls for all judges but at most one.
+
+(b) matters most here: whether the layer throws away what stands. (a) may fail for want of change, since the
+sessions are hours or two days apart and mostly people and parked things differ; that is then reported as such.
+Each of the two parts is judged on its own, once, and reported whatever it is. What neither can show is
+change over seasons.
