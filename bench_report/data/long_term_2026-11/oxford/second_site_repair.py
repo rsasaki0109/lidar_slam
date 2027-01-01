@@ -81,14 +81,14 @@ def case(job):
     before = _core.store_points(dirs, **extra)
     entry = store.map_sessions[-1]
 
-    def cells(at):
+    def cells(at, before):
         own = _core.store_points([str(store.session_dir(entry['id']))],
                                  transforms=[np.asarray(entry.get('store_from_session', np.eye(4)))],
                                  optimized_poses=[list(at)])
         own['session'] = np.full(len(own['state']), k)
         return sr.horizontal_offsets(before, own, k, sr.ASSESS['cell_m'])
 
-    fit = cells(start)
+    fit = cells(start, before)
     del before
     row = {'k': k, 'variant': variant, 'submaps': len(poses), 'shared_submaps': int(near.sum()),
            'cells': sum(v[2] >= sr.DEFAULTS['min_points'] for v in fit.values()),

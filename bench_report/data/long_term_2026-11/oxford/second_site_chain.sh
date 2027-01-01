@@ -12,6 +12,7 @@ O="--odometry-params $L/oxford/rko_lio_oxford.yaml --backend-params $R/ros/lidar
 convert() {  # site sequence
   [ -f "$1/$2/bag.ok" ] && return
   rm -rf "$1/$2"; mkdir -p "$1/$2"
+  until [ "$(df --output=avail -m . | tail -1)" -gt 4500 ]; do sleep 10; done  # a bag takes up to 3 GB
   "$P" -I "$R/scripts/convert_oxford_spires_sequence.py" "$2" "$1/$2/bag" --point-step 2 \
     > "$1/$2/convert.log" 2>&1 && touch "$1/$2/bag.ok"
 }
