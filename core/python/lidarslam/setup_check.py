@@ -455,10 +455,11 @@ def rotation_difference(measured: np.ndarray, configured: np.ndarray, result: di
 
 
 def measure(log_path: str | Path, lidar_topic: str, imu_topic: str, seconds: float = 40.0,
-            points: int = 20000) -> dict[str, Any]:
+            points: int = 20000, depth: dict[str, Any] | None = None) -> dict[str, Any]:
+    """``depth``: the ``depth_camera.*`` settings when ``lidar_topic`` has depth images."""
     from lidarslam.io import SensorLog
 
-    with SensorLog(log_path) as log:
+    with SensorLog(log_path, depth=None if depth is None else (lidar_topic, depth)) as log:
         imu, origin = read_imu(log, imu_topic)
         window = choose_window(imu, seconds)
         scans = read_scans(log, lidar_topic, origin, window, points)
@@ -541,6 +542,8 @@ def findings(result: dict[str, Any], configured: np.ndarray | None = None,
         add('POINT_TIME_UNIT', f'The point times are in {points["unit"]}; a scan of {points["span_s"] * 1e3:.0f} ms would be '
             f'taken as {points["read_as_s"] * 1e3:.3g} ms, so its points are placed as if at other times.',
             f'Set lidar_timestamps.multiplier_to_seconds: {points["seconds"]:g}')
+    elif params.get('deskew') is False and points.get('status') in ('constant', 'missing'):
+        pass  # taken as measured at once, as a depth camera's are
     elif points.get('status') == 'constant':
         add('POINT_TIME_CONSTANT', 'All points of a scan have the same time.',
             'Turn per-point timestamps on in the LiDAR driver; motion within a scan cannot be corrected without them.')
@@ -549,7 +552,7 @@ def findings(result: dict[str, Any], configured: np.ndarray | None = None,
             'Check the point time field of the LiDAR driver.')
     elif points.get('status') == 'missing':
         add('POINT_TIME_MISSING', 'The points have no time field.',
-            'Turn per-point timestamps on in the LiDAR driver.')
+            'Turn per-point timestamps on in the LiDAR driver. A depth camera has none: set deskew: false.')
     if 'gyro_unit' not in result:
         return found
     if result['gyro_unit'] == 'deg/s':
@@ -604,12 +607,18 @@ def undetermined(result: dict[str, Any]) -> list[str]:
 
 
 def choose_topics(log: Any, lidar_topic: str | None, imu_topic: str | None) -> tuple[str, str]:
-    """The given topics, else the LiDAR and IMU topics with the most messages."""
+    """The given topics, else the LiDAR and IMU topics with the most messages.
+
+    A depth image topic has to be given: a camera has other images as well.
+    """
+    from lidarslam.depth_camera import IMAGE
     from lidarslam.io import IMU, LIDAR_TYPES
 
     topics = {t.name: t for t in log.topics()}
     chosen = []
     for given, types, what in ((lidar_topic, LIDAR_TYPES, 'LiDAR'), (imu_topic, (IMU,), 'IMU')):
+        if what == 'LiDAR' and given in topics:
+            types = (*types, IMAGE)
         fitting = [t for t in topics.values() if t.msgtype in types]
         if given is not None:
             if given not in {t.name for t in fitting}:
@@ -651,10 +660,15 @@ def describe(result: dict[str, Any], found: list[dict[str, str]]) -> str:
 
 def run(log_path: str | Path, lidar_topic: str | None = None, imu_topic: str | None = None,
         params: dict[str, Any] | None = None, seconds: float = 40.0) -> tuple[dict[str, Any], list[dict[str, str]]]:
+    from lidarslam import depth_camera
     from lidarslam.io import SensorLog
 
     params = params or {}
     with SensorLog(log_path) as log:
         lidar, imu = choose_topics(log, lidar_topic or params.get('lidar_topic'), imu_topic or params.get('imu_topic'))
-    result = measure(log_path, lidar, imu, seconds)
+        images = any(t.name == lidar and t.msgtype == depth_camera.IMAGE for t in log.topics())
+    result = measure(log_path, lidar, imu, seconds,
+                     depth=depth_camera.split_parameters(params)[0] if images else None)
+    if images:
+        params = {**params, 'deskew': False}
     return {'lidar_topic': lidar, 'imu_topic': imu, **result}, findings(result, configured_rotation(params), params)

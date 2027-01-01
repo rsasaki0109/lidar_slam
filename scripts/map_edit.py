@@ -31,6 +31,12 @@ import yaml
 EDIT_PLAN_SCHEMA_VERSION = 1
 EDIT_PLAN_NAME = 'map_edit_plan.json'
 EDIT_RECEIPT_NAME = 'map_edit_receipt.json'
+# Where the loops a person added are kept in a map, in the format of the backend's
+# added_loop_edges_path; radius 0: taken as they are.
+ADDED_LOOPS_NAME = 'added_loop_edges.csv'
+ADDED_LOOP_HEADER = [
+    'from', 'to', 'search_radius_m', 'tx', 'ty', 'tz', 'qx', 'qy', 'qz', 'qw']
+MAX_LOOP_SEARCH_RADIUS_M = 20.0
 LOOP_HEADER = ['from', 'to', 'fitness', 'tx', 'ty', 'tz', 'qx', 'qy', 'qz', 'qw']
 
 
@@ -186,6 +192,21 @@ def _validate_operation(
                 raise MapEditError(f'{operation_id}.{key} must be a non-negative integer')
         if operation['from'] == operation['to']:
             raise MapEditError(f'{operation_id} cannot disable a self-edge')
+    elif operation_type == 'add_loop_edge':
+        for key in ('from', 'to'):
+            value = operation.get(key)
+            if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                raise MapEditError(f'{operation_id}.{key} must be a non-negative integer')
+        if operation['from'] >= operation['to']:
+            raise MapEditError(f'{operation_id}.from must be the earlier pose, below to')
+        _xyz(operation.get('shift_xyz'), f'{operation_id}.shift_xyz')
+        for key, limit in (('yaw_deg', 180.0), ('search_radius_m', MAX_LOOP_SEARCH_RADIUS_M)):
+            value = operation.get(key)
+            if (not isinstance(value, (int, float)) or isinstance(value, bool)
+                    or not abs(value) <= limit):
+                raise MapEditError(f'{operation_id}.{key} must be a number up to {limit:g}')
+        if operation['search_radius_m'] < 0:
+            raise MapEditError(f'{operation_id}.search_radius_m must not be negative')
     else:
         raise MapEditError(f'unsupported operation type in {operation_id}: {operation_type!r}')
 
@@ -323,7 +344,8 @@ def apply_map_edit(
             'or another destination so temporary files cannot become source artifacts.'
         )
     operations = list(plan['operations'])
-    loop_operations = [item for item in operations if item['type'] == 'disable_loop_edge']
+    loop_operations = [
+        item for item in operations if item['type'] in ('disable_loop_edge', 'add_loop_edge')]
     _validate_loop_replay_inputs(
         loop_operations,
         backend_input=backend_input,
@@ -364,7 +386,7 @@ def apply_map_edit(
         )
         replay_report: dict[str, Any] = {'performed': False}
         if loop_operations:
-            replay_report = _replay_without_disabled_loops(
+            replay_report = _replay_with_edited_loops(
                 staging,
                 loop_operations,
                 backend_input=backend_input,
@@ -449,14 +471,85 @@ def _validate_loop_replay_inputs(
         missing.append('--setup (or an active ROS environment)')
     if missing:
         raise MapEditError(
-            'disabling a loop edge requires deterministic backend replay; missing or invalid: '
+            'adding or disabling a loop edge requires deterministic backend replay; '
+            'missing or invalid: '
             + ', '.join(missing)
             + '. Re-record an editable run with /rko_lio/odometry and /rko_lio/frame, '
             'or remove the loop operation from the plan.'
         )
 
 
-def _replay_without_disabled_loops(
+def _added_loop_rows(path: Path) -> list[dict[str, str]]:
+    """Read the loops earlier edits added to this map."""
+    if not path.is_file():
+        return []
+    with path.open(newline='', encoding='utf-8') as stream:
+        reader = csv.DictReader(stream)
+        if reader.fieldnames != ADDED_LOOP_HEADER:
+            raise MapEditError(f'invalid {ADDED_LOOPS_NAME} header: {reader.fieldnames!r}')
+        return list(reader)
+
+
+def _quaternion_product(a: tuple[float, ...], b: tuple[float, ...]) -> tuple[float, ...]:
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return (
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+        aw * bw - ax * bx - ay * by - az * bz,
+    )
+
+
+def _loop_guess(
+    operation: dict[str, Any],
+    poses: list[tuple[float, ...]],
+) -> dict[str, Any]:
+    """Return the pose of `to` seen from `from`, once `to` is moved as the person said."""
+    for key in ('from', 'to'):
+        if operation[key] >= len(poses):
+            raise MapEditError(
+                f"{operation['id']}.{key} is {operation[key]}, but the map has {len(poses)} poses"
+            )
+    origin, moved = poses[operation['from']], poses[operation['to']]
+    half = math.radians(float(operation['yaw_deg'])) / 2.0
+    turned = _quaternion_product((0.0, 0.0, math.sin(half), math.cos(half)), moved[3:])
+    inverse = (-origin[3], -origin[4], -origin[5], origin[6])
+    offset = tuple(
+        moved[axis] + float(operation['shift_xyz'][axis]) - origin[axis] for axis in range(3))
+    translation = _quaternion_product(_quaternion_product(inverse, (*offset, 0.0)), origin[3:])
+    rotation = _quaternion_product(inverse, turned)
+    values = (operation['from'], operation['to'], float(operation['search_radius_m']),
+              *translation[:3], *rotation)
+    return dict(zip(ADDED_LOOP_HEADER, values))
+
+
+def _trajectory_poses(path: Path) -> list[tuple[float, ...]]:
+    """Read x y z qx qy qz qw of each TUM row, with a unit quaternion."""
+    poses = []
+    for line in path.read_text(encoding='utf-8').splitlines():
+        if not line.strip() or line.startswith('#'):
+            continue
+        try:
+            values = tuple(float(item) for item in line.split()[1:8])
+            norm = math.sqrt(sum(item * item for item in values[3:]))
+            poses.append((*values[:3], *(item / norm for item in values[3:])))
+        except (ValueError, ZeroDivisionError) as exc:
+            raise MapEditError(f'invalid trajectory row in {path.name}: {line!r}') from exc
+        if len(values) != 7:
+            raise MapEditError(f'invalid trajectory row in {path.name}: {line!r}')
+    return poses
+
+
+def _write_rows(path: Path, header: list[str], rows: list[dict[str, Any]]) -> None:
+    with path.open('w', newline='', encoding='utf-8') as stream:
+        writer = csv.DictWriter(stream, fieldnames=header, lineterminator='\n')
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({key: row[key] for key in header})
+
+
+def _replay_with_edited_loops(
     staging: Path,
     operations: list[dict[str, Any]],
     *,
@@ -467,7 +560,14 @@ def _replay_without_disabled_loops(
 ) -> dict[str, Any]:
     assert backend_input is not None and params_path is not None
     source_rows = accepted_loop_edges(staging)
-    disabled = {(int(item['from']), int(item['to'])) for item in operations}
+    disabled = {
+        (int(item['from']), int(item['to']))
+        for item in operations if item['type'] == 'disable_loop_edge'
+    }
+    additions = [item for item in operations if item['type'] == 'add_loop_edge']
+    added = {(int(item['from']), int(item['to'])) for item in additions}
+    if len(added) != len(additions):
+        raise MapEditError('edit plan adds a loop between the same two poses twice')
     available = {(int(item['from']), int(item['to'])) for item in source_rows}
     missing = sorted(disabled - available)
     if missing:
@@ -475,18 +575,31 @@ def _replay_without_disabled_loops(
             'edit plan refers to loop edges that are not accepted in this bundle: '
             + ', '.join(f'{source}->{target}' for source, target in missing)
         )
+    if added & (available - disabled):
+        raise MapEditError(
+            'edit plan adds loops this map already has: '
+            + ', '.join(f'{a}->{b}' for a, b in sorted(added & (available - disabled)))
+            + '. Disable them in the same plan to replace them.'
+        )
+    # The loops a person added before stay firm: they go in as added loops again.
+    kept_by_hand = [
+        row for row in _added_loop_rows(staging / ADDED_LOOPS_NAME)
+        if (int(row['from']), int(row['to'])) in available - disabled
+    ]
+    by_hand = {(int(row['from']), int(row['to'])) for row in kept_by_hand}
     retained = [
         row for row in source_rows
-        if (int(row['from']), int(row['to'])) not in disabled
+        if (int(row['from']), int(row['to'])) not in disabled | by_hand
     ]
+    poses = _trajectory_poses(_bundle_artifact_path(staging, 'trajectory')) if additions else []
+    hand_rows = kept_by_hand + [_loop_guess(item, poses) for item in additions]
     replay_root = staging / '.map_edit_replay'
     replay_root.mkdir()
     fixed_edges = replay_root / 'retained_loop_edges.csv'
-    with fixed_edges.open('w', newline='', encoding='utf-8') as stream:
-        writer = csv.DictWriter(stream, fieldnames=LOOP_HEADER)
-        writer.writeheader()
-        for row in retained:
-            writer.writerow({key: row[key] for key in LOOP_HEADER})
+    _write_rows(fixed_edges, LOOP_HEADER, retained)
+    hand_edges = replay_root / 'requested_added_loop_edges.csv'
+    if hand_rows:
+        _write_rows(hand_edges, ADDED_LOOP_HEADER, hand_rows)
     script = (
         replay_script.expanduser().resolve()
         if replay_script else Path(__file__).resolve().parent / 'run_offline_determinism_check.sh'
@@ -503,11 +616,23 @@ def _replay_without_disabled_loops(
         '--param', f'fixed_loop_edges_path:={fixed_edges}',
         '--param', 'refine:=true',
     ]
+    if hand_rows:
+        command += ['--param', f'added_loop_edges_path:={hand_edges}']
     if setup_path is not None:
         command[6:6] = ['--setup', str(setup_path.expanduser().resolve())]
     completed = subprocess.run(command, check=False, capture_output=True, text=True)
     if completed.returncode != 0:
-        tail = '\n'.join((completed.stdout + '\n' + completed.stderr).splitlines()[-20:])
+        lines = (completed.stdout + '\n' + completed.stderr).splitlines()
+        runner_log = replay_root / 'result' / 'run1' / 'runner.log'
+        if runner_log.is_file():
+            lines += runner_log.read_text(encoding='utf-8', errors='replace').splitlines()
+        refused = [line for line in lines if 'Added loop' in line and 'refused' in line]
+        if refused:
+            raise MapEditError(
+                'an added loop does not fit the scans, so no candidate was written:\n'
+                + '\n'.join(dict.fromkeys(refused))
+            )
+        tail = '\n'.join(lines[-20:])
         raise MapEditError(
             f'offline replay failed with exit code {completed.returncode}:\n{tail}'
         )
@@ -518,6 +643,8 @@ def _replay_without_disabled_loops(
         'pose_graph.g2o': run_dir / 'pose_graph.g2o',
         'loop_edges.csv': run_dir / 'loop_edges.csv',
     }
+    if hand_rows:
+        required[ADDED_LOOPS_NAME] = run_dir / ADDED_LOOPS_NAME
     absent = [name for name, path in required.items() if not path.is_file()]
     if absent:
         raise MapEditError('offline replay did not produce: ' + ', '.join(absent))
@@ -543,14 +670,22 @@ def _replay_without_disabled_loops(
         shutil.copy2(
             required[source_name], _bundle_artifact_path(staging, artifact_name)
         )
+    (staging / ADDED_LOOPS_NAME).unlink(missing_ok=True)
+    if hand_rows:
+        shutil.copy2(required[ADDED_LOOPS_NAME], staging / ADDED_LOOPS_NAME)
     _retile_full_map(staging)
     manifest = _load_bundle_manifest(staging)
-    manifest['loop_edge_count'] = len(retained)
+    edges_after = len(retained) + len(hand_rows)
+    manifest['loop_edge_count'] = edges_after
     (staging / 'map_bundle.yaml').write_text(
         yaml.safe_dump(manifest, sort_keys=False), encoding='utf-8'
     )
     replay_id = hashlib.sha256(
-        json.dumps(sorted(disabled), separators=(',', ':')).encode('utf-8')
+        json.dumps(
+            sorted(disabled) if not additions else [
+                sorted(disabled), [_loop_guess(item, poses) for item in additions]],
+            separators=(',', ':'),
+        ).encode('utf-8')
     ).hexdigest()[:12]
     evidence_dir = staging / 'map_edit_replay_evidence' / replay_id
     evidence_dir.mkdir(parents=True, exist_ok=False)
@@ -559,6 +694,8 @@ def _replay_without_disabled_loops(
         'offline_determinism_summary.md': replay_summary,
         'runner.log': runner_log,
     }
+    if hand_rows:
+        evidence_sources[hand_edges.name] = hand_edges
     evidence: dict[str, dict[str, str]] = {}
     for name, source in evidence_sources.items():
         destination = evidence_dir / name
@@ -589,8 +726,9 @@ def _replay_without_disabled_loops(
             if setup_path is not None else 'active_environment'
         ),
         'accepted_edges_before': len(source_rows),
-        'accepted_edges_after': len(retained),
+        'accepted_edges_after': edges_after,
         'disabled_edges': [f'{source}->{target}' for source, target in sorted(disabled)],
+        'added_edges': [f'{source}->{target}' for source, target in sorted(added)],
         'evidence': evidence,
     }
 

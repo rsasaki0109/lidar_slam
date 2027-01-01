@@ -47,6 +47,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <deque>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -79,6 +80,10 @@
 #include "graph_based_slam/gnss_anchor_store.hpp"
 #include "graph_based_slam/loop_search_poses.hpp"
 #include "graph_based_slam/loop_search_schedule.hpp"
+#include "graph_based_slam/hand_added_loop.hpp"
+#include "graph_based_slam/imu_smoothing.hpp"
+#include "graph_based_slam/joint_registration.hpp"
+#include "graph_based_slam/live_joint_registration.hpp"
 #include "graph_based_slam/map_refiner.hpp"
 #include "graph_based_slam/map_quality_metrics.hpp"
 #include "graph_based_slam/map_thickness_attribution.hpp"
@@ -571,6 +576,11 @@ struct RunnerConfig
   // odometry_health_gate_use_imu: the IMU topic the gate compares the odometry rotation with.
   bool use_imu = false;
   std::string imu_topic = "/imu";
+  // imu_smoothing: the final pose graph takes the odometry after a batch solve with all samples of
+  // imu_topic (imu_smoothing.hpp).
+  bool use_imu_smoothing = false;
+  graphslam::imu_smoothing::Config imu_smoothing;
+  Eigen::Isometry3d base_from_imu = Eigen::Isometry3d::Identity();
   // barometer_topic (FluidPressure; empty: none): the filtered height is each submap's height
   // observation, as in the live node (barometric_height.hpp).
   std::string barometer_topic;
@@ -593,6 +603,9 @@ struct RunnerConfig
   std::string odom_topic;
   std::string cloud_topic;
   std::string fixed_loop_edges_path;
+  // Loops a person added (hand_added_loop.hpp), beside those of the search or of
+  // fixed_loop_edges_path.
+  std::string added_loop_edges_path;
 
   std::string registration_method;
   double ndt_resolution;
@@ -665,6 +678,11 @@ struct RunnerConfig
   double refine_relative_rotation_sigma_rad = 0.0;
   bool refine_save_maps = false;
 
+  // Registration of all overlapping submaps together after the final pose graph
+  // (joint_registration.hpp); off by default.
+  bool use_joint_registration = false;
+  graphslam::joint_registration::Config joint_registration;
+
   // Optional long-baseline plane re-observation factors. Disabled by default
   // so historical deterministic outputs remain unchanged until explicitly
   // enabled for an A/B run.
@@ -711,6 +729,14 @@ struct RunnerConfig
   // those of the in-line worker when the submap scans are kept losslessly
   // (submap_cloud_max_error_m 0). Without it the worker runs in line and replays are deterministic.
   bool background_loop_search = false;
+
+  // With causal_trajectory_output: a second worker registers every new submap jointly with all
+  // earlier ones that see the same surfaces (live_joint_registration.hpp, with the
+  // joint_registration_* settings) and gives the corrections instead of the first. So they wait
+  // neither for a loop nor for the loop search, which can fall minutes behind; a loop takes part
+  // once the search has found it. In line, the time each worker needs is counted on its own; with
+  // background_loop_search this one is a thread as well. The outputs of finish() do not change.
+  bool live_joint_registration = false;
 
   // Each submap's scan is kept compressed (cloud_compression). 0: losslessly, so every output is
   // the same as with the scans kept as they are. > 0: x, y and z within this many metres, in about
@@ -802,6 +828,7 @@ bool readInputConfig(const RunnerParameters & node, const RunnerLog & logger, Ru
     "offline_odom_topic", config.odom_topic, std::string("/rko_lio/odometry"));
   node.get_parameter_or("offline_cloud_topic", config.cloud_topic, std::string("/rko_lio/frame"));
   node.get_parameter_or("fixed_loop_edges_path", config.fixed_loop_edges_path, std::string());
+  node.get_parameter_or("added_loop_edges_path", config.added_loop_edges_path, std::string());
   if (config.bag_path.empty()) {
     GRAPHSLAM_LOG_ERROR(logger, "bag_path parameter is required");
     return false;
@@ -1147,6 +1174,90 @@ void readRefineConfig(const RunnerParameters & node, RunnerConfig & config)
     "refine_window_max_adjacent_change_m", config.refine_window_max_adjacent_change_m, 0.10);
   node.get_parameter_or(
     "refine_window_max_adjacent_change_deg", config.refine_window_max_adjacent_change_deg, 1.0);
+}
+
+// Reads the joint registration parameters. Returns false, after logging why, for an invalid value.
+bool readImuSmoothingConfig(
+  const RunnerParameters & node, const RunnerLog & logger, RunnerConfig & config)
+{
+  graphslam::imu_smoothing::Config & smoothing = config.imu_smoothing;
+  const graphslam::imu_smoothing::Config defaults;
+  node.get_parameter_or("imu_smoothing", config.use_imu_smoothing, false);
+  node.get_parameter_or(
+    "imu_smoothing_odometry_rotation_noise", smoothing.odometry_rotation_noise,
+    defaults.odometry_rotation_noise);
+  node.get_parameter_or(
+    "imu_smoothing_odometry_translation_noise", smoothing.odometry_translation_noise,
+    defaults.odometry_translation_noise);
+  node.get_parameter_or("imu_smoothing_gyro_noise", smoothing.gyro_noise, defaults.gyro_noise);
+  node.get_parameter_or("imu_smoothing_accel_noise", smoothing.accel_noise, defaults.accel_noise);
+  std::vector<double> extrinsic {0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0};
+  node.get_parameter_or("extrinsic_imu2base_quat_xyzw_xyz", extrinsic, extrinsic);
+  if (!config.use_imu_smoothing) {
+    return true;
+  }
+  const auto positive = [](double value) {return std::isfinite(value) && value > 0.0;};
+  if (!positive(smoothing.odometry_rotation_noise) ||
+    !positive(smoothing.odometry_translation_noise) || !positive(smoothing.gyro_noise) ||
+    !positive(smoothing.accel_noise))
+  {
+    GRAPHSLAM_LOG_ERROR(logger, "imu_smoothing_*: the noises must be positive");
+    return false;
+  }
+  if (extrinsic.size() != 7U ||
+    !std::all_of(extrinsic.begin(), extrinsic.end(), [](double v) {return std::isfinite(v);}) ||
+    Eigen::Vector4d(extrinsic[0], extrinsic[1], extrinsic[2], extrinsic[3]).norm() < 1.0e-6)
+  {
+    GRAPHSLAM_LOG_ERROR(
+      logger, "extrinsic_imu2base_quat_xyzw_xyz must be 7 finite values [qx, qy, qz, qw, x, y, z] "
+      "with a non-zero quaternion");
+    return false;
+  }
+  config.base_from_imu.linear() = Eigen::Quaterniond(
+    extrinsic[3], extrinsic[0], extrinsic[1], extrinsic[2]).normalized().toRotationMatrix();
+  config.base_from_imu.translation() << extrinsic[4], extrinsic[5], extrinsic[6];
+  return true;
+}
+
+bool readJointRegistrationConfig(
+  const RunnerParameters & node, const RunnerLog & logger, RunnerConfig & config)
+{
+  graphslam::joint_registration::Config & joint = config.joint_registration;
+  const graphslam::joint_registration::Config defaults;
+  node.get_parameter_or("joint_registration", config.use_joint_registration, false);
+  node.get_parameter_or(
+    "joint_registration_downsample", joint.cloud_downsample, defaults.cloud_downsample);
+  node.get_parameter_or(
+    "joint_registration_voxel_sizes", joint.voxel_sizes, defaults.voxel_sizes);
+  node.get_parameter_or("joint_registration_min_travel", joint.min_travel, defaults.min_travel);
+  node.get_parameter_or(
+    "joint_registration_max_distance", joint.max_distance, defaults.max_distance);
+  node.get_parameter_or("joint_registration_min_overlap", joint.min_overlap, defaults.min_overlap);
+  node.get_parameter_or(
+    "joint_registration_max_pairs", joint.max_pairs_per_submap, defaults.max_pairs_per_submap);
+  node.get_parameter_or(
+    "joint_registration_target_window", joint.target_window, defaults.target_window);
+  node.get_parameter_or(
+    "joint_registration_information_scale", joint.information_scale, defaults.information_scale);
+  node.get_parameter_or(
+    "joint_registration_estimate_elevation", joint.estimate_elevation,
+    defaults.estimate_elevation);
+  node.get_parameter_or(
+    "joint_registration_num_threads", joint.num_threads, defaults.num_threads);
+  const auto positive = [](double value) {return std::isfinite(value) && value > 0.0;};
+  if (!positive(joint.cloud_downsample) || joint.voxel_sizes.empty() ||
+    !std::all_of(joint.voxel_sizes.begin(), joint.voxel_sizes.end(), positive) ||
+    !positive(joint.min_travel) || !positive(joint.max_distance) ||
+    !positive(joint.min_overlap) || joint.min_overlap > 1.0 ||
+    joint.max_pairs_per_submap < 1 || joint.target_window < 0 ||
+    !positive(joint.information_scale) || joint.num_threads < 1)
+  {
+    GRAPHSLAM_LOG_ERROR(
+      logger, "joint_registration_*: sizes, distances, the overlap (at most 1), the information "
+      "scale, the pairs and the threads must be positive, the window not negative");
+    return false;
+  }
+  return true;
 }
 
 // Reads the plane revisit factor parameters
@@ -1743,6 +1854,8 @@ void readPoseGraphConfig(const RunnerParameters & node, RunnerConfig & config)
   node.get_parameter_or("causal_trajectory_output", config.causal_trajectory_output, false);
   // See RunnerConfig::background_loop_search.
   node.get_parameter_or("background_loop_search", config.background_loop_search, false);
+  // See RunnerConfig::live_joint_registration.
+  node.get_parameter_or("live_joint_registration", config.live_joint_registration, false);
   // See RunnerConfig::submap_cloud_max_error_m.
   node.get_parameter_or("submap_cloud_max_error_m", config.submap_cloud_max_error_m, 0.0);
   node.get_parameter_or(
@@ -2112,6 +2225,9 @@ struct DroppedSubmap
 
 struct BagPassResult
 {
+  // imu_smoothing: every odometry pose and IMU sample of the run, increasing stamps.
+  std::vector<graphslam::imu_smoothing::StampedPose> odometry;
+  std::vector<graphslam::imu_smoothing::ImuSample> imu;
   graphslam::backend_core::LoopEdgeSet edge_set;
   // drop_covered_submaps, after the pass: what left, and which of the submaps in driving order
   // each of records was (empty when nothing left).
@@ -2150,11 +2266,24 @@ struct BagPass
     }
     if (config.drop_covered_submaps &&
       (!config.causal_trajectory_output || config.use_gnss || config.retain_dense_scans ||
-      config.pose_uncertainty_timeline || !config.fixed_loop_edges_path.empty()))
+      config.pose_uncertainty_timeline || !config.fixed_loop_edges_path.empty() ||
+      !config.added_loop_edges_path.empty()))
     {
       throw std::runtime_error(
         "drop_covered_submaps needs causal_trajectory_output and cannot be combined with use_gnss, "
-        "retained dense scans, pose_uncertainty_timeline or fixed_loop_edges_path");
+        "retained dense scans, pose_uncertainty_timeline, fixed_loop_edges_path or "
+        "added_loop_edges_path");
+    }
+    if (config.live_joint_registration) {
+      if (!config.causal_trajectory_output || config.drop_covered_submaps) {
+        throw std::runtime_error(
+          "live_joint_registration needs causal_trajectory_output and cannot be combined with "
+          "drop_covered_submaps");
+      }
+      graphslam::joint_registration::LiveConfig live;
+      live.registration = config.joint_registration;
+      live.registration.sensor_pose = config.cloud_extrinsic.base_from_lidar;
+      live_joint = graphslam::joint_registration::LiveJointRegistration(live);
     }
   }
 
@@ -2168,6 +2297,7 @@ struct BagPass
   bool loop_edges_changed = false;
   // OfflinePipeline::setLivePoseListener: told of every pair's causal pose.
   graphslam::offline::LivePoseListener live_pose_listener;
+  graphslam::offline::LoopProposer loop_proposer;  // OfflinePipeline::setLoopProposer
   // Sensor time for the GNSS stamp check, as the live node keeps it: the odometry stamps of the
   // pairs (with a finite position), the first and the latest.
   double first_pair_stamp_sec = 0.0;
@@ -2183,6 +2313,14 @@ struct BagPass
   int coverage_checked = 1;
   // loop_search_from_optimized_poses: the latest optimization. Touched like the above.
   graphslam::LoopSearchPoses loop_search_poses;
+  // live_joint_registration: the registered submaps, the loops of its graph (without the pruned
+  // ones), and the time spent. Only its own worker (one job at a time) touches them.
+  graphslam::joint_registration::LiveJointRegistration live_joint;
+  std::vector<graphslam::pose_graph::LoopConstraint> live_loops;
+  std::size_t live_updates = 0U;
+  std::size_t live_restarts = 0U;
+  double live_sec = 0.0;
+  double live_max_sec = 0.0;
   // map -> odom of that optimization; unset once a loop edge has come that it does not know.
   std::optional<Eigen::Isometry3d> loop_search_correction;
   // The poses of the latest map -> odom correction, from which the next one starts. Touched like
@@ -2239,8 +2377,31 @@ struct BagPass
     std::size_t restored = 0;
     double restore_sec = 0.0;
     std::vector<DeferredLog> logs;
+    // live_joint_registration: the loops, when they changed.
+    bool loops_changed = false;
+    std::vector<graphslam::pose_graph::LoopConstraint> loops;
   };
   std::future<LoopJobResult> loop_job;
+  // live_joint_registration: its worker's job (at most one), the submaps it has registered, the
+  // loops found so far, each list with the data time it is known from, and in line the data time
+  // at which the worker is free.
+  struct LiveJobResult
+  {
+    Eigen::Isometry3d correction = Eigen::Isometry3d::Identity();
+    double last_submap_stamp_sec = 0.0;
+    SubmapCloudStats stats;
+  };
+  struct KnownLoops
+  {
+    double effective_stamp_sec;
+    std::vector<graphslam::pose_graph::LoopConstraint> loops;
+  };
+  std::future<LiveJobResult> live_job;
+  std::size_t live_started = 0U;
+  std::deque<KnownLoops> live_known;
+  std::vector<graphslam::pose_graph::LoopConstraint> live_current;
+  bool live_current_new = false;
+  double live_free_sec = -std::numeric_limits<double>::infinity();
   std::size_t clouds_released = 0U;
   // submap_cloud_spill_path: where the clouds out of the latest submaps go (records hold it too,
   // so it lives until the last record that was spilled is gone).
@@ -2292,6 +2453,9 @@ struct BagPass
   // its second message arrives.
   void addOdometry(const graphslam::msg::Odometry & odom)
   {
+    if (config.use_imu_smoothing) {
+      keepOdometry(odom);
+    }
     const uint64_t key =
       static_cast<uint64_t>(odom.header.stamp.sec) * 1000000000ull + odom.header.stamp.nanosec;
     const auto cloud_it = pending_clouds.find(key);
@@ -2317,10 +2481,38 @@ struct BagPass
     }
   }
 
-  // An IMU sample of imu_topic for the odometry health gate.
+  // An IMU sample of imu_topic for the odometry health gate and imu_smoothing.
   void addImu(double stamp_sec, const Eigen::Vector3d & gyro, const Eigen::Vector3d & accel)
   {
-    odometry_gate.observeImu(stamp_sec, gyro, accel);
+    if (config.use_imu) {
+      odometry_gate.observeImu(stamp_sec, gyro, accel);
+    }
+    if (config.use_imu_smoothing && std::isfinite(stamp_sec) && gyro.allFinite() &&
+      accel.allFinite() && (bag.imu.empty() || stamp_sec > bag.imu.back().stamp_sec))
+    {
+      graphslam::imu_smoothing::ImuSample sample;
+      sample.stamp_sec = stamp_sec;
+      sample.gyro = gyro;
+      sample.accel = accel;
+      bag.imu.push_back(sample);
+    }
+  }
+
+  void keepOdometry(const graphslam::msg::Odometry & odom)
+  {
+    graphslam::imu_smoothing::StampedPose pose;
+    pose.stamp_sec = graphslam::cloud_msg::stampSeconds(odom.header.stamp);
+    const auto & p = odom.pose.pose.position;
+    const auto & q = odom.pose.pose.orientation;
+    pose.translation = Eigen::Vector3d(p.x, p.y, p.z);
+    pose.rotation = Eigen::Quaterniond(q.w, q.x, q.y, q.z);
+    if (pose.translation.allFinite() && pose.rotation.coeffs().allFinite() &&
+      pose.rotation.norm() > 1.0e-6 &&
+      (bag.odometry.empty() || pose.stamp_sec > bag.odometry.back().stamp_sec))
+    {
+      pose.rotation.normalize();
+      bag.odometry.push_back(pose);
+    }
   }
 
   // A sample of barometer_topic / barometer_reference_topic, as the live node takes them.
@@ -2380,6 +2572,175 @@ struct BagPass
     }
   }
 
+  // added_loop_edges_path: registers the loops a person added and puts them into the graph.
+  // Returns false, after logging every refusal, when one does not fit: a map without it would not
+  // be the one that was asked for. added_loop_edges.csv holds the poses found, with radius 0, so
+  // that it can be given again as it is.
+  bool addLoopsByHand()
+  {
+    namespace added = graphslam::hand_added_loop;
+    std::vector<added::Request> requests;
+    try {
+      requests = added::load(config.added_loop_edges_path, bag.records.size());
+    } catch (const std::exception & error) {
+      GRAPHSLAM_LOG_ERROR(logger, "%s", error.what());
+      return false;
+    }
+    std::ofstream csv(config.output_dir + "/added_loop_edges.csv");
+    csv << added::csvHeader() << "\n";
+    bool all_fit = true;
+    for (const added::Request & request : requests) {
+      const auto edge = registerAddedLoop(request, "Added loop", true, csv);
+      if (edge) {
+        bag.edge_set.addTrusted(*edge);
+      } else {
+        all_fit = false;
+      }
+    }
+    return all_fit;
+  }
+
+  // setLoopProposer: the loops that fit go into the graph, the others are left out with a warning.
+  // proposed_loop_edges.csv has the format of added_loop_edges.csv.
+  void addProposedLoops()
+  {
+    namespace added = graphslam::hand_added_loop;
+    graphslam::offline::LoopProposalInput input;
+    for (std::size_t i = 0; i < bag.records.size(); ++i) {
+      const SubmapRecord & record = bag.records[i];
+      if (!record.meta.dropped) {
+        input.submaps.push_back(
+          {static_cast<int>(i), record.stamp_sec, Eigen::Isometry3d(record.meta.pose.matrix())});
+      }
+    }
+    const auto known = [&](int index) {
+        return index >= 0 && index < static_cast<int>(bag.records.size()) &&
+               !bag.records[index].meta.dropped;
+      };
+    for (const auto & edge : bag.edge_set.edges()) {
+      input.loops.push_back(edge.pair_id);
+    }
+    input.points = [&](int index) {
+        if (!known(index)) {
+          throw std::invalid_argument("no submap " + std::to_string(index));
+        }
+        std::vector<Eigen::Vector3f> points;
+        const auto cloud = submapCloud(bag.records[index], bag.cloud_stats);
+        points.reserve(cloud->size());
+        for (const auto & p : *cloud) {
+          points.emplace_back(p.x, p.y, p.z);
+        }
+        return points;
+      };
+    const std::vector<graphslam::offline::LoopProposal> proposals = loop_proposer(input);
+    std::ofstream csv(config.output_dir + "/proposed_loop_edges.csv");
+    csv << added::csvHeader() << "\n";
+    std::size_t accepted = 0U;
+    for (const auto & proposal : proposals) {
+      if (!known(proposal.from) || !known(proposal.to) || proposal.from == proposal.to ||
+        !(proposal.search_radius_m >= 0.0 && proposal.search_radius_m <= 20.0) ||
+        !proposal.relative_pose.matrix().allFinite())
+      {
+        throw std::invalid_argument(
+                "proposed loop " + std::to_string(proposal.from) + "-" +
+                std::to_string(proposal.to) + ": two different submaps, a finite pose and a "
+                "search radius between 0 and 20 m are needed");
+      }
+      added::Request request;
+      request.from = proposal.from;
+      request.to = proposal.to;
+      request.search_radius_m = proposal.search_radius_m;
+      request.relative_pose = proposal.relative_pose;
+      if (request.from > request.to) {
+        std::swap(request.from, request.to);
+        request.relative_pose = request.relative_pose.inverse();
+      }
+      const auto edge = registerAddedLoop(request, "Proposed loop", false, csv);
+      if (!edge) {
+        continue;
+      }
+      ++accepted;
+      if (proposal.firm) {
+        bag.edge_set.addTrusted(*edge);
+      } else {
+        bag.edge_set.addBeside(*edge);
+      }
+    }
+    GRAPHSLAM_LOG_INFO(
+      logger, "Proposed loops: %zu of %zu went into the graph", accepted, proposals.size());
+  }
+
+  // The loop edge of a request, also written to csv; nothing, after logging why, when the views do
+  // not fit (an error with `required`, else a warning).
+  std::optional<graphslam::backend_core::LoopEdgeSet::Edge> registerAddedLoop(
+    const graphslam::hand_added_loop::Request & request, const char * what, bool required,
+    std::ofstream & csv)
+  {
+    namespace added = graphslam::hand_added_loop;
+    const auto viewsAround = [&](int center, int side) {
+        std::vector<graphslam::low_overlap_loop::Scan> views;
+        for (int step = 0; step <= 2 * side; ++step) {
+          // center, center - 1, center + 1, ...
+          const int i = center + ((step % 2 == 0) ? step / 2 : -(step + 1) / 2);
+          if (i < 0 || i >= static_cast<int>(bag.records.size())) {
+            continue;
+          }
+          graphslam::low_overlap_loop::Scan scan;
+          scan.pose = Eigen::Isometry3d(bag.records[i].meta.pose.matrix());
+          for (const auto & p : *submapCloud(bag.records[i], bag.cloud_stats)) {
+            scan.points.emplace_back(p.x, p.y, p.z);
+          }
+          views.push_back(std::move(scan));
+        }
+        return views;
+      };
+    added::Config added_config;
+    added_config.registration = config.search_config.low_overlap;
+    graphslam::backend_core::LoopEdgeSet::Edge edge;
+    edge.pair_id = {request.from, request.to};
+    edge.relative_pose = request.relative_pose;
+    if (request.search_radius_m > 0.0) {
+      const int side = added::sideWindow(request, config.search_config.search_submap_num);
+      const added::Result result = added::registerViews(
+        viewsAround(request.from, side), viewsAround(request.to, side), request,
+        added_config);
+      const auto & fit = result.registration;
+      if (!fit.accepted()) {
+        char reason[512];
+        std::snprintf(
+          reason, sizeof(reason), "%s %d-%d refused (%s): %s. matched %.0f, explained %.2f, "
+          "runner-up %.2f", what, request.from, request.to,
+          graphslam::low_overlap_loop::verdictName(fit.verdict),
+          added::advice(fit.verdict).c_str(), fit.matched, fit.explained, fit.runner_up_ratio);
+        if (required) {
+          GRAPHSLAM_LOG_ERROR(logger, "%s", reason);
+        } else {
+          GRAPHSLAM_LOG_WARN(logger, "%s", reason);
+        }
+        return std::nullopt;
+      }
+      const Eigen::Isometry3d moved = request.relative_pose.inverse() * result.relative_pose;
+      GRAPHSLAM_LOG_INFO(
+        logger, "%s %d-%d: registered %.2f m and %.1f deg from the guess, matched %.0f, "
+        "explained %.2f, rmse %.3f m", what, request.from, request.to, moved.translation().norm(),
+        Eigen::AngleAxisd(moved.rotation()).angle() * 180.0 / M_PI, fit.matched, fit.explained,
+        fit.rmse_m);
+      edge.relative_pose = result.relative_pose;
+      edge.fitness_score = fit.rmse_m * fit.rmse_m;
+    } else {
+      GRAPHSLAM_LOG_INFO(
+        logger, "%s %d-%d: taken as given", what, request.from, request.to);
+    }
+    const Eigen::Vector3d t = edge.relative_pose.translation();
+    const Eigen::Quaterniond q(edge.relative_pose.rotation());
+    char line[320];
+    std::snprintf(
+      line, sizeof(line), "%d,%d,0,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g\n",
+      request.from, request.to, t.x(), t.y(), t.z(), q.x(), q.y(), q.z(), q.w());
+    csv << line;
+    return edge;
+  }
+
   // After the last message: takes the fixed loop edges when they are given. Returns false,
   // after logging why, when those cannot be loaded.
   bool finish()
@@ -2398,6 +2759,7 @@ struct BagPass
     }
     if (backgroundLoopSearch()) {
       collectLoopJob(latest_pair_stamp_sec, true);
+      collectLiveJob(latest_pair_stamp_sec, true);
       drainQueries();
     }
     if (!config.fixed_loop_edges_path.empty()) {
@@ -2410,6 +2772,12 @@ struct BagPass
         GRAPHSLAM_LOG_ERROR(logger, "%s", error.what());
         return false;
       }
+    }
+    if (!config.added_loop_edges_path.empty() && !addLoopsByHand()) {
+      return false;
+    }
+    if (loop_proposer) {
+      addProposedLoops();
     }
 
     if (config.use_gnss) {
@@ -2467,6 +2835,15 @@ struct BagPass
         "Causal trajectory: %zu graph optimizations, %zu applied before the last scan, "
         "worker at most %.3f s behind a submap's stamp",
         causal_optimizations, causal_applied, causal_max_lag_sec);
+      if (config.live_joint_registration) {
+        GRAPHSLAM_LOG_INFO(
+          logger,
+          "Live joint registration: %zu updates, %zu pairs, %zu solves, %zu fresh starts, "
+          "LiDAR elevation offset %.3f deg, %.3f s per update, at most %.3f s",
+          live_updates, live_joint.pairs(), live_joint.solves(), live_restarts,
+          live_joint.elevationOffset() * 180.0 / M_PI,
+          live_updates == 0U ? 0.0 : live_sec / static_cast<double>(live_updates), live_max_sec);
+      }
     }
     pending_odoms.clear();
     pending_clouds.clear();
@@ -2496,6 +2873,9 @@ struct BagPass
   void processPair(
     const graphslam::msg::Odometry & odom, const graphslam::msg::PointCloud2 & input_cloud)
   {
+    if (config.live_joint_registration && !backgroundLoopSearch()) {
+      registerLiveInline(graphslam::cloud_msg::stampSeconds(odom.header.stamp));
+    }
     if (config.use_gnss && std::isfinite(odom.pose.pose.position.x) &&
       std::isfinite(odom.pose.pose.position.y) && std::isfinite(odom.pose.pose.position.z))
     {
@@ -2607,18 +2987,20 @@ struct BagPass
       if (backgroundLoopSearch()) {
         collectLoopJob(record.stamp_sec, false);
         launchLoopJob();
+        collectLiveJob(record.stamp_sec, false);
+        launchLiveJob();
       } else {
         drainQueries();
         writeUncertaintyTimeline(record.stamp_sec);
       }
       if (config.causal_trajectory_output && !backgroundLoopSearch()) {
-        bool optimized = false;
+        const bool loops_changed = loop_edges_changed;
+        loop_edges_changed = false;
+        const bool optimized = loops_changed && !config.live_joint_registration;
         Eigen::Isometry3d correction = Eigen::Isometry3d::Identity();
-        if (loop_edges_changed) {
-          loop_edges_changed = false;
+        if (optimized) {
           correction = config.drop_covered_submaps ?
             solveAndDrop(bag.records, bag.cloud_stats) : causalCorrection();
-          optimized = true;
           ++causal_optimizations;
         }
         const double work_sec = std::chrono::duration<double>(
@@ -2629,6 +3011,12 @@ struct BagPass
         if (optimized) {
           causal_corrections.push_back({causal_worker_free_sec, correction});
         }
+        if (config.live_joint_registration) {
+          if (loops_changed) {
+            live_known.push_back({causal_worker_free_sec, loopConstraintsSoFar()});
+          }
+          registerLiveInline(record.stamp_sec);
+        }
       }
     }
 
@@ -2637,6 +3025,8 @@ struct BagPass
       if (backgroundLoopSearch()) {
         collectLoopJob(stamp_sec, false);
         launchLoopJob();
+        collectLiveJob(stamp_sec, false);
+        launchLiveJob();
       }
       while (causal_applied < causal_corrections.size() &&
         causal_corrections[causal_applied].effective_stamp_sec <= stamp_sec)
@@ -2725,6 +3115,7 @@ struct BagPass
       constraint.fitness_score = edge.fitness_score;
       constraint.registration_information_valid = edge.registration_information_valid;
       constraint.registration_information = edge.registration_information;
+      constraint.trusted = edge.trusted;
       constraints.push_back(constraint);
     }
     return constraints;
@@ -3020,7 +3411,10 @@ struct BagPass
         SubmapCloudStats stats;
         bool changed = false;
         runQueries(snapshot, stats, result.next_query_idx, changed, &result.logs);
-        if (changed && config.causal_trajectory_output) {
+        if (changed && config.live_joint_registration) {
+          result.loops_changed = true;
+          result.loops = loopConstraintsSoFar();
+        } else if (changed && config.causal_trajectory_output) {
           result.optimized = true;
           if (config.drop_covered_submaps) {
             result.solved = std::move(snapshot);
@@ -3075,6 +3469,86 @@ struct BagPass
       causal_worker_free_sec = effective;
       causal_max_lag_sec = std::max(causal_max_lag_sec, effective - result.last_submap_stamp_sec);
     }
+    if (result.loops_changed) {
+      live_known.push_back({stamp_sec, std::move(result.loops)});
+    }
+  }
+
+  // The loops known at this time, for the next job of live_joint_registration.
+  void updateLiveLoops(double stamp_sec)
+  {
+    while (!live_known.empty() && live_known.front().effective_stamp_sec <= stamp_sec) {
+      live_current = std::move(live_known.front().loops);
+      live_current_new = true;
+      live_known.pop_front();
+    }
+  }
+
+  // live_joint_registration in line: the job its worker would have started by this time, by the
+  // times measured: as soon as it was free and a submap or a loop was waiting.
+  void registerLiveInline(double stamp_sec)
+  {
+    if (bag.records.empty() || live_free_sec > stamp_sec) {
+      return;
+    }
+    double start_sec = std::numeric_limits<double>::infinity();
+    if (live_started < bag.records.size()) {
+      start_sec = bag.records[live_started].stamp_sec;
+    }
+    if (!live_known.empty()) {
+      start_sec = std::min(start_sec, live_known.front().effective_stamp_sec);
+    }
+    start_sec = std::max(start_sec, live_free_sec);
+    if (start_sec > stamp_sec) {
+      return;
+    }
+    updateLiveLoops(start_sec);
+    const auto begin = std::chrono::steady_clock::now();
+    const Eigen::Isometry3d correction =
+      registerLive(bag.records, live_current, live_current_new, bag.cloud_stats);
+    live_current_new = false;
+    live_started = bag.records.size();
+    live_free_sec = start_sec +
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
+    causal_corrections.push_back({live_free_sec, correction});
+    ++causal_optimizations;
+  }
+
+  void launchLiveJob()
+  {
+    if (!config.live_joint_registration || live_job.valid()) {
+      return;
+    }
+    updateLiveLoops(std::numeric_limits<double>::infinity());
+    if (bag.records.empty() || (live_started == bag.records.size() && !live_current_new)) {
+      return;
+    }
+    live_started = bag.records.size();
+    updateHeightObservations();
+    live_job = std::async(
+      std::launch::async,
+      [this, snapshot = bag.records, loops = live_current, changed = live_current_new]() {
+        LiveJobResult result;
+        result.last_submap_stamp_sec = snapshot.back().stamp_sec;
+        result.correction = registerLive(snapshot, loops, changed, result.stats);
+        return result;
+      });
+    live_current_new = false;
+  }
+
+  void collectLiveJob(double stamp_sec, bool wait)
+  {
+    if (!live_job.valid() || (!wait &&
+      live_job.wait_for(std::chrono::seconds(0)) != std::future_status::ready))
+    {
+      return;
+    }
+    const LiveJobResult result = live_job.get();
+    bag.cloud_stats.restored += result.stats.restored;
+    bag.cloud_stats.restore_sec += result.stats.restore_sec;
+    causal_corrections.push_back(
+      {std::max(stamp_sec, result.last_submap_stamp_sec), result.correction});
+    ++causal_optimizations;
   }
 
   // Runs the loop search of every submap of `records` from next_idx on. Log lines go to the
@@ -3519,16 +3993,81 @@ struct BagPass
     return optimized * Eigen::Isometry3d(record.meta.pose.matrix()).inverse();
   }
 
-  // Optimizes the graph of the first `count` submaps with the loop edges so far, from the poses
-  // of the optimization in `previous`.
-  graphslam::pose_graph::OptimizationResult optimizeSoFar(
-    const std::vector<SubmapRecord> & all_records, std::size_t count,
-    const graphslam::LoopSearchPoses & previous) const
+  // live_joint_registration: map -> odom after registering the submaps that came since the last
+  // call. loops: all found so far; loops_changed: not those of the last call.
+  Eigen::Isometry3d registerLive(
+    const std::vector<SubmapRecord> & records,
+    const std::vector<graphslam::pose_graph::LoopConstraint> & loops, bool loops_changed,
+    SubmapCloudStats & stats)
   {
-    const std::vector<SubmapRecord> prefix = count < all_records.size() ?
-      std::vector<SubmapRecord>(all_records.begin(), all_records.begin() + count) :
-      std::vector<SubmapRecord>();
-    const std::vector<SubmapRecord> & records = prefix.empty() ? all_records : prefix;
+    const auto begin = std::chrono::steady_clock::now();
+    while (live_joint.size() < records.size()) {
+      const CloudPtr cloud = submapCloud(records[live_joint.size()], stats);
+      graphslam::joint_registration::Points points;
+      points.reserve(cloud->size());
+      for (const auto & point : cloud->points) {
+        points.emplace_back(point.x, point.y, point.z);
+      }
+      live_joint.add(points);
+    }
+    std::vector<graphslam::pose_graph::SubmapNode> nodes = nodesSoFar(records);
+    graphslam::joint_registration::Poses odometry;
+    odometry.reserve(records.size());
+    for (const SubmapRecord & record : records) {
+      odometry.emplace_back(record.meta.pose.matrix());
+    }
+    graphslam::joint_registration::Poses start = live_joint.predicted(odometry);
+    bool afresh = false;
+    if (loops_changed) {
+      const graphslam::pose_graph::OptimizationResult looped =
+        graphslam::pose_graph::optimizePoseGraph(
+        nodes, loops, {}, {}, config.adjacent_config, config.loop_config, config.imu_config,
+        graphslam::pose_graph::Chi2Collection::NONE, true, config.pose_graph_iterations);
+      live_loops.clear();
+      for (std::size_t i = 0; i < loops.size(); ++i) {
+        if (std::binary_search(
+            looped.pruned_loops.begin(), looped.pruned_loops.end(), static_cast<int>(i)))
+        {
+          continue;
+        }
+        live_loops.push_back(loops[i]);
+        // A loop that contradicts the pairs so far by more than they could have registered.
+        afresh = afresh || graphslam::pose_graph::loopResidual(start, loops[i]).translation >
+          0.5 * config.joint_registration.voxel_sizes.front();
+      }
+      if (afresh) {
+        start = looped.poses;
+        ++live_restarts;
+      }
+    }
+    // Solved many times, each from close by.
+    graphslam::pose_graph::SolverConfig solver = graphslam::pose_graph::resumedSolverConfig();
+    solver.min_relative_improvement = 1e-5;
+    solver.write_g2o = false;
+    live_joint.update(
+      start, loops_changed, afresh,
+      [&](const std::vector<graphslam::pose_graph::RegistrationConstraint> & constraints,
+      const graphslam::joint_registration::Poses & poses) {
+        for (std::size_t i = 0; i < nodes.size(); ++i) {
+          nodes[i].has_estimate = true;
+          nodes[i].estimate = poses[i];
+        }
+        return graphslam::pose_graph::optimizePoseGraphOnce(
+          nodes, live_loops, {}, {}, config.adjacent_config, config.loop_config,
+          config.imu_config, graphslam::pose_graph::Chi2Collection::NONE, true,
+          std::min(config.pose_graph_iterations, 5), {}, 0, false, solver, constraints).poses;
+      });
+    const double sec =
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
+    ++live_updates;
+    live_sec += sec;
+    live_max_sec = std::max(live_max_sec, sec);
+    return live_joint.poses().back() * odometry.back().inverse();
+  }
+
+  std::vector<graphslam::pose_graph::SubmapNode> nodesSoFar(
+    const std::vector<SubmapRecord> & records) const
+  {
     std::vector<graphslam::pose_graph::SubmapNode> nodes;
     nodes.reserve(records.size());
     for (const auto & record : records) {
@@ -3544,6 +4083,20 @@ struct BagPass
       nodes.push_back(submap_node);
     }
     correctFloorHeights(config, records, nodes);
+    return nodes;
+  }
+
+  // Optimizes the graph of the first `count` submaps with the loop edges so far, from the poses
+  // of the optimization in `previous`.
+  graphslam::pose_graph::OptimizationResult optimizeSoFar(
+    const std::vector<SubmapRecord> & all_records, std::size_t count,
+    const graphslam::LoopSearchPoses & previous) const
+  {
+    const std::vector<SubmapRecord> prefix = count < all_records.size() ?
+      std::vector<SubmapRecord>(all_records.begin(), all_records.begin() + count) :
+      std::vector<SubmapRecord>();
+    const std::vector<SubmapRecord> & records = prefix.empty() ? all_records : prefix;
+    std::vector<graphslam::pose_graph::SubmapNode> nodes = nodesSoFar(records);
     const std::vector<graphslam::pose_graph::LoopConstraint> constraints = loopConstraintsSoFar();
     graphslam::pose_graph::SolverConfig solver_config;
     if (previous.startFrom(nodes)) {
@@ -3865,6 +4418,91 @@ void writePoseUncertainty(
   csv << pgu::formatCsv(report);
 }
 
+// joint_registration: all overlapping submaps registered together, within the pose graph that has
+// just been solved (without the loops it pruned). Leaves the poses as they are when the clouds do
+// not fit better afterwards.
+void registerJointly(
+  const RunnerConfig & config, const PlaneRevisitFactors & plane_revisit,
+  const std::vector<int> & pruned_loops, const RunnerLog & logger, FinalPoseGraph & graph)
+{
+  std::vector<graphslam::pose_graph::LoopConstraint> loops;
+  for (std::size_t i = 0; i < graph.loop_constraints.size(); ++i) {
+    if (!std::binary_search(pruned_loops.begin(), pruned_loops.end(), static_cast<int>(i))) {
+      loops.push_back(graph.loop_constraints[i]);
+    }
+  }
+  std::vector<graphslam::pose_graph::SubmapNode> nodes = graph.submap_nodes;
+  std::string pose_graph_g2o;
+  const auto solve =
+    [&](const std::vector<graphslam::pose_graph::RegistrationConstraint> & constraints,
+      const graphslam::joint_registration::Poses & poses) {
+      for (std::size_t i = 0; i < nodes.size(); ++i) {
+        nodes[i].has_estimate = true;
+        nodes[i].estimate = poses[i];
+      }
+      graphslam::pose_graph::OptimizationResult result =
+        graphslam::pose_graph::optimizePoseGraphOnce(
+        nodes, loops, {}, graph.gnss_constraints, config.adjacent_config, config.loop_config,
+        config.imu_config, graphslam::pose_graph::Chi2Collection::NONE, graph.fix_first_vertex,
+        config.pose_graph_iterations, plane_revisit.result.constraints, 0, false,
+        graphslam::pose_graph::resumedSolverConfig(), constraints);
+      pose_graph_g2o = std::move(result.pose_graph_g2o);
+      return result.poses;
+    };
+  graphslam::joint_registration::Config joint = config.joint_registration;
+  joint.sensor_pose = config.cloud_extrinsic.base_from_lidar;
+  const graphslam::joint_registration::Result result = graphslam::joint_registration::refine(
+    graph.local_clouds, graph.optimized_poses, joint, solve);
+  if (result.accepted) {
+    graph.optimized_poses = result.poses;
+    if (config.map_bundle) {
+      graph.pose_graph_g2o = pose_graph_g2o;
+    }
+  }
+  std::ofstream(config.output_dir + "/joint_registration_report.yaml") <<
+    graphslam::joint_registration::reportYaml(result);
+  GRAPHSLAM_LOG_INFO(
+    logger, "Joint registration %s: %zu pairs, %d rounds, largest move %.3f m, "
+    "LiDAR elevation offset %.3f deg",
+    result.status.c_str(), result.pairs.size(), result.rounds, result.max_translation,
+    result.elevation_offset * 180.0 / M_PI);
+}
+
+// imu_smoothing: the odometry solved with the IMU samples of the run; not ok (after a warning) when
+// it cannot be, and the pose graph then takes the odometry as it is.
+graphslam::imu_smoothing::Result smoothOdometry(
+  const RunnerConfig & config, const BagPassResult & bag, const RunnerLog & logger)
+{
+  graphslam::imu_smoothing::Result result;
+  if (!config.use_imu_smoothing) {
+    return result;
+  }
+  if (std::any_of(
+      bag.records.begin(), bag.records.end(),
+      [](const SubmapRecord & record) {return record.odometry_break_before;}))
+  {
+    result.error = "the odometry failed during the run";
+  } else {
+    result = graphslam::imu_smoothing::smooth(
+      bag.odometry, bag.imu, config.base_from_imu, config.imu_smoothing);
+  }
+  if (!result.ok) {
+    GRAPHSLAM_LOG_WARN(
+      logger, "IMU smoothing: not used, the pose graph takes the odometry as it is: %s",
+      result.error.c_str());
+    return result;
+  }
+  GRAPHSLAM_LOG_INFO(
+    logger, "IMU smoothing: %zu IMU samples, %zu keyframes (%zu spans without IMU), %d steps; the "
+    "attitude moved by up to %.2f deg, the odometry frame by %.2f deg to level; biases "
+    "[%.3f %.3f %.3f] m/s^2, [%.4f %.4f %.4f] rad/s",
+    bag.imu.size(), result.keyframes, result.spans_without_imu, result.iterations,
+    result.max_rotation * 180.0 / M_PI, result.initial_tilt * 180.0 / M_PI,
+    result.accel_bias.x(), result.accel_bias.y(), result.accel_bias.z(),
+    result.gyro_bias.x(), result.gyro_bias.y(), result.gyro_bias.z());
+  return result;
+}
+
 // --- Final pose-graph optimization from raw odometry poses plus the
 // accumulated loop edges, like the live doPoseAdjustment with IMU off: with use_gnss the GNSS
 // anchors of the submap stamps and the yaw alignment, and the gravity prior.
@@ -3872,10 +4510,12 @@ void optimizeFinalPoseGraph(
   const RunnerConfig & config, BagPassResult & bag, const RunnerLog & logger,
   FinalPoseGraph & graph)
 {
+  const graphslam::imu_smoothing::Result smoothing = smoothOdometry(config, bag, logger);
   graph.submap_nodes.reserve(bag.records.size());
   for (const auto & record : bag.records) {
     graphslam::pose_graph::SubmapNode submap_node;
-    submap_node.pose = Eigen::Isometry3d(record.meta.pose.matrix());
+    submap_node.pose = smoothing.correct(
+      record.stamp_sec, Eigen::Isometry3d(record.meta.pose.matrix()));
     submap_node.odometry_covariance = *record.odometry_covariance;
     submap_node.odometry_break_before = record.odometry_break_before;
     submap_node.odometry_steps = record.odometry_steps;
@@ -3912,10 +4552,11 @@ void optimizeFinalPoseGraph(
     loop_constraint.fitness_score = edge.fitness_score;
     loop_constraint.registration_information_valid = edge.registration_information_valid;
     loop_constraint.registration_information = edge.registration_information;
+    loop_constraint.trusted = edge.trusted;
     graph.loop_constraints.push_back(loop_constraint);
   }
 
-  if (config.use_plane_revisit_constraints || config.refine) {
+  if (config.use_plane_revisit_constraints || config.refine || config.use_joint_registration) {
     // The submap clouds are not read after this copy, so each is released as
     // it is copied: the two are not held whole at the same time.
     graph.local_clouds.reserve(bag.records.size());
@@ -3972,6 +4613,9 @@ void optimizeFinalPoseGraph(
     }
     if (config.use_plane_revisit_constraints) {
       writePlaneRevisitReport(config, plane_revisit, result);
+    }
+    if (config.use_joint_registration) {
+      registerJointly(config, plane_revisit, result.pruned_loops, logger, graph);
     }
   }
 }
@@ -4862,6 +5506,7 @@ struct OfflinePipeline::Impl
   BagPassResult bag;
   std::unique_ptr<BagPass> bag_pass;
   LivePoseListener live_pose_listener;
+  LoopProposer loop_proposer;
   bool keep_session_map {false};
   graphslam::map_store::SessionMap session_map;
 };
@@ -4889,6 +5534,11 @@ bool OfflinePipeline::configure()
   readSurfelMapConfig(p.node, p.config);
   readDenseScanConfig(p.node, p.config);
   readRefineConfig(p.node, p.config);
+  if (!readImuSmoothingConfig(p.node, p.logger, p.config) ||
+    !readJointRegistrationConfig(p.node, p.logger, p.config))
+  {
+    return false;
+  }
   readPlaneRevisitConfig(p.node, p.config);
   p.degeneracy_sink.configure(p.node, p.logger);
   readDescriptorConfig(p.node, p.config.descriptor_config);
@@ -4918,6 +5568,11 @@ const std::string & OfflinePipeline::outputDir() const {return impl_->config.out
 void OfflinePipeline::setLivePoseListener(LivePoseListener listener)
 {
   impl_->live_pose_listener = std::move(listener);
+}
+
+void OfflinePipeline::setLoopProposer(LoopProposer proposer)
+{
+  impl_->loop_proposer = std::move(proposer);
 }
 
 void OfflinePipeline::keepSessionMap(bool keep) {impl_->keep_session_map = keep;}
@@ -4955,6 +5610,7 @@ const std::vector<int> & OfflinePipeline::keptSubmaps() const {return impl_->bag
 void OfflinePipeline::begin()
 {
   impl_->bag_pass->live_pose_listener = impl_->live_pose_listener;
+  impl_->bag_pass->loop_proposer = impl_->loop_proposer;
   impl_->bag_pass->begin();
 }
 
@@ -4971,13 +5627,17 @@ void OfflinePipeline::addCloud(msg::PointCloud2 && cloud)
 bool OfflinePipeline::usesGnss() const {return impl_->config.use_gnss;}
 const std::string & OfflinePipeline::gnssTopic() const {return impl_->config.gnss_topic;}
 
-bool OfflinePipeline::usesImu() const {return impl_->config.use_imu;}
+bool OfflinePipeline::usesImu() const
+{
+  return impl_->config.use_imu || impl_->config.use_imu_smoothing;
+}
+bool OfflinePipeline::usesImuSmoothing() const {return impl_->config.use_imu_smoothing;}
 const std::string & OfflinePipeline::imuTopic() const {return impl_->config.imu_topic;}
 
 void OfflinePipeline::addImu(
   double stamp_sec, const Eigen::Vector3d & gyro, const Eigen::Vector3d & accel)
 {
-  if (impl_->config.use_imu) {
+  if (usesImu()) {
     impl_->bag_pass->addImu(stamp_sec, gyro, accel);
   }
 }

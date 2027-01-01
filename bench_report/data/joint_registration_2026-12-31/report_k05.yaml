@@ -1,0 +1,11 @@
+joint_registration:
+  schema_version: 1
+  status: refined
+  accepted: true
+  pairs: 1494
+  rounds: 15
+  initial_score: 9069728.7003063653
+  final_score: 9121866.7344034966
+  max_translation_m: 0.30519675543986058
+  max_rotation_rad: 0.008271423347611646
+  elevation_offset_deg: 0.13036913687617627

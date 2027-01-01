@@ -22,7 +22,8 @@ On a computer with little memory and CPU time add `small_computer:=true` ("Small
 
 `out_dir` receives this run's own files; use a new one for each run. The RKO-LIO file must hold the
 sensor extrinsics (`extrinsic_lidar2base_quat_xyzw_xyz`, `extrinsic_imu2base_quat_xyzw_xyz`): the
-node does not read them from TF.
+node does not read them from TF. With `lidar_only: true` in it the node runs without an IMU and needs
+only the LiDAR's (`docs/research/lidar-only-odometry-2026-12.md`).
 
 ## Where the robot starts
 
@@ -123,6 +124,13 @@ adjust them when that frame is not at the sensor. The same grid as files for `ma
 ```bash
 python3 -m lidarslam.nav_grid $HOME/maps/site --out /tmp/grid
 ```
+
+## Corrections without a loop
+
+`live_joint_registration: true` in a file of `backend_params_files` corrects `map -> odom` whenever the robot comes back
+to a place, also where the loop search finds no loop or is still busy. It takes about a CPU core at each new submap for a
+fraction of a second, and memory for the submaps' surfaces. It cannot be combined with `drop_covered`, so not with
+`small_computer` either. Results and limits: `docs/research/live-joint-registration-2026-12.md`.
 
 ## Small computers
 

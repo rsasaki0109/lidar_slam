@@ -32,6 +32,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 import struct
 import subprocess
@@ -55,6 +56,7 @@ from map_edit import (  # noqa: E402
     accepted_loop_edges,
     apply_map_edit,
     EDIT_RECEIPT_NAME,
+    load_edit_plan,
     MapEditError,
     sha256_directory,
     sha256_file,
@@ -546,3 +548,170 @@ def test_loop_disable_replays_then_retiles_and_verifies_candidate(
         (candidate / 'pointcloud_map/pointcloud_map_metadata.yaml').read_text()
     )
     assert metadata['0_0.pcd'] == [0, 0]
+
+
+def _add_loop(**changes) -> dict[str, object]:
+    return {
+        'id': 'add-loop-0-1', 'type': 'add_loop_edge', 'from': 0, 'to': 1,
+        'shift_xyz': [-2.0, -1.0, 0.5], 'yaw_deg': 90.0, 'search_radius_m': 2.0, **changes,
+    }
+
+
+def _editable(source: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Give a bundle what the replay needs, and return a stand-in for the replay script."""
+    backend = source / 'backend_input'
+    backend.mkdir()
+    (backend / 'metadata.yaml').write_text(
+        'rosbag2_bagfile_information: {}\n', encoding='utf-8')
+    (source / 'graph_params.ros.yaml').write_text(
+        '/**:\n  ros__parameters: {}\n', encoding='utf-8')
+    script = source.parent / 'replay.sh'
+    script.write_text('# test replay\n', encoding='utf-8')
+    monkeypatch.setenv('ROS_DISTRO', 'jazzy')
+    real_which = MAP_EDIT.shutil.which
+    monkeypatch.setattr(
+        MAP_EDIT.shutil, 'which',
+        lambda name: '/opt/ros/jazzy/bin/ros2' if name == 'ros2' else real_which(name))
+    return script
+
+
+def _fake_replay(source: Path, seen: list[dict[str, str]], refuse: bool = False):
+    """Behave as the runner: loop_edges.csv = the fixed loops and the added ones."""
+    def run(command, **_kwargs):
+        given = dict(
+            item.split(':=', 1) for item in command if isinstance(item, str) and ':=' in item)
+        seen.append({
+            key: Path(value).read_text(encoding='utf-8')
+            for key, value in given.items() if key.endswith('_path')})
+        out = Path(command[command.index('--output-dir') + 1]) / 'run1'
+        out.mkdir(parents=True)
+        if refuse:
+            (out / 'runner.log').write_text(
+                '[ERROR] Added loop 0-1 refused (contradicted): not the same place\n',
+                encoding='utf-8')
+            return MAP_EDIT.subprocess.CompletedProcess(command, 1, '', 'run failed')
+        for name in ('trajectory_optimized.tum', 'pose_graph.g2o'):
+            (out / name).write_bytes((source / name).read_bytes())
+        (out / 'map_optimized.pcd').write_bytes((source / 'map.pcd').read_bytes())
+        (out / 'runner.log').write_text('ok\n', encoding='utf-8')
+        (out.parent / 'offline_determinism_summary.md').write_text('ok\n', encoding='utf-8')
+        edges = seen[-1]['fixed_loop_edges_path'].splitlines()
+        added = seen[-1].get('added_loop_edges_path', '').splitlines()
+        for row in added[1:]:
+            fields = row.split(',')
+            edges.append(','.join([*fields[:2], '0.01', *fields[3:]]))
+        (out / 'loop_edges.csv').write_text('\n'.join(edges) + '\n', encoding='utf-8')
+        if added:
+            taken = [','.join([*r.split(',')[:2], '0', *r.split(',')[3:]]) for r in added[1:]]
+            (out / 'added_loop_edges.csv').write_text(
+                '\n'.join([added[0], *taken]) + '\n', encoding='utf-8')
+        return MAP_EDIT.subprocess.CompletedProcess(command, 0, '', '')
+
+    return run
+
+
+def test_added_loop_replaces_a_disabled_one_and_stays_firm_in_later_edits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+):
+    """The guess is the moved pose; a later edit gives the loop to the backend again."""
+    source = _write_bundle(tmp_path / 'source')
+    script = _editable(source, monkeypatch)
+    seen: list[dict[str, str]] = []
+    monkeypatch.setattr(MAP_EDIT.subprocess, 'run', _fake_replay(source, seen))
+    disable = {'id': 'disable-0-1', 'type': 'disable_loop_edge', 'from': 0, 'to': 1}
+    plan = _write_plan(tmp_path / 'plan.json', source, [disable, _add_loop()])
+    jsonschema.validate(
+        json.loads(plan.read_text(encoding='utf-8')),
+        json.loads(PLAN_SCHEMA.read_text(encoding='utf-8')))
+
+    first = tmp_path / 'first'
+    receipt = apply_map_edit(
+        source_dir=source, plan_path=plan, output_dir=first, replay_script=script)
+
+    jsonschema.validate(receipt, json.loads(RECEIPT_SCHEMA.read_text(encoding='utf-8')))
+    assert receipt['loop_replay']['added_edges'] == ['0->1']
+    assert receipt['loop_replay']['accepted_edges_after'] == 1
+    assert len(seen[0]['fixed_loop_edges_path'].splitlines()) == 1  # the bad one is gone
+    row = [float(v) for v in seen[0]['added_loop_edges_path'].splitlines()[1].split(',')]
+    # Pose 1 is at (2, 2, 0): moved by (-2, -1, 0.5) and turned by 90 deg.
+    assert row == pytest.approx([0, 1, 2.0, 0, 1, 0.5, 0, 0, math.sqrt(0.5), math.sqrt(0.5)])
+    assert (first / 'added_loop_edges.csv').is_file()
+
+    box = {'id': 'box', 'type': 'remove_box', 'min_xyz': [0.5] * 3, 'max_xyz': [1.5] * 3}
+    readd = _write_plan(tmp_path / 'again.json', first, [box, _add_loop()])
+    with pytest.raises(MapEditError, match='already has: 0->1'):
+        apply_map_edit(
+            source_dir=first, plan_path=readd, output_dir=tmp_path / 'no', replay_script=script)
+
+    changed = _add_loop(id='add-again', shift_xyz=[0.0, 0.0, 0.0], yaw_deg=0.0)
+    second = tmp_path / 'second'
+    apply_map_edit(
+        source_dir=first,
+        plan_path=_write_plan(tmp_path / 'replace.json', first, [disable, changed]),
+        output_dir=second, replay_script=script)
+    rows = seen[-1]['added_loop_edges_path'].splitlines()
+    assert len(rows) == 2 and rows[1].startswith('0,1,2.0,2.0,2.0,0.0')
+
+    third = tmp_path / 'third'
+    apply_map_edit(
+        source_dir=second,
+        plan_path=_write_plan(tmp_path / 'drop.json', second, [disable]),
+        output_dir=third, replay_script=script)
+    assert 'added_loop_edges_path' not in seen[-1]
+    assert not (third / 'added_loop_edges.csv').exists()
+
+
+def test_a_loop_added_before_is_kept_beside_other_loop_edits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+):
+    """Disabling another loop must not turn the added one into an ordinary one."""
+    source = _write_bundle(tmp_path / 'source')
+    script = _editable(source, monkeypatch)
+    with (source / 'trajectory_optimized.tum').open('a', encoding='utf-8') as stream:
+        stream.write('2 4 0 0 0 0 0 1\n')
+    with (source / 'pose_graph.g2o').open('a', encoding='utf-8') as stream:
+        stream.write('VERTEX_SE3:QUAT 2 4 0 0 0 0 0 1\n')
+    with (source / 'loop_edges.csv').open('a', encoding='utf-8') as stream:
+        stream.write('0,2,0.01,4,0,0,0,0,0,1\n')
+    (source / 'added_loop_edges.csv').write_text(
+        'from,to,search_radius_m,tx,ty,tz,qx,qy,qz,qw\n0,2,0,4,0,0,0,0,0,1\n', encoding='utf-8')
+    manifest = yaml.safe_load((source / 'map_bundle.yaml').read_text())
+    manifest |= {'submap_count': 3, 'loop_edge_count': 2}
+    (source / 'map_bundle.yaml').write_text(yaml.safe_dump(manifest), encoding='utf-8')
+    seen: list[dict[str, str]] = []
+    monkeypatch.setattr(MAP_EDIT.subprocess, 'run', _fake_replay(source, seen))
+    plan = _write_plan(tmp_path / 'plan.json', source, [
+        {'id': 'disable-0-1', 'type': 'disable_loop_edge', 'from': 0, 'to': 1}])
+    receipt = apply_map_edit(
+        source_dir=source, plan_path=plan, output_dir=tmp_path / 'out', replay_script=script)
+    assert receipt['loop_replay']['accepted_edges_after'] == 1
+    assert seen[0]['added_loop_edges_path'].splitlines()[1].startswith('0,2,0,')
+    assert len(seen[0]['fixed_loop_edges_path'].splitlines()) == 1
+
+
+def test_refused_loop_reports_the_backends_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+):
+    """No candidate appears, and the message says which loop and why."""
+    source = _write_bundle(tmp_path / 'source')
+    script = _editable(source, monkeypatch)
+    monkeypatch.setattr(MAP_EDIT.subprocess, 'run', _fake_replay(source, [], refuse=True))
+    plan = _write_plan(tmp_path / 'plan.json', source, [
+        {'id': 'disable-0-1', 'type': 'disable_loop_edge', 'from': 0, 'to': 1}, _add_loop()])
+    with pytest.raises(MapEditError, match='Added loop 0-1 refused .contradicted.'):
+        apply_map_edit(
+            source_dir=source, plan_path=plan, output_dir=tmp_path / 'out', replay_script=script)
+    assert not (tmp_path / 'out').exists()
+
+
+@pytest.mark.parametrize('changes', [
+    {'from': 1, 'to': 0}, {'from': 1}, {'to': -1}, {'to': True}, {'shift_xyz': [0, 0]},
+    {'shift_xyz': [0, 0, float('nan')]}, {'yaw_deg': 181}, {'yaw_deg': None},
+    {'search_radius_m': 21}, {'search_radius_m': -1}, {'search_radius_m': float('nan')},
+])
+def test_invalid_added_loop_is_rejected(tmp_path: Path, changes: dict[str, object]):
+    """A broken operation never reaches the backend."""
+    source = _write_bundle(tmp_path / 'source')
+    plan = _write_plan(tmp_path / 'plan.json', source, [_add_loop(**changes)])
+    with pytest.raises(MapEditError):
+        load_edit_plan(plan)

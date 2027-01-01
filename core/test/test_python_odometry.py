@@ -196,3 +196,90 @@ def test_bad_parameter_type_is_reported(tmp_path: Path) -> None:
                              'voxel_size': 'large'}, 10)
     with pytest.raises(KeyError, match='lidar_topic'):
         core.OdometryDriver({'imu_topic': '/imu', 'base_frame': 'b'}, 10)
+
+
+def _write_moving_log(path: Path, imu_topic: str | None = None) -> np.ndarray:
+    """A sensor that swings and moves through the room, seen by a 10 Hz scan: its poses at the scans' ends."""
+    from scipy.spatial.transform import Rotation
+
+    def pose(t: np.ndarray) -> tuple[Rotation, np.ndarray]:
+        # The yaw rate changes sign within 0.6 s, as with a handheld sensor.
+        angles = np.stack([0.05 * np.sin(4 * t), 0.04 * np.sin(5 * t), 0.35 * np.sin(5 * t)], axis=-1)
+        place = np.stack([0.9 * np.sin(0.9 * t), 0.6 * np.sin(1.3 * t), 0.05 * np.sin(6 * t)], axis=-1)
+        return Rotation.from_euler('xyz', angles), place
+
+    rng = np.random.default_rng(3)
+    pf = M['sensor_msgs/msg/PointField']
+    fields = [pf(name=n, offset=4 * i, datatype=7, count=1) for i, n in enumerate(('x', 'y', 'z', 't'))]
+    start = 1_700_000_000 * 10**9
+    ends = []
+    with Writer(path, version=8, storage_plugin=StoragePlugin.MCAP) as writer:
+        lidar = writer.add_connection('/points', 'sensor_msgs/msg/PointCloud2', typestore=TS)
+        if imu_topic is not None:
+            writer.add_connection(imu_topic, 'sensor_msgs/msg/Imu', typestore=TS)
+        for k in range(80):
+            world = _room_points(rng)[:6000]
+            t = np.sort(rng.uniform(0.0, 0.1, len(world)))
+            t[-1] = 0.1
+            turn, place = pose(0.1 * k + t)
+            rec = np.zeros((len(world), 4), dtype='<f4')
+            rec[:, :3] = turn.inv().apply(world - place) + rng.normal(0.0, 0.005, world.shape)
+            rec[:, 3] = t
+            stamp = start + k * 100_000_000
+            header = M['std_msgs/msg/Header'](
+                stamp=M['builtin_interfaces/msg/Time'](sec=stamp // 10**9, nanosec=stamp % 10**9),
+                frame_id='lidar')
+            msg = M['sensor_msgs/msg/PointCloud2'](
+                header=header, height=1, width=len(rec), fields=fields, is_bigendian=False,
+                point_step=16, row_step=16 * len(rec),
+                data=np.frombuffer(rec.tobytes(), np.uint8), is_dense=True)
+            writer.write(lidar, stamp + 100_000_000, TS.serialize_cdr(msg, 'sensor_msgs/msg/PointCloud2'))
+            turn, place = pose(np.array(0.1 * k + 0.1))
+            ends.append(np.r_[place, turn.as_quat()])
+    return np.array(ends)
+
+
+def test_a_log_without_an_imu_is_registered_from_the_scans(tmp_path: Path, capsys) -> None:
+    from lidarslam.odometry import drive
+    from scipy.spatial.transform import Rotation
+
+    truth = _write_moving_log(tmp_path / 'log')
+    params = {'lidar_topic': '/points', 'imu_topic': '/imu', 'base_frame': 'lidar', 'voxel_size': 0.25,
+              'lidar_timestamps.force_relative': True}
+    results = [run(tmp_path / 'log', dict(params), tmp_path / name) for name in ('a', 'b')]
+    assert results[0]['lidar_only'] and results[0]['imu_messages'] == 0
+    assert 'has no IMU' in capsys.readouterr().err
+    poses = np.loadtxt(results[0]['tum'])
+    assert len(poses) == len(truth)
+    # The first scan cannot be deskewed, so the odometry frame is a little off: compare in the best
+    # common frame. Here the sensor turns 10 degrees during it, and the headings need two more scans.
+    a, b = poses[:, 1:4], truth[:, :3]
+    fit, _ = Rotation.align_vectors(b - b.mean(0), a - a.mean(0))
+    assert np.linalg.norm(fit.apply(a - a.mean(0)) - (b - b.mean(0)), axis=1).max() < 0.06
+    turned = (fit * Rotation.from_quat(poses[2:, 4:8])).inv() * Rotation.from_quat(truth[2:, 3:])
+    assert np.degrees((turned * turned.mean().inv()).magnitude()).max() < 1.0
+    covariances = []
+    drive(tmp_path / 'log', dict(params), lambda out, _: covariances.append(out['pose_covariance']))
+    sigmas = np.sqrt([np.diag(np.reshape(c, (6, 6))) for c in covariances[1:]])
+    assert np.all((sigmas > 0.5) & (sigmas < 5.0))  # unscaled, and not the value for "not known"
+    # The threads do not change it.
+    assert Path(results[0]['tum']).read_bytes() == Path(results[1]['tum']).read_bytes()
+
+
+def test_an_imu_under_another_name_is_not_ignored(tmp_path: Path) -> None:
+    _write_moving_log(tmp_path / 'log', imu_topic='/other/imu')
+    params = {'lidar_topic': '/points', 'imu_topic': '/imu', 'base_frame': 'lidar',
+              'lidar_timestamps.force_relative': True}
+    with pytest.raises(KeyError, match='/other/imu'):
+        run(tmp_path / 'log', dict(params), tmp_path / 'out')
+    assert run(tmp_path / 'log', {**params, 'lidar_only': True}, tmp_path / 'out')['lidar_only']
+
+
+def test_lidar_only_takes_no_imu() -> None:
+    from lidarslam.odometry import make_driver
+
+    driver = make_driver({'lidar_topic': '/points', 'base_frame': 'lidar', 'lidar_only': True,
+                          'initialization_phase': True, 'gravity_window_alignment': True})
+    assert driver.lidar_only
+    with pytest.raises(RuntimeError, match='lidar_only'):
+        driver.add_imu(core.ImuSample())

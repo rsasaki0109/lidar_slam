@@ -291,6 +291,13 @@ if(BUILD_TESTING)
     target_include_directories(test_odometry_health_gate PRIVATE include ${EIGEN3_INCLUDE_DIR})
   endif()
   ament_add_gtest(
+    test_imu_smoothing
+    ${GBS_CORE_TEST}/test_imu_smoothing.cpp
+  )
+  if(TARGET test_imu_smoothing)
+    target_include_directories(test_imu_smoothing PRIVATE include ${EIGEN3_INCLUDE_DIR})
+  endif()
+  ament_add_gtest(
     test_slam_health_monitor
     ${GBS_CORE_TEST}/test_slam_health_monitor.cpp
   )
@@ -664,6 +671,23 @@ if(BUILD_TESTING)
     )
     target_link_libraries(
       test_pose_graph_optimization
+      g2o::core
+      g2o::types_slam3d
+      g2o::solver_eigen
+      g2o::stuff
+    )
+  endif()
+  ament_add_gtest(
+    test_joint_registration
+    ${GBS_CORE_TEST}/test_joint_registration.cpp
+  )
+  if(TARGET test_joint_registration)
+    target_include_directories(
+      test_joint_registration PRIVATE include ${EIGEN3_INCLUDE_DIR} ${PCL_INCLUDE_DIRS}
+    )
+    target_link_libraries(
+      test_joint_registration
+      ${PCL_LIBRARIES}
       g2o::core
       g2o::types_slam3d
       g2o::solver_eigen

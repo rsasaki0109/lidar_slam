@@ -13,14 +13,15 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 import numpy as np
 
 from lidarslam import _core
 from lidarslam.backend import barometer_handlers
+from lidarslam.extension import as_extensions, Extension
 from lidarslam.io import NAV_SAT_FIX, SensorLog
-from lidarslam.odometry import drive, write_run_report
+from lidarslam.odometry import drive, fill_extrinsics, write_run_report
 from lidarslam.params import overridden_names, warn_unread_overrides
 
 _XYZ_FIELDS = [('x', 0), ('y', 4), ('z', 8)]
@@ -86,6 +87,7 @@ class BackendInputWriter:
         self._frame = self._writer.add_connection(
             '/rko_lio/frame', 'sensor_msgs/msg/PointCloud2', typestore=self._ts)
         self._fix = None  # added with the first fix, so an input without GNSS has no such topic
+        self._imu = None  # likewise, with a backend that takes the IMU
         self._pressure: dict[str, Any] = {}  # likewise, by barometer topic
 
     def _header(self, header: _core.Header) -> Any:
@@ -142,6 +144,27 @@ class BackendInputWriter:
         self._writer.write(
             self._fix, time_ns, self._ts.serialize_cdr(msg, 'sensor_msgs/msg/NavSatFix'))
 
+    def write_imu(self, topic: str, imu: _core.ImuSample, time_ns: int) -> None:
+        """An Imu of the odometry's IMU topic, under the backend's offline_imu_topic."""
+        msgtype = 'sensor_msgs/msg/Imu'
+        m = self._ts.types
+        if self._imu is None:
+            self._imu = self._writer.add_connection(topic, msgtype, typestore=self._ts)
+        vec = m['geometry_msgs/msg/Vector3']
+
+        def covariance(values: Any) -> Any:
+            return np.asarray(values, dtype=np.float64)
+
+        msg = m[msgtype](
+            header=self._header(imu.header),
+            orientation=m['geometry_msgs/msg/Quaternion'](*map(float, imu.orientation)),
+            orientation_covariance=covariance(imu.orientation_covariance),
+            angular_velocity=vec(*map(float, imu.angular_velocity)),
+            angular_velocity_covariance=covariance(imu.angular_velocity_covariance),
+            linear_acceleration=vec(*map(float, imu.linear_acceleration)),
+            linear_acceleration_covariance=covariance(imu.linear_acceleration_covariance))
+        self._writer.write(self._imu, time_ns, self._ts.serialize_cdr(msg, msgtype))
+
     def write_pressure(self, topic: str, pressure: _core.FluidPressure, time_ns: int) -> None:
         """A FluidPressure of a barometer topic, at its log time in the sensor log."""
         msgtype = 'sensor_msgs/msg/FluidPressure'
@@ -158,7 +181,8 @@ class BackendInputWriter:
 
 def run(log_path: str | Path, odometry_params: dict[str, Any], backend_params: dict[str, Any],
         out_dir: str | Path, log: Callable[[str, str], None] | None = None,
-        backend_input: str | Path | None = None) -> dict[str, Any]:
+        backend_input: str | Path | None = None,
+        extensions: Iterable[Extension] | None = None) -> dict[str, Any]:
     """Maps a sensor log: odometry, then the backend on its deskewed scans; returns a summary.
 
     ``odometry_params`` are the RKO-LIO node's, ``backend_params`` the ``graph_based_slam`` ones.
@@ -166,7 +190,7 @@ def run(log_path: str | Path, odometry_params: dict[str, Any], backend_params: d
     the odometry parameters. Writes the backend's files and, unless ``offline_map_bundle`` is
     false, the Autoware map bundle to ``out_dir``, and the odometry trajectory (TUM) to
     ``out_dir/odometry_tum.txt``. What may have gone wrong goes to ``out_dir/odometry_run_report.json``
-    and to stderr.
+    and to stderr. ``extensions``: :class:`lidarslam.extension.Extension` objects.
     """
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -174,9 +198,10 @@ def run(log_path: str | Path, odometry_params: dict[str, Any], backend_params: d
     odometry_params['publish_deskewed_scan'] = True
     overrides = overridden_names(backend_params)
     backend_params = dict(backend_params)
-    extrinsic = odometry_params.get('extrinsic_lidar2base_quat_xyzw_xyz')
-    if extrinsic is not None:
-        backend_params['extrinsic_lidar2base_quat_xyzw_xyz'] = [float(v) for v in extrinsic]
+    fill_extrinsics(odometry_params, log_path)
+    for name in ('extrinsic_lidar2base_quat_xyzw_xyz', 'extrinsic_imu2base_quat_xyzw_xyz'):
+        if odometry_params.get(name) is not None:
+            backend_params[name] = [float(v) for v in odometry_params[name]]
     # The Autoware map bundle (pointcloud_map/, map.pcd, map_projector_info.yaml, ...) unless the
     # caller turns it off.
     backend_params.setdefault('offline_map_bundle', True)
@@ -190,6 +215,9 @@ def run(log_path: str | Path, odometry_params: dict[str, Any], backend_params: d
     with SensorLog(log_path) as sensor_log:
         types = {t.name: t.msgtype for t in sensor_log.topics()}
     barometer = barometer_handlers(pipeline, types)
+    extensions = as_extensions(extensions)
+    extensions.start('map', log_path, out, odometry_params, backend_params, log)
+    extensions.attach(pipeline)
     pipeline.begin()
 
     base_frame = str(odometry_params.get('base_frame', ''))
@@ -225,6 +253,11 @@ def run(log_path: str | Path, odometry_params: dict[str, Any], backend_params: d
 
         passthrough[pipeline.gnss_topic] = on_fix
 
+    def on_imu(record: Any) -> None:
+        if recorder is not None:
+            recorder.write_imu(pipeline.imu_topic, record.message, record.log_time_ns)
+        pipeline.add_imu(record.message)
+
     pressures = {'count': 0}
 
     def on_pressure(record: Any) -> None:
@@ -236,7 +269,8 @@ def run(log_path: str | Path, odometry_params: dict[str, Any], backend_params: d
     passthrough.update({topic: on_pressure for topic in barometer})
 
     try:
-        state = drive(log_path, odometry_params, on_output, passthrough)
+        state = drive(log_path, odometry_params, on_output, passthrough,
+                      on_imu if pipeline.uses_imu else None, extensions)
     finally:
         if recorder is not None:
             recorder.close()
@@ -245,9 +279,10 @@ def run(log_path: str | Path, odometry_params: dict[str, Any], backend_params: d
         raise RuntimeError('the backend failed (see its log)')
     # Last, so that it is not lost among the backend's lines.
     report_path, issues, hint = write_run_report(out, 'odometry', log_path, rows, speeds, state['setup'])
-    return {
+    return extensions.finish({
         'output_dir': str(out),
         'frames': frames['count'],
+        'lidar_only': state['driver'].lidar_only,
         'imu_messages': state['imu_messages'],
         'lidar_messages': state['lidar_messages'],
         'gnss_fixes': gnss_fixes['count'],
@@ -256,4 +291,4 @@ def run(log_path: str | Path, odometry_params: dict[str, Any], backend_params: d
         'run_report': str(report_path),
         'issues': len(issues),
         'setup_suspect': hint['suspect'],
-    }
+    })
