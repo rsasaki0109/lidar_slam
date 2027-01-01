@@ -37,7 +37,7 @@
 | --- | --- | --- |
 | See a verified map, no build | **Default if unsure:** [Docker demo](#try-it-with-docker-one-command-no-build) | Stable `v0.16.0-humble`; needs Docker; host writes stay in `./lidarslam_output`. |
 | Map my own rosbag | [Own-bag route](#map-your-own-bag-one-command-after-install): `lidarslam-map doctor /path/to/rosbag2` | Read-only diagnosis first; then `lidarslam-map start /path/to/rosbag2` writes a new output. |
-| Build from source or contribute | [Source quickstart](#build--verified-demo-from-source-one-helper): `bash scripts/source_quickstart.sh --dry-run` | Release `v0.16.0`; needs ROS 2, 8 GiB, and roughly 30 minutes. |
+| Build from source or contribute | [Source quickstart](#build--verified-demo-from-source-one-helper): `bash scripts/source_quickstart.sh --dry-run` | Release `v0.16.0`; needs ROS 2, 8 GiB of disk space, 16 GB of memory, and roughly 30 minutes. |
 | Map a bag without ROS 2 (preview) | [Python wheel](#without-ros-2-pip-preview), then `lidarslam-map start /path/to/rosbag2` | No ROS 2; the prebuilt wheel needs no apt packages (Linux x86_64/aarch64, Python 3.10-3.13). RKO-LIO profiles; with `--lidarslam-param lidarslam_rtk_gnss.yaml` the map is anchored to the bag's RTK GNSS (`/gnss/fix`); Velodyne packet bags (VelodyneScan + Imu) with `--engine core`. The classic GNSS and packet profiles need ROS 2. |
 
 ### Try it with Docker (one command, no build)
@@ -68,7 +68,7 @@ cd lidar_slam
 bash scripts/source_quickstart.sh
 ```
 
-The helper detects Humble/Jazzy, installs the dependencies, builds the six maintained packages and runs the verified demo (`--dry-run`, `--build-only`). It prints a `lidarslam-map` path that auto-activates this build. Needs ROS 2, 8 GiB and about 30 minutes. Before handoff: `python3 scripts/check_first_map_verification_package.py --json`, continue only on `READY`.
+The helper detects Humble/Jazzy, installs the dependencies, builds the six maintained packages and runs the verified demo (`--dry-run`, `--build-only`). It prints a `lidarslam-map` path that auto-activates this build. Needs ROS 2, 8 GiB of disk space, 16 GB of memory ([less with fewer compile jobs](docs/getting-started.md#1-install-and-build-from-source)) and about 30 minutes. Before handoff: `python3 scripts/check_first_map_verification_package.py --json`, continue only on `READY`.
 
 ### Without ROS 2 (pip, preview)
 

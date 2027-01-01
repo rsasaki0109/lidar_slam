@@ -22,10 +22,17 @@
 
 - Live ROS 2 node: `use_save_map_in_loop` (on by default) no longer holds up the loop closure. The map was written after every loop, and no loop was searched meanwhile. Now it is written when no submap waits, in at most a tenth of the time, so the map on disk may lack the latest loops until `/map_save`.
   On a 78-minute drive at real time the corrections come at most 10.5 s late instead of 670 s, with the same finished result to the byte ([measurements](bench_report/data/live_node_2026-12/README.md)).
+- A build from source no longer adds debug information by itself (`-g` in `core`, `graph_based_slam`, `scanmatcher` and `lidarslam`). The largest file needs 5.4 instead of 8.7 GB of memory to compile, and the machine code is the same.
+  For line numbers in a debugger build with `RelWithDebInfo` or `-DCMAKE_CXX_FLAGS=-g1` ([memory of a build](docs/getting-started.md#1-install-and-build-from-source)).
 - README and guides use v0.16.0: the Docker images `ghcr.io/rsasaki0109/lidar_slam:v0.16.0-humble` and `-jazzy`, and the wheel.
 - `lidarslam_kitti_velodyne.yaml` now sets `loop_search_from_optimized_poses`. On KITTI raw drive 2011_09_30_0018 with heading drift added to the odometry, three of six replays closed no loop on a 117 m revisit;
   with it these three do, and their 2D error falls from 2.0-4.7 to 1.1-1.8 m. The drive as recorded goes from 1.03 to 0.93 m. Only this drive was measured
   ([note](docs/research/kitti-preset-lost-loops-2026-12.md)).
+
+### Documentation
+
+- `low_overlap_loop_closure`: the street settings were tested on five fresh street recordings, and LIO-SAM's rule did better there: 72 of 94 loops with no wrong one, against 67 with 12 clearly wrong ones, and the smaller ATE in 4 of 5.
+  Two ways to keep one wrong loop from misleading later searches did not help and are not in the code ([note](docs/research/low-overlap-loop-closure-2026-12.md#five-fresh-recordings)).
 
 ## 0.16.0 - 2026-12-31
 

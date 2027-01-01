@@ -188,6 +188,10 @@ cd lidar_slam_ros2
 bash scripts/source_quickstart.sh
 ```
 
+buildには、4並列で約10 GBの空きメモリが必要です。1ファイルのcompileに最大5.4 GBを使い、
+`make`はCPUのcore数だけ並列に動くため、coreが多いほど増えます。compilerが途中で強制終了される場合は、
+`MAKEFLAGS=-j1 bash scripts/source_quickstart.sh`で並列を減らします(約7 GB。Ubuntu 24.04/Jazzyでの実測)。
+
 helperはHumble/Jazzyを検出し、このrepositoryの6 packageだけを準備・buildして、
 固定デモまで実行します。実行内容だけを先に確認する場合は次を使います。
 
