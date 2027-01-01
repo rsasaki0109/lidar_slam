@@ -1,0 +1,120 @@
+# examples/extensions/look_alike_loops.py in ROS 2 (Jazzy): graph_based_slam_node with its own loop search off
+# (range_of_searching_loop_closure: 0) and extension_node (every: 10), fed with the recorded backend inputs of
+# bench_report/data/extensions_2026-12-31 by ros2 bag play. lidarslam_mid360_rko_graph_walking.yaml, 4 cores, two runs at a time (the one at the speed of the recording, alone).
+# ATE: SE(3) alignment, RMSE [m], of the corrected trajectory saved at the end (not of the live poses).
+# truth: distance between the two submaps in the ground truth; loop: by the accepted loop.
+
+## five times the speed of the recording
+
+bodleian-library-02 run c: rmse 0.1913 max 0.995 | extension got 437 of 437 submaps | refused: none | last answer +7 s from the end of the playback
+39 436 truth 0.88 loop 0.88 m
+
+bodleian-library-02 run d: rmse 0.1913 max 0.995 | extension got 437 of 437 submaps | refused: none | last answer +9 s from the end of the playback
+39 436 truth 0.88 loop 0.88 m
+
+blenheim-palace-05 run c: rmse 0.0333 max 0.239 | extension got 245 of 245 submaps | refused: 3-235 no_surfaces | last answer +8 s from the end of the playback
+109 131 truth 1.33 loop 1.34 m
+1 242 truth 0.24 loop 0.22 m
+
+blenheim-palace-05 run d: rmse 0.0333 max 0.239 | extension got 245 of 245 submaps | refused: 3-235 no_surfaces | last answer +7 s from the end of the playback
+109 131 truth 1.33 loop 1.34 m
+1 242 truth 0.24 loop 0.22 m
+
+observatory-quarter-01 run c: rmse 0.1256 max 0.261 | extension got 250 of 250 submaps | refused: 12-198 ambiguous, 11-197 ambiguous | last answer +26 s from the end of the playback
+2 188 truth 1.22 loop 1.24 m
+22 207 truth 0.61 loop 0.63 m
+33 219 truth 0.70 loop 0.70 m
+66 242 truth 0.42 loop 0.38 m
+
+observatory-quarter-01 run d: rmse 0.1255 max 0.262 | extension got 250 of 250 submaps | refused: 12-198 ambiguous, 11-197 ambiguous | last answer +15 s from the end of the playback
+2 188 truth 1.22 loop 1.24 m
+21 206 truth 1.20 loop 1.21 m
+66 242 truth 0.42 loop 0.38 m
+33 219 truth 0.70 loop 0.70 m
+
+keble-college-05 run c: rmse 0.0500 max 0.203 | extension got 444 of 444 submaps | refused: 13-314 degenerate, 14-315 degenerate, 14-317 contradicted | last answer +33 s from the end of the playback
+121 145 truth 0.26 loop 0.25 m
+175 290 truth 0.36 loop 0.35 m
+8 305 truth 0.32 loop 0.33 m
+0 296 truth 1.61 loop 1.62 m
+68 363 truth 0.27 loop 0.28 m
+77 372 truth 0.54 loop 0.54 m
+113 410 truth 0.50 loop 0.48 m
+164 425 truth 0.05 loop 0.06 m
+294 435 truth 0.25 loop 0.25 m
+155 416 truth 1.15 loop 1.16 m
+174 433 truth 5.39 loop 5.40 m
+
+keble-college-05 run d: rmse 0.0500 max 0.203 | extension got 444 of 444 submaps | refused: 13-314 degenerate, 14-315 degenerate, 14-317 contradicted | last answer +32 s from the end of the playback
+121 145 truth 0.26 loop 0.25 m
+175 290 truth 0.36 loop 0.35 m
+8 305 truth 0.32 loop 0.33 m
+0 296 truth 1.61 loop 1.62 m
+68 363 truth 0.27 loop 0.28 m
+77 372 truth 0.54 loop 0.54 m
+164 425 truth 0.05 loop 0.06 m
+294 435 truth 0.25 loop 0.25 m
+113 410 truth 0.50 loop 0.48 m
+155 416 truth 1.15 loop 1.16 m
+174 433 truth 5.39 loop 5.40 m
+
+## speed of the recording
+
+keble-college-05 run real: rmse 0.0504 max 0.200 | extension got 444 of 444 submaps | refused: 14-317 contradicted, 114-404 contradicted | last answer -3 s from the end of the playback
+123 143 truth 0.45 loop 0.44 m
+175 290 truth 0.36 loop 0.35 m
+2 299 truth 0.32 loop 0.31 m
+11 308 truth 0.36 loop 0.35 m
+68 363 truth 0.27 loop 0.28 m
+77 372 truth 0.54 loop 0.54 m
+113 410 truth 0.50 loop 0.48 m
+154 414 truth 2.37 loop 2.37 m
+163 424 truth 0.10 loop 0.08 m
+294 434 truth 1.36 loop 1.36 m
+174 433 truth 5.39 loop 5.40 m
+
+## before the fix of extension_node (the list of loops could go back to an older one), five times the speed; stopped 12 s after the end
+
+bodleian-library-02 run a: rmse 0.1913 max 0.995 | extension got 437 of 437 submaps | refused: none
+39 436 truth 0.88 loop 0.88 m
+
+bodleian-library-02 run b: rmse 0.1913 max 0.995 | extension got 437 of 437 submaps | refused: none
+39 436 truth 0.88 loop 0.88 m
+
+blenheim-palace-05 run b: rmse 0.0333 max 0.239 | extension got 245 of 245 submaps | refused: 3-235 no_surfaces
+109 131 truth 1.33 loop 1.34 m
+1 242 truth 0.24 loop 0.22 m
+
+observatory-quarter-01 run a: rmse 0.1257 max 0.266 | extension got 220 of 250 submaps | refused: 12-198 ambiguous
+2 188 truth 1.22 loop 1.24 m
+15 201 truth 0.26 loop 0.27 m
+24 209 truth 1.01 loop 0.99 m
+
+observatory-quarter-01 run b: rmse 0.1257 max 0.267 | extension got 220 of 250 submaps | refused: 12-198 ambiguous, 11-197 ambiguous
+2 188 truth 1.22 loop 1.24 m
+15 201 truth 0.26 loop 0.27 m
+24 209 truth 1.01 loop 0.99 m
+22 207 truth 0.61 loop 0.63 m
+
+keble-college-05 run a: rmse 0.0511 max 0.202 | extension got 338 of 444 submaps | refused: 14-317 contradicted
+121 145 truth 0.26 loop 0.25 m
+175 289 truth 1.23 loop 1.25 m
+175 290 truth 0.36 loop 0.35 m
+0 297 truth 0.47 loop 0.48 m
+8 305 truth 0.32 loop 0.33 m
+0 296 truth 1.61 loop 1.62 m
+2 299 truth 0.32 loop 0.31 m
+11 308 truth 0.36 loop 0.35 m
+4 301 truth 0.41 loop 0.40 m
+13 310 truth 0.68 loop 0.67 m
+
+keble-college-05 run b: rmse 0.0513 max 0.202 | extension got 340 of 444 submaps | refused: none
+121 145 truth 0.26 loop 0.25 m
+175 289 truth 1.23 loop 1.25 m
+2 299 truth 0.32 loop 0.31 m
+8 305 truth 0.32 loop 0.33 m
+0 296 truth 1.61 loop 1.62 m
+4 301 truth 0.41 loop 0.40 m
+13 310 truth 0.68 loop 0.67 m
+3 300 truth 0.33 loop 0.33 m
+12 309 truth 0.61 loop 0.61 m
