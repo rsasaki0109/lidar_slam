@@ -41,6 +41,8 @@
 - `keyframe_icp_loop_closure` (off by default) closes loops by LIO-SAM's published rule: point-to-point ICP of the newest submap against the 51 submaps around the place it came back to, accepted at a mean squared distance of at most `keyframe_icp_max_fitness` (0.3 m²).
   On ten street recordings of 5 to 7 km it closes 124 of the 167 loops the odometry leaves open with no clearly wrong one, as the same rule did outside the backend. It was not tested indoors.
   On five more recordings, unused until then, it closes 95 of 120 and the present search as set for a car 78, both without a clearly wrong one ([note, with the settings for streets](docs/research/low-overlap-loop-closure-2026-12.md#the-option-on-five-unused-recordings)).
+- Preset `lidarslam_street_walking.yaml` for long recordings on foot in streets (MID-360), with `keyframe_icp_loop_closure` and the settings it was evaluated with ([how to use it](docs/getting-started.md)).
+  With one scan of points per submap it closes 89 of the 120 open loops of those five recordings, with no clearly wrong one. Not tested with a live ROS 2 node, other sensors, a car's speed or indoors.
 - `lidarslam`: one LiDAR scan whose per-point times cannot be placed is dropped with a warning instead of ending the run (still an error for the first scan, or ten in a row).
 
 ### Changed

@@ -1,11 +1,12 @@
 # graph_based_slam parameters for long recordings on foot in streets: several km with returns to
 # the same places. Loops are closed by LIO-SAM's published rule (keyframe_icp_loop_closure).
 #
-# On five street recordings of 5 to 7 km that were unused until then (MID-360, one
-# city centre) it closed 95 of the 120 loops the odometry left open, with no clearly wrong one; the
+# On five street recordings of 5 to 7 km that were unused until then (MID-360, one city
+# centre) it closed 95 of the 120 loops the odometry left open, with no clearly wrong one; the
 # present search as set for a car closed 78
 # (docs/research/low-overlap-loop-closure-2026-12.md, "The option on five unused recordings").
-# Not tested: other sensors, a car's speed, indoors. For those see the other presets here.
+# Those submaps held 0.3 s of points; with 0.1 s, one scan as here, it closed 89 of them.
+# Not tested: a live ROS 2 node, other sensors, a car's speed, indoors.
 #
 # - A loop is accepted when the mean squared distance of the new submap's points to the submaps it
 #   came back to is at most 0.3 m^2. registration_method and the loop_max_* and loop_min_* gates

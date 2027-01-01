@@ -367,19 +367,12 @@ each. All four are met, two of them narrowly:
 | `keyframe_icp_loop_closure` | **0.59** | **1.04** | 0.96 | 0.85 | **1.67** |
 
 - "Clearly" is more than 10 % and 0.1 m. In 0006 and 0007 the option is 10 to 12 % worse, but by 0.09 m.
-- So for long recordings on foot in streets these settings can be recommended, on top of the walking preset:
-
-```yaml
-keyframe_icp_loop_closure: true
-loop_search_from_optimized_poses: true
-range_of_searching_loop_closure: 60.0
-distance_loop_closure: 130.0          # more than twice the range
-loop_search_query_stride: 4
-loop_edge_info_constant_trans: 10000.0
-loop_edge_info_constant_rot: 1000000.0
-loop_edge_robust_kernel_delta: 100.0
-```
-
+- So for long recordings on foot in streets the option can be recommended. The settings are in
+  `ros/lidarslam/param/lidarslam_street_walking.yaml` ([how to use it](../getting-started.md)). That file, run as it is, gives
+  the same five trajectories to the byte.
+- The benchmark puts 0.3 s of points into a submap, the backend takes one scan, 0.1 s at 10 Hz. With 0.1 s the preset closes
+  89 of the 120, with no clearly wrong edge in 159 and an ATE of 0.64, 0.77, 1.01, 0.81 and 2.04 m. The limit set beforehand
+  was 86 ([plan](https://github.com/rsasaki0109/lidar_slam/blob/develop/bench_report/data/low_overlap_loops_2026-12-29/plan_street_preset.txt)).
 - The loop edges are as firm as the odometry chain and the robust kernel hardly acts, so a wrong loop would bend the map.
   None was accepted here or in the ten recordings before; another place can differ.
 - Same city and sensor as all others. Other sensors, a car's speed and indoor places were not tested.
