@@ -116,6 +116,24 @@ TEST(GraphSlamApplication, StrideSkipsRegistrationButStillAdvancesEveryQuery)
   EXPECT_EQ(application->stateSnapshot().next_query_index, 6);
 }
 
+TEST(GraphSlamApplication, BacklogStrideSkipsRegistrationOnlyWhileSubmapsWait)
+{
+  GraphSlamApplicationConfig config;
+  config.registration_method = "GICP";
+  config.loop_search_backlog_stride = 3;
+  GraphSlamApplication application(config);
+  const auto behind = application.processSubmaps(submaps(7), emptyCloud, 100);
+  ASSERT_EQ(behind.size(), 6U);
+  for (const auto & event : behind) {
+    EXPECT_EQ(event.registration_searched, event.query_index == 2 || event.query_index == 5);
+  }
+  const auto caught_up = application.processSubmaps(submaps(10), emptyCloud);
+  ASSERT_EQ(caught_up.size(), 3U);
+  for (const auto & event : caught_up) {
+    EXPECT_TRUE(event.registration_searched);
+  }
+}
+
 TEST(GraphSlamApplication, OwnsDeterministicDescriptorAggregationAndFiltering)
 {
   GraphSlamApplicationConfig config;

@@ -52,3 +52,14 @@ TEST(LoopSearchSchedule, InvalidStrideFallsBackToEveryQuery)
   EXPECT_TRUE(graphslam::loop_search_schedule::shouldSearch(0, 0));
   EXPECT_TRUE(graphslam::loop_search_schedule::shouldSearch(3, -4));
 }
+
+TEST(LoopSearchSchedule, BacklogStrideAppliesOnlyWhileSubmapsPileUp)
+{
+  using graphslam::loop_search_schedule::kBacklogSubmaps;
+  using graphslam::loop_search_schedule::strideWithBacklog;
+  EXPECT_EQ(strideWithBacklog(1, 3, 0), 1);
+  EXPECT_EQ(strideWithBacklog(1, 3, kBacklogSubmaps), 1);
+  EXPECT_EQ(strideWithBacklog(1, 3, kBacklogSubmaps + 1), 3);
+  EXPECT_EQ(strideWithBacklog(1, 1, 1000), 1);
+  EXPECT_EQ(strideWithBacklog(5, 3, 1000), 5);
+}

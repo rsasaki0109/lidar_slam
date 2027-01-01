@@ -57,6 +57,8 @@ struct GraphSlamApplicationConfig
   double gicp_transformation_epsilon {1e-8};
   double voxel_leaf_size {0.2};
   int loop_search_query_stride {1};
+  // Instead of it while submaps pile up (loop_search_schedule::strideWithBacklog); 1: never.
+  int loop_search_backlog_stride {1};
   int loop_edge_dedup_index_window {8};
 };
 
@@ -124,9 +126,11 @@ public:
   // Process every not-yet-observed query from the ordered prefix. The same
   // input prefix produces the same event order regardless of callback/bag
   // batching. Providers are invoked synchronously and are not retained.
+  // waiting: how many submaps a live caller holds after this prefix; it matters only with
+  // loop_search_backlog_stride, whose result then depends on the computer's speed.
   std::vector<LoopSearchEvent> processSubmaps(
     const std::vector<backend_core::SubmapMeta> & ordered_submaps,
-    const LocalSubmapProvider & raw_cloud_provider);
+    const LocalSubmapProvider & raw_cloud_provider, int waiting = 0);
 
   bool upsertLoopEdge(const LoopEdge & edge);
   // An edge that did not come from the loop search, its pair in order: the edges near it stay

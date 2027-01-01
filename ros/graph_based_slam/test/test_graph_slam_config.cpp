@@ -116,6 +116,8 @@ TEST_F(GraphSlamConfigTest, LoaderAppliesRosOverridesAndDeclaresCompleteSurface)
   EXPECT_TRUE(node->has_parameter("gnss_subscriber_qos_reliable"));
   EXPECT_FALSE(config.gnss_subscriber_qos_reliable_);
   EXPECT_TRUE(node->has_parameter("loop_min_translation_information_ratio"));
+  EXPECT_TRUE(node->has_parameter("loop_search_backlog_stride"));
+  EXPECT_EQ(config.loop_search_backlog_stride_, 1);
   EXPECT_TRUE(node->has_parameter("publish_map_to_odom_tf"));
   EXPECT_TRUE(node->has_parameter("map_to_odom_tf_rate"));
   EXPECT_TRUE(node->has_parameter("map_export_formats"));
@@ -139,7 +141,7 @@ TEST_F(GraphSlamConfigTest, LoaderAppliesRosOverridesAndDeclaresCompleteSurface)
   EXPECT_TRUE(config.barometer_topic_.empty());
   EXPECT_FALSE(config.barometer_height_correction_);
   EXPECT_FALSE(config.barometer_climb_correction_);
-  EXPECT_EQ(node->list_parameters({}, 0).names.size() - parameters_before_load, 215U);
+  EXPECT_EQ(node->list_parameters({}, 0).names.size() - parameters_before_load, 216U);
 }
 
 TEST_F(GraphSlamConfigTest, HeightCorrectionNeedsABarometer)

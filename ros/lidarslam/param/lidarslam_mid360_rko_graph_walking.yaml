@@ -27,6 +27,9 @@
 #   the 2% above allow 122 m, and a look-alike place was joined that way (49%).
 #   Some right loops are as low (47%), so it is not proof either way
 #   (bench_report/data/loop_overlap_2026-12).
+# - While more than 10 submaps wait for the loop search (a slow computer), only
+#   every 3rd is searched, so that corrections do not fall minutes behind
+#   (bench_report/data/live_node_2026-12).
 # - The size of a correction is measured where the robot is: at the map's
 #   origin 1.5 deg counts as 17 m from 650 m away, and right loops were refused.
 #   On six NCLT drives of 84 to 99 minutes the error is 53% smaller
@@ -41,6 +44,7 @@ graph_based_slam:
     gicp_transformation_epsilon: 0.0001
     range_of_searching_loop_closure: 20.0
     loop_search_query_stride: 1
+    loop_search_backlog_stride: 3
     cloud_subscriber_qos_reliable: true
     odom_cloud_sync_use_exact_time: true
     odom_cloud_sync_queue_size: 256

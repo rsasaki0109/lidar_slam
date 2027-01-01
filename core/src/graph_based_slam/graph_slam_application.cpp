@@ -56,6 +56,9 @@ public:
     if (config.loop_search_query_stride < 1) {
       throw std::invalid_argument("loop_search_query_stride must be at least 1");
     }
+    if (config.loop_search_backlog_stride < 1) {
+      throw std::invalid_argument("loop_search_backlog_stride must be at least 1");
+    }
     if (config.loop_edge_dedup_index_window < 0) {
       throw std::invalid_argument("loop_edge_dedup_index_window must not be negative");
     }
@@ -133,7 +136,7 @@ GraphSlamApplication::~GraphSlamApplication() = default;
 
 std::vector<LoopSearchEvent> GraphSlamApplication::processSubmaps(
   const std::vector<backend_core::SubmapMeta> & ordered_submaps,
-  const LocalSubmapProvider & raw_cloud_provider)
+  const LocalSubmapProvider & raw_cloud_provider, int waiting)
 {
   std::lock_guard<std::mutex> lock(engine_->mutex);
   std::vector<LoopSearchEvent> events;
@@ -152,7 +155,9 @@ std::vector<LoopSearchEvent> GraphSlamApplication::processSubmaps(
     event.query_index = engine_->next_query_index;
     engine_->backend.ingestDescriptors(engine_->next_query_index + 1, filtered_local_provider);
     event.registration_searched = loop_search_schedule::shouldSearch(
-      engine_->next_query_index, engine_->config.loop_search_query_stride);
+      engine_->next_query_index, loop_search_schedule::strideWithBacklog(
+        engine_->config.loop_search_query_stride, engine_->config.loop_search_backlog_stride,
+        waiting));
     if (event.registration_searched) {
       // Expose only the ordered prefix visible to this query. This makes
       // batching observationally equivalent to one-submap-at-a-time input.

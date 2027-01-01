@@ -45,6 +45,68 @@ at the same time, with `graph_based_slam` built from the changed source in the s
 - While loops were being found, the map on disk was written again every 10 s early in the drive
   and about every 100 s at its end. If the node dies, the loops since then are missing from it.
 
+## With less CPU
+
+The same drive and build with the preset, each of the two nodes held to a share of one core
+(`slow.sh`), both runs at the same time (2027-01-01):
+
+| | no limit (above) | 50% of a core | 33% of a core |
+|---|---|---|---|
+| live pose late, median / 99% / most | 15 / 53 / 163 ms | 36 / 189 / 2032 ms | 48 / 4977 / 5248 ms |
+| scans dropped (queue full) | 0 | 0 | **131** |
+| corrections behind, median / 90% / most | 1.4 / 6.1 / 10.5 s | **26 / 78 / 119 s** | **113 / 301 / 413 s** |
+| corrections that came after the drive ended | 0 | 0 | 31 of 310, the last 174 s after |
+| map writes, the last `/map_save` included | 39 | 16 | 10 |
+| `/map_save` after the drive, what still waits included | 15 s | 28 s | 224 s |
+| 3D error of the corrected live pose | 1.62 m | 1.64 m | 1.85 m |
+| finished loops, pose graph and trajectory | reference | the same to the byte | differ (scans were dropped) |
+
+- **50% is enough for the odometry, not for prompt corrections.** They fall behind where the drive
+  returns to known places and catch up in between.
+- **33% is too little for the odometry as well**: poses were over 1 s late for 6% of the scans, and
+  its queue overflowed.
+- This is not a Jetson. The limit covers all threads of a node together, so it is harsher than
+  several slow cores; memory speed and ARM are not covered.
+
+**Where the time goes** (sampled in the offline pipeline, which finds the same loops): 78% of the
+loop search is small_gicp's alignment, about a quarter of that for the covariances. At known places every
+submap is searched, with up to three candidates. 939 searches found a loop; 638 of those were set
+aside for a better one nearby, and 74 loops remain at the end.
+
+**Fewer searches**, offline on the same drive (`candidates.py`), with parameters that exist already:
+
+| | as it is | every 2nd submap | every 3rd submap | 1 candidate instead of 3 |
+|---|---|---|---|---|
+| 3D error, live / finished | 1.61 / 0.97 m | 1.60 / 0.97 m | 1.60 / 0.96 m | 1.59 / 0.98 m |
+| loops at the end | 74 | 72 | 74 | 71 |
+| CPU per scan, odometry included, mean of the ten busiest minutes | 62 ms | 48 ms | 41 ms | 43 ms |
+
+The first column ran earlier, with more threads and another load, so its CPU is only roughly
+comparable. One drive.
+
+**Fewer searches only while many wait.** `loop_search_backlog_stride` (3 in the walking preset)
+searches every 3rd submap while more than 10 wait. With no limit at most 8 waited, so a computer that
+keeps up is not affected. The same drive and limits with it, both runs at the same time again
+(2027-01-01):
+
+| | 50% before | 50% now | 33% before | 33% now |
+|---|---|---|---|---|
+| corrections behind, median / 90% / most | 26 / 78 / 119 s | **13 / 16 / 22 s** | 113 / 301 / 413 s | **16 / 23 / 41 s** |
+| corrections that came after the drive ended | 0 | 0 | 31 | **0** |
+| `/map_save` after the drive, what still waits included | 28 s | 29 s | 224 s | **47 s** |
+| corrections | 301 | 275 | 310 | 220 |
+| loops at the end | 74 | 72 | 73 | 74 |
+| 3D error, live / finished | 1.64 / 0.97 m | 1.62 / 0.97 m | 1.85 / 1.01 m | 1.61 / 0.96 m |
+| live pose late, median / 99% / most | 36 / 189 / 2032 ms | 32 / 87 / 262 ms | 48 / 4977 / 5248 ms | 49 / 1681 / 4431 ms |
+| scans dropped (queue full) | 0 | 0 | 131 | 0 |
+
+- The corrections no longer pile up. About 10 submaps still wait at known places, because up to that
+  number every submap is searched: that is the 13 to 16 s.
+- **33% is still too little for the odometry**: 1.6% of its poses were over 1 s late. The change
+  does not touch the odometry, which has its own limit, so its better numbers here may be chance: one
+  run each.
+- While submaps wait, the result depends on the speed of the computer, so it can differ from run to run.
+
 ## Notes
 
 "Late" and "behind" are measured from the fastest pose of the run. Both runs gave 46,814 poses for the
@@ -57,6 +119,7 @@ To repeat it, in a container of the image with this directory at `/ros`, the con
 
 ```bash
 bash /ros/run.sh 100 publish_map_to_odom_tf:=true [use_save_map_in_loop:=false]
+bash slow.sh CONTAINER 33                # on the host, right after the start: limit both nodes
 python3 lag.py OUT_DIR ...               # lateness, CPU, memory
 python3 live.py BENCH_DIR OUT_DIR ...    # error; BENCH_DIR as in ../loop_search_optimized_2026-12/score.py
 ```

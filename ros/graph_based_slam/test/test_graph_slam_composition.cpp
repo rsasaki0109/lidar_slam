@@ -45,6 +45,7 @@ TEST(GraphSlamComposition, BuildsDescriptorAndLoopSearchBoundaries)
   config.registration_method = "GICP";
   config.voxel_leaf_size = 0.35;
   config.loop_search_query_stride_ = 3;
+  config.loop_search_backlog_stride_ = 6;
   config.loop_min_translation_information_ratio_ = 0.002;
   config.loop_min_upright_overlap_ = 0.8;
 
@@ -65,6 +66,7 @@ TEST(GraphSlamComposition, BuildsDescriptorAndLoopSearchBoundaries)
   EXPECT_EQ(application.registration_method, "GICP");
   EXPECT_DOUBLE_EQ(application.voxel_leaf_size, 0.35);
   EXPECT_EQ(application.loop_search_query_stride, 3);
+  EXPECT_EQ(application.loop_search_backlog_stride, 6);
   EXPECT_EQ(application.loop_search.search_submap_num, 9);
 }
 
