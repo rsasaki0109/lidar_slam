@@ -7,8 +7,8 @@ robot drives, as GLIM's global mapping does. The live pose, `map -> odom`, is th
 
 - **It helps where the odometry has drifted.** In 25 fresh simulated drives the median error of the live pose fell in
   four of five families, and no drive became worse by more than 2 cm.
-- **It does not wait for the loop search**, which is slow with dense scans: on bodleian-library-02 that fell 11 minutes
-  behind. There a height drift of 3 m was gone about 30 s earlier than with the loops.
+- **It does not wait for the loop search.** On bodleian-library-02 a height drift of 3 m was gone 14 s earlier than with
+  the loops alone (an earlier version of this note said about 30 s, which was wrong).
 - **On real recordings with a good odometry it changes little.** Two sequences came out at 0.144 instead of 0.135 m and
   0.131 instead of 0.133 m. On keble-college-05 it was worse, 0.069 instead of 0.052 m.
 - **The goal set beforehand is not fully met:** in the family `crossing` nothing improved.
@@ -54,6 +54,11 @@ Oxford Spires, ATE RMSE in metres:
 | keble-college-05 (development, no loop search) | **0.052** | - | 0.069 | 0.14 (0.44) |
 
 A new submap comes about every 1.5 s, so one or two CPU threads keep up.
+
+Measured again on 2027-01-01, after merging newer loop-search settings: every value is the same within 2 mm, except
+bodleian-library-02 with the loops alone, 0.451 instead of 0.462 m. There the loop search now stays within 6 s of the
+drive; before, it fell 11 minutes behind. Results of this and of the other Oxford Spires tables:
+`bench_report/data/accuracy_after_merge_2027-01-01/`.
 
 ## How it works
 
