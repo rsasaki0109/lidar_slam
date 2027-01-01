@@ -191,6 +191,7 @@ GraphSlamApplicationConfig makeGraphSlamApplicationConfig(const GraphSlamConfig 
   result.gicp_transformation_epsilon = config.gicp_transformation_epsilon;
   result.voxel_leaf_size = config.voxel_leaf_size;
   result.loop_search_query_stride = config.loop_search_query_stride_;
+  result.loop_search_backlog_stride = config.loop_search_backlog_stride_;
   result.loop_edge_dedup_index_window = config.loop_edge_dedup_index_window_;
   return result;
 }

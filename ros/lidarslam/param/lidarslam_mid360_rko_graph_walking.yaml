@@ -41,6 +41,7 @@ graph_based_slam:
     gicp_transformation_epsilon: 0.0001
     range_of_searching_loop_closure: 20.0
     loop_search_query_stride: 1
+    loop_search_backlog_stride: 3
     cloud_subscriber_qos_reliable: true
     odom_cloud_sync_use_exact_time: true
     odom_cloud_sync_queue_size: 256

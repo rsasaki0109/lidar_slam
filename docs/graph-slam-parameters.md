@@ -25,6 +25,7 @@ the header, then run the script; a test fails while the page is out of date.
 | `range_of_searching_loop_closure` | `double` | `20.0` | Distance candidates must lie closer than this (m) to the query submap's estimated position. ScanContext and triangle candidates are not limited by it. |
 | `search_submap_num` | `int` | `3` | Submaps aggregated for loop registration: the query and the N-1 before it as the source, the candidate and N on each side as the target. Each descriptor is computed on a submap and its N-1 predecessors. |
 | `loop_search_query_stride` | `int` | `1` | Loop search runs for every N-th new submap; descriptors are still computed for all. |
+| `loop_search_backlog_stride` | `int` | `1` | Live node only: search every N-th submap instead while more than 10 submaps wait, for computers that fall behind at known places. Which ones are searched then depends on the computer's speed (and on the playback rate of a bag). 1 or at most loop_search_query_stride: no effect. |
 | `loop_search_from_optimized_poses` | `bool` | `false` | Search for loops from the poses of the latest pose graph optimization, carried on by the odometry, instead of the odometry poses. For drives long enough that the odometry ends up farther than range_of_searching_loop_closure from an earlier pass. |
 | `loop_coarse_alignment` | `bool` | `false` | When the registration of every loop candidate fails, compare the upright things around the robot with those around the nearest distance candidate, seen from above, at every shift within range_of_searching_loop_closure, and register again from the best one if it is clear. For drives that come back with more drift than the registration can correct (a few metres). |
 | `max_loop_candidate_count` | `int` | `3` | Nearest distance candidates registered per query (also the ScanContext query's top-K; BEV and SOLiD rerank the nearest 4 x this). |
@@ -267,4 +268,4 @@ the header, then run the script; a test fails while the page is out of date.
 | `degeneracy_diagnostics_csv_path` | `std::string` | `""` |  |
 | `save_degeneracy_report` | `bool` | `false` |  |
 
-213 parameters.
+214 parameters.

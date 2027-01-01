@@ -42,6 +42,17 @@ inline bool shouldSearch(int zero_based_query_index, int query_stride)
   return safe_stride == 1 || ((zero_based_query_index + 1) % safe_stride) == 0;
 }
 
+// A search takes longer than a submap on a slow computer at known places, and the corrections
+// then come minutes late. More submaps waiting than this is a backlog. A computer that keeps up
+// had at most 8 waiting (bench_report/data/live_node_2026-12).
+constexpr int kBacklogSubmaps = 10;
+
+// The stride with `waiting` submaps after the query: the larger of the two in a backlog.
+inline int strideWithBacklog(int query_stride, int backlog_stride, int waiting)
+{
+  return waiting > kBacklogSubmaps && backlog_stride > query_stride ? backlog_stride : query_stride;
+}
+
 }  // namespace graphslam::loop_search_schedule
 
 #endif  // GRAPH_BASED_SLAM__LOOP_SEARCH_SCHEDULE_HPP_

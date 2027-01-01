@@ -66,6 +66,7 @@ GraphSlamConfig loadGraphSlamConfig(rclcpp::Node & node)
   LOAD(loop_coarse_alignment_, "loop_coarse_alignment");
   LOAD(search_submap_num_, "search_submap_num");
   LOAD(loop_search_query_stride_, "loop_search_query_stride");
+  LOAD(loop_search_backlog_stride_, "loop_search_backlog_stride");
   LOAD(loop_search_from_optimized_poses_, "loop_search_from_optimized_poses");
   LOAD(max_loop_candidate_count_, "max_loop_candidate_count");
   LOAD(loop_edge_dedup_index_window_, "loop_edge_dedup_index_window");
@@ -377,6 +378,7 @@ ConfigNormalization normalizeGraphSlamConfig(GraphSlamConfig & config)
 
   atLeastOne(config.search_submap_num_, "search_submap_num");
   atLeastOne(config.loop_search_query_stride_, "loop_search_query_stride");
+  atLeastOne(config.loop_search_backlog_stride_, "loop_search_backlog_stride");
   atLeastOne(config.max_loop_candidate_count_, "max_loop_candidate_count");
   if (config.loop_edge_dedup_index_window_ < 0) {
     warn("loop_edge_dedup_index_window", "must be >= 0; clamped to 0");

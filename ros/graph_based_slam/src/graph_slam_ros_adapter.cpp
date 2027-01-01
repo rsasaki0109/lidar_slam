@@ -547,7 +547,8 @@ GraphBasedSlamComponent::Impl::searchPendingLoopQueries(GraphStateStore::Snapsho
         loop_search_poses_.apply(query_prefix_submaps);
       }
       const auto events = backend_->application->processSubmaps(
-        query_prefix_submaps, raw_cloud_provider);
+        query_prefix_submaps, raw_cloud_provider,
+        static_cast<int>(graph_state_.submapCount()) - 1 - query_index);
       for (const auto & event : events) {
         if (config_.debug_flag_) {
           RCLCPP_INFO(

@@ -78,6 +78,10 @@ struct GraphSlamConfig
   int search_submap_num_ {3};
   // Loop search runs for every N-th new submap; descriptors are still computed for all.
   int loop_search_query_stride_ {1};
+  // Live node only: search every N-th submap instead while more than 10 submaps wait, for computers
+  // that fall behind at known places. Which ones are searched then depends on the computer's speed
+  // (and on the playback rate of a bag). 1 or at most loop_search_query_stride: no effect.
+  int loop_search_backlog_stride_ {1};
   // Search for loops from the poses of the latest pose graph optimization, carried on by the
   // odometry, instead of the odometry poses. For drives long enough that the odometry ends up
   // farther than range_of_searching_loop_closure from an earlier pass.
