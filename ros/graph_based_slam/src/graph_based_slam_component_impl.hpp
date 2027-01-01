@@ -79,11 +79,13 @@
 #include "graph_based_slam/map_point.hpp"
 #include "graph_based_slam/odometry_health_gate.hpp"
 #include "graph_based_slam/loop_edge_set.hpp"
+#include "graph_based_slam/loop_map_save_throttle.hpp"
 #include "graph_based_slam/loop_search_poses.hpp"
 
 namespace graphslam
 {
 struct DeterministicArtifacts;
+struct OptimizationArtifacts;
 
 class GraphBasedSlamComponent::Impl    // NOLINT(runtime/indentation_namespace)
 {
@@ -166,6 +168,16 @@ private:
     const std::vector<GraphStateStore::CloudPtr> & clouds,
     bool do_save_map,
     bool resume = false);
+  // Publishes the optimized map and/or writes the map bundle.
+  void outputMap(
+    const lidarslam_msgs::msg::MapArray & map_array_msg,
+    const std::vector<GraphStateStore::CloudPtr> & clouds,
+    const OptimizationArtifacts & result,
+    bool publish,
+    bool do_save_map);
+  // use_save_map_in_loop: writes the map of the latest loop, once no submap waits to be searched
+  // and loop_map_throttle_ allows it.
+  void saveLoopMapIfDue();
 
   // PCD disk cache for memory-efficient submap storage.
   void stageMapArrayCloudCache(lidarslam_msgs::msg::MapArray & map_array_msg);
@@ -311,6 +323,12 @@ private:
   // The latest optimization: where the next one starts, and with loop_search_from_optimized_poses
   // the poses to search on. Only backend_worker_ touches it.
   LoopSearchPoses loop_search_poses_;
+  // The map after the latest loop, not written yet. Only backend_worker_ touches it.
+  struct PendingLoopMap;
+  std::unique_ptr<PendingLoopMap> pending_loop_map_;
+  scheduling::LoopMapSaveThrottle loop_map_throttle_;
+  // Asks for a pending map once it is due: a robot that stands still brings no submap to do so.
+  rclcpp::TimerBase::SharedPtr loop_map_timer_;
   scheduling::BackgroundWorkDrain backend_worker_;
 };
 }  // namespace graphslam

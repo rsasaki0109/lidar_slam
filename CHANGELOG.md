@@ -20,6 +20,8 @@
 
 ### Changed
 
+- Live ROS 2 node: `use_save_map_in_loop` (on by default) no longer holds up the loop closure. The map was written after every loop, and no loop was searched meanwhile. Now it is written when no submap waits, in at most a tenth of the time, so the map on disk may lack the latest loops until `/map_save`.
+  On a 78-minute drive at real time the corrections come at most 10.5 s late instead of 670 s, with the same finished result to the byte ([measurements](bench_report/data/live_node_2026-12/README.md)).
 - A build from source no longer adds debug information by itself (`-g` in `core`, `graph_based_slam`, `scanmatcher` and `lidarslam`). The largest file needs 5.4 instead of 8.7 GB of memory to compile, and the machine code is the same.
   For line numbers in a debugger build with `RelWithDebInfo` or `-DCMAKE_CXX_FLAGS=-g1` ([memory of a build](docs/getting-started.md#1-install-and-build-from-source)).
 - README and guides use v0.16.0: the Docker images `ghcr.io/rsasaki0109/lidar_slam:v0.16.0-humble` and `-jazzy`, and the wheel.

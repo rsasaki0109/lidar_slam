@@ -261,6 +261,7 @@ if(LIDARSLAM_CORE_BUILD_TESTS AND LIDARSLAM_CORE_BUILD_BACKEND)
     test_submap_bev_descriptor test_bev_mutual_visibility test_loop_edge_robustifier
     test_submap_coverage
     test_loop_search_schedule test_serialized_work_drain test_background_work_drain
+    test_loop_map_save_throttle
     test_triangle_descriptor test_triangle_descriptor_database test_submap_creation
     test_gnss_alignment test_candidate_aggregator test_loop_verifier test_coarse_alignment
     test_low_overlap_loop test_map_saver
