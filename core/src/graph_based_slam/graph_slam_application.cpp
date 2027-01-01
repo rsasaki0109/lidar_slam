@@ -227,6 +227,16 @@ bool GraphSlamApplication::upsertLoopEdge(const LoopEdge & edge)
   return engine_->loop_edges.upsert(edge);
 }
 
+void GraphSlamApplication::addLoopEdge(const LoopEdge & edge, bool trusted)
+{
+  std::lock_guard<std::mutex> lock(engine_->mutex);
+  if (trusted) {
+    engine_->loop_edges.addTrusted(edge);
+  } else {
+    engine_->loop_edges.addBeside(edge);
+  }
+}
+
 GraphSlamStateSnapshot GraphSlamApplication::stateSnapshot() const
 {
   std::lock_guard<std::mutex> lock(engine_->mutex);
@@ -257,6 +267,7 @@ std::vector<pose_graph::LoopConstraint> loopConstraintsForPrefix(
     constraint.to = edge.pair_id.second;
     constraint.relative_pose = edge.relative_pose;
     constraint.fitness_score = edge.fitness_score;
+    constraint.trusted = edge.trusted;
     constraint.registration_information_valid = edge.registration_information_valid;
     constraint.registration_information = edge.registration_information;
     constraints.push_back(constraint);

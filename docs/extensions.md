@@ -1,6 +1,6 @@
 # Extensions: add your own code to a run
 
-An extension is a Python class that takes part in a run without ROS 2: it can change or drop scans, read other
+An extension is a Python class that takes part in a run, with or without ROS 2: it can change or drop scans, read other
 topics of the log, follow the poses and propose loops. Neither the package nor the C++ code has to be changed.
 
 > An extension is a program. Load only code you trust.
@@ -67,6 +67,59 @@ example below looked only at how alike two scans were, and in two simulated driv
 places and bent a map with 0.1 to 0.4 m of error by 8 to 9 m. Check a proposal against something else as well, such as
 how far the odometry can have drifted.
 
+## In ROS 2
+
+Both ways need the `lidarslam` Python package (`pip install ./core`) next to ROS 2.
+
+**[`lidarslam_lifelong`](https://github.com/rsasaki0109/lidar_slam/tree/develop/ros/lidarslam_lifelong)** runs odometry
+and mapping in one node and calls the same methods as `live`. In its parameter file:
+
+```yaml
+extensions: ['/home/me/crop_box.py']
+extension_params: ['CropBox.low:=[-0.8, -0.5, -1.0]', 'CropBox.high:=[0.4, 0.5, 0.6]']
+```
+
+`propose_loops` is called once, when the session is finished. Scans pass through `on_scan` before the odometry, the
+map and Nav2 get them, except the points that `scan_min_range` keeps for Nav2.
+
+**`graph_based_slam`** is a C++ node, so a second node calls the extensions, and only `propose_loops`, `start` and
+`finish`:
+
+```bash
+ros2 run graph_based_slam extension_node --ros-args \
+  -p extensions:="['examples/extensions/look_alike_loops.py']" -p every:=10
+```
+
+It calls `propose_loops` during the drive, after every `every` submaps and when none has come for `idle_sec` (5 s).
+A pair that was proposed once is not tried again. Start it in the namespace of `graph_based_slam`; it can come later,
+and still gets every submap.
+
+In both nodes:
+
+- **An extension that raises is switched off** with an error in the log, and the node goes on without it.
+- `self.run.node` is the rclpy node, to publish or subscribe with: `topics` and `on_message` are not called, as there
+  is no log. Its callbacks come from another thread than the methods above, so protect what both use.
+
+`look_alike_loops.py` was run this way on the recording of blenheim-palace-05 below, at five times its speed, with the
+loop search off: two loops were accepted and two proposals refused, and the ATE was 0.035 m (0.152 m without loops,
+0.033 m with the same extension after the drive). It has not been run on a robot.
+
+### Loops from any program
+
+The two interfaces behind it are open to other nodes, also in C++ (`lidarslam_msgs`):
+
+| Name | Type | |
+|---|---|---|
+| `new_submap` | topic, `NewSubMap` | every submap with its cloud, once the loop search has been through it, and the loops so far |
+| `add_loop` | service, `AddLoop` | two submaps and a guess; the scans are aligned near it, and the answer says if the loop was taken, and why not |
+
+`new_submap` starts at the first submap when the first subscriber comes; a second one gets only what follows. An
+accepted loop corrects the map at once. Loops can also be added by hand:
+
+```bash
+ros2 service call /add_loop lidarslam_msgs/srv/AddLoop "{from_index: 3, to_index: 210, search_radius_m: 2.0}"
+```
+
 ## Examples
 
 In [`examples/extensions/`](https://github.com/rsasaki0109/lidar_slam/tree/develop/examples/extensions):
@@ -92,7 +145,6 @@ built-in one, and not for warehouses. Raw results and script: `bench_report/data
 
 ## Limits
 
-- Only the runs without ROS 2 call extensions, not the ROS 2 nodes. Of those, `lidarslam.live.Session` can be given
-  them from your own code.
+- `graph_based_slam` takes only loops from extensions, and `scanmatcher` and the RKO-LIO node take nothing.
 - An extension cannot add its own constraints to the odometry or the pose graph, other than loops.
 - GLIM's modules are C++ libraries and cannot be loaded.

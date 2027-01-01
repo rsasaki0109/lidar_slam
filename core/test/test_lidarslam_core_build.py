@@ -30,6 +30,7 @@ ROS_ONLY_GTESTS = {
     'test_backend_core',  # sensor_msgs + ROS adapters
     'test_pointcloud_conversion',  # pcl_conversions
     'test_graph_slam_composition',  # links the ROS component
+    'test_add_loop',  # lidarslam_msgs and the ROS component
 }
 
 CORE_LIBRARIES = (

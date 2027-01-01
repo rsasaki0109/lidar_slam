@@ -22,6 +22,8 @@ ament_auto_find_build_dependencies()
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/SubMap.msg"
   "msg/MapArray.msg"
+  "msg/NewSubMap.msg"
+  "srv/AddLoop.srv"
   DEPENDENCIES builtin_interfaces std_msgs geometry_msgs sensor_msgs
 )
 
