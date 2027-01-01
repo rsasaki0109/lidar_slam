@@ -1397,6 +1397,10 @@ void readLoopSearchConfig(const RunnerParameters & node, RunnerConfig & config)
     "low_overlap_min_explained", search_config.low_overlap.min_explained, 0.95);
   node.get_parameter_or(
     "low_overlap_min_information_ratio", search_config.low_overlap.min_information_ratio, 0.1);
+  node.get_parameter_or(
+    "keyframe_icp_loop_closure", search_config.keyframe_icp_loop_closure, false);
+  node.get_parameter_or(
+    "keyframe_icp_max_fitness", search_config.keyframe_icp.max_fitness, 0.3);
   graphslam::loop_verifier::GateConfig & gates = search_config.gates;
   node.get_parameter_or("threshold_loop_closure_score", gates.generic_score_threshold, 1.0);
   node.get_parameter_or(

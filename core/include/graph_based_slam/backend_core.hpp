@@ -63,6 +63,7 @@
 #include "graph_based_slam/candidate_aggregator.hpp"
 #include "graph_based_slam/coarse_alignment.hpp"
 #include "graph_based_slam/floor_segmentation.hpp"
+#include "graph_based_slam/keyframe_icp_loop.hpp"
 #include "graph_based_slam/loop_edge_information.hpp"
 #include "graph_based_slam/loop_edge_set.hpp"
 #include "graph_based_slam/loop_verifier.hpp"
@@ -257,6 +258,10 @@ struct LoopSearchConfig
   // shared. The submap clouds must have the sensor at their origin (its rays are the evidence).
   bool low_overlap_loop_closure{false};
   low_overlap_loop::Config low_overlap;
+  // Off by default. Registers and verifies the nearest distance candidate with
+  // keyframe_icp_loop.hpp instead; low_overlap_loop_closure goes first if both are on.
+  bool keyframe_icp_loop_closure{false};
+  keyframe_icp_loop::Config keyframe_icp;
   candidate_aggregator::Config aggregator;
   loop_verifier::GateConfig gates;
   RelocalizationConfig relocalization;
@@ -572,6 +577,67 @@ public:
     }
   }
 
+  // The newest submap against the submaps around the nearest distance candidate, by
+  // keyframe_icp_loop.hpp (LoopSearchConfig::keyframe_icp_loop_closure).
+  static void searchKeyframeIcpLoop(
+    const std::vector<SubmapMeta> & submaps, int latest_idx,
+    const std::vector<loop_verifier::LoopCandidate> & candidates,
+    const LoopSearchConfig & search_config, const LocalSubmapProvider & raw_cloud_provider,
+    LoopSearchOutput & output)
+  {
+    const auto nearest = std::find_if(
+      candidates.begin(), candidates.end(), [&](const loop_verifier::LoopCandidate & candidate) {
+        return candidate.source == loop_verifier::LoopCandidate::Source::DISTANCE &&
+               candidate.index >= 0 && candidate.index < latest_idx;
+      });
+    if (nearest == candidates.end()) {
+      return;
+    }
+    const auto addPoints = [&](int index, keyframe_icp_loop::Points & points) {
+        const CloudPtr cloud = raw_cloud_provider(index);
+        if (!cloud) {
+          return;
+        }
+        for (const auto & p : *cloud) {
+          points.push_back(submaps[index].pose * Eigen::Vector3d(p.x, p.y, p.z));
+        }
+      };
+    keyframe_icp_loop::Points keyframe, map;
+    addPoints(latest_idx, keyframe);
+    if (keyframe.empty()) {
+      return;
+    }
+    const int width = search_config.keyframe_icp.submaps_each_side;
+    for (int i = std::max(0, nearest->index - width);
+      i <= std::min(latest_idx - 1, nearest->index + width); ++i)
+    {
+      // Not the road just travelled: the keyframe would be registered to itself.
+      if (!submaps[i].dropped &&
+        submaps[latest_idx].travel_distance - submaps[i].travel_distance >
+        search_config.aggregator.distance_loop_closure)
+      {
+        addPoints(i, map);
+      }
+    }
+    const keyframe_icp_loop::Result result =
+      keyframe_icp_loop::closeLoop(keyframe, map, search_config.keyframe_icp);
+    std::ostringstream line;
+    line << "keyframe_icp_loop " << nearest->index << " -> " << latest_idx << ": "
+         << (result.accepted ? "accepted" : "refused") << " fitness:" << result.fitness
+         << " iterations:" << result.iterations;
+    output.logs.push_back({false, line.str()});
+    if (!result.accepted) {
+      return;
+    }
+    output.proposal.found = true;
+    output.proposal.pair_id = std::pair<int, int>(nearest->index, latest_idx);
+    output.proposal.relative_pose = loop_verifier::composeLoopRelativePose(
+      submaps[nearest->index].pose, submaps[latest_idx].pose,
+      result.correction.matrix().cast<float>());
+    output.proposal.fitness_score = result.fitness;
+    output.proposal.source = nearest->source;
+  }
+
   // The complete loop search for one query submap: candidate generation
   // (pure aggregator calls over the descriptor databases), registration
   // verification and best-candidate selection. Raw submap clouds come
@@ -751,6 +817,11 @@ public:
     }
     if (search_config.low_overlap_loop_closure) {
       searchLowOverlapLoop(
+        submaps, latest_idx, candidates, search_config, raw_cloud_provider, output);
+      return output;
+    }
+    if (search_config.keyframe_icp_loop_closure) {
+      searchKeyframeIcpLoop(
         submaps, latest_idx, candidates, search_config, raw_cloud_provider, output);
       return output;
     }

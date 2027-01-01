@@ -126,6 +126,8 @@ TEST_F(GraphSlamConfigTest, LoaderAppliesRosOverridesAndDeclaresCompleteSurface)
   EXPECT_TRUE(node->has_parameter("low_overlap_loop_closure"));
   EXPECT_TRUE(node->has_parameter("low_overlap_min_explained"));
   EXPECT_TRUE(node->has_parameter("low_overlap_min_information_ratio"));
+  EXPECT_TRUE(node->has_parameter("keyframe_icp_loop_closure"));
+  EXPECT_TRUE(node->has_parameter("keyframe_icp_max_fitness"));
   EXPECT_TRUE(node->has_parameter("multi_floor_loop_gate"));
   EXPECT_TRUE(node->has_parameter("floor_min_transition_slope"));
   EXPECT_TRUE(node->has_parameter("save_floor_maps"));
