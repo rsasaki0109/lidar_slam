@@ -82,7 +82,30 @@ aside for a better one nearby, and 74 loops remain at the end.
 | CPU per scan, odometry included, mean of the ten busiest minutes | 62 ms | 48 ms | 41 ms | 43 ms |
 
 The first column ran earlier, with more threads and another load, so its CPU is only roughly
-comparable. One drive; none of these was run in the live node with the limit.
+comparable. One drive.
+
+**Fewer searches only while many wait.** `loop_search_backlog_stride` (3 in the walking preset)
+searches every 3rd submap while more than 10 wait. With no limit at most 8 waited, so a computer that
+keeps up is not affected. The same drive and limits with it, both runs at the same time again
+(2027-01-01):
+
+| | 50% before | 50% now | 33% before | 33% now |
+|---|---|---|---|---|
+| corrections behind, median / 90% / most | 26 / 78 / 119 s | **13 / 16 / 22 s** | 113 / 301 / 413 s | **16 / 23 / 41 s** |
+| corrections that came after the drive ended | 0 | 0 | 31 | **0** |
+| `/map_save` after the drive, what still waits included | 28 s | 29 s | 224 s | **47 s** |
+| corrections | 301 | 275 | 310 | 220 |
+| loops at the end | 74 | 72 | 73 | 74 |
+| 3D error, live / finished | 1.64 / 0.97 m | 1.62 / 0.97 m | 1.85 / 1.01 m | 1.61 / 0.96 m |
+| live pose late, median / 99% / most | 36 / 189 / 2032 ms | 32 / 87 / 262 ms | 48 / 4977 / 5248 ms | 49 / 1681 / 4431 ms |
+| scans dropped (queue full) | 0 | 0 | 131 | 0 |
+
+- The corrections no longer pile up. About 10 submaps still wait at known places, because up to that
+  number every submap is searched: that is the 13 to 16 s.
+- **33% is still too little for the odometry**: 1.6% of its poses were over 1 s late. The change
+  does not touch the odometry, which has its own limit, so its better numbers here may be chance: one
+  run each.
+- While submaps wait, the result depends on the speed of the computer, so it can differ from run to run.
 
 ## Notes
 
@@ -96,6 +119,7 @@ To repeat it, in a container of the image with this directory at `/ros`, the con
 
 ```bash
 bash /ros/run.sh 100 publish_map_to_odom_tf:=true [use_save_map_in_loop:=false]
+bash slow.sh CONTAINER 33                # on the host, right after the start: limit both nodes
 python3 lag.py OUT_DIR ...               # lateness, CPU, memory
 python3 live.py BENCH_DIR OUT_DIR ...    # error; BENCH_DIR as in ../loop_search_optimized_2026-12/score.py
 ```
