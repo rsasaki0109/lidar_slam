@@ -4611,3 +4611,20 @@ judged where the surveys saw the site, on 0.5 m squares with at least 5 points i
   truth than without it; if the seen squares hold less than 70% of the pit's or the heap's true volume the
   site decides nothing; (b), (c) and (d) as above, on the two new pairs. Nothing is varied after the
   runs, and there is no third check of this method.
+
+**Result of the second check: not adopted.** (a), (b) and (c) hold; (d) fails on one pair, 5.2% where
+5% was allowed (`lifelong/displacement/steep_volume/`).
+
+| Site D | true, all squares | without | with | on seen squares |
+|---|---|---|---|---|
+| pit | -50.4 m³ | -35.7 m³ (71%) | -50.4 m³ (100%) | 72 -> 103% (they hold 94% of it) |
+| its three changes | -10.7 / -22.9 / -16.8 | 92 / 55 / 79% | 92 / 100 / 105% | 102 -> 102 / 56 -> 102 / 79 -> 105% |
+| heap | +61.2 m³ | +52.4 m³ (86%) | +57.2 m³ (93%) | 86 -> 93% (all of it) |
+
+| NCLT pair | 40 degrees | 25 degrees | flat patches | fill and cut as recorded |
+|---|---|---|---|---|
+| 2012-01-22 -> 03-31 | 7.4 -> 6.9% | 5.5 -> 5.6% | 5.7 -> 5.7% | +0.2%, +2.3% |
+| 2012-01-22 -> 09-28 | 10.3 -> 9.6% | 18.1 -> 18.3% | 13.0 -> 13.1% | +2.1%, cut +5.2% (-36.5 -> -38.4 m³): over 5% |
+
+On 2012-09-28 the script found 7 places instead of 8. Whether the 1.9 m³ of added cut are real is not
+known: the sessions are eight months apart and their true changes were not surveyed.
