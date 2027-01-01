@@ -247,6 +247,9 @@ def main(argv: list[str] | None = None) -> int:
                        help='displacement: the earlier session')
     store.add_argument('--to', dest='to_session', metavar='ID',
                        help='displacement: the later session')
+    store.add_argument('--steep-sides', action='store_true',
+                       help='displacement: also count the volume on sides too steep for the '
+                            'method (over about 37 degrees), for pits and heaps')
     store.add_argument('--session', metavar='ID',
                        help='assess: the session to assess (default: the latest)')
     store.add_argument('--cell-m', type=float, default=20.0,
@@ -432,7 +435,8 @@ def main(argv: list[str] | None = None) -> int:
             if not (args.from_session and args.to_session and args.out):
                 parser.error('displacement needs --from, --to and --out')
             points = displacement.session_points(map_store, [args.from_session, args.to_session])
-            result = displacement.displacement(points[args.from_session], points[args.to_session])
+            result = displacement.displacement(points[args.from_session], points[args.to_session],
+                                               steep_sides=args.steep_sides)
             summary = {'from': args.from_session, 'to': args.to_session,
                        **displacement.summarize(result)}
             displacement.write(result, summary, args.out)

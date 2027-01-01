@@ -24,7 +24,7 @@ def main(prefix, frame, out):
     rows = []
     for k in range(world.STAGES - 1):
         clouds = [np.load(f'{prefix}_000{i}.npy').astype(float) for i in (k, k + 1)]
-        result = dp.displacement(*clouds)
+        result = dp.displacement(*clouds, steep_sides=True)
         count = []
         for cloud in clouds:
             keys = np.floor(dp._voxel(cloud, dp.POINT_LEAF_M)[:, :2] / dp.CORE_SPACING_M).astype(int)

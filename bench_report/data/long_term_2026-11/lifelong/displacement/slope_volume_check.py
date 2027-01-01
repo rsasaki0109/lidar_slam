@@ -1,7 +1,7 @@
 """Volumes of flat patches and of growing heaps and pits, injected into a real pair of sessions
 (roadmap, "Volumes on slopes").
 
-  slope_volume_check.py FROM.npy TO.npy OUT.json [REPORT.json [DEGREES]]
+  slope_volume_check.py FROM.npy TO.npy OUT.json [REPORT.json [DEGREES [steep]]]
 
 FROM and TO are two sessions' store-frame points. At bare ground (volume_check.py's rule) three runs
 are compared with the pair as recorded: 8 flat patches as in volume_check.py; and 4 heaps and 4 pits
@@ -10,7 +10,7 @@ that are already there in FROM and larger in TO (truncated cones: 4 m radius and
 estimated volume is the method's within 1 m of the changed area, less that of the reference run (FROM's heap
 in both); the true volume is integrated from the shapes. With REPORT, an earlier output, the places
 are taken from it, so that two versions of the method are compared at the same ones; DEGREES is the
-slope of the sides, 25 by default.
+slope of the sides, 25 by default; ``steep`` measures with ``steep_sides``.
 """
 import json
 import sys
@@ -45,9 +45,11 @@ def total(result, d, centre, reach, square):
 
 
 def main() -> int:
+    from functools import partial
     from lidarslam import displacement as d
+    measure = partial(d.displacement, steep_sides=True) if 'steep' in sys.argv[6:] else d.displacement
     a, b = (np.load(p).astype(np.float64) for p in sys.argv[1:3])
-    base = d.displacement(a, b)
+    base = measure(a, b)
     up = np.where(base['normals'][:, 2] > d.UP_Z)[0]
     centres = []
     if len(sys.argv) > 4:
@@ -66,7 +68,7 @@ def main() -> int:
     for c, h in zip(centres, HEIGHTS):
         near = np.max(np.abs(moved[:, :2] - c[:2]), axis=1) <= HALF
         moved[near & (np.abs(moved[:, 2] - c[2]) <= 0.5), 2] += h
-    flat = d.displacement(a, moved)
+    flat = measure(a, moved)
     for c, h in zip(centres, HEIGHTS):
         rows.append(('flat', h, (2 * HALF) ** 2 * h, total(flat, d, c, HALF + 1, True)
                      - total(base, d, c, HALF + 1, True)))
@@ -77,7 +79,7 @@ def main() -> int:
             source = a if cloud is a1 else b
             ground = np.abs(source[:, 2] - c[2]) <= 0.7
             cloud[ground, 2] += sign * cone(source[ground], c, height)
-    before, after = d.displacement(a1, b0), d.displacement(a1, b1)
+    before, after = measure(a1, b0), measure(a1, b1)
     reach = TOP_M + TO_M / SLOPE + 1
     for c, sign in zip(centres, signs):
         rows.append(('heap' if sign > 0 else 'pit', sign * (TO_M - FROM_M),

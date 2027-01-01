@@ -176,8 +176,18 @@ them for changes several times the level of detection, as a lower bound for smal
 
 On slopes the volumes use the vertical change, not the change along the normal. Heaps and pits
 injected into two NCLT pairs came out 0-13% short; on a simulated construction site a pit's volume
-came out at 94% of the true one and a heap's at 90%. Sides steeper than 37 degrees are not counted.
+came out at 94% of the true one and a heap's at 90%. Sides steeper than 37 degrees are left out or
+take their neighbours' mean, so a pit with steep walls comes out short.
 Where open ground fixes no sideways movement, the re-alignment makes none.
+
+For such pits and heaps add `--steep-sides`: next to a change, the heights of both sessions are
+compared directly where the sides are too steep. On a simulated site it was not developed on, a
+pit with walls up to about 60 degrees went from 71% to 100% of its true volume and a heap from 86%
+to 93%. It is off by default because it failed its acceptance test by one condition: on two of
+four NCLT pairs it added 5.2% to the cut, where 5% was allowed, and whether that cut is real is not known
+([measurements](roadmap/long-term-mapping-2026-11.md#volumes-on-sides-too-steep-for-a-core-preregistered-2026-12-31-before-the-runs)).
+What the robot did not see, such as the floor of a narrow pit passed at a distance, is missing
+either way: drive close to it.
 
 ## A map of what lasts (experimental)
 

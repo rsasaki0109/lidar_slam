@@ -26,10 +26,10 @@ Upward-facing core points (normal z above UP_Z) also give a volume (:func:`volum
 CORE_SPACING_M square in plan, the mean displacement of its up-facing cores that are
 significant (0 where none is) times the square's area is a fill (positive) or a cut (negative);
 a square without an up-facing core within FILL_SQUARES squares of ones with takes their mean,
-so that the small holes of a surface count; but next to a significant change (within
-FILL_SQUARES squares), where such squares are its steep sides, both sessions' mean heights are
-compared directly if the square is one surface in both (:func:`_steep_squares`); the squares are
-summed per CELL_M cell.
+so that the small holes of a surface count; the squares are summed per CELL_M cell. With
+``steep_sides``, squares without an up-facing core next to a significant change (within
+FILL_SQUARES squares), which are its steep sides, take the difference of both sessions' mean
+heights instead, if the square is one surface in both (:func:`_steep_squares`).
 """
 
 from __future__ import annotations
@@ -216,8 +216,10 @@ def _tile_shifts(cores, normals, distance, iterations: int = 10):
 
 
 def displacement(from_points: np.ndarray, to_points: np.ndarray,
-                 registration: float | None = None) -> dict[str, np.ndarray | float]:
-    """M3C2 displacements of ``to_points`` against ``from_points`` (N x 3, one frame)."""
+                 registration: float | None = None,
+                 steep_sides: bool = False) -> dict[str, np.ndarray | float]:
+    """M3C2 displacements of ``to_points`` against ``from_points`` (N x 3, one frame);
+    ``steep_sides`` adds ``steep_squares`` for the volumes."""
     from scipy.spatial import cKDTree
 
     from_points = _voxel(np.asarray(from_points, dtype=float), POINT_LEAF_M)
@@ -246,11 +248,14 @@ def displacement(from_points: np.ndarray, to_points: np.ndarray,
     lod = 1.96 * np.sqrt(s_from ** 2 / n_from + s_to ** 2 / n_to) + registration
     vertical = _vertical(from_tree, from_points, to_tree, to_points, cores, normals, shift)
     significant = np.abs(distance) > lod
-    steep = _steep_squares(from_points, to_points, cores, vertical, significant, shift, registration)
-    return {'cores': cores, 'vertical': vertical, 'normals': normals, 'distance': distance, 'lod': lod,
-            'tile_shift': shift, 'steep_squares': steep,
-            'significant': significant, 'n_from': n_from, 'n_to': n_to,
-            'registration': float(registration)}
+    result = {'cores': cores, 'vertical': vertical, 'normals': normals, 'distance': distance, 'lod': lod,
+              'tile_shift': shift,
+              'significant': significant, 'n_from': n_from, 'n_to': n_to,
+              'registration': float(registration)}
+    if steep_sides:
+        result['steep_squares'] = _steep_squares(from_points, to_points, cores, vertical, significant,
+                                                 shift, registration)
+    return result
 
 
 def _vertical(from_tree, from_points, to_tree, to_points, cores, normals, shift) -> np.ndarray:
@@ -334,7 +339,7 @@ def volume_squares(result: dict[str, Any], significant_only: bool = True
     """Plan square (CORE_SPACING_M) -> displacement for the volume: the mean significant vertical
     displacement of its up-facing cores (0 where none is significant), and for a square without
     an up-facing core but with covered squares within FILL_SQUARES, the mean of those, or its own
-    height difference where there is one (``steep_squares``)."""
+    height difference where there is one (``steep_squares``, with ``steep_sides``)."""
     up = np.isfinite(result['vertical'])
     keys = np.floor(result['cores'][up][:, :2] / CORE_SPACING_M).astype(np.int64)
     values = np.where(result['significant'][up] | (not significant_only),

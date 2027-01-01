@@ -4628,3 +4628,6 @@ judged where the surveys saw the site, on 0.5 m squares with at least 5 points i
 
 On 2012-09-28 the script found 7 places instead of 8. Whether the 1.9 m³ of added cut are real is not
 known: the sessions are eight months apart and their true changes were not surveyed.
+
+It is kept as an option, `store displacement --steep-sides`, off by default; without it nothing
+changes.
