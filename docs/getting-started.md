@@ -720,6 +720,25 @@ need the maintained RKO-LIO fork that a source build uses; the official
 `rko_lio_graph_mid360_preset` profile, and `sensor_setup.json` records it as
 `profile.motion`.
 
+For a MID-360 carried on foot through streets for several km, with returns to the
+same places, use the backend preset `lidarslam_street_walking.yaml` instead. It closes
+loops by LIO-SAM's published rule, and on five recordings it had not seen it closed 95
+of the 120 loops the odometry left open, with no clearly wrong one
+([measurements](research/low-overlap-loop-closure-2026-12.md#the-option-on-five-unused-recordings)):
+
+```bash
+python -m lidarslam map /path/to/rosbag2 --odometry-params my_rko_lio.yaml \
+  --backend-params ros/lidarslam/param/lidarslam_street_walking.yaml --out map/
+# ROS 2:
+ros2 launch lidarslam rko_lio_slam.launch.py \
+  main_param_dir:=/path/to/lidarslam/param/lidarslam_street_walking.yaml \
+  lidar_topic:=/livox/lidar imu_topic:=/livox/imu
+```
+
+Look at the map before relying on it: a wrong loop would bend it, as the loops are held
+firmly. Other sensors, a car's speed and indoor places were not tested, nor was this
+preset run with a live ROS 2 node.
+
 The GNSS and packet workflows pin their GNSS or GSOF inputs in
 `sensor_setup.json`. RKO-only transform/frame options and `--editable` are
 rejected on those profiles instead of being silently ignored. These two paths

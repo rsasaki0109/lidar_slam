@@ -61,6 +61,8 @@ OPTIMIZED = {'street': {**OVERRIDES['new_outdoor_prune'], 'loop_search_from_opti
                                 'loop_translation_delta_at_query': True,
                                 'loop_coarse_alignment': True, 'threshold_loop_closure_score': 1.0,
                                 'gicp_max_correspondence_distance': 3.0}}
+# Parameter files as they are.
+PRESETS = {'street_walking': run.ROOT / 'ros/lidarslam/param/lidarslam_street_walking.yaml'}
 # Looks for loops at the optimized poses; the window is so wide that no submap is ever dropped.
 CORRECTED = {'causal_trajectory_output': True, 'drop_covered_submaps': True,
              'drop_covered_window': 1000000}
@@ -202,6 +204,10 @@ def run_whole(job):
         edges = external_edges(drive, EXTERNAL[method], method == 'both_checked')
         if edges:
             poses = optimize(odometry, edges, odometry)
+    elif method in PRESETS:
+        with tempfile.TemporaryDirectory(dir=cache) as tmp:
+            poses, edges, log = run.backend(drive, Path(tmp), {
+                'submap_cloud_spill_path': str(Path(tmp) / 'spill')}, preset=PRESETS[method])
     elif method != 'none':
         with tempfile.TemporaryDirectory(dir=cache) as tmp:
             poses, edges, log = run.backend(drive, Path(tmp), {
@@ -231,7 +237,8 @@ def run_whole(job):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('roots', nargs='+')
-    parser.add_argument('--methods', nargs='+', default=['none', *OVERRIDES, *OPTIMIZED, *EXTERNAL])
+    parser.add_argument('--methods', nargs='+',
+                        default=['none', *OVERRIDES, *OPTIMIZED, *PRESETS, *EXTERNAL])
     parser.add_argument('--cache', type=Path, required=True, help='directory for the submaps')
     parser.add_argument('--chunks', nargs=2, type=int, default=(0, 10 ** 6), help='only these')
     parser.add_argument('--keep-poses', help='directory for the trajectories')

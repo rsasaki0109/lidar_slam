@@ -1,0 +1,41 @@
+# graph_based_slam parameters for long recordings on foot in streets: several km with returns to
+# the same places. Loops are closed by LIO-SAM's published rule (keyframe_icp_loop_closure).
+#
+# On five street recordings of 5 to 7 km that were unused until then (MID-360, one city
+# centre) it closed 95 of the 120 loops the odometry left open, with no clearly wrong one; the
+# present search as set for a car closed 78
+# (docs/research/low-overlap-loop-closure-2026-12.md, "The option on five unused recordings").
+# Those submaps held 0.3 s of points; with 0.1 s, one scan as here, it closed 89 of them.
+# Not tested: a live ROS 2 node, other sensors, a car's speed, indoors.
+#
+# - A loop is accepted when the mean squared distance of the new submap's points to the submaps it
+#   came back to is at most 0.3 m^2. registration_method and the loop_max_* and loop_min_* gates
+#   do not apply.
+# - Loop edges are as firm as the odometry chain and the robust kernel hardly acts, so that 20 m of
+#   drift can be taken out. An accepted wrong loop would bend the map: look at the result.
+graph_based_slam:
+  ros__parameters:
+    keyframe_icp_loop_closure: true
+    keyframe_icp_max_fitness: 0.3
+    # Look for loops around the corrected position, within 60 m: the street's two sides and the
+    # drift since the last loop. The travel must stay more than twice that range.
+    loop_search_from_optimized_poses: true
+    range_of_searching_loop_closure: 60.0
+    distance_loop_closure: 130.0
+    # Every 4th submap, about 6 m.
+    loop_search_query_stride: 4
+    # About 1 cm and 0.1 deg per submap step, and the same for a loop.
+    adjacent_edge_info_auto_scale_split_trans_rot: true
+    adjacent_edge_info_weight_trans: 10000.0
+    adjacent_edge_info_weight_rot: 1000000.0
+    loop_edge_info_constant_trans: 10000.0
+    loop_edge_info_constant_rot: 1000000.0
+    loop_edge_robust_kernel_delta: 100.0
+    # As lidarslam_mid360_rko_graph_walking.yaml: how the clouds come in, and the saved map.
+    registration_method: "SMALL_GICP"
+    cloud_subscriber_qos_reliable: true
+    odom_cloud_sync_use_exact_time: true
+    odom_cloud_sync_queue_size: 256
+    map_leaf_size: 0.1
+    ndt_num_threads: 1
+    debug_flag: false

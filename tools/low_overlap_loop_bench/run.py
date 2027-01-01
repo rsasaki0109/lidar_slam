@@ -171,17 +171,19 @@ def read_edges(path):
     return edges
 
 
-def backend(drive, out, overrides, period=1):
+def backend(drive, out, overrides, period=1, preset=None):
     """graph_based_slam on the drive, with a submap every ``period`` s: the optimized poses and the
-    loop edges."""
+    loop edges. preset: a parameter file to run as it is, without the settings of the comparison."""
     from lidarslam import _core
-    params = yaml.safe_load(PRESET.read_text())['graph_based_slam']['ros__parameters']
-    params |= {'distance_loop_closure': MIN_TRAVEL, 'range_of_searching_loop_closure': RADIUS,
-               'max_loop_candidate_count': CANDIDATES, 'submap_distance_threshold': 1.0,
-               # Loops as firm as the odometry chain, for every method: with the preset's soft,
-               # robust ones a drift of metres would stay whichever loop is found.
-               'loop_edge_info_constant_trans': 1e4, 'loop_edge_info_constant_rot': 1e6,
-               'loop_edge_robust_kernel_delta': 100.0,
+    params = yaml.safe_load((preset or PRESET).read_text())['graph_based_slam']['ros__parameters']
+    if not preset:
+        params |= {'distance_loop_closure': MIN_TRAVEL, 'range_of_searching_loop_closure': RADIUS,
+                   'max_loop_candidate_count': CANDIDATES,
+                   # Loops as firm as the odometry chain, for every method: with the preset's soft,
+                   # robust ones a drift of metres would stay whichever loop is found.
+                   'loop_edge_info_constant_trans': 1e4, 'loop_edge_info_constant_rot': 1e6,
+                   'loop_edge_robust_kernel_delta': 100.0}
+    params |= {'submap_distance_threshold': 1.0,
                'refine': False, 'save_maps': False, 'bag_path': 'simulated', 'output_dir': str(out),
                **overrides}
     log = []
