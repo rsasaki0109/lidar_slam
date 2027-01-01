@@ -1,4 +1,4 @@
-# run.sh MINUTES [NAME:=VALUE ...]  inside the container: /bag, /ros (this directory), /out
+# run.sh MINUTES [NAME:=VALUE ...]  inside the container: /bag, /ros (this directory), /out; $RKO: one more RKO-LIO parameter
 source /opt/ros/jazzy/setup.bash; source /lidarslam_ws/install/setup.bash
 export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST; M=$1; shift; cd /out; X=(); for a in "$@"; do X+=(-p "$a"); done
 W=/lidarslam_ws/install; P=$W/lidarslam/share/lidarslam/param/lidarslam_mid360_rko_graph_walking.yaml
@@ -6,7 +6,7 @@ W=/lidarslam_ws/install; P=$W/lidarslam/share/lidarslam/param/lidarslam_mid360_r
     lidar_timestamps.force_relative: true
     publish_deskewed_scan: true
     odom_topic: /rko_lio/odometry
-    deskewed_scan_topic: /rko_lio/frame"; } > rko.yaml
+    deskewed_scan_topic: /rko_lio/frame"; [ -n "$RKO" ] && echo "    $RKO"; } > rko.yaml
 $W/rko_lio/lib/rko_lio/online_node --ros-args --params-file rko.yaml > rko.log 2>&1 & A=$!
 $W/graph_based_slam/lib/graph_based_slam/graph_based_slam_node --ros-args --params-file $P -r odom_input:=/rko_lio/odometry -r cloud_input:=/rko_lio/frame \
   -p use_sim_time:=true -p use_odom_input:=true -p global_frame_id:=map -p map_save_dir:=/out/map -p save_pose_graph_path:=/out/map/pose_graph.g2o -p save_map_path:=/out/map/map.pcd \

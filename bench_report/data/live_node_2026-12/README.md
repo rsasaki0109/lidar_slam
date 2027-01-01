@@ -107,6 +107,41 @@ keeps up is not affected. The same drive and limits with it, both runs at the sa
   run each.
 - While submaps wait, the result depends on the speed of the computer, so it can differ from run to run.
 
+## One thread for the odometry
+
+RKO-LIO spreads the registration of each scan over all cores (`max_num_threads: 0`, here 4). Splitting
+and collecting the work costs CPU, which a node held to a share of one core cannot spare. The poses
+are the same to the last digit with 1 and 4 threads (all 46,814 poses compared). The whole drive again
+with each node at 33%: the second and third column ran at the same time (2027-01-01), the first is the
+earlier run with the settings of the second.
+
+| | 4 threads, earlier ("33% now" above) | 4 threads | `max_num_threads: 1` |
+|---|---|---|---|
+| live pose late, median / 99% / most | 49 / 1681 / 4431 ms | 52 / 4914 / 5233 ms | **39 / 1678 / 4238 ms** |
+| poses over 0.2 s / over 1 s late | 3.7 / 1.6% | 14.5 / 9.5% | **3.3 / 1.6%** |
+| scans dropped (queue full) | 0 | 144 | **0** |
+| `online_node`, CPU time | 818 s | 974 s | 829 s |
+| corrections behind, median / 90% / most | 16 / 23 / 41 s | 17 / 24 / 33 s | 17 / 27 / 40 s |
+| `/map_save` after the drive | 47 s | 49 s | 43 s |
+| loops at the end | 74 | 73 | 74 |
+| 3D error, live / finished | 1.61 / 0.96 m | 1.75 / 1.04 m | 1.67 / 0.97 m |
+
+**With 4 threads the two runs differ a lot**, and one was as good as the run with 1 thread. So a hard
+part (140 s from 1180 s on, `ros2 bag play --start-offset`) was played three more times, `online_node` alone at 33%, always 1 and 4 threads at once:
+
+| | 4 threads | 1 thread |
+|---|---|---|
+| poses over 1 s late | 40 / 35 / 41% | **0 / 0 / 0%** |
+| most late | 5.2 / 3.6 / 4.6 s | **0.9 / 0.7 / 0.8 s** |
+| `online_node`, CPU time | 36.5 / 35.0 / 36.5 s | 30.5 / 29.1 / 30.4 s |
+
+- **1 thread is better when CPU time is what is short.** It needs 15 to 17% less.
+- **It does not make 33% enough**: the worst stretch (from 1990 s on) was still up to 4.2 s late.
+- **With enough CPU, 4 threads are faster**: without a limit the same hard part was 14 ms late at the
+  median and 31 ms at 99%, and 19 and 41 ms with 1 thread. So the default stays 0.
+- The limit counts all threads of a node together. A computer with several slow but free cores was
+  not measured; there more threads may still be better.
+
 ## Notes
 
 "Late" and "behind" are measured from the fastest pose of the run. Both runs gave 46,814 poses for the
@@ -119,6 +154,7 @@ To repeat it, in a container of the image with this directory at `/ros`, the con
 
 ```bash
 bash /ros/run.sh 100 publish_map_to_odom_tf:=true [use_save_map_in_loop:=false]
+RKO='max_num_threads: 1' bash /ros/run.sh ...   # with another RKO-LIO parameter
 bash slow.sh CONTAINER 33                # on the host, right after the start: limit both nodes
 python3 lag.py OUT_DIR ...               # lateness, CPU, memory
 python3 live.py BENCH_DIR OUT_DIR ...    # error; BENCH_DIR as in ../loop_search_optimized_2026-12/score.py
