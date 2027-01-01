@@ -1,0 +1,7 @@
+lidarslam_street_walking.yaml (2027-01-01). Written before any run of it. All recordings are used ones.
+
+  1. whole.py --methods street_walking runs the file as it is (only the 1 m submap threshold of the benchmark is set, for
+     submaps 1.5 m apart). On 0004 to 0008 the trajectories must be those of keyframe_icp in the evaluation, to the byte.
+  2. The benchmark puts 0.3 s of points into a submap; the node takes one scan, 0.1 s with a 10 Hz LiDAR. The same five
+     recordings with 0.1 s (real.SLICE = 0.1): the preset is offered without a warning only if it closes at least 86 of the
+     120 open loops (0.9 times the 95) with at most 1 % clearly wrong edges. Otherwise the file and the guide say so.
