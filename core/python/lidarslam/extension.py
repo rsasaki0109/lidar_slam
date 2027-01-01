@@ -356,6 +356,10 @@ class LiveLoops:
         self._scans.seek(start)
         return np.frombuffer(self._scans.read(size), dtype=np.float32).reshape(-1, 3)
 
+    def add_loops(self, pairs: Iterable[Sequence[int]]) -> None:
+        """Pairs that are in the graph. Those known already stay, so a list that is behind takes none back."""
+        self.loops = sorted({*self.loops, *((int(min(pair)), int(max(pair))) for pair in pairs)})
+
     def propose(self) -> list[Loop]:
         """The loops the extensions propose now, without the pairs they proposed before."""
         new = []
