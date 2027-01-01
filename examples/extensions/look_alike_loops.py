@@ -102,11 +102,12 @@ class LookAlikeLoops(Extension):
 
         index = [s.index for s in submaps]
         taken = [tuple(pair) for pair in loops]
+        before = {(a, b) for a, b, _ in self.proposed}  # in ROS 2 this is called again during the drive
         for distance, i, j, shift in sorted(candidates):
             if distance > self.max_distance or len(self.proposed) >= self.max_loops:
                 break
             pair = (index[i], index[j])
-            if any(abs(pair[0] - a) <= APART and abs(pair[1] - b) <= APART for a, b in taken):
+            if pair in before or any(abs(pair[0] - a) <= APART and abs(pair[1] - b) <= APART for a, b in taken):
                 continue
             taken.append(pair)
             turn = tilts[i].T @ about_z(2 * np.pi * shift / SECTORS) @ tilts[j]

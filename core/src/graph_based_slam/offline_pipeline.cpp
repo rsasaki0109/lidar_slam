@@ -2637,23 +2637,22 @@ struct BagPass
     csv << added::csvHeader() << "\n";
     std::size_t accepted = 0U;
     for (const auto & proposal : proposals) {
-      if (!known(proposal.from) || !known(proposal.to) || proposal.from == proposal.to ||
-        !(proposal.search_radius_m >= 0.0 && proposal.search_radius_m <= 20.0) ||
-        !proposal.relative_pose.matrix().allFinite())
-      {
-        throw std::invalid_argument(
-                "proposed loop " + std::to_string(proposal.from) + "-" +
-                std::to_string(proposal.to) + ": two different submaps, a finite pose and a "
-                "search radius between 0 and 20 m are needed");
-      }
       added::Request request;
       request.from = proposal.from;
       request.to = proposal.to;
       request.search_radius_m = proposal.search_radius_m;
       request.relative_pose = proposal.relative_pose;
-      if (request.from > request.to) {
-        std::swap(request.from, request.to);
-        request.relative_pose = request.relative_pose.inverse();
+      try {
+        request = added::checked(request, static_cast<int>(bag.records.size()));
+      } catch (const std::invalid_argument & error) {
+        throw std::invalid_argument(
+                "proposed loop " + std::to_string(proposal.from) + "-" +
+                std::to_string(proposal.to) + ": " + error.what());
+      }
+      if (!known(request.from) || !known(request.to)) {
+        throw std::invalid_argument(
+                "proposed loop " + std::to_string(request.from) + "-" +
+                std::to_string(request.to) + ": a submap has left the graph");
       }
       const auto edge = registerAddedLoop(request, "Proposed loop", false, csv);
       if (!edge) {
@@ -2677,60 +2676,33 @@ struct BagPass
     std::ofstream & csv)
   {
     namespace added = graphslam::hand_added_loop;
-    const auto viewsAround = [&](int center, int side) {
-        std::vector<graphslam::low_overlap_loop::Scan> views;
-        for (int step = 0; step <= 2 * side; ++step) {
-          // center, center - 1, center + 1, ...
-          const int i = center + ((step % 2 == 0) ? step / 2 : -(step + 1) / 2);
-          if (i < 0 || i >= static_cast<int>(bag.records.size())) {
-            continue;
-          }
-          graphslam::low_overlap_loop::Scan scan;
-          scan.pose = Eigen::Isometry3d(bag.records[i].meta.pose.matrix());
-          for (const auto & p : *submapCloud(bag.records[i], bag.cloud_stats)) {
-            scan.points.emplace_back(p.x, p.y, p.z);
-          }
-          views.push_back(std::move(scan));
+    const auto view = [&](int index) {
+        graphslam::low_overlap_loop::Scan scan;
+        scan.pose = Eigen::Isometry3d(bag.records[index].meta.pose.matrix());
+        for (const auto & p : *submapCloud(bag.records[index], bag.cloud_stats)) {
+          scan.points.emplace_back(p.x, p.y, p.z);
         }
-        return views;
+        return scan;
       };
-    added::Config added_config;
-    added_config.registration = config.search_config.low_overlap;
+    const added::Outcome outcome = added::resolve(
+      request, static_cast<int>(bag.records.size()), view, config.search_config.search_submap_num,
+      config.search_config.low_overlap);
+    if (!outcome.accepted) {
+      if (required) {
+        GRAPHSLAM_LOG_ERROR(
+          logger, "%s %d-%d %s", what, request.from, request.to, outcome.message.c_str());
+      } else {
+        GRAPHSLAM_LOG_WARN(
+          logger, "%s %d-%d %s", what, request.from, request.to, outcome.message.c_str());
+      }
+      return std::nullopt;
+    }
+    GRAPHSLAM_LOG_INFO(
+      logger, "%s %d-%d: %s", what, request.from, request.to, outcome.message.c_str());
     graphslam::backend_core::LoopEdgeSet::Edge edge;
     edge.pair_id = {request.from, request.to};
-    edge.relative_pose = request.relative_pose;
-    if (request.search_radius_m > 0.0) {
-      const int side = added::sideWindow(request, config.search_config.search_submap_num);
-      const added::Result result = added::registerViews(
-        viewsAround(request.from, side), viewsAround(request.to, side), request,
-        added_config);
-      const auto & fit = result.registration;
-      if (!fit.accepted()) {
-        char reason[512];
-        std::snprintf(
-          reason, sizeof(reason), "%s %d-%d refused (%s): %s. matched %.0f, explained %.2f, "
-          "runner-up %.2f", what, request.from, request.to,
-          graphslam::low_overlap_loop::verdictName(fit.verdict),
-          added::advice(fit.verdict).c_str(), fit.matched, fit.explained, fit.runner_up_ratio);
-        if (required) {
-          GRAPHSLAM_LOG_ERROR(logger, "%s", reason);
-        } else {
-          GRAPHSLAM_LOG_WARN(logger, "%s", reason);
-        }
-        return std::nullopt;
-      }
-      const Eigen::Isometry3d moved = request.relative_pose.inverse() * result.relative_pose;
-      GRAPHSLAM_LOG_INFO(
-        logger, "%s %d-%d: registered %.2f m and %.1f deg from the guess, matched %.0f, "
-        "explained %.2f, rmse %.3f m", what, request.from, request.to, moved.translation().norm(),
-        Eigen::AngleAxisd(moved.rotation()).angle() * 180.0 / M_PI, fit.matched, fit.explained,
-        fit.rmse_m);
-      edge.relative_pose = result.relative_pose;
-      edge.fitness_score = fit.rmse_m * fit.rmse_m;
-    } else {
-      GRAPHSLAM_LOG_INFO(
-        logger, "%s %d-%d: taken as given", what, request.from, request.to);
-    }
+    edge.relative_pose = outcome.relative_pose;
+    edge.fitness_score = outcome.fitness_score;
     const Eigen::Vector3d t = edge.relative_pose.translation();
     const Eigen::Quaterniond q(edge.relative_pose.rotation());
     char line[320];

@@ -243,7 +243,7 @@ def test_wrong_proposals(drifted: Path, tmp_path: Path) -> None:
     assert refused.pop('proposed_loop_edges.csv')
     assert refused == _digests(tmp_path / 'off')
     for bad in (SamePlace(to=100000), SamePlace(to=-1), SamePlace(radius=50.0), SamePlace(yaw=float('nan'))):
-        with pytest.raises(ValueError, match='two different submaps, a finite pose'):
+        with pytest.raises(ValueError, match='proposed loop .*two different submaps below'):
             backend.run(drifted, NO_SEARCH, tmp_path / 'bad', log=_quiet, extensions=[bad])
 
 
@@ -290,3 +290,66 @@ def test_command_line(log: Path, tmp_path: Path, capsys) -> None:
             ([str(tmp_path / 'none.py')], [], FileNotFoundError, 'none.py')):
         with pytest.raises(error, match=text):
             extension.load(specs, options)
+
+
+def test_keep_going_switches_a_broken_extension_off():
+    class Breaks(Extension):
+        calls = 0
+
+        def on_scan(self, scan):
+            self.calls += 1
+            raise RuntimeError('broken')
+
+        def propose_loops(self, submaps, loops, points):
+            yield Loop(0, 1)
+            raise RuntimeError('broken')
+
+    class Counts(Extension):
+        scans = 0
+
+        def on_scan(self, scan):
+            self.scans += 1
+
+    breaks, counts, lines = Breaks(), Counts(), []
+    extensions = extension.Extensions([breaks, counts], keep_going=True)
+    extensions.start('live', None, '.', log=lambda level, text: lines.append((level, text)))
+    scan = core.PackedCloud()
+    assert extensions.scan(scan) is scan
+    assert extensions.scan(scan) is scan
+    assert (breaks.calls, counts.scans) == (1, 2)
+    assert [level for level, _ in lines] == ['ERROR']
+    assert 'Breaks.on_scan failed and is switched off: RuntimeError: broken' in lines[0][1]
+    # A half-finished list of proposals is not used.
+    extensions = extension.Extensions([Breaks()], keep_going=True)
+    extensions.start('extension_node', None, '.', log=lambda *line: None)
+    assert extension.LiveLoops(extensions).propose() == []
+    assert not extensions
+    # Without keep_going the run ends.
+    extensions = extension.Extensions([Breaks()])
+    extensions.start('live', None, '.')
+    with pytest.raises(RuntimeError, match='broken'):
+        extensions.scan(scan)
+
+
+def test_live_loops_ask_for_each_pair_once():
+    class FirstAndLast(Extension):
+        def propose_loops(self, submaps, loops, points):
+            self.seen = (len(submaps), loops, points(submaps[-1].index)[0].tolist())
+            return [Loop(submaps[-1].index, 0, search_radius_m=1.0), Loop(0, 1)]
+
+    item = FirstAndLast()
+    extensions = extension.Extensions([item])
+    extensions.start('extension_node', None, '.', log=lambda *line: None)
+    live = extension.LiveLoops(extensions)
+    for i in range(3):
+        live.add(i, float(i), [i, 0, 0, 0, 0, 0, 1], np.full((4, 3), i))
+    assert [(loop.from_, loop.to) for loop in live.propose()] == [(2, 0), (0, 1)]
+    assert item.seen == (3, [], [2.0, 2.0, 2.0])
+    assert live.propose() == []
+    live.add(3, 3.0, [3, 0, 0, 0, 0, 0, 1], np.full((4, 3), 3.5))
+    live.loops = [(0, 2)]
+    assert [(loop.from_, loop.to, loop.search_radius_m) for loop in live.propose()] == [(3, 0, 1.0)]
+    assert item.seen == (4, [(0, 2)], [3.5, 3.5, 3.5])
+    assert live.points(1).tolist() == [[1.0] * 3] * 4
+    with pytest.raises(ValueError, match='no submap 9'):
+        live.points(9)
