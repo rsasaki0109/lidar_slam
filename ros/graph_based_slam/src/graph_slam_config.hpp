@@ -135,6 +135,14 @@ struct GraphSlamConfig
   // low_overlap_loop_closure: least constrained horizontal direction against the most constrained.
   // 0.03 closes more across a street, and more wrongly.
   double low_overlap_min_information_ratio_ {0.1};
+  // Registers and verifies the nearest distance candidate by LIO-SAM's published rule
+  // (keyframe_icp_loop.hpp) instead of registration_method and the loop gates: point-to-point ICP
+  // of the newest submap against the 25 submaps on each side of the candidate. With
+  // low_overlap_loop_closure also on, that one is used.
+  bool keyframe_icp_loop_closure_ {false};
+  // keyframe_icp_loop_closure: largest mean squared distance (m^2) of the submap's points to the
+  // submaps it came back to.
+  double keyframe_icp_max_fitness_ {0.3};
   // If above 0, rejects a loop whose registration constrains its weakest translation direction
   // less than this fraction of its strongest (loop_verifier GateConfig, the degeneracy gate).
   double loop_min_translation_information_ratio_ {0.0};

@@ -521,6 +521,14 @@ if(BUILD_TESTING)
     target_include_directories(test_low_overlap_loop PRIVATE include ${EIGEN3_INCLUDE_DIR})
   endif()
   ament_add_gtest(
+    test_keyframe_icp_loop
+    ${GBS_CORE_TEST}/test_keyframe_icp_loop.cpp
+  )
+  if(TARGET test_keyframe_icp_loop)
+    target_include_directories(test_keyframe_icp_loop PRIVATE include ${EIGEN3_INCLUDE_DIR})
+    target_link_libraries(test_keyframe_icp_loop ${PCL_LIBRARIES})
+  endif()
+  ament_add_gtest(
     test_coarse_alignment
     ${GBS_CORE_TEST}/test_coarse_alignment.cpp
   )

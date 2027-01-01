@@ -31,6 +31,8 @@ In 30 simulated drives whose only loop shares 12 to 50 % of the view:
   loops that share less than half of the view the street settings close 42 of 56 and LIO-SAM's rule 23; of the others 81
   and 101 of 111. Using them together closes more loops, 146, but the trajectory is worse than with LIO-SAM's rule alone
   in 7 of 10 recordings, so it was dropped ([below](#tried-and-dropped-both-rules-together)).
+- **LIO-SAM's rule is now an option of the backend**, `keyframe_icp_loop_closure`, and closes the same 124 of 167 there with
+  no clearly wrong edge ([below](#lio-sams-rule-in-the-backend)).
 - Loop modules were compared, not the complete systems.
 
 ![Walls of the first and last metres of two drives, per method](../assets/images/low_overlap_loops_maps.png)
@@ -320,6 +322,27 @@ The three conditions for going on to unused recordings were written down first (
   submap 0 and 7 of 12 when it starts at 1, 2 or 3. The backend with the same limits closes 11; the reason was not found.
   A few loops more or less in one run say little.
 
+### LIO-SAM's rule in the backend
+
+`keyframe_icp_loop_closure` (off by default) is LIO-SAM's published rule as an option of `graph_based_slam`: the newest submap
+against the 25 submaps on each side of the nearest candidate, point-to-point ICP, accepted at a mean squared distance of at
+most `keyframe_icp_max_fitness` (0.3 m²). It is written anew and works on the whole clouds, not on LIO-SAM's features.
+The [checks](https://github.com/rsasaki0109/lidar_slam/blob/develop/bench_report/data/low_overlap_loops_2026-12-29/plan_keyframe_icp.txt)
+against the benchmark tool were written down first, and both are met:
+
+| | benchmark tool | backend |
+|---|---|---|
+| accepted in 240 queries with the same clouds | 45 | the same 45, at most 0.3 mm apart |
+| open loops closed in the ten recordings | 124 of 167 | 124 of 167 |
+| clearly wrong edges | 0 of 285 | 0 of 280 |
+| ATE lower than the other's (equal in one) | 1 of ten | 8 of ten |
+
+- **This shows that the option is the same rule. It is no new test of the rule**: the recordings are the used ones.
+- Use it with `loop_search_from_optimized_poses`, as here. The runs looked for loops within 60 m, after 130 m of travel.
+- It can find nothing: no loop in 0016 (and none in 0013 with the tool). Where little of the view is shared it closes
+  less than the low-overlap rule ([above](#split-by-overlap)).
+- On plain walls the ICP stops early and can leave about 0.1 m, in the backend as in Open3D.
+
 ## Limits
 
 - The simulation has no real frontend, moving objects, vegetation, sloping ground or glass, and its odometry drifts at a
@@ -359,6 +382,8 @@ python whole.py 0002 0003 0009 0017 0021 --methods none icp_lio_sam lidar_slam_c
 python whole_overlap.py 0014 0022 0011 0016 0019 0002 0003 0009 0017 0021 --cache clouds --results whole.jsonl fresh.jsonl
 python whole.py 0014 0022 0011 0016 0019 0002 0003 0009 0017 0021 --methods both both_checked \
     --cache clouds --out both.jsonl   # about 2.5 hours; needs low_overlap_module.cpp built
+python whole.py 0014 0022 0011 0016 0019 0002 0003 0009 0017 0021 --methods keyframe_icp \
+    --cache clouds --out keyframe_icp.jsonl   # about 25 minutes
 ```
 
 The results are in `bench_report/data/low_overlap_loops_2026-12-29`.
