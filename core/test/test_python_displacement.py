@@ -32,6 +32,7 @@ def test_a_raised_patch_is_measured_and_the_rest_is_not() -> None:
     summary = displacement.summarize(result)
     assert summary['fill_m3'] == pytest.approx(0.3 * 36, rel=0.3)
     assert summary['cut_m3'] > -1.0
+    assert 'steep_squares' not in result, 'off unless asked for'
 
 
 def test_a_shifted_session_is_realigned_per_tile() -> None:
@@ -42,11 +43,14 @@ def test_a_shifted_session_is_realigned_per_tile() -> None:
     assert result['significant'].mean() < 0.05
 
 
-def _heap(rng, height, half=20.0, sides=True):
-    """Open ground, 40 m x 40 m, with a cone of ``height`` whose sides are at 30 degrees."""
+def _heap(rng, height, half=20.0, degrees=30.0, top=0.0):
+    """Open ground, 40 m x 40 m, with a cone of ``height`` (a pit where negative), flat within
+    ``top`` of its axis, whose sides are at ``degrees``."""
     points = np.c_[rng.uniform(-half, half, (200000, 2)), np.zeros(200000)]
     radius = np.linalg.norm(points[:, :2], axis=1)
-    points[:, 2] = np.clip(height - np.tan(np.radians(30)) * radius, 0, None)
+    slope = np.tan(np.radians(degrees))
+    points[:, 2] = np.sign(height) * np.clip(
+        abs(height) - slope * np.maximum(radius - top, 0), 0, None)
     return points + rng.normal(0, 0.01, points.shape)
 
 
@@ -70,3 +74,38 @@ def test_open_ground_is_not_realigned_sideways() -> None:
         shift = (moved @ centre - centre)[:3]
         assert np.abs(shift[:2]).max() < 0.03, entry
         assert shift[2] == pytest.approx(-0.03, abs=0.02), entry
+
+
+@pytest.mark.parametrize('sign', [1, -1])
+def test_the_volume_on_sides_too_steep_for_a_core_is_counted(sign) -> None:
+    rng = np.random.default_rng(4)
+    degrees, top, heights = 60.0, 1.5, (1.0, 2.2)
+    result = displacement.displacement(
+        *(_heap(rng, sign * h, degrees=degrees, top=top) for h in heights), steep_sides=True)
+
+    def volume(height):
+        foot = top + height / np.tan(np.radians(degrees))
+        return np.pi * height / 3 * (top ** 2 + top * foot + foot ** 2)
+    true = sign * (volume(heights[1]) - volume(heights[0]))
+    summary = displacement.summarize(result)
+    kind = 'fill_m3' if sign > 0 else 'cut_m3'
+    assert summary[kind] == pytest.approx(true, rel=0.05)
+    result.pop('steep_squares')  # as without the option
+    assert abs(displacement.summarize(result)[kind]) < 0.9 * abs(true)
+
+
+def test_steep_things_that_did_not_change_add_no_volume() -> None:
+    # A bank at 70 degrees beside ground that was raised, and one far from any change.
+    def scene(rng, lift):
+        points = np.c_[rng.uniform(0, 40, (240000, 2)), np.zeros(240000)]
+        for x in (12.0, 30.0):
+            points[:, 2] += np.clip((points[:, 0] - x) * np.tan(np.radians(70)), 0, 2.0)
+        raised = (np.abs(points[:, 1] - 20) < 3) & (points[:, 0] > 8) & (points[:, 0] < 11.5)
+        points[raised, 2] += lift
+        return points + rng.normal(0, 0.01, points.shape)
+    rng = np.random.default_rng(5)
+    result = displacement.displacement(scene(rng, 0.0), scene(rng, 0.4), steep_sides=True)
+    summary = displacement.summarize(result)
+    assert len(result['steep_squares']), 'the bank beside the raised ground is looked at'
+    assert summary['fill_m3'] == pytest.approx(0.4 * 6 * 3.5, abs=0.6)
+    assert summary['cut_m3'] > -0.4

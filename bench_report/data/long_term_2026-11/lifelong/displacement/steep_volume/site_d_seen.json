@@ -1,0 +1,82 @@
+[
+ {
+  "change": "0->1",
+  "name": "pit",
+  "true_all": -10.7,
+  "true_seen": -8.01,
+  "with_all": -9.86,
+  "with_seen": -8.18,
+  "without_all": -9.86,
+  "without_seen": -8.18
+ },
+ {
+  "change": "0->1",
+  "name": "mound",
+  "true_all": 13.16,
+  "true_seen": 13.16,
+  "with_all": 12.5,
+  "with_seen": 12.5,
+  "without_all": 12.5,
+  "without_seen": 12.5
+ },
+ {
+  "change": "1->2",
+  "name": "pit",
+  "true_all": -22.85,
+  "true_seen": -22.43,
+  "with_all": -22.93,
+  "with_seen": -22.93,
+  "without_all": -12.57,
+  "without_seen": -12.57
+ },
+ {
+  "change": "1->2",
+  "name": "mound",
+  "true_all": 27.88,
+  "true_seen": 27.88,
+  "with_all": 25.88,
+  "with_seen": 25.88,
+  "without_all": 22.18,
+  "without_seen": 22.18
+ },
+ {
+  "change": "2->3",
+  "name": "pit",
+  "true_all": -16.81,
+  "true_seen": -16.81,
+  "with_all": -17.65,
+  "with_seen": -17.65,
+  "without_all": -13.27,
+  "without_seen": -13.27
+ },
+ {
+  "change": "2->3",
+  "name": "mound",
+  "true_all": 20.18,
+  "true_seen": 20.18,
+  "with_all": 18.86,
+  "with_seen": 18.86,
+  "without_all": 17.68,
+  "without_seen": 17.68
+ },
+ {
+  "change": "total",
+  "name": "pit",
+  "true_all": -50.36,
+  "true_seen": -47.24,
+  "with_all": -50.44,
+  "with_seen": -48.75,
+  "without_all": -35.7,
+  "without_seen": -34.02
+ },
+ {
+  "change": "total",
+  "name": "mound",
+  "true_all": 61.22,
+  "true_seen": 61.22,
+  "with_all": 57.24,
+  "with_seen": 57.24,
+  "without_all": 52.36,
+  "without_seen": 52.36
+ }
+]

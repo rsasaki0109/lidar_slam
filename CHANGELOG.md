@@ -43,6 +43,8 @@
   On five more recordings, unused until then, it closes 95 of 120 and the present search as set for a car 78, both without a clearly wrong one ([note, with the settings for streets](docs/research/low-overlap-loop-closure-2026-12.md#the-option-on-five-unused-recordings)).
 - Preset `lidarslam_street_walking.yaml` for long recordings on foot in streets (MID-360), with `keyframe_icp_loop_closure` and the settings it was evaluated with ([how to use it](docs/getting-started.md)).
   With one scan of points per submap it closes 89 of the 120 open loops of those five recordings, with no clearly wrong one. Not tested with a live ROS 2 node, other sensors, a car's speed or indoors.
+- Map store: `store displacement --steep-sides` (off by default) also counts the volume on sides too steep for the method, over about 37 degrees, next to a change. On a simulated site it was not developed on, a pit went from 71% to 100% of its true volume and a heap from 86% to 93%.
+  It failed its acceptance test by one condition (on two of four NCLT pairs the cut grew by 5.2%, 5% was allowed), so use it for pits and heaps ([docs](docs/long-term-maps.md#measure-how-far-surfaces-moved-experimental)).
 - `lidarslam`: one LiDAR scan whose per-point times cannot be placed is dropped with a warning instead of ending the run (still an error for the first scan, or ten in a row).
 
 ### Changed
