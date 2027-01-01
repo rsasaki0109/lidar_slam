@@ -139,7 +139,7 @@ TEST_F(GraphSlamConfigTest, LoaderAppliesRosOverridesAndDeclaresCompleteSurface)
   EXPECT_TRUE(config.barometer_topic_.empty());
   EXPECT_FALSE(config.barometer_height_correction_);
   EXPECT_FALSE(config.barometer_climb_correction_);
-  EXPECT_EQ(node->list_parameters({}, 0).names.size() - parameters_before_load, 213U);
+  EXPECT_EQ(node->list_parameters({}, 0).names.size() - parameters_before_load, 215U);
 }
 
 TEST_F(GraphSlamConfigTest, HeightCorrectionNeedsABarometer)
