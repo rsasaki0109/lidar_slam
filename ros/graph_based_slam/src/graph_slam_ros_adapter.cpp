@@ -164,6 +164,13 @@ struct GraphBasedSlamComponent::Impl::BackendWorkspace
   std::unique_ptr<GraphSlamApplication> application;
 };
 
+struct GraphBasedSlamComponent::Impl::PendingLoopMap
+{
+  lidarslam_msgs::msg::MapArray map_array;
+  std::vector<GraphStateStore::CloudPtr> clouds;
+  OptimizationArtifacts result;
+};
+
 GraphBasedSlamComponent::Impl::Impl(GraphBasedSlamComponent & node)
 : node_(node),
   config_(loadValidatedGraphSlamConfig(node_)),
@@ -237,6 +244,15 @@ void GraphBasedSlamComponent::Impl::initializePubSub()
     map_to_odom_timer_ = node_.create_wall_timer(
       std::chrono::duration<double>(1.0 / config_.map_to_odom_tf_rate_),
       [this]() {publishMapToOdom();});
+  }
+  if (config_.use_save_map_in_loop_) {
+    loop_map_timer_ = node_.create_wall_timer(
+      std::chrono::seconds(1),
+      [this]() {
+        if (loop_map_throttle_.due(std::chrono::steady_clock::now())) {
+          backend_worker_.request();
+        }
+      });
   }
 
   auto map_array_callback =
@@ -437,7 +453,25 @@ void GraphBasedSlamComponent::Impl::saveMapAfterLoopSearch()
     case LoopSearchDrain::kComplete:
       break;
   }
+  const auto start = std::chrono::steady_clock::now();
   doPoseAdjustment(snapshot.map_array, snapshot.clouds, true);
+  pending_loop_map_.reset();
+  loop_map_throttle_.saved(start, std::chrono::steady_clock::now());
+}
+
+void GraphBasedSlamComponent::Impl::saveLoopMapIfDue()
+{
+  const auto start = std::chrono::steady_clock::now();
+  if (!pending_loop_map_ || !loop_map_throttle_.due(start)) {return;}
+  // Taken out first: a write that fails is not repeated before the next loop.
+  const std::unique_ptr<PendingLoopMap> pending = std::move(pending_loop_map_);
+  try {
+    outputMap(pending->map_array, pending->clouds, pending->result, false, true);
+  } catch (...) {
+    loop_map_throttle_.saved(start, std::chrono::steady_clock::now());
+    throw;
+  }
+  loop_map_throttle_.saved(start, std::chrono::steady_clock::now());
 }
 
 bool GraphBasedSlamComponent::Impl::snapshotGraphState(GraphStateStore::Snapshot & snapshot)
@@ -456,7 +490,9 @@ void GraphBasedSlamComponent::Impl::drainEventDrivenLoopSearch()
 {
   GraphStateStore::Snapshot snapshot;
   try {
-    searchPendingLoopQueries(snapshot);
+    if (searchPendingLoopQueries(snapshot) == LoopSearchDrain::kComplete) {
+      saveLoopMapIfDue();
+    }
   } catch (const std::exception & error) {
     // Rethrown to the next request on the executor, as before the worker.
     RCLCPP_ERROR(node_.get_logger(), "event-driven loop search failed: %s", error.what());
@@ -540,8 +576,7 @@ GraphBasedSlamComponent::Impl::searchPendingLoopQueries(GraphStateStore::Snapsho
           query_prefix.submaps.assign(
             map_array_msg.submaps.begin(),
             map_array_msg.submaps.begin() + event.query_index + 1);
-          doPoseAdjustment(
-            query_prefix, snapshot.clouds, config_.use_save_map_in_loop_, true);
+          doPoseAdjustment(query_prefix, snapshot.clouds, false, true);
         }
       }
     }
@@ -682,10 +717,6 @@ void GraphBasedSlamComponent::Impl::doPoseAdjustment(
     config_, adjacent_edge_info_weight_, adjacent_edge_info_weight_trans_,
     adjacent_edge_info_weight_rot_);
 
-  const std::string bundle_pose_graph_path = config_.map_save_dir_ + "/pose_graph.g2o";
-  if (do_save_map) {
-    io_ports_.map_output->prepareDirectory(config_.map_save_dir_);
-  }
   PoseGraphRequest optimization_request;
   // After each loop, go on from the solution before it: from the odometry, a drive of several
   // kilometres takes seconds each time and the loop search falls behind.
@@ -706,7 +737,7 @@ void GraphBasedSlamComponent::Impl::doPoseAdjustment(
   for (const auto & submap : map_array_msg.submaps) {
     artifact_timestamps.push_back(rclcpp::Time(submap.header.stamp).seconds());
   }
-  const OptimizationArtifacts application_result =
+  OptimizationArtifacts application_result =
     backend_->application->optimizeAndSerialize(
     optimization_request, artifact_timestamps);
   const pose_graph::OptimizationResult & opt_result = application_result.optimization;
@@ -735,14 +766,10 @@ void GraphBasedSlamComponent::Impl::doPoseAdjustment(
     map_to_odom_ = map_pose * odom_pose.inverse();
   }
 
-  if (do_save_map &&
-    !io_ports_.map_output->writeBytes(bundle_pose_graph_path, opt_result.pose_graph_g2o))
-  {
-    io_ports_.diagnostics->emit(
-      {ports::DiagnosticLevel::WARNING, "pose_graph_write_failed", bundle_pose_graph_path});
-  }
+  // The bundle's own pose graph is written with its map (outputMap).
+  const std::string bundle_pose_graph_path = config_.map_save_dir_ + "/pose_graph.g2o";
   if (!config_.save_pose_graph_path_.empty() &&
-    (!do_save_map ||
+    (!(do_save_map || config_.use_save_map_in_loop_) ||
     std::filesystem::path(config_.save_pose_graph_path_).lexically_normal() !=
     std::filesystem::path(bundle_pose_graph_path).lexically_normal()) &&
     !io_ports_.map_output->writeBytes(
@@ -800,12 +827,42 @@ void GraphBasedSlamComponent::Impl::doPoseAdjustment(
     }
   }
 
+  outputMap(map_array_msg, clouds, application_result, true, do_save_map);
+  if (resume && !do_save_map && config_.use_save_map_in_loop_) {
+    pending_loop_map_.reset(
+      new PendingLoopMap{map_array_msg, clouds, std::move(application_result)});
+    loop_map_throttle_.changed();
+  }
+}
+
+void GraphBasedSlamComponent::Impl::outputMap(
+  const lidarslam_msgs::msg::MapArray & map_array_msg,
+  const std::vector<GraphStateStore::CloudPtr> & clouds,
+  const OptimizationArtifacts & application_result,
+  bool publish,
+  bool do_save_map)
+{
+  const int submaps_size = static_cast<int>(map_array_msg.submaps.size());
+  const pose_graph::OptimizationResult & opt_result = application_result.optimization;
+  if (do_save_map) {
+    const std::string pose_graph_path = config_.map_save_dir_ + "/pose_graph.g2o";
+    io_ports_.map_output->prepareDirectory(config_.map_save_dir_);
+    if (!io_ports_.map_output->writeBytes(pose_graph_path, opt_result.pose_graph_g2o)) {
+      io_ports_.diagnostics->emit(
+        {ports::DiagnosticLevel::WARNING, "pose_graph_write_failed", pose_graph_path});
+    }
+  }
+
   /* modified_map publish */
-  std::cout << "modified_map publish" << std::endl;
-  const bool publish_map_array = modified_map_array_pub_->get_subscription_count() > 0 ||
-    modified_map_array_pub_->get_intra_process_subscription_count() > 0;
-  const bool publish_map = modified_map_pub_->get_subscription_count() > 0 ||
-    modified_map_pub_->get_intra_process_subscription_count() > 0;
+  if (publish) {
+    std::cout << "modified_map publish" << std::endl;
+  }
+  const bool publish_map_array = publish &&
+    (modified_map_array_pub_->get_subscription_count() > 0 ||
+    modified_map_array_pub_->get_intra_process_subscription_count() > 0);
+  const bool publish_map = publish &&
+    (modified_map_pub_->get_subscription_count() > 0 ||
+    modified_map_pub_->get_intra_process_subscription_count() > 0);
   // The global map is assembled only to publish or save it, and the submap clouds are
   // transformed only for that and for the map array: an in-loop adjustment that does
   // neither touches no point. A map only saved is assembled as MapPoints (16 bytes a point
@@ -889,7 +946,9 @@ void GraphBasedSlamComponent::Impl::doPoseAdjustment(
   if (publish_map_array) {
     modified_map_array_pub_->publish(modified_map_array_msg);
   }
-  modified_path_pub_->publish(path);
+  if (publish) {
+    modified_path_pub_->publish(path);
+  }
 
   if (publish_map) {
     sensor_msgs::msg::PointCloud2::SharedPtr map_msg_ptr(new sensor_msgs::msg::PointCloud2);

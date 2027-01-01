@@ -4,6 +4,25 @@
 
 ### Added
 
+- `graph_slam_offline_runner` and `python -m lidarslam map`: `joint_registration` (off by default) registers all overlapping submaps together, as GLIM's global mapping does, and so closes revisits that no loop was accepted for.
+  In 50 simulated drives it was never worse than the odometry. On four Oxford Spires sequences it was not tuned on it had a lower ATE than GLIM on three, but on two a higher one than the present loops alone,
+  so use it where loops are missing ([note](docs/research/joint-registration-2026-12.md)).
+- Map preview and `lidarslam-map edit`: add a missing loop by picking two poses of the same place. The scans are aligned around the guess, and a pair that does not fit is refused with the reason
+  ([how to](docs/golden-path-cli.md#adding-a-missing-loop)). The backend parameter is `added_loop_edges_path`; it needs no ROS. One loop brought Oxford Spires bodleian-library-02 from 0.790 to 0.218 m ATE,
+  but look-alike places can be joined wrongly, so check the result ([note](docs/research/hand-added-loops-2026-12.md)).
+- `python -m lidarslam live` and the lifelong node: `live_joint_registration` (off by default) corrects the live pose as soon as the robot is back at a place, without waiting for a loop. In 25 simulated drives the median error
+  fell in four of five families and no drive became worse by more than 2 cm; on two real sequences with a good odometry it changed little. The final map stays the same
+  ([note](docs/research/live-joint-registration-2026-12.md)).
+- `python -m lidarslam odometry`, `map`, `live` and the lifelong node run without an IMU: `lidar_only: true` (`odometry` and `map` also take `--lidar-only`), and by itself for a log that has no IMU. Off otherwise. The map is level only if the sensor
+  starts level, and it takes about as long as with an IMU. On three recordings it was not tuned on, the ATE was 0.037 (with IMU 0.126), 0.029 (0.028) and 0.580 m (0.730); on a fourth it was worse, 0.264 (0.152) ([note](docs/research/lidar-only-odometry-2026-12.md)).
+- `python -m lidarslam map`, `live`, `backend` and `graph_slam_offline_runner`: `imu_smoothing` (off by default) solves the odometry of the whole run together with the IMU before the final pose graph, so gravity takes out the slow tilt
+  that bends a map's height, and the map comes out level. With loops the ATE fell on all six recordings, for example from 0.172 to 0.103 m, and on two not used for tuning from 0.027 to 0.018 m and from 0.578 to 0.555 m. Without loops it can make a
+  good odometry worse. The live ROS 2 node does not use it ([note](docs/research/imu-smoothing-2026-12.md)).
+- `python -m lidarslam odometry`, `map`, `live` and `check-setup` take depth cameras: a `PointCloud2`, or the depth `Image` with its `CameraInfo`. `plane_odometry` (off by default, on for depth images) registers scans point to plane with the gyroscope's
+  prediction, as a camera's narrow view needs. Over 30 m the ATE was 0.008 m for an Azure Kinect and 0.070 m for a Realsense L515 it was not tuned on (0.037 and 0.787 m with RKO-LIO's registration, 0.029 and 2.18 m with GLIM's CPU version). Stereo cameras are not reliable: 0.26 m for a ZED2i over 23 m, 2.0 m for a D455.
+  The parameters are in `depth_camera_odometry.yaml` and `depth_camera_graph.yaml` ([note](docs/research/depth-camera-2026-12.md)).
+- `python -m lidarslam odometry`, `map`, `live` and `backend` take extensions, as GLIM does: `--extension FILE.py` loads a Python class that can change or drop scans, read other topics of the log, follow the poses, stop the run, and propose loops,
+  which the backend checks by aligning the scans. Nothing changes without one. Two examples are in `examples/extensions/`. A loop whose scans fit can still join two look-alike places. The ROS 2 nodes do not load extensions ([guide](docs/extensions.md)).
 - Map store: `store export STORE --layer persistent --out DIR` writes a map of what lasts. Every session has one vote on each voxel (occupied, seen through, or did not look), and a voxel stays when at least 70% of its votes are occupied or only one session voted.
   On nine NCLT sessions it had not seen, the share of the map that was gone fell by 26% (median) and 97% of what stood was kept ([docs](docs/long-term-maps.md#a-map-of-what-lasts-experimental)). Experimental.
 - Map store: `store repair STORE` aligns the latest session again when `store assess` finds it off the map across, and keeps the result only when it lies closer to the map. It moves submaps across and in heading only. The repaired session removes nothing from the map.
@@ -22,12 +41,20 @@
 
 ### Changed
 
+- Live ROS 2 node: `use_save_map_in_loop` (on by default) no longer holds up the loop closure. The map was written after every loop, and no loop was searched meanwhile. Now it is written when no submap waits, in at most a tenth of the time, so the map on disk may lack the latest loops until `/map_save`.
+  On a 78-minute drive at real time the corrections come at most 10.5 s late instead of 670 s, with the same finished result to the byte ([measurements](bench_report/data/live_node_2026-12/README.md)).
 - A build from source no longer adds debug information by itself (`-g` in `core`, `graph_based_slam`, `scanmatcher` and `lidarslam`). The largest file needs 5.4 instead of 8.7 GB of memory to compile, and the machine code is the same.
   For line numbers in a debugger build with `RelWithDebInfo` or `-DCMAKE_CXX_FLAGS=-g1` ([memory of a build](docs/getting-started.md#1-install-and-build-from-source)).
 - README and guides use v0.16.0: the Docker images `ghcr.io/rsasaki0109/lidar_slam:v0.16.0-humble` and `-jazzy`, and the wheel.
 - `lidarslam_kitti_velodyne.yaml` now sets `loop_search_from_optimized_poses`. On KITTI raw drive 2011_09_30_0018 with heading drift added to the odometry, three of six replays closed no loop on a 117 m revisit;
   with it these three do, and their 2D error falls from 2.0-4.7 to 1.1-1.8 m. The drive as recorded goes from 1.03 to 0.93 m. Only this drive was measured
   ([note](docs/research/kitti-preset-lost-loops-2026-12.md)).
+
+### Fixed
+
+- `python -m lidarslam map` with an Ouster log whose own calibration is used (no extrinsics in the parameters) placed the scans in the map as if the LiDAR were at the origin of the sensor. The backend now gets the same extrinsics as the odometry.
+- `python -m lidarslam backend`, `map` and `live` now give the IMU to the odometry health gate when `odometry_health_gate_use_imu` is on, as the ROS 2 runner does. They ignored it before.
+- `python -m lidarslam odometry`, `map` and `live` dropped every scan of a log whose clouds have no per-point time. They now take such scans as measured at once, with a notice, unless `deskew` is set.
 
 ### Documentation
 

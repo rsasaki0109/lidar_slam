@@ -248,7 +248,16 @@ if(LIDARSLAM_CORE_BUILD_FRONTEND)
   set(BUILD_TESTING OFF)
   add_subdirectory(${RKO_LIO_ROOT} rko_lio EXCLUDE_FROM_ALL)
   set(BUILD_TESTING "${_lidarslam_core_build_testing}")
-  add_custom_target(lidarslam_core_frontend ALL DEPENDS rko_lio.core rko_lio.driver)
+  # RKO-LIO fed from the scans alone (lidarslam_core/lidar_only_odometry.hpp).
+  # RKO-LIO's own find_package(TBB) is not visible outside its directory.
+  find_package(TBB REQUIRED CONFIG)
+  add_library(lidarslam_lidar_only STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/lidar_only_odometry.cpp)
+  target_include_directories(lidarslam_lidar_only PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_link_libraries(lidarslam_lidar_only PUBLIC rko_lio::driver TBB::tbb)
+  target_compile_features(lidarslam_lidar_only PUBLIC cxx_std_20)
+  set_property(TARGET lidarslam_lidar_only PROPERTY POSITION_INDEPENDENT_CODE ON)
+  add_custom_target(lidarslam_core_frontend ALL
+    DEPENDS rko_lio.core rko_lio.driver lidarslam_lidar_only)
 endif()
 
 # --- Unit tests (test/gtest): every backend gtest that needs no ROS message or client library.
@@ -261,11 +270,14 @@ if(LIDARSLAM_CORE_BUILD_TESTS AND LIDARSLAM_CORE_BUILD_BACKEND)
     test_submap_bev_descriptor test_bev_mutual_visibility test_loop_edge_robustifier
     test_submap_coverage
     test_loop_search_schedule test_serialized_work_drain test_background_work_drain
+    test_loop_map_save_throttle
     test_triangle_descriptor test_triangle_descriptor_database test_submap_creation
     test_gnss_alignment test_candidate_aggregator test_loop_verifier test_coarse_alignment
     test_low_overlap_loop test_keyframe_icp_loop test_map_saver
     test_voxel_grid_overflow test_map_point test_graph_slam_application test_external_io_ports
-    test_pose_graph_optimization test_se3_lie test_point_cluster test_scatter_eigen_cost
+    test_pose_graph_optimization test_joint_registration test_imu_smoothing
+    test_se3_lie test_point_cluster
+    test_scatter_eigen_cost
     test_plane_ba test_synthetic_degeneracy_fixtures test_localizability_analysis
     test_degeneracy_aware_solve test_persistent_weak_direction test_rko_multiscan_observability
     test_selective_visual_fusion test_radar_ego_velocity test_radar_continuous_fusion
@@ -303,6 +315,16 @@ if(LIDARSLAM_CORE_BUILD_TESTS AND LIDARSLAM_CORE_BUILD_BACKEND)
   endif()
 endif()
 
+# The frontend's own code (test/frontend): the ROS 2 packages do not build it.
+if(LIDARSLAM_CORE_BUILD_TESTS AND LIDARSLAM_CORE_BUILD_FRONTEND)
+  enable_testing()
+  find_package(GTest REQUIRED)
+  add_executable(test_lidar_only_odometry
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/frontend/test_lidar_only_odometry.cpp)
+  target_link_libraries(test_lidar_only_odometry GTest::gtest_main lidarslam_lidar_only)
+  add_test(NAME test_lidar_only_odometry COMMAND test_lidar_only_odometry)
+endif()
+
 # --- Python module lidarslam._core (built by pip through scikit-build-core, see pyproject.toml).
 if(LIDARSLAM_CORE_BUILD_PYTHON)
   find_package(Python 3.10 REQUIRED COMPONENTS Interpreter Development.Module)
@@ -331,7 +353,7 @@ if(LIDARSLAM_CORE_BUILD_PYTHON)
   set_property(TARGET _core PROPERTY LINK_OPTIONS "")
   if(LIDARSLAM_CORE_BUILD_FRONTEND)
     target_sources(_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/python_frontend.cpp)
-    target_link_libraries(_core PRIVATE rko_lio::driver)
+    target_link_libraries(_core PRIVATE rko_lio::driver lidarslam_lidar_only)
     target_compile_definitions(_core PRIVATE LIDARSLAM_CORE_HAVE_FRONTEND)
     target_compile_features(_core PRIVATE cxx_std_20)
   endif()

@@ -239,6 +239,14 @@ public:
     fix.position_covariance_type = in.position_covariance_type;
     pipeline_->addGnssFix(fix);
   }
+  void addImu(const lidarslam_core::ImuSample & in)
+  {
+    pipeline_->addImu(
+      in.header.stamp.sec + in.header.stamp.nanosec * 1.0e-9,
+      Eigen::Vector3d(in.angular_velocity[0], in.angular_velocity[1], in.angular_velocity[2]),
+      Eigen::Vector3d(
+        in.linear_acceleration[0], in.linear_acceleration[1], in.linear_acceleration[2]));
+  }
   void addBarometer(const lidarslam_core::FluidPressure & in)
   {
     pipeline_->addBarometer(
@@ -281,6 +289,60 @@ public:
         out["submaps"] = live.submaps;
         out["corrections_applied"] = live.corrections_applied;
         listener(out);
+      });
+  }
+
+  // proposer(submaps, loops, points): submaps as (index, stamp_sec, pose), loops as index pairs and
+  // points(index) as an n x 3 array; returns (from, to, pose, search_radius_m, firm) tuples.
+  void setLoopProposer(py::object proposer)
+  {
+    if (proposer.is_none()) {
+      pipeline_->setLoopProposer(nullptr);
+      return;
+    }
+    pipeline_->setLoopProposer(
+      [proposer](const graphslam::offline::LoopProposalInput & input) {
+        py::list submaps;
+        for (const auto & submap : input.submaps) {
+          submaps.append(py::make_tuple(submap.index, submap.stamp_sec, poseList(submap.pose)));
+        }
+        // A copy of the function: the caller's own ends with the call.
+        const auto points = std::make_shared<std::function<std::vector<Eigen::Vector3f>(int)>>(
+          input.points);
+        const py::cpp_function read([points](int index) {
+            if (!*points) {
+              throw std::runtime_error("the submaps' points can be read during the call only");
+            }
+            const std::vector<Eigen::Vector3f> cloud = (*points)(index);
+            py::array_t<float> out({static_cast<py::ssize_t>(cloud.size()), py::ssize_t{3}});
+            auto view = out.mutable_unchecked<2>();
+            for (std::size_t i = 0; i < cloud.size(); ++i) {
+              for (int axis = 0; axis < 3; ++axis) {
+                view(static_cast<py::ssize_t>(i), axis) = cloud[i][axis];
+              }
+            }
+            return out;
+          });
+        struct Close
+        {
+          std::function<std::vector<Eigen::Vector3f>(int)> & function;
+          ~Close() {function = nullptr;}
+        } close{*points};
+        std::vector<graphslam::offline::LoopProposal> proposals;
+        for (const py::handle item : proposer(submaps, input.loops, read)) {
+          const auto [from, to, pose, radius, firm] =
+          item.cast<std::tuple<int, int, std::array<double, 7>, double, bool>>();
+          graphslam::offline::LoopProposal proposal;
+          proposal.from = from;
+          proposal.to = to;
+          const Eigen::Quaterniond q(pose[6], pose[3], pose[4], pose[5]);
+          proposal.relative_pose.linear() = q.normalized().toRotationMatrix();
+          proposal.relative_pose.translation() = Eigen::Vector3d(pose[0], pose[1], pose[2]);
+          proposal.search_radius_m = radius;
+          proposal.firm = firm;
+          proposals.push_back(proposal);
+        }
+        return proposals;
       });
   }
 
@@ -1307,6 +1369,15 @@ void bind_backend(py::module_ & m)
   .def_property_readonly("gnss_topic", [](const BackendPipeline & b) {
       return b.pipeline().gnssTopic();
     })
+  .def_property_readonly("uses_imu", [](const BackendPipeline & b) {
+      return b.pipeline().usesImu();
+    }, "odometry_health_gate_use_imu or imu_smoothing is on.")
+  .def_property_readonly("uses_imu_smoothing", [](const BackendPipeline & b) {
+      return b.pipeline().usesImuSmoothing();
+    })
+  .def_property_readonly("imu_topic", [](const BackendPipeline & b) {
+      return b.pipeline().imuTopic();
+    }, "offline_imu_topic.")
   .def_property_readonly("barometer_topic", [](const BackendPipeline & b) {
       return b.pipeline().barometerTopic();
     }, "barometer_topic; empty: no barometer.")
@@ -1319,6 +1390,8 @@ void bind_backend(py::module_ & m)
   .def("add_cloud", &BackendPipeline::addCloud, py::arg("cloud"))
   .def("add_gnss_fix", &BackendPipeline::addGnssFix, py::arg("fix"),
     "With use_gnss: a NavSatFix of gnss_topic, in recorded order with the odometry and clouds.")
+  .def("add_imu", &BackendPipeline::addImu, py::arg("imu"),
+    "With uses_imu: an ImuSample of imu_topic, in recorded order with the odometry and clouds.")
   .def("add_barometer", &BackendPipeline::addBarometer, py::arg("pressure"),
     "A FluidPressure of barometer_topic, in recorded order with the odometry and clouds.")
   .def("add_barometer_reference", &BackendPipeline::addBarometerReference, py::arg("pressure"),
@@ -1337,6 +1410,11 @@ void bind_backend(py::module_ & m)
     "Call listener(dict) for every odometry / cloud pair with its live (causal) pose: stamp_sec, "
     "odometry and map as [x, y, z, qx, qy, qz, qw], new_submap, submaps, corrections_applied. "
     "Needs causal_trajectory_output; set it before begin().")
+  .def("set_loop_proposer", &BackendPipeline::setLoopProposer, py::arg("proposer"),
+    "Call proposer(submaps, loops, points) once in finish(), before the pose graph: submaps as "
+    "(index, stamp_sec, odometry pose), loops as index pairs, points(index) as an n x 3 array in "
+    "the submap's frame. It returns (from, to, pose, search_radius_m, firm) tuples (lidarslam."
+    "extension.Loop). Set it before begin().")
   .def("finish", &BackendPipeline::finish,
     "The pose graph, refinement and all outputs; False (after logging why) when the fixed loop "
     "edges cannot be loaded.")

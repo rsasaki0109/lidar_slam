@@ -20,6 +20,9 @@ Added after the held-out runs:
   street         new_outdoor with the pruning and loop_search_from_optimized_poses
   new_outdoor    new with the limits for streets (real.py): explained 0.75, information 0.03
 
+  joint            lidar_slam, then joint_registration: true
+  new_joint        new_prune, then joint_registration: true
+
   python run.py --families crossing backside --seeds 100-119 --out results.jsonl
 """
 
@@ -41,7 +44,8 @@ import sim
 ROOT = Path(__file__).resolve().parents[2]
 PRESET = ROOT / 'ros/lidarslam/param/lidarslam_mid360_rko_graph_walking.yaml'
 METHODS = ('none', 'lidar_slam', 'lidar_slam_ndt', 'icp_lio_sam', 'kiss', 'kiss_open',
-           'new', 'lidar_slam_open', 'new_prune', 'new_outdoor', 'street')
+           'new', 'lidar_slam_open', 'new_prune', 'new_outdoor', 'joint', 'new_joint',
+           'street')
 MIN_TRAVEL, RADIUS, CANDIDATES, WINDOW = 30.0, 20.0, 3, 3
 
 
@@ -167,8 +171,9 @@ def read_edges(path):
     return edges
 
 
-def backend(drive, out, overrides):
-    """graph_based_slam on the drive; the optimized poses and its loop edges."""
+def backend(drive, out, overrides, period=1):
+    """graph_based_slam on the drive, with a submap every ``period`` s: the optimized poses and the
+    loop edges."""
     from lidarslam import _core
     params = yaml.safe_load(PRESET.read_text())['graph_based_slam']['ros__parameters']
     params |= {'distance_loop_closure': MIN_TRAVEL, 'range_of_searching_loop_closure': RADIUS,
@@ -186,7 +191,7 @@ def backend(drive, out, overrides):
     for k, (pose, scan) in enumerate(zip(drive.odometry, drive.scans)):
         header = _core.Header()
         stamp = _core.Stamp()
-        stamp.sec, stamp.nanosec = 1000 + k, 0
+        stamp.sec, stamp.nanosec = 1000 + period * k, 0
         header.stamp, header.frame_id = stamp, 'odom'
         odometry = _core.Odometry()
         odometry.header, odometry.child_frame_id = header, 'base'
@@ -252,6 +257,11 @@ def run_drive(job):
                     overrides = {'low_overlap_loop_closure': True}
                 elif method == 'new_prune':
                     overrides = {'low_overlap_loop_closure': True, 'loop_prune_inconsistent': True}
+                elif method == 'joint':
+                    overrides = {'joint_registration': True}
+                elif method == 'new_joint':
+                    overrides = {'low_overlap_loop_closure': True, 'loop_prune_inconsistent': True,
+                                 'joint_registration': True}
                 elif method == 'new_outdoor':
                     overrides = {'low_overlap_loop_closure': True,
                                  'low_overlap_min_explained': 0.75,

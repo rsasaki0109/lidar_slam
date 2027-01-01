@@ -1,0 +1,7 @@
+Written before the run below, after the settings were chosen on seeds 0-2 and keble-college-05.
+A first run on seeds 400-404 was stopped after 8 drives, when keble-college-05 showed a right loop refused
+because an unfinished refinement of the same pose counted as another one. Fixed; new seeds below.
+python hand_added.py --families crossing backside retrace aisles aisles_long --seeds 410-414 --out simulation_heldout.jsonl
+Defaults: guess off by up to 1.5 m in x and y, 0.375 m in height, 8 deg; search radius 2 m.
+Wanted: every accepted right pair within 0.3 m and 3 deg, and no drive worse than without it.
+Requests for two different places are reported as they come; look-alike aisles are expected to be accepted.

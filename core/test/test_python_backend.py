@@ -131,7 +131,7 @@ def test_walk_around_a_room(tmp_path: Path) -> None:
         (level, msg)))
     assert summary == {'output_dir': str(tmp_path / 'out1'), 'odometry_messages': 160,
                        'cloud_messages': 160, 'gnss_fixes': 0,
-                       'barometer_messages': 0}
+                       'imu_messages': 0, 'barometer_messages': 0}
     assert any('Offline run complete: 160 pairs' in msg for _, msg in messages)
     assert not [msg for level, msg in messages if level == 'ERROR']
     assert [msg for level, msg in messages if level == 'WARN' and '(set with -p)' in msg] == [
@@ -231,6 +231,85 @@ def test_pose_graph_iterations(tmp_path: Path) -> None:
     assert digests['default'] == digests['hundred']
     assert digests['one']['trajectory_optimized.tum'] != digests['hundred']['trajectory_optimized.tum']
     assert digests['one']['loop_edges.csv'] == digests['hundred']['loop_edges.csv']
+
+
+def test_joint_registration(tmp_path: Path) -> None:
+    """The second lap's drift of 0.4 m goes without any loop edge, the same for any threads."""
+    log = tmp_path / 'backend_input'
+    _write_input(log, drift=lambda lap: 0.4 * max(0.0, lap - 1.0))
+    params_file = tmp_path / 'params.yaml'
+    params_file.write_text(
+        'graph_based_slam:\n'
+        '  ros__parameters:\n'
+        '    registration_method: "SMALL_GICP"\n'
+        '    ndt_num_threads: 1\n'
+        '    submap_distance_threshold: 1.5\n'
+        '    range_of_searching_loop_closure: 0.0\n',  # no loop search
+        encoding='utf-8')
+    end_error, digests = {}, {}
+    for name, overrides in (
+            ('off', []), ('on', ['joint_registration:=true']),
+            ('one', ['joint_registration:=true', 'joint_registration_num_threads:=1'])):
+        out = tmp_path / name
+        run(log, apply_overrides(load_parameters(params_file), overrides), out,
+            log=lambda level, msg: None)
+        poses = np.loadtxt(out / 'trajectory_optimized.tum', ndmin=2)
+        end_error[name] = abs(poses[-1, 3])
+        digests[name] = _digests(out)
+        assert len((out / 'loop_edges.csv').read_text().splitlines()) == 1
+    assert end_error['off'] > 0.3
+    assert end_error['on'] < 0.05
+    assert digests['on'] == digests['one']
+    assert not (tmp_path / 'off' / 'joint_registration_report.yaml').exists()
+    assert 'status: refined' in (tmp_path / 'on' / 'joint_registration_report.yaml').read_text()
+
+
+def test_added_loop_edges(tmp_path: Path) -> None:
+    """A loop given by hand closes the drift, can be given again, and is refused when wrong."""
+    log = tmp_path / 'backend_input'
+    _write_input(log, drift=lambda lap: 0.8 * max(0.0, lap - 1.0))
+    params_file = tmp_path / 'params.yaml'
+    params_file.write_text(
+        'graph_based_slam:\n'
+        '  ros__parameters:\n'
+        '    registration_method: "SMALL_GICP"\n'
+        '    ndt_num_threads: 1\n'
+        '    submap_distance_threshold: 1.5\n'
+        '    range_of_searching_loop_closure: 0.0\n',  # no loop search
+        encoding='utf-8')
+
+    def solve(name, edges=None):
+        out = tmp_path / name
+        overrides = [] if edges is None else [f'added_loop_edges_path:={edges}']
+        messages = []
+        try:
+            run(log, apply_overrides(load_parameters(params_file), overrides), out,
+                log=lambda level, msg: messages.append(msg))
+        except Exception as error:  # the messages say why
+            messages.append(repr(error))
+            return None, messages
+        return np.loadtxt(out / 'trajectory_optimized.tum', ndmin=2), messages
+
+    before, _ = solve('off')
+    last = len(before) - 1
+    first = int(np.argmin(np.linalg.norm(before[:last // 2, 1:4] - before[last, 1:4], axis=1)))
+    assert before[last, 3] - before[first, 3] > 0.6
+    header = 'from,to,search_radius_m,tx,ty,tz,qx,qy,qz,qw\n'
+    guess = tmp_path / 'guess.csv'
+    # Said to be the same place and heading: a metre or so and a few degrees off.
+    guess.write_text(header + f'{first},{last},2,0,0,0,0,0,0,1\n', encoding='utf-8')
+    after, messages = solve('on', guess)
+    assert after is not None, messages[-3:]
+    assert abs(after[last, 3] - after[first, 3]) < 0.1
+    assert any(f'Added loop {first}-{last}: registered' in m for m in messages)
+    assert len((tmp_path / 'on/loop_edges.csv').read_text().splitlines()) == 2
+    again, _ = solve('again', tmp_path / 'on/added_loop_edges.csv')
+    np.testing.assert_allclose(again, after, atol=1e-6)
+
+    guess.write_text(header + f'{first},{last},1,0,0,0,0,0,0.38,0.92\n', encoding='utf-8')
+    refused, messages = solve('wrong', guess)
+    assert refused is None
+    assert any('refused (' in m for m in messages), messages[-3:]
 
 
 def test_pose_uncertainty_outputs(tmp_path: Path) -> None:

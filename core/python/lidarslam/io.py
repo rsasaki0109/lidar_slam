@@ -11,6 +11,8 @@ core's plain types, which mirror the ROS 2 messages field for field:
 * ``nav_msgs/msg/Odometry`` -> :class:`lidarslam._core.Odometry`
 * ``velodyne_msgs/msg/VelodyneScan`` -> :class:`lidarslam._core.PackedCloud`, decoded by the
   :class:`lidarslam.velodyne.Decoder` given to :class:`SensorLog` (as velodyne_transform_node)
+* ``sensor_msgs/msg/Image`` -> :class:`lidarslam._core.PackedCloud`, for the depth image topic
+  given to :class:`SensorLog` (:mod:`lidarslam.depth_camera`)
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from rosbags.highlevel import AnyReader
 from rosbags.typesys import Stores, get_typestore
 
 from lidarslam import _core
+from lidarslam.depth_camera import CAMERA_INFO, camera_info_topic, DepthCamera, IMAGE
 from lidarslam.velodyne import VELODYNE_SCAN, register_types as _register_velodyne_types
 
 POINT_CLOUD2 = 'sensor_msgs/msg/PointCloud2'
@@ -199,8 +202,13 @@ _CONVERTERS = {
 class SensorLog:
     """A recorded sensor log (rosbag2 directory or ROS 1 bag), opened without ROS 2."""
 
-    def __init__(self, path: str | Path, velodyne: Any = None):
-        """``velodyne``: a :class:`lidarslam.velodyne.Decoder` for VelodyneScan topics."""
+    def __init__(self, path: str | Path, velodyne: Any = None,
+                 depth: tuple[str, dict[str, Any]] | None = None, as_read: Iterable[str] = ()):
+        """``velodyne``: a :class:`lidarslam.velodyne.Decoder` for VelodyneScan topics.
+
+        ``depth``: a depth image topic and its ``depth_camera.*`` settings. ``as_read``: topics that may
+        be of any type; a type that is not supported comes as the rosbags library's message.
+        """
         self.path = Path(path)
         if not self.path.exists():
             raise FileNotFoundError(self.path)
@@ -211,10 +219,27 @@ class SensorLog:
         self._converters = dict(_CONVERTERS)
         if velodyne is not None:
             self._converters[VELODYNE_SCAN] = velodyne.decode
+        self._depth_topic, self._depth_settings = depth or (None, {})
+        self._as_read = set(as_read)
 
     def __enter__(self) -> 'SensorLog':
         self._reader.open()
+        if self._depth_topic is not None:
+            try:
+                self._converters[IMAGE] = self._depth_camera().cloud
+            except Exception:
+                self._reader.close()
+                raise
         return self
+
+    def _depth_camera(self) -> DepthCamera:
+        """The depth camera of the first CameraInfo in the log."""
+        topic = camera_info_topic(self._depth_topic, self._depth_settings)
+        infos = [c for c in self._reader.connections if c.topic == topic and c.msgtype == CAMERA_INFO]
+        for connection, _, raw in self._reader.messages(connections=infos) if infos else ():
+            return DepthCamera(self._reader.deserialize(raw, connection.msgtype), self._depth_settings)
+        raise KeyError(f'{topic}: no {CAMERA_INFO} for the depth images of {self._depth_topic} in {self.path} '
+                       '(depth_camera.camera_info_topic)')
 
     def __exit__(self, *exc: object) -> None:
         self._reader.close()
@@ -225,12 +250,16 @@ class SensorLog:
              for name, info in self._reader.topics.items()),
             key=lambda t: t.name)
 
+    def _converts(self, connection: Any) -> bool:
+        return (connection.msgtype in self._converters and
+                (connection.msgtype != IMAGE or connection.topic == self._depth_topic))
+
     def records(self, topics: Iterable[str] | None = None) -> Iterator[Record]:
         """Messages of the supported types in log-time order, converted to core types."""
         wanted = set(topics) if topics is not None else None
         connections = [
             c for c in self._reader.connections
-            if c.msgtype in self._converters and (wanted is None or c.topic in wanted)
+            if (self._converts(c) or c.topic in self._as_read) and (wanted is None or c.topic in wanted)
         ]
         if wanted is not None:
             missing = wanted - {c.topic for c in connections}
@@ -240,5 +269,6 @@ class SensorLog:
                     f'{VELODYNE_SCAN} with a Velodyne decoder): {sorted(missing)}')
         for connection, log_time_ns, raw in self._reader.messages(connections=connections):
             msg = self._reader.deserialize(raw, connection.msgtype)
-            yield Record(connection.topic, int(log_time_ns),
-                         self._converters[connection.msgtype](msg))
+            if self._converts(connection):
+                msg = self._converters[connection.msgtype](msg)
+            yield Record(connection.topic, int(log_time_ns), msg)

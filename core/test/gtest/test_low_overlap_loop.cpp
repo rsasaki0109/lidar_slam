@@ -31,10 +31,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <string>
 #include <vector>
 
+#include "graph_based_slam/hand_added_loop.hpp"
 #include "graph_based_slam/low_overlap_loop.hpp"
 
+namespace hand = graphslam::hand_added_loop;
 namespace lo = graphslam::low_overlap_loop;
 
 namespace
@@ -160,4 +165,104 @@ TEST(LowOverlapLoop, EmptyInputClosesNothing)
 {
   EXPECT_FALSE(lo::closeLoop({}, {}, 80.0, lo::Config()).accepted());
   EXPECT_FALSE(lo::closeLoop({lo::Scan()}, {lo::Scan()}, 80.0, lo::Config()).accepted());
+}
+
+namespace
+{
+
+std::vector<lo::Scan> viewsEast(const std::vector<Box> & world)
+{
+  return {scanOf(world, 3.0, 0.0, 0.0), scanOf(world, 4.5, 0.0, 0.0), scanOf(world, 6.0, 0.0, 0.0)};
+}
+
+std::vector<lo::Scan> viewsNorth(const std::vector<Box> & world)
+{
+  return {scanOf(world, 0.0, 3.0, -M_PI / 2), scanOf(world, 0.0, 4.5, -M_PI / 2),
+    scanOf(world, 0.0, 6.0, -M_PI / 2)};
+}
+
+std::string writeCsv(const std::string & rows)
+{
+  const std::string path = ::testing::TempDir() + "added_loop_edges.csv";
+  std::ofstream(path) << hand::csvHeader() << "\n" << rows;
+  return path;
+}
+
+}  // namespace
+
+TEST(HandAddedLoop, RegistersAroundTheGuessWhereverTheOdometryPutTheViews)
+{
+  const auto world = crossing();
+  const auto from = viewsEast(world);
+  const auto to = viewsNorth(world);
+  const Eigen::Isometry3d truth = from.front().pose.inverse() * to.front().pose;
+  // The odometry is 30 m and 1.2 m of height off; the person's guess 1.4 m, 0.9 m and 5 deg.
+  Eigen::Isometry3d drift = Eigen::Isometry3d::Identity();
+  drift.translation() = Eigen::Vector3d(30.0, -5.0, 1.2);
+  hand::Request request;
+  request.from = 3;
+  request.to = 90;
+  request.search_radius_m = 3.0;
+  request.relative_pose = truth * Eigen::Translation3d(1.0, -1.0, 0.9) *
+    Eigen::AngleAxisd(0.09, Eigen::Vector3d::UnitZ());
+
+  const hand::Result result =
+    hand::registerViews(from, moved(to, drift), request, hand::Config());
+
+  ASSERT_TRUE(result.registration.accepted()) <<
+    lo::verdictName(result.registration.verdict) << " " << result.registration.matched;
+  const Eigen::Isometry3d error = truth.inverse() * result.relative_pose;
+  EXPECT_LT(error.translation().norm(), 0.1);
+  EXPECT_LT(Eigen::AngleAxisd(error.linear()).angle(), 0.02);
+}
+
+TEST(HandAddedLoop, RefusesViewsOfDifferentPlaces)
+{
+  // A room with other proportions, said to be the crossing.
+  const std::vector<Box> room {wall(-6.0, -4.0, 6.0, -3.8), wall(-6.0, 3.8, 6.0, 4.0),
+    wall(-6.2, -4.0, -6.0, 4.0), wall(6.0, -4.0, 6.2, 4.0)};
+  hand::Request request;
+  request.from = 3;
+  request.to = 90;
+  request.search_radius_m = 2.0;
+  const hand::Result result = hand::registerViews(
+    viewsEast(crossing()), {scanOf(room, 0.0, 0.0, 0.0)}, request, hand::Config());
+  EXPECT_FALSE(result.registration.accepted());
+  EXPECT_FALSE(hand::advice(result.registration.verdict).empty());
+}
+
+TEST(HandAddedLoop, KeepsTheTwoSidesApart)
+{
+  hand::Request request;
+  request.from = 10;
+  request.to = 14;
+  EXPECT_EQ(hand::sideWindow(request, 3), 1);
+  request.to = 11;
+  EXPECT_EQ(hand::sideWindow(request, 3), 0);
+  request.to = 100;
+  EXPECT_EQ(hand::sideWindow(request, 3), 3);
+}
+
+TEST(HandAddedLoop, ReadsTheCsvAndNamesTheWrongLine)
+{
+  const auto requests = hand::load(writeCsv("7,2,1.5,1,2,3,0,0,0,2\n\n1,4,0,0,0,0,0,0,0,1\n"), 8);
+  ASSERT_EQ(requests.size(), 2U);
+  EXPECT_EQ(requests[0].from, 2);  // put in order, with the inverse pose
+  EXPECT_EQ(requests[0].to, 7);
+  EXPECT_TRUE(requests[0].relative_pose.translation().isApprox(Eigen::Vector3d(-1, -2, -3)));
+  EXPECT_DOUBLE_EQ(requests[1].search_radius_m, 0.0);
+
+  for (const std::string bad : {
+      "1,8,1,0,0,0,0,0,0,1", "3,3,1,0,0,0,0,0,0,1", "-1,3,1,0,0,0,0,0,0,1",
+      "1,3,99,0,0,0,0,0,0,1", "1,3,1,0,0,0,0,0,0,0", "1,3,1,0,0,0,0,0,0", "1,3,1,x,0,0,0,0,0,1",
+      "1,3,1,nan,0,0,0,0,0,1", "0,1,1,0,0,0,0,0,0,1\n1,0,1,0,0,0,0,0,0,1"})
+  {
+    try {
+      hand::load(writeCsv(bad + "\n"), 8);
+      FAIL() << bad;
+    } catch (const std::runtime_error & error) {
+      EXPECT_NE(std::string(error.what()).find("line "), std::string::npos);
+    }
+  }
+  EXPECT_THROW(hand::load("/nonexistent.csv", 8), std::runtime_error);
 }

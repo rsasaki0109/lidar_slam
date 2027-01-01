@@ -156,7 +156,12 @@ loop edges, and wrote a byte-identical trajectory, loop edges, pose graph and ma
 `ros/lidarslam/param/lidarslam_long_running.yaml` sets the last row. `malloc_trim` was not added to
 the node: with the map writes gone there is little left for it.
 
-Not measured here: a Jetson and a run longer than three laps. The other processes (RKO-LIO, the
+**A 78-minute drive at real time (2026-12-31).** With the map written in the loop the corrections
+came up to 670 s late, without it at most 12.7 s, with the same finished result to the byte.
+Since then the map is written only when no submap waits, in at most a tenth of the time: 10.5 s
+([measurements](https://github.com/rsasaki0109/lidar_slam/blob/develop/bench_report/data/live_node_2026-12/README.md)).
+
+Not measured here: a Jetson and more than three laps of this tunnel. The other processes (RKO-LIO, the
 explorer, Nav2) are in the next section.
 
 ## The whole stack with Nav2 (2026-12-22)

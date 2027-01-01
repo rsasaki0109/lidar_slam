@@ -106,3 +106,18 @@ def test_one_pass_map_takes_the_barometer(tmp_path: Path) -> None:
     with pytest.raises(KeyError, match='barometer_topic /none'):
         mapping.run(log, ODOMETRY_PARAMS, dict(params, barometer_topic='/none'), tmp_path / 'none',
                     log=lambda level, msg: None)
+
+
+def test_extrinsics_of_the_log_reach_the_backend(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An Ouster log's own calibration places the scans in the map as the same values in the parameters do."""
+    log = tmp_path / 'log'
+    _write_log(log)
+    lidar = [0.0, 0.0, 0.0, 1.0, 0.2, -0.1, 0.3]
+    given = {**ODOMETRY_PARAMS, 'extrinsic_lidar2base_quat_xyzw_xyz': lidar}
+    bare = {k: v for k, v in ODOMETRY_PARAMS.items() if not k.startswith('extrinsic_')}
+    found = {'lidar': lidar, 'imu': ODOMETRY_PARAMS['extrinsic_imu2base_quat_xyzw_xyz'], 'base': 'base_link'}
+    monkeypatch.setattr(odometry.ouster, 'extrinsics_from_log', lambda *_: found)
+    backend_params = {'registration_method': 'SMALL_GICP', 'ndt_num_threads': 1, 'submap_distance_threshold': 0.0}
+    for name, params in (('given', given), ('found', bare)):
+        mapping.run(log, params, backend_params, tmp_path / name)
+    assert (tmp_path / 'given' / 'map.pcd').read_bytes() == (tmp_path / 'found' / 'map.pcd').read_bytes()
