@@ -41,6 +41,8 @@
 - `keyframe_icp_loop_closure` (off by default) closes loops by LIO-SAM's published rule: point-to-point ICP of the newest submap against the 51 submaps around the place it came back to, accepted at a mean squared distance of at most `keyframe_icp_max_fitness` (0.3 m²).
   On ten street recordings of 5 to 7 km it closes 124 of the 167 loops the odometry leaves open with no clearly wrong one, as the same rule did outside the backend. It was not tested indoors.
   On five more recordings, unused until then, it closes 95 of 120 and the present search as set for a car 78, both without a clearly wrong one ([note, with the settings for streets](docs/research/low-overlap-loop-closure-2026-12.md#the-option-on-five-unused-recordings)).
+- Map store: `store displacement --steep-sides` (off by default) also counts the volume on sides too steep for the method, over about 37 degrees, next to a change. On a simulated site it was not developed on, a pit went from 71% to 100% of its true volume and a heap from 86% to 93%.
+  It failed its acceptance test by one condition (on two of four NCLT pairs the cut grew by 5.2%, 5% was allowed), so use it for pits and heaps ([docs](docs/long-term-maps.md#measure-how-far-surfaces-moved-experimental)).
 - `lidarslam`: one LiDAR scan whose per-point times cannot be placed is dropped with a warning instead of ending the run (still an error for the first scan, or ten in a row).
 
 ### Changed

@@ -26,7 +26,10 @@ Upward-facing core points (normal z above UP_Z) also give a volume (:func:`volum
 CORE_SPACING_M square in plan, the mean displacement of its up-facing cores that are
 significant (0 where none is) times the square's area is a fill (positive) or a cut (negative);
 a square without an up-facing core within FILL_SQUARES squares of ones with takes their mean,
-so that the small holes of a surface count; the squares are summed per CELL_M cell.
+so that the small holes of a surface count; the squares are summed per CELL_M cell. With
+``steep_sides``, squares without an up-facing core next to a significant change (within
+FILL_SQUARES squares), which are its steep sides, take the difference of both sessions' mean
+heights instead, if the square is one surface in both (:func:`_steep_squares`).
 """
 
 from __future__ import annotations
@@ -45,6 +48,7 @@ MIN_POINTS = 5
 UP_Z = 0.8
 CELL_M = 5.0
 FILL_SQUARES = 2  # holes up to this many squares from a covered one take their neighbours' mean
+STEEP_RESIDUAL_M = 0.2  # a square's plan cells lie this close to a plane (rms), or it is no surface
 MAX_CURVATURE = 0.02  # smallest over summed eigenvalues: a core must lie on a surface, not foliage
 HUBER_M = 0.03  # re-alignment residuals beyond this are down-weighted (what moved)
 ICP_TILE_M = 30.0  # the to session is re-aligned by one rigid transform per tile (0: off)
@@ -212,8 +216,10 @@ def _tile_shifts(cores, normals, distance, iterations: int = 10):
 
 
 def displacement(from_points: np.ndarray, to_points: np.ndarray,
-                 registration: float | None = None) -> dict[str, np.ndarray | float]:
-    """M3C2 displacements of ``to_points`` against ``from_points`` (N x 3, one frame)."""
+                 registration: float | None = None,
+                 steep_sides: bool = False) -> dict[str, np.ndarray | float]:
+    """M3C2 displacements of ``to_points`` against ``from_points`` (N x 3, one frame);
+    ``steep_sides`` adds ``steep_squares`` for the volumes."""
     from scipy.spatial import cKDTree
 
     from_points = _voxel(np.asarray(from_points, dtype=float), POINT_LEAF_M)
@@ -241,10 +247,15 @@ def displacement(from_points: np.ndarray, to_points: np.ndarray,
             distance) else 0.0
     lod = 1.96 * np.sqrt(s_from ** 2 / n_from + s_to ** 2 / n_to) + registration
     vertical = _vertical(from_tree, from_points, to_tree, to_points, cores, normals, shift)
-    return {'cores': cores, 'vertical': vertical, 'normals': normals, 'distance': distance, 'lod': lod,
-            'tile_shift': shift,
-            'significant': np.abs(distance) > lod, 'n_from': n_from, 'n_to': n_to,
-            'registration': float(registration)}
+    significant = np.abs(distance) > lod
+    result = {'cores': cores, 'vertical': vertical, 'normals': normals, 'distance': distance, 'lod': lod,
+              'tile_shift': shift,
+              'significant': significant, 'n_from': n_from, 'n_to': n_to,
+              'registration': float(registration)}
+    if steep_sides:
+        result['steep_squares'] = _steep_squares(from_points, to_points, cores, vertical, significant,
+                                                 shift, registration)
+    return result
 
 
 def _vertical(from_tree, from_points, to_tree, to_points, cores, normals, shift) -> np.ndarray:
@@ -262,11 +273,73 @@ def _vertical(from_tree, from_points, to_tree, to_points, cores, normals, shift)
     return vertical
 
 
+def _square_cells(points: np.ndarray, near: list[int], centre: np.ndarray, low: float,
+                  high: float) -> dict[tuple[int, int], float] | None:
+    """POINT_LEAF_M plan cell -> mean height of a plan square's points between ``low`` and
+    ``high`` (per cell, so that a face with many points above each other does not outweigh the
+    ground); None with fewer than MIN_POINTS cells, or where they are off their plane by more
+    than STEEP_RESIDUAL_M (rms): not one surface, but plants, cars' edges or a wall's foot."""
+    local = points[near]
+    local = local[(local[:, 2] >= low) & (local[:, 2] <= high)]
+    if len(local) < MIN_POINTS:
+        return None
+    cells, index = np.unique(np.floor(local[:, :2] / POINT_LEAF_M).astype(np.int64), axis=0,
+                             return_inverse=True)
+    if len(cells) < MIN_POINTS:
+        return None
+    index = index.ravel()
+    height = np.bincount(index, local[:, 2]) / np.bincount(index)
+    design = np.c_[(cells + 0.5) * POINT_LEAF_M - centre, np.ones(len(cells))]
+    residual = height - design @ np.linalg.lstsq(design, height, rcond=None)[0]
+    if np.sqrt(np.mean(residual ** 2)) > STEEP_RESIDUAL_M:
+        return None
+    return dict(zip(map(tuple, cells.tolist()), height.tolist()))
+
+
+def _steep_squares(from_points, to_points, cores, vertical, significant, shift,
+                   registration: float) -> np.ndarray:
+    """Rows (square x, square y, vertical displacement) for the plan squares without an up-facing
+    core within FILL_SQUARES of one that changed significantly: the steep sides and the edges of
+    what changed, which no core measures. It is the mean over the POINT_LEAF_M plan cells that both
+    sessions have (at least MIN_POINTS, see :func:`_square_cells`), of heights within
+    CYLINDER_HALF_M of the up-facing cores around, before and after; within ``registration`` it
+    is 0."""
+    from scipy.spatial import cKDTree
+    up = np.isfinite(vertical)
+    keys = np.floor(cores[:, :2] / CORE_SPACING_M).astype(np.int64)
+    covered: dict[tuple[int, int], list[int]] = {}
+    for i in np.where(up)[0]:
+        covered.setdefault((int(keys[i, 0]), int(keys[i, 1])), []).append(int(i))
+    reach = range(-FILL_SQUARES, FILL_SQUARES + 1)
+    changed = {(int(x), int(y)) for x, y in keys[up & significant]}
+    wanted = sorted({(x + dx, y + dy) for x, y in changed for dx in reach for dy in reach}
+                    - covered.keys())
+    if not wanted:
+        return np.zeros((0, 3))
+    centres = (np.array(wanted) + 0.5) * CORE_SPACING_M
+    near_from, near_to = (cKDTree(points[:, :2]).query_ball_point(centres, CORE_SPACING_M / 2, p=np.inf)
+                          for points in (from_points, to_points))
+    rows = []
+    for i, (x, y) in enumerate(wanted):
+        around = [c for dx in reach for dy in reach for c in covered.get((x + dx, y + dy), ())]
+        heights = np.r_[cores[around, 2], cores[around, 2] + vertical[around]]
+        low, high = heights.min() - CYLINDER_HALF_M, heights.max() + CYLINDER_HALF_M
+        before = _square_cells(from_points, near_from[i], centres[i], low, high)
+        after = _square_cells(to_points, near_to[i], centres[i], low, high)
+        both = before.keys() & after.keys() if before and after else ()
+        if len(both) < MIN_POINTS:
+            continue
+        value = np.mean([after[c] - before[c] for c in both]) - shift[around, 2].mean()
+        rows.append((x, y, value if abs(value) > registration else 0.0))
+    return np.array(rows, dtype=float).reshape(-1, 3)
+
+
 def volume_squares(result: dict[str, Any], significant_only: bool = True
                    ) -> dict[tuple[int, int], float]:
     """Plan square (CORE_SPACING_M) -> displacement for the volume: the mean significant vertical
     displacement of its up-facing cores (0 where none is significant), and for a square without
-    an up-facing core but with covered squares within FILL_SQUARES, the mean of those."""
+    an up-facing core but with covered squares within FILL_SQUARES, the mean of those, or its own
+    height difference where there is one (``steep_squares``, with ``steep_sides``)."""
     up = np.isfinite(result['vertical'])
     keys = np.floor(result['cores'][up][:, :2] / CORE_SPACING_M).astype(np.int64)
     values = np.where(result['significant'][up] | (not significant_only),
@@ -289,6 +362,8 @@ def volume_squares(result: dict[str, Any], significant_only: bool = True
                      if (key[0] + dx, key[1] + dy) in covered}
             if any((-a, -b) in sides for a, b in sides if (a, b) != (0, 0)):
                 filled[key] = float(np.mean(near))
+    for x, y, value in result.get('steep_squares', ()):
+        filled[(int(x), int(y))] = float(value)
     return filled
 
 

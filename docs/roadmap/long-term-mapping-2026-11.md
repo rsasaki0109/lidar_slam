@@ -4540,3 +4540,94 @@ So `store repair` keeps the heights and tilts from now on, and still writes no c
 tracing it again have now failed their holdouts; the retrace of the undisturbed placements matches live
 (0.125 and 0.125), so what is left is the placement: a few decimetres and tenths of a degree are enough to see
 through a surface that stands.
+
+### Volumes on sides too steep for a core (preregistered 2026-12-31, before the runs)
+
+On a site whose soil is moved by a simulation that conserves it (banks up to about 60 degrees, loose
+soil at 33 degrees; bucket by bucket, a pit of 49 m³ and a heap of 59 m³), `store displacement`
+measured the pit as 80% and the heap as 83% of the truth.
+
+**Cause (that site, development).** Volumes come from up-facing cores (normal z above `UP_Z`, 37
+degrees). A plan square without one took its neighbours' mean, or nothing where covered squares do
+not lie on opposite sides. Over the three changes these squares lose 9.8 of the pit's 9.8 m³ and 6
+of the heap's 10 m³; setting insignificant cores to 0 loses 0.3 m³. Both maps have points in nearly all
+of them.
+
+**Change.** Within `FILL_SQUARES` of a square that changed significantly, a square without an
+up-facing core takes the mean height difference of the 0.1 m plan cells both maps have, if the cells
+of each map lie within `STEEP_RESIDUAL_M` = 0.2 m (rms) of a plane. Without that condition the
+volumes of the NCLT pair 2012-04-29 -> 05-11 (development; no earthwork) grew from +133 / -21 m³ to +162 / -49:
+plants and the edges of things; with it they are +133 / -21 (0.15 to 0.25 m differ little). On the development
+site the pit is then 97% and the heap 92%.
+
+**Check, on data not measured so far** (without the change, then with it):
+
+- **Site C** (`simulated_site/{ground,soil,world,drive}_c.py`): soil resting at 36 degrees, a pit 2.3
+  instead of 1.75 m deep, in other places, LiDAR noise of 35 instead of 25 mm, other seeds.
+- **NCLT** 2012-01-22 -> 08-04 and 2012-04-29 -> 06-15: `slope_volume_check.py` with sides of 40
+  degrees (not run before) and of 25, at the places of the earlier check; and the volumes of the
+  pairs as recorded.
+- **Site B** of the previous section.
+- **Rule:** the change is **adopted** when (a) on site C both totals are within 10% of the truth and closer to
+  it than without the change; (b) at 40 degrees the mean absolute error of the 8 heaps and pits is
+  lower than without the change on both pairs; (c) at 25 degrees that error, and the one of the 6
+  flat patches of 0.30 m or more, are at most 1 point above those without the change; (d) neither
+  the fill nor the cut of a pair as recorded grows by more than 5%; (e) neither of site B's totals is
+  further from the truth by more than 1 point. Nothing is varied after the runs.
+
+**Result: not adopted.** (b), (c) and (e) hold; (a) and (d) do not (`lifelong/displacement/steep_volume/`).
+
+| | true | without | with |
+|---|---|---|---|
+| Site C, pit | -51.7 m³ | -30.3 m³ (59%) | -45.4 m³ (88%): outside 10% |
+| its three changes | -16.7 / -17.4 / -17.6 | 80 / 41 / 55% | 80 / 82 / 101% |
+| Site C, heap | +62.5 m³ | +51.1 m³ (82%) | +59.6 m³ (95%) |
+| Site B, pit | -337.5 m³ | -317.7 m³ (94%) | -317.7 m³ (94%) |
+| Site B, heap | +232.6 m³ | +210.5 m³ (90%) | +221.1 m³ (95%) |
+
+| NCLT pair | 40 degrees | 25 degrees | flat patches | fill and cut as recorded |
+|---|---|---|---|---|
+| 2012-01-22 -> 08-04 | 5.1 -> 4.5% | 3.3 -> 3.3% | 5.1 -> 5.1% | +1.0%, cut +5.2% (-46.6 -> -49.0 m³): over 5% |
+| 2012-04-29 -> 06-15 | 4.7 -> 3.9% | 5.7 -> 5.7% | 9.2 -> 9.3% | +3.7%, +0.8% |
+
+What is left of the pit's shortfall was looked at afterwards (`simulated_site/unseen_c.py`): after the
+first change 7.8 of its 16.7 m³, and after the second 3.0 m³, are on 0.5 m squares where the later
+map has fewer than 5 points. The robot did not see the floor of the small, 2.3 m deep pit; after
+the third change it did, and that change is 101%. No volume method recovers what a survey has not
+seen, but the rule did not provide for it, and it stands.
+
+**Second check (preregistered 2027-01-01, before the runs).** The method is the one above, unchanged
+(`displacement.py` as committed for the first check). One thing in the rule is new: volumes are
+judged where the surveys saw the site, on 0.5 m squares with at least 5 points in both maps
+(`simulated_site/score_seen.py`). On site C, known by now and not counted, that gives the pit as
+101% (63% without the change). New data:
+
+- **Site D** (`simulated_site/drive_d.py`, `soil_d.py`; ground and world as for site C): other seeds, a pit 2.0 m
+  deep and a heap elsewhere, 2, 4 and 3 truckloads, LiDAR noise of 30 mm. Surveyed, volumes not measured.
+- **NCLT** 2012-01-22 -> 2012-03-31 and -> 2012-09-28, which no volume check has used;
+  `slope_volume_check.py` at 40 and 25 degrees, without the change and with it at the same places.
+- **Rule:** **adopted** when (a) on site D both totals, over the three changes and the seen squares, are
+  within 10% of the truth there and closer to it than without the change, and over all squares both are closer to the
+  truth than without it; if the seen squares hold less than 70% of the pit's or the heap's true volume the
+  site decides nothing; (b), (c) and (d) as above, on the two new pairs. Nothing is varied after the
+  runs, and there is no third check of this method.
+
+**Result of the second check: not adopted.** (a), (b) and (c) hold; (d) fails on one pair, 5.2% where
+5% was allowed (`lifelong/displacement/steep_volume/`).
+
+| Site D | true, all squares | without | with | on seen squares |
+|---|---|---|---|---|
+| pit | -50.4 m³ | -35.7 m³ (71%) | -50.4 m³ (100%) | 72 -> 103% (they hold 94% of it) |
+| its three changes | -10.7 / -22.9 / -16.8 | 92 / 55 / 79% | 92 / 100 / 105% | 102 -> 102 / 56 -> 102 / 79 -> 105% |
+| heap | +61.2 m³ | +52.4 m³ (86%) | +57.2 m³ (93%) | 86 -> 93% (all of it) |
+
+| NCLT pair | 40 degrees | 25 degrees | flat patches | fill and cut as recorded |
+|---|---|---|---|---|
+| 2012-01-22 -> 03-31 | 7.4 -> 6.9% | 5.5 -> 5.6% | 5.7 -> 5.7% | +0.2%, +2.3% |
+| 2012-01-22 -> 09-28 | 10.3 -> 9.6% | 18.1 -> 18.3% | 13.0 -> 13.1% | +2.1%, cut +5.2% (-36.5 -> -38.4 m³): over 5% |
+
+On 2012-09-28 the script found 7 places instead of 8. Whether the 1.9 m³ of added cut are real is not
+known: the sessions are eight months apart and their true changes were not surveyed.
+
+It is kept as an option, `store displacement --steep-sides`, off by default; without it nothing
+changes.

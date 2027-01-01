@@ -1,0 +1,56 @@
+[
+ {
+  "change": "0->1",
+  "name": "pit",
+  "true_m3": -16.7,
+  "measured_m3": -13.4,
+  "median_lod_m": 0.0167
+ },
+ {
+  "change": "0->1",
+  "name": "mound",
+  "true_m3": 20.2,
+  "measured_m3": 19.7,
+  "median_lod_m": 0.0167
+ },
+ {
+  "change": "1->2",
+  "name": "pit",
+  "true_m3": -17.4,
+  "measured_m3": -14.3,
+  "median_lod_m": 0.0173
+ },
+ {
+  "change": "1->2",
+  "name": "mound",
+  "true_m3": 21.2,
+  "measured_m3": 20.1,
+  "median_lod_m": 0.0173
+ },
+ {
+  "change": "2->3",
+  "name": "pit",
+  "true_m3": -17.6,
+  "measured_m3": -17.7,
+  "median_lod_m": 0.0168
+ },
+ {
+  "change": "2->3",
+  "name": "mound",
+  "true_m3": 21.1,
+  "measured_m3": 19.8,
+  "median_lod_m": 0.0168
+ },
+ {
+  "change": "total",
+  "name": "pit",
+  "true_m3": -51.7,
+  "measured_m3": -45.4
+ },
+ {
+  "change": "total",
+  "name": "mound",
+  "true_m3": 62.5,
+  "measured_m3": 59.6
+ }
+]

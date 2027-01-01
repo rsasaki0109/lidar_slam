@@ -1,0 +1,164 @@
+{
+ "centres": [
+  [
+   26.39761734008789,
+   138.0853729248047,
+   -2.9828646183013916
+  ],
+  [
+   95.30963134765625,
+   259.07818603515625,
+   -1.331133246421814
+  ],
+  [
+   -20.822460174560547,
+   145.43829345703125,
+   -3.9964170455932617
+  ],
+  [
+   64.30765533447266,
+   170.55587768554688,
+   -1.6066949367523193
+  ],
+  [
+   9.063234329223633,
+   157.40554809570312,
+   -3.776508331298828
+  ],
+  [
+   51.63178253173828,
+   141.5343017578125,
+   -1.7880020141601562
+  ],
+  [
+   75.51362609863281,
+   195.5006103515625,
+   -1.493021845817566
+  ],
+  [
+   89.743896484375,
+   231.52618408203125,
+   -1.3825093507766724
+  ]
+ ],
+ "median_lod_m": 0.0689,
+ "registration_m": 0.0521,
+ "pair_fill_cut_m3": [
+  236.7,
+  -46.6
+ ],
+ "patches": [
+  {
+   "kind": "flat",
+   "height_m": 0.15,
+   "true_m3": 5.4,
+   "estimated_m3": 5.25,
+   "error_share": -0.028
+  },
+  {
+   "kind": "flat",
+   "height_m": -0.15,
+   "true_m3": -5.4,
+   "estimated_m3": -5.08,
+   "error_share": -0.059
+  },
+  {
+   "kind": "flat",
+   "height_m": 0.3,
+   "true_m3": 10.8,
+   "estimated_m3": 9.69,
+   "error_share": -0.103
+  },
+  {
+   "kind": "flat",
+   "height_m": -0.3,
+   "true_m3": -10.8,
+   "estimated_m3": -10.42,
+   "error_share": -0.035
+  },
+  {
+   "kind": "flat",
+   "height_m": 0.5,
+   "true_m3": 18.0,
+   "estimated_m3": 16.02,
+   "error_share": -0.11
+  },
+  {
+   "kind": "flat",
+   "height_m": -0.5,
+   "true_m3": -18.0,
+   "estimated_m3": -17.67,
+   "error_share": -0.018
+  },
+  {
+   "kind": "flat",
+   "height_m": 1.0,
+   "true_m3": 36.0,
+   "estimated_m3": 36.11,
+   "error_share": 0.003
+  },
+  {
+   "kind": "flat",
+   "height_m": -1.0,
+   "true_m3": -36.0,
+   "estimated_m3": -34.67,
+   "error_share": -0.037
+  },
+  {
+   "kind": "heap",
+   "height_m": 0.8,
+   "true_m3": 40.88,
+   "estimated_m3": 41.02,
+   "error_share": 0.003
+  },
+  {
+   "kind": "pit",
+   "height_m": -0.8,
+   "true_m3": -40.88,
+   "estimated_m3": -40.38,
+   "error_share": -0.012
+  },
+  {
+   "kind": "heap",
+   "height_m": 0.8,
+   "true_m3": 40.88,
+   "estimated_m3": 39.01,
+   "error_share": -0.046
+  },
+  {
+   "kind": "pit",
+   "height_m": -0.8,
+   "true_m3": -40.88,
+   "estimated_m3": -39.82,
+   "error_share": -0.026
+  },
+  {
+   "kind": "heap",
+   "height_m": 0.8,
+   "true_m3": 40.88,
+   "estimated_m3": 36.78,
+   "error_share": -0.1
+  },
+  {
+   "kind": "pit",
+   "height_m": -0.8,
+   "true_m3": -40.88,
+   "estimated_m3": -39.73,
+   "error_share": -0.028
+  },
+  {
+   "kind": "heap",
+   "height_m": 0.8,
+   "true_m3": 40.88,
+   "estimated_m3": 40.4,
+   "error_share": -0.012
+  },
+  {
+   "kind": "pit",
+   "height_m": -0.8,
+   "true_m3": -40.88,
+   "estimated_m3": -39.25,
+   "error_share": -0.04
+  }
+ ]
+}
