@@ -55,6 +55,10 @@ lidarslam_lifelong:
     # written in C++, which rclpy still calls experimental.
     odometry_threads: 0
     events_executor: false
+    # Your own code beside the mapping (docs/extensions.md, "In ROS 2"): FILE.py or FILE.py:Class, and
+    # Class.name:=value for the arguments. Load only code you trust.
+    extensions: ['']
+    extension_params: ['']
     grid:
       resolution: 0.1
       ground_max_z: -0.4

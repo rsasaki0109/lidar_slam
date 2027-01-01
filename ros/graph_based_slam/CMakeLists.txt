@@ -1322,6 +1322,27 @@ target_link_libraries(planar_map_filter
   ${PCL_LIBRARIES}
 )
 
+# add_loop and new_submap on the real component, with a simulated drive.
+if(BUILD_TESTING)
+  ament_add_gtest(
+    test_add_loop
+    test/test_add_loop.cpp
+    TIMEOUT 180
+  )
+  if(TARGET test_add_loop)
+    target_compile_features(test_add_loop PRIVATE cxx_std_17)
+    target_include_directories(test_add_loop PRIVATE include ${EIGEN3_INCLUDE_DIR} ${PCL_INCLUDE_DIRS})
+    target_link_libraries(test_add_loop graph_based_slam_component ${PCL_LIBRARIES})
+    ament_target_dependencies(test_add_loop
+      rclcpp
+      nav_msgs
+      sensor_msgs
+      pcl_conversions
+      lidarslam_msgs
+    )
+  endif()
+endif()
+
 target_link_libraries(graph_based_slam_node
   graph_based_slam_component
 )
@@ -1452,6 +1473,12 @@ install(
 install(
   DIRECTORY "${GBS_CORE_INCLUDE}/graph_based_slam/"
   DESTINATION include/graph_based_slam
+)
+
+install(
+  PROGRAMS scripts/extension_node.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME extension_node
 )
 
 install(

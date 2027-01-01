@@ -45,6 +45,7 @@ import time
 from geometry_msgs.msg import PoseWithCovarianceStamped, TransformStamped
 from lidarslam import _core
 from lidarslam.backend import load_parameters as load_backend_parameters
+from lidarslam.extension import load as load_extensions
 from lidarslam.io import to_packed_cloud
 from lidarslam.live import Session, write_trajectories
 from lidarslam.params import load_parameters
@@ -128,6 +129,9 @@ class LifelongNode(Node):
         rate = self.declare_parameter('map_to_odom_tf_rate', 20.0).value
         threads = self.declare_parameter('odometry_threads', 0).value
         compact_map = self.declare_parameter('compact_local_map', False).value
+        extensions = [name for name in self.declare_parameter('extensions', ['']).value if name]
+        extension_params = [value for value in
+                            self.declare_parameter('extension_params', ['']).value if value]
         self.events_executor = self.declare_parameter('events_executor', False).value
         self._closest = float(self.declare_parameter('scan_min_range', 0.0).value)
         self._grid_options = {name: self.declare_parameter(f'grid.{name}', default).value
@@ -194,6 +198,9 @@ class LifelongNode(Node):
         # The offline refinement holds every point of the run at once, and its poses are not the
         # ones the store takes.
         backend = {'refine': False, **load_backend_parameters(*files)}
+        loaded = load_extensions(extensions, extension_params)
+        loaded.keep_going = True  # a broken extension must not cost the robot its position
+        loaded.node = self
         self._session = Session(
             odometry, backend, self._out, on_pose=self._on_pose,
             on_scan=self._on_scan, log=self._on_log, store=store, background_search=True,
@@ -201,7 +208,7 @@ class LifelongNode(Node):
             spill_clouds=True, detect_changes=changes,
             drop_covered=drop_covered, drop_stored=drop_stored, compact_windows=compact,
             window_sessions=window_sessions, drop_moving=drop_moving,
-            ignore_walking=ignore_walking, walking_heights=heights,
+            ignore_walking=ignore_walking, walking_heights=heights, extensions=loaded,
             **start)
         self._worker = Worker(self._on_error)
         self._set_status('waiting_for_initial_pose' if 'wait_for_initial_pose' in start else

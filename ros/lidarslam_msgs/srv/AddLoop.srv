@@ -1,0 +1,16 @@
+# Two submaps that see the same place (graph_based_slam, service add_loop).
+int32 from_index
+int32 to_index
+# Roughly the pose of to_index in the frame of from_index.
+geometry_msgs/Pose pose
+# The scans around both are registered within this distance [m] of it, at most 20.
+# 0 takes the pose as given, without a check.
+float64 search_radius_m
+# Weighted as a loop a person is sure of: no robust kernel, and never pruned.
+bool firm
+---
+bool accepted
+# What was found, or why the loop was refused.
+string message
+# The pose found.
+geometry_msgs/Pose pose

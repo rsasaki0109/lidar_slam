@@ -28,6 +28,8 @@ import importlib.util
 import inspect
 import json
 import sys
+import tempfile
+import traceback
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
 
@@ -84,6 +86,7 @@ class Run:
     odometry_params: dict[str, Any]  # copies: changing them has no effect
     backend_params: dict[str, Any]
     _log: Callable[[str, str], None] | None = None
+    node: Any = None  # the rclpy node, in a ROS 2 node (docs/extensions.md says which thread calls what)
     stopped: str | None = None
 
     def log(self, level: str, message: str) -> None:
@@ -148,6 +151,7 @@ class Extension:
                       points: Callable[[int], np.ndarray]) -> Iterable[Loop]:
         """Loops the search did not find; called once, after the last message, before the pose graph.
 
+        ROS 2's extension_node calls it again and again during the drive; a pair proposed before is ignored.
         ``loops`` are the submap pairs found, ``points(index)`` a submap's scan (n x 3, in its frame). What
         is accepted is in ``proposed_loop_edges.csv``, which ``added_loop_edges_path`` takes.
         """
@@ -163,13 +167,20 @@ _HOOKS = {
     'backend': {'topics', 'on_message', 'on_pose', 'propose_loops'},
 }
 _HOOKS['live'] = _HOOKS['map']
+_HOOKS['extension_node'] = {'propose_loops'}  # ros/graph_based_slam/scripts/extension_node.py
 
 
 class Extensions:
-    """The extensions of a run, called in the order given."""
+    """The extensions of a run, called in the order given.
 
-    def __init__(self, items: Iterable[Extension] = ()):
+    ``keep_going``: an extension that raises is switched off with an error in the log, and the run goes on
+    without it, for a robot that must not lose its position over it. Otherwise the run ends.
+    """
+
+    def __init__(self, items: Iterable[Extension] = (), keep_going: bool = False, node: Any = None):
         self.items = list(items)
+        self.keep_going = keep_going
+        self.node = node
         for item in self.items:
             if not isinstance(item, Extension):
                 raise TypeError(f'{item!r} is not a lidarslam.extension.Extension')
@@ -182,14 +193,27 @@ class Extensions:
     def _with(self, hook: str) -> list[Extension]:
         return [e for e in self.items if getattr(type(e), hook) is not getattr(Extension, hook)]
 
+    def _failed(self, item: Extension, hook: str, error: Exception) -> None:
+        """In an except block: switches the extension off with ``keep_going``, else raises again."""
+        if not self.keep_going:
+            raise error
+        self.items = [e for e in self.items if e is not item]
+        self._topics = [(e, wanted) for e, wanted in self._topics if e is not item]
+        where = traceback.extract_tb(error.__traceback__)[-1]
+        self.run.log('ERROR', f'{type(item).__name__}.{hook} failed and is switched off: '
+                              f'{type(error).__name__}: {error} ({where.filename}:{where.lineno})')
+
     def start(self, command: str, log_path: str | Path | None, out: str | Path,
               odometry_params: dict[str, Any] | None = None, backend_params: dict[str, Any] | None = None,
               log: Callable[[str, str], None] | None = None) -> None:
         if not self.items:
             return
         self.run = Run(command, None if log_path is None else Path(log_path), Path(out),
-                       dict(odometry_params or {}), dict(backend_params or {}), log)
-        for hook in _HOOKS['map'] - _HOOKS[command]:
+                       dict(odometry_params or {}), dict(backend_params or {}), log, self.node)
+        called = _HOOKS[command]
+        if self.node is not None:
+            called = called - {'topics', 'on_message'}  # no log: it subscribes with self.run.node
+        for hook in sorted(_HOOKS['map'] - called):
             for item in self._with(hook):
                 self.run.log('WARN', f'{type(item).__name__}.{hook} is not called by `{command}`')
         if command in ('map', 'backend') and not self.run.backend_params.get('causal_trajectory_output'):
@@ -217,50 +241,58 @@ class Extensions:
             self._topics.append((item, wanted))
         return set().union(*(wanted for _, wanted in self._topics))
 
-    @staticmethod
-    def _filter(calls: Iterable[tuple[str, Callable[[Any], Any]]], message: Any) -> Any:
-        for name, call in calls:
-            result = call(message)
-            if result is DROP:
-                return DROP
+    def _filter(self, items: list[Extension], hook: str, call: Callable[[Extension, Any], Any], message: Any) -> Any:
+        for item in items:
+            try:
+                result = call(item, message)
+                if result is DROP:
+                    return DROP
+                if result is not None and type(result) is not type(message):
+                    raise TypeError(f'{type(item).__name__}.{hook} must return None, DROP or a '
+                                    f'{type(message).__name__}, not a {type(result).__name__}')
+            except Exception as error:
+                self._failed(item, hook, error)
+                continue
             if result is not None:
-                if type(result) is not type(message):
-                    raise TypeError(f'{name} must return None, DROP or a {type(message).__name__}, '
-                                    f'not a {type(result).__name__}')
                 message = result
         return message
 
-    def _hook(self, hook: str, message: Any) -> Any:
-        return self._filter(((f'{type(e).__name__}.{hook}', getattr(e, hook)) for e in self._with(hook)), message)
-
     def message(self, record: Any) -> Any:
         """The message of a record after on_message, or DROP."""
-        def call(item: Extension) -> Callable[[Any], Any]:
-            return lambda message: item.on_message(record.topic, message, record.log_time_ns)
-        return self._filter(((f'{type(e).__name__}.on_message', call(e)) for e, wanted in self._topics
-                             if record.topic in wanted), record.message)
+        return self._filter([e for e, wanted in self._topics if record.topic in wanted], 'on_message',
+                            lambda e, message: e.on_message(record.topic, message, record.log_time_ns),
+                            record.message)
 
     def imu(self, imu: Any) -> Any:
-        return self._hook('on_imu', imu) if self.items else imu
+        return self._filter(self._with('on_imu'), 'on_imu', lambda e, m: e.on_imu(m), imu) if self.items else imu
 
     def scan(self, scan: Any) -> Any:
-        return self._hook('on_scan', scan) if self.items else scan
+        return self._filter(self._with('on_scan'), 'on_scan', lambda e, m: e.on_scan(m), scan) if self.items else scan
+
+    def _tell(self, hook: str, value: Any) -> None:
+        for item in list(self.items):
+            try:
+                getattr(item, hook)(value)
+            except Exception as error:
+                self._failed(item, hook, error)
 
     def odometry(self, output: dict[str, Any]) -> None:
-        for item in self.items:
-            item.on_odometry(output)
+        self._tell('on_odometry', output)
 
     def pose(self, pose: dict[str, Any]) -> None:
-        for item in self.items:
-            item.on_pose(pose)
+        self._tell('on_pose', pose)
 
     def _propose(self, submaps: Any, loops: Any, points: Callable[[int], np.ndarray]) -> list[tuple]:
         proposals = []
         for item in self._with('propose_loops'):
-            for loop in item.propose_loops([Submap(i, stamp, np.array(pose)) for i, stamp, pose in submaps],
-                                           [tuple(pair) for pair in loops], points):
-                proposals.append((int(loop.from_), int(loop.to), [float(v) for v in loop.pose],
-                                  float(loop.search_radius_m), bool(loop.firm)))
+            try:
+                found = item.propose_loops([Submap(i, stamp, np.array(pose)) for i, stamp, pose in submaps],
+                                           [tuple(pair) for pair in loops], points)
+                # A list: a generator that fails on its way leaves nothing behind.
+                proposals += [(int(loop.from_), int(loop.to), [float(v) for v in loop.pose],
+                               float(loop.search_radius_m), bool(loop.firm)) for loop in found or ()]
+            except Exception as error:
+                self._failed(item, 'propose_loops', error)
         return proposals
 
     def attach(self, pipeline: Any) -> None:
@@ -275,8 +307,12 @@ class Extensions:
         if self.stopped:
             summary['stopped'] = self.run.stopped
         reports = {}
-        for item in self.items:
-            report = item.finish(summary)
+        for item in list(self.items):
+            try:
+                report = item.finish(summary)
+            except Exception as error:
+                self._failed(item, 'finish', error)
+                continue
             if report is not None:
                 name = type(item).__name__
                 # The summary is printed as JSON.
@@ -286,6 +322,49 @@ class Extensions:
         if reports:
             summary['extensions'] = reports
         return summary
+
+
+class LiveLoops:
+    """Loop proposals during a drive whose backend runs elsewhere, such as ROS 2's graph_based_slam.
+
+    Takes the submaps one by one and calls ``propose_loops`` with all of them. The scans wait in a file, so a
+    long drive does not fill the memory.
+    """
+
+    def __init__(self, extensions: Extensions):
+        self._extensions = extensions
+        self._scans = tempfile.TemporaryFile()
+        self._places: dict[int, tuple[int, int]] = {}
+        self._submaps: list[tuple[int, float, list[float]]] = []
+        self._asked: set[tuple[int, int]] = set()
+        self.loops: list[tuple[int, int]] = []  # the pairs in the graph
+
+    def __len__(self) -> int:
+        return len(self._submaps)
+
+    def add(self, index: int, stamp_sec: float, pose: Sequence[float], points: np.ndarray) -> None:
+        """A submap with its odometry pose and its scan (n x 3) in its own frame."""
+        data = np.ascontiguousarray(points, dtype=np.float32).tobytes()
+        self._places[index] = (self._scans.seek(0, 2), len(data))
+        self._scans.write(data)
+        self._submaps.append((index, stamp_sec, [float(v) for v in pose]))
+
+    def points(self, index: int) -> np.ndarray:
+        if index not in self._places:
+            raise ValueError(f'no submap {index}')
+        start, size = self._places[index]
+        self._scans.seek(start)
+        return np.frombuffer(self._scans.read(size), dtype=np.float32).reshape(-1, 3)
+
+    def propose(self) -> list[Loop]:
+        """The loops the extensions propose now, without the pairs they proposed before."""
+        new = []
+        for from_, to, pose, radius, firm in self._extensions._propose(self._submaps, self.loops, self.points):
+            pair = (min(from_, to), max(from_, to))
+            if pair not in self._asked:
+                self._asked.add(pair)
+                new.append(Loop(from_, to, pose, radius, firm))
+        return new
 
 
 def as_extensions(extensions: 'Extensions | Iterable[Extension] | None') -> Extensions:
