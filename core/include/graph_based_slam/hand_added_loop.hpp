@@ -42,6 +42,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <fstream>
 #include <future>
 #include <sstream>
@@ -378,6 +379,86 @@ inline std::string advice(low_overlap_loop::Verdict verdict)
       return "another pose fits about as well; give a closer guess and a smaller search_radius_m";
     default: return "";
   }
+}
+
+// A request from a program instead of a file, its pair put in order. Throws std::invalid_argument.
+inline Request checked(Request request, int submap_count)
+{
+  const auto known = [&](int index) {return index >= 0 && index < submap_count;};
+  if (!known(request.from) || !known(request.to) || request.from == request.to ||
+    !(request.search_radius_m >= 0.0 && request.search_radius_m <= 20.0) ||
+    !request.relative_pose.matrix().allFinite())
+  {
+    throw std::invalid_argument(
+            "two different submaps below " + std::to_string(submap_count) +
+            ", a finite pose and a search radius between 0 and 20 m are needed");
+  }
+  if (request.from > request.to) {
+    std::swap(request.from, request.to);
+    request.relative_pose = request.relative_pose.inverse();
+  }
+  return request;
+}
+
+struct Outcome
+{
+  bool accepted {false};
+  Eigen::Isometry3d relative_pose {Eigen::Isometry3d::Identity()};
+  double fitness_score {0.0};
+  std::string message;  // what was found, or why it was refused
+};
+
+// Registers the scans around both submaps of a request, or takes its pose with radius 0.
+// view(index): the scan of a submap and its odometry pose; search_submap_num scans on each side.
+template<typename ViewT>
+Outcome resolve(
+  const Request & request, int submap_count, const ViewT & view, int search_submap_num,
+  const low_overlap_loop::Config & registration)
+{
+  Outcome outcome;
+  outcome.relative_pose = request.relative_pose;
+  if (!(request.search_radius_m > 0.0)) {
+    outcome.accepted = true;
+    outcome.message = "taken as given";
+    return outcome;
+  }
+  const int side = sideWindow(request, search_submap_num);
+  const auto viewsAround = [&](int center) {
+      std::vector<low_overlap_loop::Scan> views;
+      for (int step = 0; step <= 2 * side; ++step) {
+        // center, center - 1, center + 1, ...
+        const int i = center + ((step % 2 == 0) ? step / 2 : -(step + 1) / 2);
+        if (i >= 0 && i < submap_count) {
+          views.push_back(view(i));
+        }
+      }
+      return views;
+    };
+  Config config;
+  config.registration = registration;
+  const Result result =
+    registerViews(viewsAround(request.from), viewsAround(request.to), request, config);
+  const auto & fit = result.registration;
+  char text[512];
+  if (!fit.accepted()) {
+    std::snprintf(
+      text, sizeof(text), "refused (%s): %s. matched %.0f, explained %.2f, runner-up %.2f",
+      low_overlap_loop::verdictName(fit.verdict), advice(fit.verdict).c_str(), fit.matched,
+      fit.explained, fit.runner_up_ratio);
+    outcome.message = text;
+    return outcome;
+  }
+  const Eigen::Isometry3d moved = request.relative_pose.inverse() * result.relative_pose;
+  std::snprintf(
+    text, sizeof(text), "registered %.2f m and %.1f deg from the guess, matched %.0f, "
+    "explained %.2f, rmse %.3f m", moved.translation().norm(),
+    Eigen::AngleAxisd(moved.rotation()).angle() * 180.0 / M_PI, fit.matched, fit.explained,
+    fit.rmse_m);
+  outcome.accepted = true;
+  outcome.relative_pose = result.relative_pose;
+  outcome.fitness_score = fit.rmse_m * fit.rmse_m;
+  outcome.message = text;
+  return outcome;
 }
 
 }  // namespace hand_added_loop

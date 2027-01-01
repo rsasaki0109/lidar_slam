@@ -129,6 +129,9 @@ public:
     const LocalSubmapProvider & raw_cloud_provider);
 
   bool upsertLoopEdge(const LoopEdge & edge);
+  // An edge that did not come from the loop search, its pair in order: the edges near it stay
+  // (LoopEdgeSet::addBeside, or addTrusted with `trusted`).
+  void addLoopEdge(const LoopEdge & edge, bool trusted);
   GraphSlamStateSnapshot stateSnapshot() const;
 
   pose_graph::OptimizationResult optimize(const PoseGraphRequest & request) const;
