@@ -1,0 +1,27 @@
+keyframe_icp_loop_closure on unused recordings (2027-01-01). Written and pushed before any of them was downloaded.
+
+Question: can the option be recommended for long recordings in streets, in place of the present search as set for a car
+(lidarslam_urbannav_hk.yaml's loop search)?
+Data: continousScanning_0004, 0005, 0006, 0007, 0008 of Zenodo record 18527593: the last ones set aside. Nothing about them
+is known here but their names and sizes. Same city and sensor as all others.
+Runs: whole.py --methods none keyframe_icp lidar_slam_car, one run each, code and settings of develop a0239dd, nothing tuned.
+On the ten used recordings keyframe_icp closes 124 of 167 open loops, lidar_slam_car 80, both without a clearly wrong edge.
+
+It is recommended only if all four hold over the five recordings:
+  1. it closes at least 1.2 times as many of the open loops as lidar_slam_car;
+  2. at most 1 % of its judged edges are clearly wrong (more than 2 m or 5 deg);
+  3. in no recording is its ATE more than 10 % and 0.1 m above that of the odometry alone;
+  4. in at most one recording is its ATE more than 10 % and 0.1 m above that of lidar_slam_car.
+With fewer than 40 open loops in all, condition 1 is reported as open instead of met.
+A recording that cannot be read, or has no annotated loop, is left out and named; fewer than four left: no verdict.
+Whatever comes out is written into the note. No second run with other settings on these recordings.
+
+First start, 04:42 UTC: the disk ran full, one run failed and the other three under way were stopped. Of the results only
+"none" had been written. Both methods are run again from the start with the same settings.
+
+Outcome (keyframe_icp_evaluation.jsonl): all four conditions met. 120 open loops in the five recordings.
+  1. 95 against 78: 1.22 times as many. Met, by two loops (94 were needed).
+  2. No clearly wrong edge in 170 judged. Met.
+  3. ATE below the odometry's in all five. Met.
+  4. In none clearly above lidar_slam_car's. Met, but 0006 (0.96 against 0.87 m) and 0007 (0.85 against 0.76 m) are more
+     than 10 % above it and only just within the 0.1 m.
