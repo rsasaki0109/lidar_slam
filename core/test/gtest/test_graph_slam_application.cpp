@@ -359,6 +359,29 @@ TEST(GraphSlamApplication, OwnsTheCanonicalDeduplicatedLoopEdgeSet)
   EXPECT_DOUBLE_EQ(edges[0].fitness_score, 0.3);
 }
 
+TEST(GraphSlamApplication, AddedEdgesStandBesideTheNearbyOnes)
+{
+  Fixture fixture;
+  auto application = fixture.makeApplication();
+  GraphSlamApplication::LoopEdge edge;
+  edge.pair_id = {2, 9};
+  edge.fitness_score = 0.1;
+  ASSERT_TRUE(application->upsertLoopEdge(edge));
+  edge.pair_id = {3, 10};
+  edge.fitness_score = 0.3;
+  application->addLoopEdge(edge, false);
+  edge.relative_pose.translation().x() = 1.0;
+  application->addLoopEdge(edge, true);
+
+  const auto edges = application->stateSnapshot().loop_edges;
+  ASSERT_EQ(edges.size(), 2U);
+  EXPECT_EQ(edges[0].pair_id, std::make_pair(2, 9));
+  EXPECT_FALSE(edges[0].trusted);
+  EXPECT_EQ(edges[1].pair_id, std::make_pair(3, 10));
+  EXPECT_TRUE(edges[1].trusted);
+  EXPECT_DOUBLE_EQ(edges[1].relative_pose.translation().x(), 1.0);
+}
+
 TEST(GraphSlamApplication, OptimizesPlainPoseGraphRequestsThroughTheSharedEntryPoint)
 {
   Fixture fixture;

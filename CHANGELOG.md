@@ -22,7 +22,10 @@
   prediction, as a camera's narrow view needs. Over 30 m the ATE was 0.008 m for an Azure Kinect and 0.070 m for a Realsense L515 it was not tuned on (0.037 and 0.787 m with RKO-LIO's registration, 0.029 and 2.18 m with GLIM's CPU version). Stereo cameras are not reliable: 0.26 m for a ZED2i over 23 m, 2.0 m for a D455.
   The parameters are in `depth_camera_odometry.yaml` and `depth_camera_graph.yaml` ([note](docs/research/depth-camera-2026-12.md)).
 - `python -m lidarslam odometry`, `map`, `live` and `backend` take extensions, as GLIM does: `--extension FILE.py` loads a Python class that can change or drop scans, read other topics of the log, follow the poses, stop the run, and propose loops,
-  which the backend checks by aligning the scans. Nothing changes without one. Two examples are in `examples/extensions/`. A loop whose scans fit can still join two look-alike places. The ROS 2 nodes do not load extensions ([guide](docs/extensions.md)).
+  which the backend checks by aligning the scans. Nothing changes without one. Two examples are in `examples/extensions/`. A loop whose scans fit can still join two look-alike places. ([guide](docs/extensions.md)).
+- Extensions in ROS 2: the lifelong node loads them (`extensions`, `extension_params`) and calls the same methods as `live`; `extension_node` runs them beside `graph_based_slam`, where they can propose loops during the drive. An extension that raises is switched off and the node
+  goes on. Any other node, or a person with `ros2 service call`, can use the same two interfaces of `graph_based_slam`: `new_submap` (`lidarslam_msgs/NewSubMap`) sends every submap, and `add_loop` (`lidarslam_msgs/AddLoop`) checks a loop and puts it into the graph
+  ([guide](docs/extensions.md#in-ros-2)).
 - Map store: `store export STORE --layer persistent --out DIR` writes a map of what lasts. Every session has one vote on each voxel (occupied, seen through, or did not look), and a voxel stays when at least 70% of its votes are occupied or only one session voted.
   On nine NCLT sessions it had not seen, the share of the map that was gone fell by 26% (median) and 97% of what stood was kept ([docs](docs/long-term-maps.md#a-map-of-what-lasts-experimental)). Experimental.
 - Map store: `store repair STORE` aligns the latest session again when `store assess` finds it off the map across, and keeps the result only when it lies closer to the map. It moves submaps across and in heading only. The repaired session removes nothing from the map.
@@ -35,6 +38,8 @@
 - Walking preset (`lidarslam_mid360_rko_graph_walking.yaml`): `loop_search_from_optimized_poses: true`. Loops are looked for around the corrected position. On four more NCLT drives, chosen before running them, trajectories of different days lie 57% closer together
   (geometric mean), and the finished 3D error falls on each (3.14 to 1.29 m at the largest). On the 8 MapsHD trials it is at most 0.6% larger ([measurements](bench_report/data/loop_search_optimized_2026-12/plan.md)).
 - `lidarslam` and `lidarslam_lifelong`: with `loop_search_from_optimized_poses` the pose graph is optimized once per loop instead of twice. On an NCLT drive the slowest minute takes 67 instead of 103 ms per scan, with the same finished trajectory to the byte.
+- `keyframe_icp_loop_closure` (off by default) closes loops by LIO-SAM's published rule: point-to-point ICP of the newest submap against the 51 submaps around the place it came back to, accepted at a mean squared distance of at most `keyframe_icp_max_fitness` (0.3 m²).
+  On ten street recordings of 5 to 7 km it closes 124 of the 167 loops the odometry leaves open with no clearly wrong one, as the same rule did outside the backend. It was not tested indoors. Use it with `loop_search_from_optimized_poses` ([note](docs/research/low-overlap-loop-closure-2026-12.md#lio-sams-rule-in-the-backend)).
 - `lidarslam`: one LiDAR scan whose per-point times cannot be placed is dropped with a warning instead of ending the run (still an error for the first scan, or ten in a row).
 
 ### Changed

@@ -125,6 +125,11 @@ adjust them when that frame is not at the sensor. The same grid as files for `ma
 python3 -m lidarslam.nav_grid $HOME/maps/site --out /tmp/grid
 ```
 
+## Your own code
+
+`extensions` and `extension_params` load Python classes that can change or drop scans, follow the odometry and the
+poses, and propose loops when the session is finished ([guide](https://github.com/rsasaki0109/lidar_slam/blob/develop/docs/extensions.md#in-ros-2)).
+
 ## Corrections without a loop
 
 `live_joint_registration: true` in a file of `backend_params_files` corrects `map -> odom` whenever the robot comes back

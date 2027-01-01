@@ -54,6 +54,9 @@ OVERRIDES = {**real.OVERRIDES,
 # lidar_slam_car: the loop search of lidarslam_urbannav_hk.yaml, made for a car that comes back
 # with a large drift.
 OPTIMIZED = {'street': {**OVERRIDES['new_outdoor_prune'], 'loop_search_from_optimized_poses': True},
+             # LIO-SAM's rule in the backend (plan_keyframe_icp.txt).
+             'keyframe_icp': {'keyframe_icp_loop_closure': True,
+                              'loop_search_from_optimized_poses': True},
              'lidar_slam_car': {'loop_search_from_optimized_poses': True,
                                 'loop_translation_delta_at_query': True,
                                 'loop_coarse_alignment': True, 'threshold_loop_closure_score': 1.0,

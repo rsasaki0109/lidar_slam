@@ -59,6 +59,7 @@
 #include "graph_based_slam/gnss_geometry.hpp"
 #include "graph_based_slam/gnss_weighting.hpp"
 #include "graph_based_slam/graph_slam_application.hpp"
+#include "graph_based_slam/hand_added_loop.hpp"
 #include "graph_based_slam/loop_verifier.hpp"
 #include "graph_based_slam/map_point.hpp"
 #include "graph_based_slam/map_export.hpp"
@@ -228,6 +229,17 @@ GraphBasedSlamComponent::Impl::Impl(GraphBasedSlamComponent & node)
       std::placeholders::_1,
       std::placeholders::_2,
       std::placeholders::_3));
+  // The worker answers once the loop is registered, so that the executor does not wait.
+  add_loop_srv_ = node_.create_service<AddLoop>(
+    "add_loop",
+    [this](const std::shared_ptr<rmw_request_id_t> id,
+    const std::shared_ptr<AddLoop::Request> request) {
+      {
+        std::lock_guard<std::mutex> lock(loop_requests_mtx_);
+        loop_requests_.push_back({id, request});
+      }
+      backend_worker_.request();
+    });
 }  // NOLINT(readability/fn_size)
 
 GraphBasedSlamComponent::Impl::~Impl()
@@ -322,6 +334,11 @@ void GraphBasedSlamComponent::Impl::initializePubSub()
 
   modified_map_array_pub_ = node_.create_publisher<lidarslam_msgs::msg::MapArray>(
     "modified_map_array", rclcpp::QoS(10));
+
+  // Every submap in order, also to a subscriber that comes late, which gets those so far at once.
+  // (Intra-process communication, as in graph_based_slam_node, does not take KeepAll.)
+  new_submap_pub_ = node_.create_publisher<lidarslam_msgs::msg::NewSubMap>(
+    "new_submap", rclcpp::QoS(rclcpp::KeepLast(5000)).reliable());
 
   modified_path_pub_ = node_.create_publisher<nav_msgs::msg::Path>(
     "modified_path",
@@ -453,6 +470,7 @@ void GraphBasedSlamComponent::Impl::saveMapAfterLoopSearch()
     case LoopSearchDrain::kComplete:
       break;
   }
+  addRequestedLoops(snapshot);
   const auto start = std::chrono::steady_clock::now();
   doPoseAdjustment(snapshot.map_array, snapshot.clouds, true);
   pending_loop_map_.reset();
@@ -490,7 +508,12 @@ void GraphBasedSlamComponent::Impl::drainEventDrivenLoopSearch()
 {
   GraphStateStore::Snapshot snapshot;
   try {
-    if (searchPendingLoopQueries(snapshot) == LoopSearchDrain::kComplete) {
+    const LoopSearchDrain drain = searchPendingLoopQueries(snapshot);
+    if (drain == LoopSearchDrain::kInterrupted) {
+      return;
+    }
+    addRequestedLoops(snapshot);
+    if (drain == LoopSearchDrain::kComplete) {
       saveLoopMapIfDue();
     }
   } catch (const std::exception & error) {
@@ -508,6 +531,7 @@ GraphBasedSlamComponent::Impl::searchPendingLoopQueries(GraphStateStore::Snapsho
     if (!snapshotGraphState(snapshot)) {return LoopSearchDrain::kNoInput;}
     const int num_submaps = static_cast<int>(map_array_msg.submaps.size());
     int query_index = backend_->application->stateSnapshot().next_query_index;
+    offerNewSubmaps(snapshot, query_index);
     if (num_submaps < 2 || query_index >= num_submaps) {return LoopSearchDrain::kComplete;}
     if (map_array_msg.cloud_coordinate != map_array_msg.LOCAL) {
       RCLCPP_WARN(node_.get_logger(), "cloud_coordinate should be local, but it's not local.");
@@ -580,9 +604,106 @@ GraphBasedSlamComponent::Impl::searchPendingLoopQueries(GraphStateStore::Snapsho
           doPoseAdjustment(query_prefix, snapshot.clouds, false, true);
         }
       }
+      offerNewSubmaps(snapshot, query_index + 1);
     }
   }
   return LoopSearchDrain::kInterrupted;
+}
+
+void GraphBasedSlamComponent::Impl::offerNewSubmaps(
+  const GraphStateStore::Snapshot & snapshot, int query_count)
+{
+  if (new_submap_pub_->get_subscription_count() == 0) {
+    next_offered_submap_ = 0;
+    return;
+  }
+  const int count = std::min(query_count, static_cast<int>(snapshot.map_array.submaps.size()));
+  if (next_offered_submap_ >= count) {
+    return;
+  }
+  const auto edges = backend_->application->stateSnapshot().loop_edges;
+  for (; next_offered_submap_ < count; ++next_offered_submap_) {
+    lidarslam_msgs::msg::NewSubMap message;
+    message.index = next_offered_submap_;
+    message.submap = snapshot.map_array.submaps[next_offered_submap_];
+    pcl::toROSMsg(*loadSubmapCloud(snapshot.clouds, next_offered_submap_), message.submap.cloud);
+    for (const auto & edge : edges) {
+      message.loop_from.push_back(edge.pair_id.first);
+      message.loop_to.push_back(edge.pair_id.second);
+    }
+    new_submap_pub_->publish(message);
+  }
+}
+
+void GraphBasedSlamComponent::Impl::addRequestedLoops(const GraphStateStore::Snapshot & snapshot)
+{
+  std::vector<LoopRequest> requests;
+  {
+    std::lock_guard<std::mutex> lock(loop_requests_mtx_);
+    requests.swap(loop_requests_);
+  }
+  const int count = static_cast<int>(snapshot.map_array.submaps.size());
+  const backend_core::LoopSearchConfig search = makeLoopSearchConfig(config_);
+  const auto view = [this, &snapshot](int index) {
+      low_overlap_loop::Scan scan;
+      Eigen::fromMsg(snapshot.map_array.submaps[index].pose, scan.pose);
+      for (const auto & p : *loadSubmapCloud(snapshot.clouds, index)) {
+        scan.points.emplace_back(p.x, p.y, p.z);
+      }
+      return scan;
+    };
+  std::vector<std::shared_ptr<AddLoop::Response>> responses;
+  bool graph_changed = false;
+  for (const LoopRequest & item : requests) {
+    const auto response = std::make_shared<AddLoop::Response>();
+    responses.push_back(response);
+    hand_added_loop::Request request;
+    request.from = item.request->from_index;
+    request.to = item.request->to_index;
+    request.search_radius_m = item.request->search_radius_m;
+    const auto & p = item.request->pose.position;
+    const auto & q = item.request->pose.orientation;
+    const Eigen::Quaterniond rotation(q.w, q.x, q.y, q.z);
+    request.relative_pose.translation() = Eigen::Vector3d(p.x, p.y, p.z);
+    request.relative_pose.linear() = rotation.normalized().toRotationMatrix();
+    try {
+      if (!(rotation.norm() > 1e-6)) {
+        throw std::invalid_argument("the quaternion is zero");
+      }
+      const bool turned = request.from > request.to;
+      request = hand_added_loop::checked(request, count);
+      const hand_added_loop::Outcome outcome = hand_added_loop::resolve(
+        request, count, view, search.search_submap_num, search.low_overlap);
+      response->accepted = outcome.accepted;
+      response->message = outcome.message;
+      response->pose = tf2::toMsg(turned ? outcome.relative_pose.inverse() : outcome.relative_pose);
+      if (outcome.accepted) {
+        backend_core::LoopEdgeSet::Edge edge;
+        edge.pair_id = {request.from, request.to};
+        edge.relative_pose = outcome.relative_pose;
+        edge.fitness_score = outcome.fitness_score;
+        backend_->application->addLoopEdge(edge, item.request->firm);
+        graph_changed = true;
+      }
+    } catch (const std::invalid_argument & error) {
+      response->message = error.what();
+    }
+    if (response->accepted) {
+      RCLCPP_INFO(
+        node_.get_logger(), "add_loop %d-%d: %s", request.from, request.to,
+        response->message.c_str());
+    } else {
+      RCLCPP_WARN(
+        node_.get_logger(), "add_loop %d-%d: %s", request.from, request.to,
+        response->message.c_str());
+    }
+  }
+  if (graph_changed) {
+    doPoseAdjustment(snapshot.map_array, snapshot.clouds, false, true);
+  }
+  for (std::size_t i = 0; i < requests.size(); ++i) {
+    add_loop_srv_->send_response(*requests[i].id, *responses[i]);
+  }
 }
 
 void GraphBasedSlamComponent::Impl::doPoseAdjustment(

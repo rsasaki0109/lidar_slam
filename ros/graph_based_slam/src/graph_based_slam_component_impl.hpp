@@ -57,6 +57,8 @@
 #include <geometry_msgs/msg/transform.hpp>
 #include <geometry_msgs/msg/transform_stamped.hpp>
 #include <lidarslam_msgs/msg/map_array.hpp>
+#include <lidarslam_msgs/msg/new_sub_map.hpp>
+#include <lidarslam_msgs/srv/add_loop.hpp>
 #include <message_filters/subscriber.h>  // NOLINT(build/include_order)
 #include <message_filters/sync_policies/approximate_time.h>  // NOLINT(build/include_order)
 #include <message_filters/sync_policies/exact_time.h>  // NOLINT(build/include_order)
@@ -131,6 +133,24 @@ private:
   rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr modified_path_pub_;
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr modified_map_pub_;
   rclcpp::Service<std_srvs::srv::Empty>::SharedPtr map_save_srv_;
+
+  // Loops from outside (docs/extensions.md): new_submap offers every submap once the loop search
+  // has been through it, and add_loop takes a loop, answered when it has been registered.
+  using AddLoop = lidarslam_msgs::srv::AddLoop;
+  struct LoopRequest
+  {
+    std::shared_ptr<rmw_request_id_t> id;
+    std::shared_ptr<AddLoop::Request> request;
+  };
+  rclcpp::Publisher<lidarslam_msgs::msg::NewSubMap>::SharedPtr new_submap_pub_;
+  rclcpp::Service<AddLoop>::SharedPtr add_loop_srv_;
+  std::mutex loop_requests_mtx_;
+  std::vector<LoopRequest> loop_requests_;
+  // The next submap for new_submap; 0 while nobody listens. Only backend_worker_ touches it.
+  int next_offered_submap_ {0};
+  // Both on backend_worker_. query_count: the submaps the loop search has been through.
+  void offerNewSubmaps(const GraphStateStore::Snapshot & snapshot, int query_count);
+  void addRequestedLoops(const GraphStateStore::Snapshot & snapshot);
 
   using PointCloud = pcl::PointCloud<pcl::PointXYZI>;
   using PointCloudPtr = PointCloud::Ptr;
