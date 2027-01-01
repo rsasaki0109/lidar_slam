@@ -15,3 +15,6 @@ It is recommended only if all four hold over the five recordings:
 With fewer than 40 open loops in all, condition 1 is reported as open instead of met.
 A recording that cannot be read, or has no annotated loop, is left out and named; fewer than four left: no verdict.
 Whatever comes out is written into the note. No second run with other settings on these recordings.
+
+First start, 04:42 UTC: the disk ran full, one run failed and the other three under way were stopped. Of the results only
+"none" had been written. Both methods are run again from the start with the same settings.
