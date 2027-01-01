@@ -1,0 +1,47 @@
+# Oxford Spires measured again on develop 6d298147 (after #933), with the recorded backend inputs of the first runs.
+# bl5 blenheim-palace-05, bo2h bodleian-library-02, ob1 observatory-quarter-01, k05 keble-college-05. ATE RMSE [m], SE(3).
+# The odometry was not run again. Not repeated: christ-church-03, KITTI 07, the smoothing without loops, simulations.
+
+# Backend after the drive, lidarslam_mid360_rko_graph_walking.yaml, refine: false
+# L: loop search; on: + imu_smoothing; J: + joint_registration; onJ: both (on, J and onJ take the loop edges of L)
+# Jnl: joint_registration without loops; prop: examples/extensions/look_alike_loops.py alone; hand: one hand-added loop alone
+bl5 prop wall 13.71 loops=2 7078 poses 3401 rmse 0.0333 max 0.239
+bl5 Jnl wall 16.76 loops=0 7078 poses 3401 rmse 0.0546 max 0.227
+bl5 L wall 8.70 loops=1 7078 poses 3401 rmse 0.0351 max 0.243
+bl5 on wall 5.83 loops=1 7078 poses 3401 rmse 0.0328 max 0.243
+bl5 J wall 13.38 loops=1 7078 poses 3401 rmse 0.0541 max 0.226
+bl5 onJ wall 16.02 loops=1 7078 poses 3401 rmse 0.0562 max 0.229
+bo2h prop wall 9.09 loops=1 7713 poses 5007 rmse 0.1913 max 0.995
+bo2h Jnl wall 26.75 loops=0 7713 poses 5007 rmse 0.1950 max 0.510
+bo2h hand wall 8.39 loops=1 7713 poses 5007 rmse 0.2173 max 0.928
+bo2h L wall 44.39 loops=3 7713 poses 5007 rmse 0.1721 max 0.906
+bo2h on wall 8.93 loops=3 7713 poses 5007 rmse 0.1027 max 0.419
+bo2h J wall 34.06 loops=3 7713 poses 5007 rmse 0.1943 max 0.509
+bo2h onJ wall 35.46 loops=3 7713 poses 5007 rmse 0.1761 max 0.471
+k05 prop wall 69.69 loops=11 14738 poses 5834 rmse 0.0500 max 0.203
+k05 Jnl wall 30.96 loops=0 14738 poses 5834 rmse 0.0558 max 0.194
+k05 L wall 155.47 loops=14 14738 poses 5834 rmse 0.0505 max 0.203
+k05 on wall 12.42 loops=14 14738 poses 5834 rmse 0.0405 max 0.204
+k05 J wall 28.62 loops=14 14738 poses 5834 rmse 0.0560 max 0.193
+k05 onJ wall 33.96 loops=14 14738 poses 5834 rmse 0.0549 max 0.195
+ob1 prop wall 30.28 loops=4 7400 poses 2894 rmse 0.1256 max 0.261
+ob1 Jnl wall 15.43 loops=0 7400 poses 2894 rmse 0.0701 max 0.200
+ob1 L wall 74.30 loops=7 7400 poses 2894 rmse 0.1255 max 0.261
+ob1 on wall 5.94 loops=7 7400 poses 2894 rmse 0.0625 max 0.170
+ob1 J wall 16.05 loops=7 7400 poses 2894 rmse 0.0701 max 0.200
+ob1 onJ wall 18.43 loops=7 7400 poses 2894 rmse 0.0562 max 0.182
+
+# Live: the pose known when the robot was there, causal_trajectory_output; two cores each
+# R0: loop search; RJ: + live_joint_registration; n0, nJ: the same without the loop search
+bl5/R0/trajectory_causal.tum n=7075/7083 rmse=0.1347 max=0.399 z=0.066 len=386m | worker at most 0.768 s behind a submap's stamp wall 23.98 s user 21.16 rss 437004 KB
+ob1/R0/trajectory_causal.tum n=7397/7430 rmse=0.1329 max=0.268 z=0.123 len=397m | worker at most 2.295 s behind a submap's stamp wall 91.01 s user 85.91 rss 554456 KB
+bo2h/R0/trajectory_causal.tum n=7712/7716 rmse=0.4505 max=1.881 z=0.446 len=689m | worker at most 5.357 s behind a submap's stamp wall 72.79 s user 70.47 rss 568708 KB
+k05/n0/trajectory_causal.tum n=14736/14762 rmse=0.0520 max=0.196 z=0.036 len=706m | worker at most 0.000 s behind a submap's stamp wall 36.23 s user 32.08 rss 772884 KB
+bl5/RJ/trajectory_causal.tum n=7075/7083 rmse=0.1433 max=0.494 z=0.096 len=386m | Live joint registration: 250 updates, 166 pairs, 222 solves, 0 fresh starts, LiDAR elevation offset 0.198 deg, 0.034 s per update, at most 0.107 s worker at most 0.759 s behind a submap's stamp wall 29.60 s user 28.81 rss 639556 KB
+ob1/RJ/trajectory_causal.tum n=7397/7430 rmse=0.1314 max=0.289 z=0.125 len=397m | Live joint registration: 292 updates, 486 pairs, 689 solves, 0 fresh starts, LiDAR elevation offset 0.221 deg, 0.084 s per update, at most 0.210 s worker at most 2.300 s behind a submap's stamp wall 113.10 s user 110.60 rss 827620 KB
+bo2h/RJ/trajectory_causal.tum n=7712/7716 rmse=0.4349 max=1.656 z=0.431 len=689m | Live joint registration: 451 updates, 217 pairs, 394 solves, 0 fresh starts, LiDAR elevation offset 0.089 deg, 0.052 s per update, at most 0.415 s worker at most 5.165 s behind a submap's stamp wall 97.79 s user 96.04 rss 965780 KB
+k05/nJ/trajectory_causal.tum n=14736/14762 rmse=0.0690 max=0.222 z=0.057 len=706m | Live joint registration: 444 updates, 1128 pairs, 1300 solves, 0 fresh starts, LiDAR elevation offset 0.111 deg, 0.141 s per update, at most 0.416 s worker at most 0.000 s behind a submap's stamp wall 98.25 s user 99.47 rss 1250428 KB
+
+# bodleian-library-02, live: when the height error of 3.1 m was gone, seconds after the first pose
+# (jumps of more than 0.15 m, map frame aligned on the first 60 s)
+R0: 435.1 s   RJ: 421.5 s (from 418.1 s in four steps)   the first runs: 437.5 s and 421.5 s
