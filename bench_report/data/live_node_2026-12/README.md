@@ -45,6 +45,45 @@ at the same time, with `graph_based_slam` built from the changed source in the s
 - While loops were being found, the map on disk was written again every 10 s early in the drive
   and about every 100 s at its end. If the node dies, the loops since then are missing from it.
 
+## With less CPU
+
+The same drive and build with the preset, each of the two nodes held to a share of one core
+(`slow.sh`), both runs at the same time (2027-01-01):
+
+| | no limit (above) | 50% of a core | 33% of a core |
+|---|---|---|---|
+| live pose late, median / 99% / most | 15 / 53 / 163 ms | 36 / 189 / 2032 ms | 48 / 4977 / 5248 ms |
+| scans dropped (queue full) | 0 | 0 | **131** |
+| corrections behind, median / 90% / most | 1.4 / 6.1 / 10.5 s | **26 / 78 / 119 s** | **113 / 301 / 413 s** |
+| corrections that came after the drive ended | 0 | 0 | 31 of 310, the last 174 s after |
+| map writes, the last `/map_save` included | 39 | 16 | 10 |
+| `/map_save` after the drive, what still waits included | 15 s | 28 s | 224 s |
+| 3D error of the corrected live pose | 1.62 m | 1.64 m | 1.85 m |
+| finished loops, pose graph and trajectory | reference | the same to the byte | differ (scans were dropped) |
+
+- **50% is enough for the odometry, not for prompt corrections.** They fall behind where the drive
+  returns to known places and catch up in between.
+- **33% is too little for the odometry as well**: poses were over 1 s late for 6% of the scans, and
+  its queue overflowed.
+- This is not a Jetson. The limit covers all threads of a node together, so it is harsher than
+  several slow cores; memory speed and ARM are not covered.
+
+**Where the time goes** (sampled in the offline pipeline, which finds the same loops): 78% of the
+loop search is small_gicp's alignment, about a quarter of that for the covariances. At known places every
+submap is searched, with up to three candidates. 939 searches found a loop; 638 of those were set
+aside for a better one nearby, and 74 loops remain at the end.
+
+**Fewer searches**, offline on the same drive (`candidates.py`), with parameters that exist already:
+
+| | as it is | every 2nd submap | every 3rd submap | 1 candidate instead of 3 |
+|---|---|---|---|---|
+| 3D error, live / finished | 1.61 / 0.97 m | 1.60 / 0.97 m | 1.60 / 0.96 m | 1.59 / 0.98 m |
+| loops at the end | 74 | 72 | 74 | 71 |
+| CPU per scan, odometry included, mean of the ten busiest minutes | 62 ms | 48 ms | 41 ms | 43 ms |
+
+The first column ran earlier, with more threads and another load, so its CPU is only roughly
+comparable. One drive; none of these was run in the live node with the limit.
+
 ## Notes
 
 "Late" and "behind" are measured from the fastest pose of the run. Both runs gave 46,814 poses for the
