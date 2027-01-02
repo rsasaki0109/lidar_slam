@@ -4921,7 +4921,7 @@ The first 30 s alone are up to 6 degrees off, so the whole session is needed.
 
 Otherwise it is taken out or turned off by default. Nothing is varied after the runs.
 
-**Result: not on by default** (`lifelong/level/check/`). (a) fails, (b), (c) and (d) hold; (e) is below. As the rule says, it is off by default (`live --level`).
+**Result: not on by default** (`lifelong/level/check/`). (a) fails, (b) to (e) hold. As the rule says, it is off by default (`live --level`).
 
 | sessions | tilt before (range, median) | after (range, median) | within 0.5 degrees |
 |---|---|---|---|
@@ -4932,6 +4932,8 @@ Otherwise it is taken out or turned off by default. Nothing is varied after the 
 - **(a) fails:** 19 of the 35 levelled are within 0.5 degrees (90% were asked), and two are above 1.0: F 2012-03-31 (1.88) and 2012-11-17 (1.69).
 - **(b) holds:** none is further off than before. **(c) holds:** 33 of the 34 that were off by more than a degree are levelled; F 2012-03-17 (1.65) is left, as its halves differ.
 - **(d) holds** (`anchor.jsonl`): all 18 anchor in the level store, at most 0.17 m across and 0.2 degrees off their place. The latest comes 6.1 s later, and one 56.8 s sooner.
+- **(e) holds** (`end_to_end.jsonl`): the store of Keble 04 and 05 is 0.08 degrees off the vertical instead of 1.88, with both sessions in it. Horizontal RMSE
+  0.048 and 0.038 m against 0.047 and 0.038, vertical 0.047 and 0.045 against 0.048 and 0.047. Keble 05 anchors after 15.6 s, without levelling after 12.8.
 
 Looked at afterwards (`shared_tilt.py`): in area L the vertical the IMU gives lies in the same direction of the ground truth's world on all eight days, 0.86 degrees from its z and
 equal within 0.07 degrees from day to day, though the sessions started 1 to 8 degrees off in all directions. So there it is most likely the ground truth that is tilted, which NCLT's does not

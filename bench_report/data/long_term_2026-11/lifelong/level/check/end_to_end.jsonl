@@ -1,0 +1,2 @@
+{"store": "level", "tilt_deg": 0.079, "tilt_each_deg": [0.083, 0.078], "vertical_rmse_m": [0.047, 0.045], "horizontal_rmse_m": [0.0475, 0.0382], "anchor_s": 15.6, "store_session": "0001", "store_refused": null}
+{"store": "asis", "tilt_deg": 1.875, "tilt_each_deg": [1.886, 1.863], "vertical_rmse_m": [0.048, 0.047], "horizontal_rmse_m": [0.0471, 0.0378], "anchor_s": 12.8, "store_session": "0001", "store_refused": null}
