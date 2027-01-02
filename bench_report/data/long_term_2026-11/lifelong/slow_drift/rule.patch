@@ -1,0 +1,420 @@
+diff --git a/core/python/lidarslam/session_repair.py b/core/python/lidarslam/session_repair.py
+index 8b31205e..9f5f4cc3 100644
+--- a/core/python/lidarslam/session_repair.py
++++ b/core/python/lidarslam/session_repair.py
+@@ -4,8 +4,8 @@
+ session that lies off the store".
+ 
+ A session is *off* by the rule of ``store assess``: at least ``max_horizontal_off_cells`` of its
+-cells with structure lie more than ``inspect_horizontal_offset_m`` across from the map. Others are
+-left alone. An off session is aligned in rounds. In each, every fifth submap is registered against
++cells with structure lie more than ``inspect_horizontal_offset_m`` across from the map, or more than
++``drift_offset_m`` and clearly more than the map's sessions lie off each other. Others are left alone. An off session is aligned in rounds. In each, every fifth submap is registered against
+ up to eight of the earlier sessions, those that land close to where the submap is now are kept, and
+ the session's submaps are solved with them; the earlier sessions do not move. The submaps move
+ across and turn about the vertical only: their heights and tilts were fitted to the stored ground
+@@ -20,16 +20,18 @@ together (:func:`lidarslam.update_assessment.horizontal_offsets`), in the median
+ 
+ from __future__ import annotations
+ 
++from functools import lru_cache
+ from pathlib import Path
+ import shutil
+-from typing import Any
++from typing import Any, Callable
+ 
+ import numpy as np
+ 
+ from lidarslam import _core
+ from lidarslam.map_changes import EVIDENCE_FILE
+ from lidarslam.relocalization import tracked_poses
+-from lidarslam.update_assessment import DEFAULTS as ASSESS, horizontal_offsets
++from lidarslam.update_assessment import (DEFAULTS as ASSESS, horizontal_limit, map_spread,
++                                         StructureMap)
+ 
+ WINDOWS_FILE = 'keyframe_windows.npz'
+ POSES_FILE = 'store_submap_poses.npy'
+@@ -47,11 +49,12 @@ DEFAULTS = {
+ Offsets = dict[tuple[int, int], tuple[float, float, int]]
+ 
+ 
+-def is_off(offsets: Offsets) -> bool:
+-    """Whether a session with these offsets from the map is off, by the rule of ``assess``."""
+-    far = [np.hypot(x, y) > ASSESS['inspect_horizontal_offset_m']
+-           for x, y, points in offsets.values() if points >= ASSESS['min_structure_points']]
+-    return bool(far and sum(far) >= ASSESS['max_horizontal_off_cells'] * len(far))
++def is_off(offsets: Offsets, spread: Callable[[], float] = lambda: 0.0) -> bool:
++    """Whether a session with these offsets from the map is off, by the rule of ``assess``.
++    ``spread``: :func:`lidarslam.update_assessment.map_spread` of the map."""
++    lengths = [float(np.hypot(x, y)) for x, y, points in offsets.values()
++               if points >= ASSESS['min_structure_points']]
++    return horizontal_limit(lengths, spread, ASSESS) is not None
+ 
+ 
+ def is_better(before: Offsets, after: Offsets, params: dict[str, Any] = DEFAULTS) -> bool:
+@@ -164,15 +167,21 @@ def repair(store: Any, params: dict[str, Any] | None = None, log=None) -> dict[s
+     earlier, extra = store._session_args(sessions[:-1])
+     before = _core.store_points(earlier, **extra)
+ 
++    laid = StructureMap(before, target)
++
++    @lru_cache(maxsize=None)
++    def spread() -> float:
++        return map_spread(before, target, ASSESS)
++
+     def offsets(poses: np.ndarray) -> Offsets:
+         own = _core.store_points([directories[-1]], transforms=[transforms[-1]],
+                                  optimized_poses=[list(poses)])
+         own['session'] = np.full(len(own['state']), target)
+-        return horizontal_offsets(before, own, target, ASSESS['cell_m'])
++        return laid.offsets(own, ASSESS['cell_m'])
+ 
+     start = poses = submap_poses(directories, transforms)[-1]
+     fit = offsets(poses)
+-    result: dict[str, Any] = {'session': session_id, 'off': is_off(fit), 'repaired': False,
++    result: dict[str, Any] = {'session': session_id, 'off': is_off(fit, spread), 'repaired': False,
+                               'rounds': []}
+     if not result['off']:
+         return result
+@@ -195,7 +204,7 @@ def repair(store: Any, params: dict[str, Any] | None = None, log=None) -> dict[s
+         return result
+     moved = np.linalg.norm(poses[:, :2, 3] - start[:, :2, 3], axis=1)
+     summary = {'repaired_from': session_id, 'median_moved_m': round(float(np.median(moved)), 3),
+-               'max_moved_m': round(float(moved.max()), 3), 'still_off': is_off(fit)}
++               'max_moved_m': round(float(moved.max()), 3), 'still_off': is_off(fit, spread)}
+     new_id = _write(store, sessions[-1], poses, summary, seen)
+     result.update(repaired=True, new_session=new_id, **summary)
+     return result
+diff --git a/core/python/lidarslam/update_assessment.py b/core/python/lidarslam/update_assessment.py
+index 8a79294c..d8743251 100644
+--- a/core/python/lidarslam/update_assessment.py
++++ b/core/python/lidarslam/update_assessment.py
+@@ -64,9 +64,12 @@ and the session one recommendation:
+   such submaps), or at least ``max_horizontal_off_cells`` of the cells with structure in both
+   are off across by more than ``inspect_horizontal_offset_m``: a session that drifted a metre
+   across still has most of what it saw within ``match_m`` of the map's surfaces in dense
+-  surroundings, so the fits above pass it. A metre, not the cells' half: the sessions of a long-term
+-  store disagree among themselves by 0.3-0.5 m, and on NCLT's 20-session store a third to
+-  half of the cells of most sessions were off by more than 0.5 m against the ground truth;
++  surroundings, so the fits above pass it. A slow drift leaves fewer cells so far off, so
++  ``drift_offset_m`` is enough where the sessions of the map fit each other well. They do not
++  always:
++  on NCLT's 20-session store a third to half of the cells of most sessions were off by more
++  than 0.5 m. So the offset must also be ``drift_spread_ratio`` times what is usual between
++  the map's own sessions (:func:`map_spread`);
+ * ``keep``: no new area and fewer than ``min_update_cells`` of the cells it saw changed (a
+   parked car, a door): the map is current, the session changes nothing
+   worth a new map version (``store rollback`` keeps the map as it was);
+@@ -125,6 +128,9 @@ DEFAULTS = {
+     'inspect_horizontal_offset_m': 1.0,
+     'min_structure_points': 200,
+     'max_horizontal_off_cells': 0.3,
++    'drift_offset_m': 0.5,  # the same share of cells off by this calls a slow drift ...
++    'drift_spread_ratio': 2.5,  # ... if it is also this many times what the map's sessions have
++    'spread_sessions': 8,  # measured on at most so many of them
+ }
+ 
+ 
+@@ -340,6 +346,76 @@ class _StructureCells:
+         return float(np.mean(self._match(points)[1] < 9.0))
+ 
+ 
++def _structure(points: dict[str, np.ndarray], select: np.ndarray) -> np.ndarray:
++    """The selected points that stand on something: one per kept voxel, more than 0.3 m above the
++    lowest in its 1 m column (ground pins nothing across)."""
++    state = points['state']
++    keep = select & ((state == KEPT) | (state == KEPT_BY_EDIT))
++    if not keep.any():
++        return np.zeros((0, 3))
++    xyz = np.asarray(points['xyz'], dtype=np.float64)[keep]
++    _, first = np.unique(np.asarray(points['voxel'], dtype=np.int64)[keep], axis=0,
++                         return_index=True)
++    xyz = xyz[first]
++    _, inverse = np.unique(np.floor(xyz[:, :2]).astype(np.int64), axis=0, return_inverse=True)
++    inverse = inverse.ravel()
++    low = np.full(inverse.max() + 1, np.inf)
++    np.minimum.at(low, inverse, xyz[:, 2])
++    return xyz[xyz[:, 2] > low[inverse] + 0.3]
++
++
++class StructureMap:
++    """The structure of the sessions before ``target``, to lay several placements on."""
++
++    def __init__(self, before: dict[str, np.ndarray], target: int):
++        old = _structure(before, before['session'] < target)
++        self._target = target
++        self._scales = ([_StructureCells(old, size) for size in (2.0, 1.0)]
++                        if len(old) >= 100 else [])
++
++    def offsets(self, after: dict[str, np.ndarray], cell_m: float, sample: int = 3000
++                ) -> dict[tuple[int, int], tuple[float, float, int]]:
++        """:func:`horizontal_offsets` of session ``target`` as it is in ``after``."""
++        if not self._scales:
++            return {}
++        new = _structure(after, after['session'] == self._target)
++        if not len(new):
++            return {}
++        rng = np.random.default_rng(0)
++        cells = np.floor(new[:, :2] / cell_m).astype(np.int64)
++        keys, inverse = np.unique(cells, axis=0, return_inverse=True)
++        inverse = inverse.ravel()
++        order = np.argsort(inverse, kind='stable')
++        offsets = {}
++        for (cx, cy), part in zip(keys.tolist(),
++                                  np.split(order, np.cumsum(np.bincount(inverse))[:-1])):
++            points = new[part]
++            if len(points) > sample:
++                points = points[rng.choice(len(points), sample, replace=False)]
++            shift = np.zeros(3)
++            settled = True
++            for scale in self._scales:
++                for _ in range(6):
++                    result = scale.step(points + shift)
++                    if result is None or result[1] < 100:
++                        settled = False
++                        break
++                    shift[:2] += result[0]
++                    if np.hypot(*result[0]) < 1e-3:
++                        break
++                if not settled:
++                    break
++            # A shift is kept only where it brings at least half the points onto the old surfaces
++            # (1 m distributions) and no fewer than where the session was placed: elsewhere the
++            # NDT ran off into structure that does not match (sparse, far from the trajectory).
++            if settled:
++                fitting = self._scales[-1].fitting(points + shift)
++                settled = fitting >= 0.5 and fitting >= self._scales[-1].fitting(points)
++            if settled:
++                offsets[(int(cx), int(cy))] = (float(shift[0]), float(shift[1]), len(part))
++        return offsets
++
++
+ def horizontal_offsets(before: dict[str, np.ndarray], after: dict[str, np.ndarray],
+                        target: int, cell_m: float, sample: int = 3000
+                        ) -> dict[tuple[int, int], tuple[float, float, int]]:
+@@ -353,61 +429,39 @@ def horizontal_offsets(before: dict[str, np.ndarray], after: dict[str, np.ndarra
+     find once several sessions have thickened them, and reaches a few metres. A cell is left
+     out where the shift brings fewer than half its points onto the old surfaces, or fewer than
+     where the session was placed."""
+-
+-    def structure(points: dict[str, np.ndarray], select: np.ndarray) -> np.ndarray:
+-        state = points['state']
+-        keep = select & ((state == KEPT) | (state == KEPT_BY_EDIT))
+-        if not keep.any():
+-            return np.zeros((0, 3))
+-        xyz = np.asarray(points['xyz'], dtype=np.float64)[keep]
+-        _, first = np.unique(np.asarray(points['voxel'], dtype=np.int64)[keep], axis=0,
+-                             return_index=True)
+-        xyz = xyz[first]
+-        _, inverse = np.unique(np.floor(xyz[:, :2]).astype(np.int64), axis=0,
+-                               return_inverse=True)
+-        inverse = inverse.ravel()
+-        low = np.full(inverse.max() + 1, np.inf)
+-        np.minimum.at(low, inverse, xyz[:, 2])
+-        return xyz[xyz[:, 2] > low[inverse] + 0.3]
+-
+-    old = structure(before, before['session'] < target)
+-    new = structure(after, after['session'] == target)
+-    if len(old) < 100 or not len(new):
+-        return {}
+-    scales = [_StructureCells(old, size) for size in (2.0, 1.0)]
+-    rng = np.random.default_rng(0)
+-    cells = np.floor(new[:, :2] / cell_m).astype(np.int64)
+-    keys, inverse = np.unique(cells, axis=0, return_inverse=True)
+-    inverse = inverse.ravel()
+-    order = np.argsort(inverse, kind='stable')
+-    offsets = {}
+-    for (cx, cy), part in zip(keys.tolist(),
+-                              np.split(order, np.cumsum(np.bincount(inverse))[:-1])):
+-        points = new[part]
+-        if len(points) > sample:
+-            points = points[rng.choice(len(points), sample, replace=False)]
+-        shift = np.zeros(3)
+-        settled = True
+-        for scale in scales:
+-            for _ in range(6):
+-                result = scale.step(points + shift)
+-                if result is None or result[1] < 100:
+-                    settled = False
+-                    break
+-                shift[:2] += result[0]
+-                if np.hypot(*result[0]) < 1e-3:
+-                    break
+-            if not settled:
+-                break
+-        # A shift is kept only where it brings at least half the points onto the old surfaces
+-        # (1 m distributions) and no fewer than where the session was placed: elsewhere the
+-        # NDT ran off into structure that does not match (sparse, far from the trajectory).
+-        if settled:
+-            fitting = scales[-1].fitting(points + shift)
+-            settled = fitting >= 0.5 and fitting >= scales[-1].fitting(points)
+-        if settled:
+-            offsets[(int(cx), int(cy))] = (float(shift[0]), float(shift[1]), len(part))
+-    return offsets
++    return StructureMap(before, target).offsets(after, cell_m, sample)
++
++
++def map_spread(before: dict[str, np.ndarray], target: int, params: dict[str, Any]) -> float:
++    """How far across the sessions of the map lie off each other (m): the offset from the
++    sessions before it that ``max_horizontal_off_cells`` of a session's cells exceed, in the median
++    over up to ``spread_sessions`` of the sessions 1..``target`` - 1, evenly spread. 0 if none
++    shares structure with an earlier one."""
++    chosen = np.linspace(1, target - 1, min(target - 1, params['spread_sessions']))
++    typical = []
++    for session in sorted(set(chosen.round().astype(int).tolist())):
++        lengths = [np.hypot(x, y) for x, y, points in horizontal_offsets(
++            before, before, session, params['cell_m']).values()
++            if points >= params['min_structure_points']]
++        if lengths:
++            typical.append(np.quantile(lengths, 1.0 - params['max_horizontal_off_cells']))
++    return float(np.median(typical)) if typical else 0.0
++
++
++def horizontal_limit(lengths: list[float], spread: Callable[[], float],
++                     params: dict[str, Any]) -> float | None:
++    """The offset (m) that so many of a session's cells exceed that the session is off: one of
++    ``inspect_horizontal_offset_m``, or the smaller one of a slow drift, which depends on
++    ``spread`` (:func:`map_spread`, slow: only called where it matters). None: not off."""
++    def reached(limit):
++        return bool(len(lengths)) and (sum(length > limit for length in lengths) >=
++                                       params['max_horizontal_off_cells'] * len(lengths))
++    if reached(params['inspect_horizontal_offset_m']):
++        return params['inspect_horizontal_offset_m']
++    if not reached(params['drift_offset_m']):
++        return None
++    limit = max(params['drift_offset_m'], params['drift_spread_ratio'] * spread())
++    return limit if reached(limit) else None
+ 
+ 
+ def judge_cell(counts: dict[str, int], params: dict[str, Any]) -> dict[str, Any]:
+@@ -439,15 +493,16 @@ def judge_cell(counts: dict[str, int], params: dict[str, Any]) -> dict[str, Any]
+             'fit': fit, 'verified_fit': verified_fit}
+ 
+ 
+-def _horizontally_off(cell: dict[str, Any], params: dict[str, Any],
+-                      limit: str = 'max_horizontal_offset_m') -> bool:
++def _horizontally_off(cell: dict[str, Any], params: dict[str, Any]) -> bool:
+     return (cell.get('structure_points', 0) >= params['min_structure_points'] and
+             float(np.hypot(cell['horizontal_offset_x_m'], cell['horizontal_offset_y_m']))
+-            > params[limit])
++            > params['max_horizontal_offset_m'])
+ 
+ 
+-def recommend(cells: list[dict[str, Any]], params: dict[str, Any]) -> tuple[str, list[str]]:
+-    """The recommendation for the session and the reasons for it."""
++def recommend(cells: list[dict[str, Any]], params: dict[str, Any],
++              spread: Callable[[], float] = lambda: 0.0) -> tuple[str, list[str]]:
++    """The recommendation for the session and the reasons for it. ``spread``: :func:`map_spread`
++    of the map before it."""
+     seen = [c for c in cells if c['decision'] != 'unseen']
+     overlap = [c for c in seen if c['decision'] != 'new_area']
+     reasons = []
+@@ -485,13 +540,15 @@ def recommend(cells: list[dict[str, Any]], params: dict[str, Any]) -> tuple[str,
+         return 'inspect', reasons
+     structured = [c for c in overlap
+                   if c.get('structure_points', 0) >= params['min_structure_points']]
+-    across = sum(_horizontally_off(c, params, 'inspect_horizontal_offset_m') for c in structured)
+-    if structured and across >= params['max_horizontal_off_cells'] * len(structured):
++    lengths = [float(np.hypot(c['horizontal_offset_x_m'], c['horizontal_offset_y_m']))
++               for c in structured]
++    limit = horizontal_limit(lengths, spread, params)
++    if limit is not None:
+         reasons.append(
+-            f'in {across} of the {len(structured)} cells with structure in both, the session\'s '
+-            f'structure lies more than {params["inspect_horizontal_offset_m"]:g} m off the map\'s '
+-            f'across (at least {params["max_horizontal_off_cells"]:.0%}): the session drifted '
+-            'or was placed off, so its changes are not to be trusted')
++            f'in {sum(length > limit for length in lengths)} of the {len(structured)} cells with '
++            f'structure in both, the session\'s structure lies more than {limit:.2g} m off the '
++            f'map\'s across (at least {params["max_horizontal_off_cells"]:.0%}): the session '
++            'drifted or was placed off, so its changes are not to be trusted')
+         return 'inspect', reasons
+     updated = sum(c['decision'] == 'update' for c in seen)
+     new_areas = sum(c['decision'] == 'new_area' for c in seen)
+@@ -555,7 +612,8 @@ def assess_points(before: dict[str, np.ndarray], after: dict[str, np.ndarray], t
+                     structure_points=structure_points)
+         cell.update(judge_cell(cell, params))
+         cells.append(cell)
+-    recommendation, reasons = recommend(cells, params)
++    recommendation, reasons = recommend(
++        cells, params, lambda: map_spread(before, target, params))
+     notes = []
+     if seen_free is None:
+         notes.append('Added voxels were not checked against what the earlier sessions saw: '
+diff --git a/core/test/test_python_session_repair.py b/core/test/test_python_session_repair.py
+index e0890d7c..bdc9e87e 100644
+--- a/core/test/test_python_session_repair.py
++++ b/core/test/test_python_session_repair.py
+@@ -31,6 +31,19 @@ def test_a_session_is_off_when_enough_of_its_cells_are() -> None:
+     assert not session_repair.is_off({})
+ 
+ 
++def test_a_slow_drift_is_off_where_the_map_fits_together() -> None:
++    drifted = _cells(*[0.7] * 4, *[0.1] * 6)
++    assert session_repair.is_off(drifted, lambda: 0.1)
++    # A map whose own sessions lie 0.3 m apart does not tell it from another of them.
++    assert not session_repair.is_off(drifted, lambda: 0.3)
++    assert not session_repair.is_off(_cells(*[0.7] * 2, *[0.1] * 8), lambda: 0.1)
++
++    def unused():
++        raise AssertionError('measured although it cannot matter')
++    assert not session_repair.is_off(_cells(*[0.4] * 10), unused)
++    assert session_repair.is_off(_cells(*[1.5] * 10), unused)
++
++
+ def test_a_placement_must_be_better_in_the_median_and_in_the_mean() -> None:
+     before = _cells(*[0.5] * 12)
+     assert session_repair.is_better(before, _cells(*[0.1] * 12))
+@@ -96,8 +109,8 @@ def shifted(two_sessions: Path, tmp_path: Path, monkeypatch) -> tuple[Path, np.n
+     np.save(directories[1] / 'store_submap_poses.npy', moved)
+     # Three times the distance: past the 1 m that calls a session off.
+     monkeypatch.setattr(
+-        session_repair, 'horizontal_offsets',
+-        lambda before, after, target, cell_m: _cells(
++        session_repair.StructureMap, 'offsets',
++        lambda self, after, cell_m: _cells(
+             *[3 * abs(after['xyz'][:, 0].mean() - true_x)] * 12))
+     monkeypatch.setitem(session_repair.DEFAULTS, 'stride', 1)
+     return path, placed
+diff --git a/core/test/test_python_update_assessment.py b/core/test/test_python_update_assessment.py
+index 32edd815..e7691339 100644
+--- a/core/test/test_python_update_assessment.py
++++ b/core/test/test_python_update_assessment.py
+@@ -193,10 +193,23 @@ def test_the_shift_across_onto_the_map_structure():
+         assert abs(dx) < 0.05 and abs(dy) < 0.05
+ 
+ 
++def test_the_spread_of_a_map_is_what_its_sessions_lie_off_each_other():
++    def corner(c):
++        along_y = wall(c)[:, [1, 0, 2]] + [CELL_VOXELS * c - 10 + 20, -CELL_VOXELS * c, 0]
++        return np.concatenate([wall(c), along_y])
++    old = np.concatenate([corner(c) for c in range(3)])
++    params = dict(ua.DEFAULTS)
++    # The second session 0.6 m off the first along x, the third on it.
++    before = points((old, 0, KEPT), (old + [4, 0, 0], 1, KEPT))
++    assert abs(ua.map_spread(before, 2, params) - 0.6) < 0.1
++    assert ua.map_spread(points((old, 0, KEPT), (old, 1, KEPT)), 2, params) < 0.05
++    assert ua.map_spread(points((old, 0, KEPT)), 1, params) == 0.0
++
++
+ def test_a_session_off_across_in_a_third_of_its_cells_is_to_inspect():
+     # Most of what it saw lands near the map's surfaces (dense surroundings), but its structure
+-    # sits 1.2 m off the map's in three of eight cells. Off by 0.8 m, as the sessions of a
+-    # long-term store are among themselves, it is not.
++    # sits 1.2 m off the map's in three of eight cells. Off by 0.8 m it is, too (a slow drift),
++    # but not where the sessions of the map lie half as far off each other.
+     def cells(off, offset_m=1.2):
+         return [{'decision': 'keep', 'fit': 0.9, 'verified_fit': 0.95, 'confirmed': 95,
+                  'added': 5, 'structure_points': 500, 'ground_points': 0,
+@@ -206,7 +219,10 @@ def test_a_session_off_across_in_a_third_of_its_cells_is_to_inspect():
+     recommendation, reasons = ua.recommend(cells(3), params)
+     assert recommendation == 'inspect' and 'across' in reasons[0]
+     assert ua.recommend(cells(2), params)[0] != 'inspect'
+-    assert ua.recommend(cells(3, 0.8), params)[0] != 'inspect'
++    assert ua.recommend(cells(3, 0.8), params)[0] == 'inspect'
++    assert ua.recommend(cells(3, 0.8), params, lambda: 0.4)[0] != 'inspect'
++    assert ua.recommend(cells(3), params, lambda: 0.4)[0] == 'inspect'
++    assert ua.recommend(cells(8, 0.45), params)[0] != 'inspect'
+     # The cell itself is off across from half a metre: its changes there are the offset.
+     assert ua.judge_cell({**cells(1, 0.8)[0], 'old': 1000, 'new': 1000, 'removed': 0,
+                           'height_offset_m': 0.0}, params)['decision'] == 'horizontal_off'

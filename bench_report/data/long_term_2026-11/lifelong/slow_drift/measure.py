@@ -8,6 +8,7 @@ For every session K >= 1 of STORE, on the map of the sessions 0..K-1: the offset
 repair_eval.py does (driftA, yawA: up to A m at its farthest submap), and the same of the earlier sessions
 1..K-1, each against the ones before it. `error_m`: the RMSE, the median and the share over 1 m of the
 displacement, over the submaps that share ground with an earlier session. No ground truth is used. Resumable.
+Needs lidarslam with rule.patch applied (StructureMap), which was not adopted.
 """
 import argparse
 from concurrent.futures import as_completed, ProcessPoolExecutor

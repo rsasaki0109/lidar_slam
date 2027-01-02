@@ -424,6 +424,9 @@ in a session that was placed well (18% and 23% against 12%).
 - **A session that drifts slowly can pass the check.** On Oxford Spires, five of eight sessions
   given a slow drift were not called off, with errors of 1.0 to 1.4 m across: too few of their
   cells were more than 1 m off. `store repair` leaves such a session alone.
+  It happens without a made drift, too: NCLT 2012-11-16 passed in a store of 20 sessions while 1.9 m off. A stricter limit that
+  caught all of them also called off three sessions that were well placed, so it was not taken
+  ([the check](roadmap/long-term-mapping-2026-11.md)).
 
 - **The update check traces submaps, not scans.** Each earlier submap is traced from its
   origin, so a point the submap took from elsewhere in it can mark space free that was not; the

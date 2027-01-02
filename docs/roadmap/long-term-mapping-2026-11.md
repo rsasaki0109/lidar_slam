@@ -4863,3 +4863,25 @@ Every session after the first (34 if all anchor), as it is and displaced, with o
 - **(d)** on the last session of M, the largest store, measuring the spread takes at most 60 s.
 
 A session that does not anchor is left out and counted. If one fails, the rule is taken out again. There is no second check of this rule.
+
+**Result: not adopted** (`check/`, `check_repair.jsonl`). All 34 sessions anchored. (b) and (c) hold, (a) and (d) fail, so the rule is out again; it is
+kept as `rule.patch`.
+
+| called off | sessions | before | with the rule |
+|---|---|---|---|
+| where the store holds them | 34 | 0 | **4** |
+| drift of up to 1.5 m | 34 | 19 | 30 |
+| drift of up to 2 m | 34 | 24 | 32 |
+| drift of up to 3 m | 34 | 29 | 34 |
+| drift of up to 5 m | 34 | 29 | 32 |
+
+- **(a) fails:** of the four, M 2012-11-16 is truly off, by **1.90 m** (RMSE). It is a real drift, not a made one, and `store assess` passes it. But
+  M 2012-11-17 (0.43 m) and 2013-04-05 (0.29 m) are not off, and Bodleian 02 counts as false. At most one was allowed.
+- **(b) holds:** all 34 drifts of up to 3 m are called off; five were missed before.
+- **(c) holds, barely:** on the five the error falls to 0.41 of before in the median; on Bodleian 02 it rises from 1.43 to 1.48 m (0.05 m was allowed).
+- **(d) fails:** the spread takes 69 s on the last session of M, not 60.
+
+Looked at afterwards (`repair_truth.jsonl`): a false call does harm, as `store repair` takes 2013-04-05 from 0.29 to 0.41 m. 2012-11-17 goes from
+0.43 to 0.37 m, and the one truly off only from 1.90 to 1.71 m. The false calls do not come from the session that is off: without it in the map 2013-04-05 stays called off,
+and 2012-11-17 falls just under the limit (29% of its cells). All three false ones are just over the limits (30% of their cells lie more than 0.53 to 0.58 m off).
+So half a metre tells of a possible drift, but not well enough to call a session off.
