@@ -145,8 +145,8 @@ public:
   // Search every stored keyframe: the eight closest Scan Context candidates are each verified
   // by registration (with corroboration from a neighbouring keyframe), and the match is refused
   // when two verified candidates disagree. When no candidate is close enough in Scan Context to
-  // be registered, the closest `beyond` places a little farther than that are tried with at most `max_points` of the query's
-  // points, and one that fits is verified again with all of them.
+  // be registered, the closest `beyond` places a little farther than that are tried with at most
+  // `max_points` of the query's points, and one that fits is verified again with all of them.
   std::optional<Match> matchAnywhere(
     const Keyframe & query, std::size_t beyond = 0, std::size_t max_points = 3000)
   {
