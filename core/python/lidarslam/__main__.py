@@ -180,6 +180,9 @@ def main(argv: list[str] | None = None) -> int:
     live.add_argument('--no-tilt-correction', dest='correct_tilt', action='store_false',
                       help='add an anchored session at its anchor transform, without fitting its '
                            'roll, pitch and height to the stored sessions where the paths overlap')
+    live.add_argument('--no-level', dest='level_first', action='store_false',
+                      help='keep the map of a new store in the frame of its first odometry, '
+                           'without making it level by the IMU')
     live.add_argument('--no-height-profile', dest='height_profile', action='store_false',
                       help='do not lower the submaps of an anchored session by a height offset '
                            'fitted along the session to the stored sessions')
@@ -384,6 +387,7 @@ def main(argv: list[str] | None = None) -> int:
                 start_near_first_submap=args.start_near_first_submap,
                 refine_visibility=args.refine_visibility, max_height_drift=args.max_height_drift,
                 correct_tilt=args.correct_tilt, height_profile=args.height_profile,
+                level_first=args.level_first,
                 assess_update=args.assess_update,
                 rollback_unless_update=args.rollback_unless_update, extensions=extensions)
 

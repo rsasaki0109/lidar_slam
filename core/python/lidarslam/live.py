@@ -197,6 +197,9 @@ class Session:
     height that best fit its submaps to the stored sessions' where the paths overlap
     (:func:`lidarslam.height_check.correct`; not with store tracking, whose submap poses are
     stored as tracked).
+    ``level_first`` turns the session that starts a store so that its map is level, by the vertical
+    its IMU gives over the whole session (:mod:`lidarslam.store_level`; not with GNSS, which gives
+    the map its frame). Its entry then has a ``store_from_session``, too.
     ``height_profile`` then also lowers each submap by a height offset fitted along the session
     (:func:`lidarslam.height_check.profile`), for drift that grows inside it.
     ``start_near_first_submap`` searches for a verified startup pose within 5 m of the first
@@ -250,6 +253,7 @@ class Session:
                  relocalize_anywhere: bool = False, background_search: bool = False,
                  max_height_drift: float | None = MAX_HEIGHT_DRIFT_M,
                  correct_tilt: bool = True, height_profile: bool = True,
+                 level_first: bool = True,
                  assess_update: bool = False, rollback_unless_update: bool = False,
                  keep_poses: bool = True, wait_for_initial_pose: bool = False,
                  commit: str = 'always', spill_clouds: bool = False,
@@ -352,6 +356,11 @@ class Session:
             from lidarslam.map_changes import FirstSessionScans
             self._first_scans = FirstSessionScans(self._windows.extrinsic,
                                                   self.out / 'change_scans')
+        # The first session of a store gives the map its vertical: take it from the IMU.
+        self._accelerometer = None
+        if level_first and self._store is not None and not self._store.sessions and commit != 'never':
+            from lidarslam.store_level import Accelerometer
+            self._accelerometer = Accelerometer()
         self._track_shared_surfaces = track_shared_surfaces
         self._max_height_drift = max_height_drift
         # After the commit: whether the session should update the map
@@ -549,6 +558,8 @@ class Session:
             return
         if self._pipeline.uses_imu:
             self._pipeline.add_imu(imu)
+        if self._accelerometer is not None:
+            self._accelerometer.add(imu)
         self._driver.add_imu(imu)
         self.imu_messages += 1
         self._forward()
@@ -730,6 +741,8 @@ class Session:
                         updates = {**(updates or {}), **dropped}
                     return updates
             summary['store'] = str(self._store.path)
+            if self._accelerometer is not None:
+                self._level(info, summary)
             try:
                 entry = self._store.add_session(self._write_store_session,
                                                 self._odometry_params, self._backend_params, info,
@@ -775,6 +788,22 @@ class Session:
                     self._store._aligned_sessions(), self._window_sessions)
             self._store.export(log=self._log)
         return summary
+
+    def _level(self, info: dict[str, Any], summary: dict[str, Any]) -> None:
+        """Turns the session that starts the store so that the map is level."""
+        from lidarslam.store_level import from_run
+        samples, self._accelerometer = self._accelerometer.samples(), None
+        if self._store.sessions or self._pipeline.uses_gnss:
+            return  # another robot started the map, or GNSS gives its frame
+        transform, result = from_run(
+            self.out, samples, self._odometry_params.get('extrinsic_imu2base_quat_xyzw_xyz'))
+        summary['store_level'] = info['store_level'] = result
+        if transform is not None:
+            info['store_from_session'] = summary['store_from_session'] = transform.tolist()
+        if self._log is not None:
+            self._log('INFO', f'store: the map is turned level by {result["tilt_deg"]:.2f} degrees'
+                      if result['levelled'] else
+                      f'store: the map keeps the tilt of the odometry: {result["reason"]}')
 
     def _drop_what_moved(self, directory: str, summary: dict[str, Any]) -> None:
         """Takes what moved out of the written session that starts the store."""
@@ -891,8 +920,9 @@ def optimized_poses(stamps: np.ndarray, poses: np.ndarray, keyframes: Path) -> n
 
 def write_trajectories(session: Session, summary: dict[str, Any]) -> None:
     """Writes a finished session's trajectories to its output directory (``summary``: what
-    :meth:`Session.finish` returned): ``trajectory_live.tum`` and, for a session localized in a
-    store, ``trajectory_store.tum`` (the live poses in the store frame) and, once committed,
+    :meth:`Session.finish` returned): ``trajectory_live.tum``, for a session localized in a store
+    ``trajectory_store.tum`` (the live poses in the store frame) and, for one committed with a
+    place in the store (also one that starts a store and was levelled),
     ``trajectory_committed.tum`` (every pose, as the store holds the session)."""
     out = session.out
     live = session.poses.table('map')
@@ -904,17 +934,17 @@ def write_trajectories(session: Session, summary: dict[str, Any]) -> None:
             _write_tum(path, placed)
         else:
             path.unlink(missing_ok=True)
-        committed = out / 'trajectory_committed.tum'
-        committed.unlink(missing_ok=True)
-        if summary.get('store_session') and len(placed):
-            from scipy.spatial.transform import Rotation
-            matrices = np.tile(np.eye(4), (len(live), 1, 1))
-            matrices[:, :3, :3] = Rotation.from_quat(live[:, 4:]).as_matrix()
-            matrices[:, :3, 3] = live[:, 1:4]
-            poses = optimized_poses(live[:, 0], matrices, out / 'trajectory_optimized.tum')
-            moved = session._store.committed_trajectory(summary['store_session'], poses)
-            quat = Rotation.from_matrix(moved[:, :3, :3]).as_quat()
-            _write_tum(committed, np.c_[live[:, 0], moved[:, :3, 3], quat])
+    committed = out / 'trajectory_committed.tum'
+    committed.unlink(missing_ok=True)
+    if summary.get('store_session') and summary.get('store_from_session') and len(live):
+        from scipy.spatial.transform import Rotation
+        matrices = np.tile(np.eye(4), (len(live), 1, 1))
+        matrices[:, :3, :3] = Rotation.from_quat(live[:, 4:]).as_matrix()
+        matrices[:, :3, 3] = live[:, 1:4]
+        poses = optimized_poses(live[:, 0], matrices, out / 'trajectory_optimized.tum')
+        moved = session._store.committed_trajectory(summary['store_session'], poses)
+        quat = Rotation.from_matrix(moved[:, :3, :3]).as_quat()
+        _write_tum(committed, np.c_[live[:, 0], moved[:, :3, 3], quat])
 
 
 def _write_tum(path: Path, rows: np.ndarray) -> None:
@@ -934,6 +964,7 @@ def replay(log_path: str | Path, odometry_params: dict[str, Any],
            relocalize_anywhere: bool = False,
            max_height_drift: float | None = MAX_HEIGHT_DRIFT_M,
            correct_tilt: bool = True, height_profile: bool = True,
+           level_first: bool = True,
            assess_update: bool = False, rollback_unless_update: bool = False,
            extensions: Iterable[Extension] | None = None) -> dict[str, Any]:
     """Plays a sensor log into a :class:`Session` and writes its live trajectory and timing.
@@ -976,6 +1007,7 @@ def replay(log_path: str | Path, odometry_params: dict[str, Any],
                       background_search=realtime,
                       refine_visibility=refine_visibility,
                       max_height_drift=max_height_drift, correct_tilt=correct_tilt,
+                      level_first=level_first,
                       height_profile=height_profile, assess_update=assess_update,
                       rollback_unless_update=rollback_unless_update, extensions=extensions,
                       log_path=log_path)
