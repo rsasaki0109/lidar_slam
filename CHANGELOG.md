@@ -54,6 +54,8 @@
 - Live ROS 2 node: `loop_search_backlog_stride` (off by default, 3 in the walking preset) searches only every 3rd submap for loops while more than 10 submaps wait, so a slow computer catches up sooner at known places. A computer that keeps up gives the same result as before.
   With each node held to a third of a core, the corrections on that drive come at most 41 s late instead of 413 s, and with half a core 22 s instead of 119 s
   ([measurements](bench_report/data/live_node_2026-12/README.md)).
+- `store assess` and `live --assess-update` note when a session may have drifted slowly, by less than the metre that makes them call it off. The recommendation does not change. On 34 sessions not used to set it, it found every drift of up to 3 m that was put in and
+  a real one of 1.9 m, and three sessions that were well placed had it, too ([docs](docs/long-term-maps.md#should-this-session-update-the-map-experimental)).
 - `--relocalize-anywhere` (`live` and the lifelong node) finds its place in the map sooner. When no stored place is similar enough, the closest one is now tried too, if it is not much less similar. In a check on 46 sessions, those that took over 20 s or never found
   their place take 37 instead of 66 s (median, real time), one that had searched for 7 minutes takes 9 s, and no session was placed wrongly, also not in 125 searches in maps of other places
   ([measurements](docs/roadmap/long-term-mapping-2026-11.md)).

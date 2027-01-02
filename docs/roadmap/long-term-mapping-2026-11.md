@@ -4885,3 +4885,9 @@ Looked at afterwards (`repair_truth.jsonl`): a false call does harm, as `store r
 0.43 to 0.37 m, and the one truly off only from 1.90 to 1.71 m. The false calls do not come from the session that is off: without it in the map 2013-04-05 stays called off,
 and 2012-11-17 falls just under the limit (29% of its cells). All three false ones are just over the limits (30% of their cells lie more than 0.53 to 0.58 m off).
 So half a metre tells of a possible drift, but not well enough to call a session off.
+
+**A note instead (2027-01-02).** The same limits now only add a note to the report of `store assess` (`drift_note`): "may have drifted slowly", with the
+number of cells. The recommendation, `store repair` and `--rollback-unless-update` do not use it, so a false one changes no map. It is left out where the
+recommendation is `inspect` already. Run on the stores of the check, M 2012-11-16 (`keep`, 1.9 m off), M 2012-11-17 and Bodleian 02 get it; M 2013-04-05 is
+`inspect` for its height. Measuring the spread takes 18 s instead of 69 on M, with the same offsets to the last digit compared (0.001 m), by sorting voxels as one number.
+No new check was made of it: the numbers are those of the check above.
