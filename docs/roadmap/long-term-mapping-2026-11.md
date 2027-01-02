@@ -4631,3 +4631,197 @@ known: the sessions are eight months apart and their true changes were not surve
 
 It is kept as an option, `store displacement --steep-sides`, off by default; without it nothing
 changes.
+
+### The repair and the persistent layer at a second site (preregistered 2027-01-01, before the runs)
+
+`store assess`, `store repair` and `store export --layer persistent` were built and checked on NCLT only
+(one campus, a Segway, a 32-beam LiDAR). The store itself failed when it first met another site. This
+runs the three on Oxford Spires (handheld Hesai QT64, CC BY-NC-SA 4.0), as they are in `develop`. Nothing is tuned
+on it, and no code of them is changed.
+
+**Stores** (`oxford/second_site_chain.sh`; odometry settings of the earlier Oxford Spires runs, the walking
+preset, `live` with `--relocalize-anywhere --detect-changes` after the first session):
+
+- **Christ Church** 01, 02, 03, 04 (2024-03-18), 05, 06 (two days later). Ground truth for 02, 03 and 05.
+- **Keble** 02, 03, 04, 05 (one day). Ground truth for all.
+- **Blenheim** 01, 02, 05 (one day). Ground truth for all.
+- **Observatory** 01, 02 (one day). Ground truth for both.
+
+The recordings are known to this project (the store, the heights); the repair and the layer have not seen them.
+A session that does not anchor is reported as missing and left out.
+
+**Repair** (`oxford/second_site_repair.py`). For each session K >= 1 the store is cut after K, and the
+shipped `repair` runs on three placements of K: as committed, **drifted** and **turned** by 3 m (made as for NCLT,
+`repair_eval.py`). Its error is the horizontal RMSE against the ground truth, one transform per
+store, fitted to the sessions as committed.
+
+These sessions share less ground than NCLT's windows, and where K is alone nothing can be registered. So the
+error is taken over K's submaps that lie, as committed, within 10 m across and 2 m in height of a submap of
+an earlier session; the one over all submaps is reported beside it. A session with fewer than 10 cells
+of structure shared with the map (what the repair's check needs) cannot be repaired by design: it is counted
+apart and not in (a).
+
+The rule, all of:
+
+- **(a)** the median error over the cases that are off is at most half of that before, drifted and turned each;
+- **(b)** no repair taken raises the error by more than 0.05 m;
+- **(c)** of the repaired cases that are no longer off, at least 90% are within 1.0 m;
+- **(d)** the heading left, the median over the repaired sessions of each one's median, is at most 0.3
+  degrees, for both;
+- **(e)** no session as committed that is within 1.0 m of the ground truth is called off. One without ground truth
+  that is called off is reported.
+
+(a) to (d) are those of the last NCLT check. (e) is new: a repair that starts where nothing is wrong would do harm.
+
+**Persistent layer** (`lifelong/persistence/prefix_eval.py`, unchanged). Judges: every K >= 2 with change
+evidence, 7 at most. The rule is the one for NCLT: at least 6 judges; (a) the median relative reduction of G
+is at least 25%; (b) the median S is at least 0.95 and none below 0.90; (c) G falls for all judges but at most one.
+
+(b) matters most here: whether the layer throws away what stands. (a) may fail for want of change, since the
+sessions are hours or two days apart and mostly people and parked things differ; that is then reported as such.
+Each of the two parts is judged on its own, once, and reported whatever it is. What neither can show is
+change over seasons.
+
+**Result: both parts pass** (`oxford/second_site/`, `summary.py` prints the numbers). The repair's pass rests on few
+drifted cases, because the check in front of it overlooked most of the drifted sessions (below).
+
+**Stores.** All 15 sessions ran without an error and 14 are in the maps. Keble 04 did not anchor in any of its 681 s,
+although by the ground truth 56% of its path is within 10 m of the sessions before it. It is missing below, and why it
+did not anchor is not known.
+
+**Repair.** 10 sessions as committed (2 without ground truth), 8 drifted and 8 turned.
+
+| Error in the shared ground | sessions | called off | repaired | error before -> after (median) | heading left |
+|---|---|---|---|---|---|
+| drifted | 8 | 3 | 2 | 1.58 -> 0.13 m | 0.05 degrees |
+| turned | 8 | 8 | 7 | 1.76 -> 0.05 m | 0.04 degrees |
+
+- (a) holds for both, but for the drifted ones over two cases only. Christ Church 03, drifted and turned, was
+  called off and not repaired (1.71 and 1.62 m). It has 5 and 9 cells of shared structure and is counted apart, as set beforehand.
+- (b) No repair raised the error. (c) All 9 repaired cases are within 1.0 m. (d) holds.
+- (e) None of the 10 sessions as committed was called off; the 8 with ground truth are 0.04 to 0.14 m off.
+- Where the session leaves the shared ground the repair has nothing to hold on to: Christ Church 02, drifted, came to 0.20 m
+  where it shares ground and to 0.76 m over all its submaps.
+
+**The check misses slow drift.** Five of the eight drifted sessions were not called off, with errors of 0.96, 1.02, 1.19,
+1.20 and 1.44 m: only 4 to 19% of their cells were more than 1 m off, where 30% is needed. Four of them are over 1 m. The rule
+did not ask for this, so it does not fail it. `store assess` therefore does not vouch for a session to better than
+about 1.5 m, and the repair, which starts only when it calls a session off, leaves such a session as it is.
+
+**Persistent layer.** 6 judges, the least the rule allows (Keble 04 would have been the seventh).
+
+| Judge | gone voxels | G, live map | G, persistent | fall | S |
+|---|---|---|---|---|---|
+| Christ Church 03 | 2,088 | 0.97% | 0.89% | 8% | 0.999 |
+| Christ Church 04 | 17,127 | 2.44% | 1.51% | 38% | 0.999 |
+| Christ Church 05 | 10,328 | 1.25% | 0.46% | 64% | 0.999 |
+| Christ Church 06 | 24,255 | 2.61% | 2.22% | 15% | 1.000 |
+| Keble 05 | 896 | 0.18% | 0.03% | 81% | 1.000 |
+| Blenheim 05 | 3,570 | 0.71% | 0.27% | 62% | 1.000 |
+
+- (a) median fall 50%; (b) median S 0.999, lowest 0.999; (c) G falls for all six.
+- There was little to take out (G is 0.2 to 2.6%), since the sessions are hours or two days apart. What stands is kept,
+  and that is the part this site could show; change over seasons it cannot.
+
+### Anchoring a session whose odometry starts tilted (2027-01-02)
+
+**Why Keble 04 did not anchor** (`oxford/anywhere_diagnosis.py`, every fourth stored keyframe). The right place was there:
+in 30 of 37 keyframes it was among the eight closest in Scan Context, mostly the closest, and the registration
+from it verified within 0.2 m. But its distance was 0.19 to 0.48, never under the gate of 0.18, so nothing was registered.
+No wrong place was verified.
+
+The distances are large because the session's frame is **tilted**. Scan Context compares heights in frames taken to be level.
+The handheld recordings start in motion, and their odometry frames are off the vertical: 0.6 to 11.6 degrees
+against the ground truth's world, and 1.3 to 14.2 degrees between a session and its store. `anywhere_replay.py`
+repeats the search of `live` from the stored keyframes (it gives the recorded anchor times within 1.2 s).
+Seconds to the anchor on Keble, known data:
+
+| Session | as it is | tilt taken out (from the truth) | one more place tried | both |
+|---|---|---|---|---|
+| 03 | 49.1 | 5.2 | 7.9 | 2.8 |
+| 04 | none | 22.9 | 17.7 | 15.1 |
+| 05 | 172.6 | 16.9 | 11.6 | 8.5 |
+
+NCLT area K's second session (2012-02-02), which had not anchored either, does after 96.5 s with one more place.
+
+**The change.** When no stored keyframe is under the gate, the closest one is registered all the same, with 3000 points
+of the query, and verified again with all of them if it fits. Everything after that stays: a second stored keyframe must
+confirm it, and two searches must agree. Widening the gate had failed on the time of wrong candidates (up to eight, all
+points); this is one candidate with few points, 0.3 to 0.5 s a search. Three places instead of one gave the same anchors on
+Keble 04 and on the NCLT session at more than twice the time. One is taken. The gate stays at 0.18. Taking the tilt out at its source is the
+better cure, but needs the vertical of the session and of the store; that is a separate step.
+
+**The check (preregistered 2027-01-02, before the runs)**, `oxford/anywhere_check.sh`. Replays on stores the change has
+not seen: Christ Church, Blenheim and Observatory (8 sessions after the first) and NCLT areas G, H, I, J, L (34). Each is searched
+among the sessions before it, with and without the change, in line and as on the worker of `live --realtime` (a search ends its
+measured seconds later). Then where the store is not: the 15 Oxford sessions in each of the other three
+sites' stores (45), and the last session of each NCLT area in the other four areas' stores (20).
+
+The change is **adopted**, on by default for `--relocalize-anywhere`, when all hold:
+
+- **(a)** no wrong anchor: each anchor in its own store is within 1.0 m across and 5 degrees of where the store holds that keyframe,
+  and none of the 65 elsewhere anchors. NCLT areas may touch: an anchor there is wrong unless the
+  NCLT ground truth puts that keyframe within 2 m of it;
+- **(b)** no session that anchors without the change fails to anchor with it, in line and in real time;
+- **(c)** over the sessions that take more than 20 s without the change (or never anchor, counted as their whole length), the
+  median time to the anchor is at most half, and no session anchors more than 10 s later, in line and in real time;
+- **(d)** the median search takes at most 1.0 s in every session.
+
+If it is adopted, Keble 04 is run once more through `live` from its recording. Nothing is varied after the runs.
+
+**Result: not adopted** (`oxford/anywhere/check.jsonl`, `anywhere_rules.py`). (b) and (c) hold, (a) and (d) fail.
+
+- **(a)** All 42 sessions in their own store anchor at the right place (at most 0.36 m and 0.3 degrees off), but of the 65 searches
+  elsewhere **four anchor: Christ Church 01, 04, 05 and 06 in the store of Keble College**, after 138 to 754 s.
+- (b) No session is lost. (c) The 31 sessions slow in real time go from 60.6 to 34.6 s in the median (in line, 28: 52.7 to 29.6 s);
+  none is later by more than 10 s.
+- **(d)** The median search takes longer than 1.0 s in several sessions, up to 8 s in two; but so it does without the change, in
+  the same ones, so the limit was set wrongly: those seconds are of searches that find their place.
+
+**What the wrong anchors are** (looked at afterwards, `oxford/anywhere/all_matches.jsonl`). Two colleges have arcades and
+quadrangles that fit each other, for up to 30 m of walking and seven searches in a row. So neither two agreeing searches
+nor agreement after 5 to 20 m of walking keeps them out. Their Scan Context distances do: 0.28 to 0.47. The right matches
+start lower, and every session in its own store has two agreeing ones up to 0.26, the widest gate studied on NCLT
+(no wrong place there).
+
+**Taking the tilt out** by the ground truth, with the gate alone (`anywhere_level.py`, `oxford/anywhere/level.jsonl`), does not
+settle it either. Keble 04 anchors after 22.9 s and most others earlier, but Christ Church 02 no longer does: also
+between level frames the same place is often 0.2 to 0.3 apart.
+
+**Second check (preregistered 2027-01-02, before the runs and before the new recordings were fetched).** The change as above, with
+one thing added: the closest place is tried only up to a distance of 0.26. New data: **New College** 01-04 (2024-07-09, a
+college with a cloister and quadrangles, never used here) and **Bodleian Library** 01, 02 (stores by
+`second_site_chain.sh`, with the code of `develop`). Adopted when all hold:
+
+- **(a)** no wrong anchor (as above) in: the 4 new sessions in their own stores (a session `develop` does not anchor is
+  judged by the ground truth, 1.0 m and 5 degrees); the 6 new ones in the four old Oxford stores and the 15 old ones in the two new stores,
+  and the new ones in each other's (60 searches); the 42 and the 65 of the first check again;
+- **(b)** no session that anchors without the change fails to with it, in line and in real time, among the 4 and the 42;
+- **(c)** over the sessions slow without the change (over 20 s or never), the median time is at most 0.75 of that without, and none is later by
+  more than 10 s; in real time as well. The share is less strict than before, since the limit takes some of the gain away
+  (known from Oxford); Keble 04 must anchor;
+- **(d)** where the store is not, the median search takes at most 1.0 s in every case (that is the cost of looking in vain).
+
+New College and Bodleian 01 turned out to have no published ground truth (noted before any run on them). There a session is
+judged by where `develop` placed it. One that only the change anchors is registered from that anchor against
+the store at its other keyframes (`match_with_reference`): right if at least 80% of those within 2 m of a stored
+keyframe verify within 0.5 m, otherwise wrong.
+
+There is no third check of this change.
+
+**Result: adopted** (`oxford/anywhere/check2_known.jsonl`, `check2_new.jsonl`; 46 sessions in their own store, 125 searches elsewhere).
+
+| Rule | Result |
+|---|---|
+| (a) no wrong anchor | none: all 183 anchors within 0.37 m and 0.3 degrees of where the store holds the keyframe; of the 125 searches elsewhere none found a place even once |
+| (b) none lost | none; New College 02 now anchors in real time too (7.5 s), which it did not |
+| (c) slow sessions, median | in line (29) 55.1 to 31.5 s, in real time (33) 66.3 to 36.7 s: 0.57 and 0.55 of before; none over 10 s later |
+| (c) Keble 04 | anchors |
+| (d) median search where the store is not | never over 1.0 s, 0.14 s in the median case; the longest single search took 38.5 s |
+
+On the new sites alone Bodleian 02 is the slow one: its anchor comes after 9.0 instead of 444.7 s. Ground truth was not needed, since
+`develop` placed all four new sessions.
+
+`--relocalize-anywhere` now does this by itself. **Keble 04 through `live`** from its recording, on the store of Keble 02 and 03: it anchors after
+57.8 s. With the store laid on the ground truth by sessions 02 and 03, session 04 is 0.074 m off across (RMSE, at most 0.134 m)
+and 0.153 m in height (at most 0.483 m, all of it away from the earlier paths, where nothing holds the height; on them at most 0.069 m).

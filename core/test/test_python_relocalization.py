@@ -31,7 +31,8 @@ class FakeMatcher:
         self.found = None
         self.stamp = 0.0
 
-    def match_anywhere(self, points):
+    def match_anywhere(self, points, beyond):
+        assert beyond == relocalization.ANYWHERE_BEYOND_GATE
         self.searches.append(self.stamp)
         return self.found
 
@@ -91,9 +92,9 @@ class BlockingMatcher(FakeMatcher):
         super().__init__()
         self.release = threading.Event()
 
-    def match_anywhere(self, points):
+    def match_anywhere(self, points, beyond):
         self.release.wait(10)
-        return super().match_anywhere(points)
+        return super().match_anywhere(points, beyond)
 
 
 def test_a_background_search_does_not_stall_keyframes() -> None:

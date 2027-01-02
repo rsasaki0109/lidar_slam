@@ -461,6 +461,37 @@ def test_the_store_knows_when_another_place_fits_better(tmp_path: Path) -> None:
     assert matcher.better_elsewhere(np.zeros((0, 3), np.float32), true) is None
 
 
+def test_the_closest_place_beyond_the_gate_is_tried(tmp_path: Path) -> None:
+    from lidarslam.relocalization import (ANYWHERE_BEYOND_GATE, ANYWHERE_DESCRIPTOR_GATE,
+                                          StartupRelocalization, unpack_window)
+    log = tmp_path / 'log'
+    _write_log(log)
+    path = tmp_path / 'store'
+    live.replay(log, ODOMETRY_PARAMS, BACKEND_PARAMS, tmp_path / 'base', store=path)
+    aligned = Store.open(path)._aligned_sessions()
+    matcher = StartupRelocalization(aligned, None, waiting=True).matcher
+    true = np.asarray(matcher.session_poses()[0][0])
+    with np.load(Path(aligned[0][0]) / 'keyframe_windows.npz') as windows:
+        points = np.asarray(unpack_window(windows['0']), dtype=np.float32)
+
+    def seen(count):
+        """The place with ``count`` stray points above it, which move its Scan Context away."""
+        random = np.random.default_rng(3)
+        angle, distance = random.uniform(0, 2 * np.pi, count), random.uniform(1, 30, count)
+        stray = np.stack([distance * np.cos(angle), distance * np.sin(angle),
+                          np.full(count, points[:, 2].max() + 3)], axis=1)
+        return np.concatenate([points, stray.astype(np.float32)])
+
+    near, far = seen(60), seen(90)
+    assert ANYWHERE_DESCRIPTOR_GATE < matcher.rank_anywhere(near, 1)[0][0] < .26
+    assert matcher.match_anywhere(near) is None
+    _, pose = matcher.match_anywhere(near, ANYWHERE_BEYOND_GATE)
+    np.testing.assert_allclose(pose, true, atol=.05)
+    # Farther than 0.26 places that only look alike were found, so nothing is tried.
+    assert matcher.rank_anywhere(far, 1)[0][0] > .26
+    assert matcher.match_anywhere(far, ANYWHERE_BEYOND_GATE) is None
+
+
 def test_the_height_reference_from_pieces_is_the_one_from_all_points(tmp_path: Path) -> None:
     from lidarslam import _core
     from lidarslam import height_check

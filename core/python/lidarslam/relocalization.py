@@ -283,6 +283,9 @@ ANYWHERE_INTERVAL_SEC = 2.0
 ANYWHERE_MAX_INTERVAL_SEC = 8.0
 # Scan Context distance below which match_anywhere registers a candidate (C++ matchAnywhere).
 ANYWHERE_DESCRIPTOR_GATE = 0.18
+# When nothing is under the gate, so many of the closest places up to a distance of 0.26 are
+# registered with few points: an odometry that started tilted keeps the right place above the gate.
+ANYWHERE_BEYOND_GATE = 1
 
 
 def _agrees(a, b, meters, degrees):
@@ -424,7 +427,7 @@ class StartupRelocalization:
         if prior is not None:
             result = self.matcher.match_with_reference(points, prior)
         elif self.anywhere:
-            result = self.matcher.match_anywhere(points)
+            result = self.matcher.match_anywhere(points, ANYWHERE_BEYOND_GATE)
         else:
             result = self.matcher.match_near_launch(points)
         if result is None:

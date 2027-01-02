@@ -537,13 +537,14 @@ public:
 
   void describeAll() {matcher_.describeAll();}
 
-  py::object matchAnywhere(const Eigen::Ref<const Eigen::MatrixX3f> & points)
+  py::object matchAnywhere(
+    const Eigen::Ref<const Eigen::MatrixX3f> & points, std::size_t beyond)
   {
     const auto query = keyframe(points);
     std::optional<graphslam::multisession::StartupRelocalizer::Match> result;
     {
       py::gil_scoped_release release;
-      result = matcher_.matchAnywhere(query);
+      result = matcher_.matchAnywhere(query, beyond);
     }
     if (!result) {return py::none();}
     return py::make_tuple(result->reference, Eigen::Matrix4d(result->pose.matrix()));
@@ -1330,7 +1331,8 @@ void bind_backend(py::module_ & m)
   .def("match", &StoreRelocalizer::match, py::arg("points"), py::arg("prior"))
   .def("match_with_reference", &StoreRelocalizer::matchWithReference)
   .def("match_near_launch", &StoreRelocalizer::matchNearLaunch)
-  .def("match_anywhere", &StoreRelocalizer::matchAnywhere)
+  .def("match_anywhere", &StoreRelocalizer::matchAnywhere, py::arg("points"),
+    py::arg("beyond") = 0)
   .def("better_elsewhere", &StoreRelocalizer::betterElsewhere)
   .def("rank_anywhere", &StoreRelocalizer::rankAnywhere)
   .def("describe_all", &StoreRelocalizer::describeAll)
