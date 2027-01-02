@@ -4802,4 +4802,9 @@ college with a cloister and quadrangles, never used here) and **Bodleian Library
   (known from Oxford); Keble 04 must anchor;
 - **(d)** where the store is not, the median search takes at most 1.0 s in every case (that is the cost of looking in vain).
 
+New College and Bodleian 01 turned out to have no published ground truth (noted before any run on them). There a session is
+judged by where `develop` placed it. One that only the change anchors is registered from that anchor against
+the store at its other keyframes (`match_with_reference`): right if at least 80% of those within 2 m of a stored
+keyframe verify within 0.5 m, otherwise wrong.
+
 There is no third check of this change.
