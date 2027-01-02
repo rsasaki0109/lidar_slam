@@ -4748,7 +4748,7 @@ NCLT area K's second session (2012-02-02), which had not anchored either, does a
 of the query, and verified again with all of them if it fits. Everything after that stays: a second stored keyframe must
 confirm it, and two searches must agree. Widening the gate had failed on the time of wrong candidates (up to eight, all
 points); this is one candidate with few points, 0.3 to 0.5 s a search. Three places instead of one gave the same anchors on
-the four sessions above at twice the time. One is taken. The gate stays at 0.18. Taking the tilt out at its source is the
+Keble 04 and on the NCLT session at more than twice the time. One is taken. The gate stays at 0.18. Taking the tilt out at its source is the
 better cure, but needs the vertical of the session and of the store; that is a separate step.
 
 **The check (preregistered 2027-01-02, before the runs)**, `oxford/anywhere_check.sh`. Replays on stores the change has
