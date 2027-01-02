@@ -18,9 +18,11 @@ import argparse
 import concurrent.futures
 import csv
 import io
+import os
 import struct
 import subprocess
 import sys
+import threading
 import time
 import zlib
 from pathlib import Path
@@ -31,11 +33,29 @@ from rosbags.typesys import Stores, get_typestore
 
 BASE = 'https://huggingface.co/datasets/ori-drs/oxford_spires_dataset/resolve/main/sequences'
 URL = ''
+_direct = {'url': None}
+_direct_lock = threading.Lock()
+
+
+def direct_url(failed=None):
+    """Where URL redirects to, asked once and again after it failed: the host limits how often it may be
+    asked, and a sequence takes thousands of ranges."""
+    with _direct_lock:
+        if _direct['url'] is None or _direct['url'] == failed:
+            r = subprocess.run(['curl', '-sS', '--fail', '-m', '120', '-o', os.devnull, '-w',
+                                '%{redirect_url}', URL], capture_output=True, text=True)
+            if r.returncode != 0:
+                _direct['url'] = None
+                return URL
+            _direct['url'] = r.stdout.strip() or URL
+        return _direct['url']
 
 
 def fetch(start, end):
+    url = None
     for attempt in range(8):
-        r = subprocess.run(['curl', '-sS', '-L', '--fail', '-m', '300', '-r', f'{start}-{end}', URL],
+        url = direct_url(failed=url)
+        r = subprocess.run(['curl', '-sS', '-L', '--fail', '-m', '300', '-r', f'{start}-{end}', url],
                            capture_output=True)
         if r.returncode == 0 and len(r.stdout) == end - start + 1:
             return r.stdout

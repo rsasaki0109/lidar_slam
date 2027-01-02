@@ -4891,3 +4891,54 @@ number of cells. The recommendation, `store repair` and `--rollback-unless-updat
 recommendation is `inspect` already. Run on the stores of the check, M 2012-11-16 (`keep`, 1.9 m off), M 2012-11-17 and Bodleian 02 get it; M 2013-04-05 is
 `inspect` for its height. Measuring the spread takes 18 s instead of 69 on M, with the same offsets to the last digit compared (0.001 m), by sorting voxels as one number.
 No new check was made of it: the numbers are those of the check above.
+
+### A level map from the IMU of the first session (preregistered 2027-01-02, before the runs on the data of the check)
+
+The first session of a store gives the map its frame, and a session that starts while moving has its odometry frame off the vertical:
+4.7 degrees in the store of Keble College, 5.5 in that of Christ Church. 5 degrees are 9 m of height over 100 m.
+
+**The change** (`lidarslam.store_level`, `live --no-level` turns it off). When a session starts a store, the vertical in its odometry frame is solved from
+its accelerometer over the whole session, with the odometry's changes of velocity and a constant bias, and the session is turned to it
+as a whole (`store_from_session` of the first session). Its shape stays. That is the difference to `imu_smoothing` of the backend, which bends the trajectory too and can make one
+without loops worse. Left as it is: under 60 s, with an IMU that covers less than 80%, with GNSS, or when the vertical
+of either half of the session is further from that of the whole than the frame's z.
+
+**Development** (`lifelong/level/dev.jsonl`): Keble and Observatory (6 sessions) and NCLT area K (8). Any session can start a store, so each is measured, from its recorded run and its IMU,
+against the vertical of the SE(3) that lays its submaps on the ground truth. All 14 are levelled: from 1.8 to 9.1 degrees (median 4.1)
+to 0.03 to 0.34, and one (K 2013-02-23) to 0.79.
+The first 30 s alone are up to 6 degrees off, so the whole session is needed.
+
+**The check** (`evaluate.py`), on sessions whose IMU was not read for this: Christ Church 02, 03, 05, Blenheim 01, 02, 05, Bodleian 02, NCLT area L (8) and F (21),
+36 in all. The change stays on by default when all hold:
+
+- **(a)** at least 90% of the sessions levelled are then within 0.5 degrees of the vertical, all within 1.0;
+- **(b)** no session is more than 0.2 degrees further off than before;
+- **(c)** at least 90% of those off by more than 1 degree are levelled;
+- **(d)** anchoring (`anywhere_replay.py`, in line, one place beyond the gate) in the stores of Christ Church, Blenheim, New College, Bodleian and NCLT L (18 sessions after the first),
+  with the store turned level by its first session's IMU and as it is: each that anchors now does so in the level one, within 1 m across and 5 degrees of its place, and at most two more than 10 s later;
+- **(e)** end to end: `live` starts a store with Keble 04 and adds Keble 05 with `--relocalize-anywhere --detect-changes`, with and without `--no-level`. Both sessions are in the store;
+  the level one is within 0.5 degrees of the vertical, and its horizontal RMSE against the ground truth is at most 0.05 m higher.
+
+Otherwise it is taken out or turned off by default. Nothing is varied after the runs.
+
+**Result: not on by default** (`lifelong/level/check/`). (a) fails, (b) to (e) hold. As the rule says, it is off by default (`live --level`).
+
+| sessions | tilt before (range, median) | after (range, median) | within 0.5 degrees |
+|---|---|---|---|
+| Oxford Spires, 7 | 0.56-11.58, 2.92 | 0.02-0.17, 0.06 | 7 |
+| NCLT area L, 8 | 1.06-8.22, 2.17 | 0.73-0.96, 0.89 | 0 |
+| NCLT area F, 21 | 0.61-17.89, 5.07 | 0.11-1.88, 0.43 | 12 |
+
+- **(a) fails:** 19 of the 35 levelled are within 0.5 degrees (90% were asked), and two are above 1.0: F 2012-03-31 (1.88) and 2012-11-17 (1.69).
+- **(b) holds:** none is further off than before. **(c) holds:** 33 of the 34 that were off by more than a degree are levelled; F 2012-03-17 (1.65) is left, as its halves differ.
+- **(d) holds** (`anchor.jsonl`): all 18 anchor in the level store, at most 0.17 m across and 0.2 degrees off their place. The latest comes 6.1 s later, and one 56.8 s sooner.
+- **(e) holds** (`end_to_end.jsonl`): the store of Keble 04 and 05 is 0.08 degrees off the vertical instead of 1.88, with both sessions in it. Horizontal RMSE
+  0.048 and 0.038 m against 0.047 and 0.038, vertical 0.047 and 0.045 against 0.048 and 0.047. Keble 05 anchors after 15.6 s, without levelling after 12.8.
+
+Looked at afterwards (`shared_tilt.py`): in area L the vertical the IMU gives lies in the same direction of the ground truth's world on all eight days, 0.86 degrees from its z and
+equal within 0.07 degrees from day to day, though the sessions started 1 to 8 degrees off in all directions. So there it is most likely the ground truth that is tilted, which NCLT's does not
+rule out (its heights come from GPS and SLAM). The two in F above 1 degree are not of that kind: their path fits the ground truth badly
+(0.93 and 1.46 m RMSE). This does not change the result; a further check would need a reference known to be level, as the laser-scanned one of Oxford Spires.
+
+After the check one more condition was added, for a fault a unit test showed: a vertical more than 30 degrees from the frame's z is not used (an IMU mounted upside down in the parameters turned the map over).
+No session measured comes near it (17.9 at most).
