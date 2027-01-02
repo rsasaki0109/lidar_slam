@@ -30,6 +30,7 @@ for row in votes:
     live, layer = (row['layers'][name] for name in ('live', 'share0.7_latest0'))
     falls.append(1 - layer['G'] / live['G'])
     kept.append(layer['S'])
-    print(row['site'], row['k'], 'gone', row['gone'], 'G', live['G'], '->', layer['G'], f'({falls[-1]:.0%})', 'S', kept[-1])
+    print(row['site'], row['k'], 'gone', row['gone'], 'G', live['G'], '->', layer['G'], f'({falls[-1]:.0%})',
+          'S', kept[-1])
 print(f'median fall of G {median(falls):.0%}, median S {median(kept)}, lowest S {min(kept)}, G falls for '
       f'{sum(f > 0 for f in falls)} of {len(falls)}')
