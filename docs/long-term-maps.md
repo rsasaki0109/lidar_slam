@@ -443,7 +443,8 @@ in a session that was placed well (18% and 23% against 12%).
   a verified place. A session that is in the store only for a short while may not give them:
   on NCLT, 2012-04-29, which is in a new store for a few seconds and then for its last 20 s,
   did not anchor in real time, and 2012-02-12 anchored only at the end of its first 17 s visit.
-  On Oxford Spires, Keble College 04 never anchored although half of its path is on the map.
+  An odometry that starts tilted, as with a handheld sensor switched on while moving, makes the
+  search slower: Oxford Spires Keble College 04 anchors only after a minute.
   The search itself is fast enough at the shipped Scan Context gate (the median search takes
   0.05-2.3 s per session in real time).
 - **A second site.** On Oxford Spires (handheld), with stacked levels kept apart, the six Christ

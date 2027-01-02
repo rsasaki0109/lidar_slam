@@ -4808,3 +4808,20 @@ the store at its other keyframes (`match_with_reference`): right if at least 80%
 keyframe verify within 0.5 m, otherwise wrong.
 
 There is no third check of this change.
+
+**Result: adopted** (`oxford/anywhere/check2_known.jsonl`, `check2_new.jsonl`; 46 sessions in their own store, 125 searches elsewhere).
+
+| Rule | Result |
+|---|---|
+| (a) no wrong anchor | none: all 183 anchors within 0.37 m and 0.3 degrees of where the store holds the keyframe; of the 125 searches elsewhere none found a place even once |
+| (b) none lost | none; New College 02 now anchors in real time too (7.5 s), which it did not |
+| (c) slow sessions, median | in line (29) 55.1 to 31.5 s, in real time (33) 66.3 to 36.7 s: 0.57 and 0.55 of before; none over 10 s later |
+| (c) Keble 04 | anchors |
+| (d) median search where the store is not | never over 1.0 s, 0.14 s in the median case; the longest single search took 38.5 s |
+
+On the new sites alone Bodleian 02 is the slow one: its anchor comes after 9.0 instead of 444.7 s. Ground truth was not needed, since
+`develop` placed all four new sessions.
+
+`--relocalize-anywhere` now does this by itself. **Keble 04 through `live`** from its recording, on the store of Keble 02 and 03: it anchors after
+57.8 s. With the store laid on the ground truth by sessions 02 and 03, session 04 is 0.074 m off across (RMSE, at most 0.134 m)
+and 0.153 m in height (at most 0.483 m, all of it away from the earlier paths, where nothing holds the height; on them at most 0.069 m).

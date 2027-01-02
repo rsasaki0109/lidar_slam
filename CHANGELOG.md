@@ -54,6 +54,9 @@
 - Live ROS 2 node: `loop_search_backlog_stride` (off by default, 3 in the walking preset) searches only every 3rd submap for loops while more than 10 submaps wait, so a slow computer catches up sooner at known places. A computer that keeps up gives the same result as before.
   With each node held to a third of a core, the corrections on that drive come at most 41 s late instead of 413 s, and with half a core 22 s instead of 119 s
   ([measurements](bench_report/data/live_node_2026-12/README.md)).
+- `--relocalize-anywhere` (`live` and the lifelong node) finds its place in the map sooner. When no stored place is similar enough, the closest one is now tried too, if it is not much less similar. In a check on 46 sessions, those that took over 20 s or never found
+  their place take 37 instead of 66 s (median, real time), one that had searched for 7 minutes takes 9 s, and no session was placed wrongly, also not in 125 searches in maps of other places
+  ([measurements](docs/roadmap/long-term-mapping-2026-11.md)).
 - Docs: on a computer short of CPU time, `max_num_threads: 1` in the RKO-LIO parameters keeps the live odometry closer to real time, with the same poses. In three replays of a hard part at a third of a core no pose came over 1 s late, instead of 35 to 41% with 4 threads.
   The default stays all cores, which is faster when CPU is free ([how to](docs/jetson-mid360-robot-runbook.md#when-the-live-odometry-falls-behind), [measurements](bench_report/data/live_node_2026-12/README.md#one-thread-for-the-odometry)).
 - A build from source no longer adds debug information by itself (`-g` in `core`, `graph_based_slam`, `scanmatcher` and `lidarslam`). The largest file needs 5.4 instead of 8.7 GB of memory to compile, and the machine code is the same.
