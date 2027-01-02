@@ -4681,3 +4681,44 @@ is at least 25%; (b) the median S is at least 0.95 and none below 0.90; (c) G fa
 sessions are hours or two days apart and mostly people and parked things differ; that is then reported as such.
 Each of the two parts is judged on its own, once, and reported whatever it is. What neither can show is
 change over seasons.
+
+**Result: both parts pass** (`oxford/second_site/`, `summary.py` prints the numbers). The repair's pass rests on few
+drifted cases, because the check in front of it overlooked most of the drifted sessions (below).
+
+**Stores.** All 15 sessions ran without an error and 14 are in the maps. Keble 04 did not anchor in any of its 681 s,
+although by the ground truth 56% of its path is within 10 m of the sessions before it. It is missing below, and why it
+did not anchor is not known.
+
+**Repair.** 10 sessions as committed (2 without ground truth), 8 drifted and 8 turned.
+
+| Error in the shared ground | sessions | called off | repaired | error before -> after (median) | heading left |
+|---|---|---|---|---|---|
+| drifted | 8 | 3 | 2 | 1.58 -> 0.13 m | 0.05 degrees |
+| turned | 8 | 8 | 7 | 1.76 -> 0.05 m | 0.04 degrees |
+
+- (a) holds for both, but for the drifted ones over two cases only. Christ Church 03, drifted and turned, was
+  called off and not repaired (1.71 and 1.62 m). It has 5 and 9 cells of shared structure and is counted apart, as set beforehand.
+- (b) No repair raised the error. (c) All 9 repaired cases are within 1.0 m. (d) holds.
+- (e) None of the 10 sessions as committed was called off; the 8 with ground truth are 0.04 to 0.14 m off.
+- Where the session leaves the shared ground the repair has nothing to hold on to: Christ Church 02, drifted, came to 0.20 m
+  where it shares ground and to 0.76 m over all its submaps.
+
+**The check misses slow drift.** Five of the eight drifted sessions were not called off, with errors of 0.96, 1.02, 1.19,
+1.20 and 1.44 m: only 4 to 19% of their cells were more than 1 m off, where 30% is needed. Four of them are over 1 m. The rule
+did not ask for this, so it does not fail it. `store assess` therefore does not vouch for a session to better than
+about 1.5 m, and the repair, which starts only when it calls a session off, leaves such a session as it is.
+
+**Persistent layer.** 6 judges, the least the rule allows (Keble 04 would have been the seventh).
+
+| Judge | gone voxels | G, live map | G, persistent | fall | S |
+|---|---|---|---|---|---|
+| Christ Church 03 | 2,088 | 0.97% | 0.89% | 8% | 0.999 |
+| Christ Church 04 | 17,127 | 2.44% | 1.51% | 38% | 0.999 |
+| Christ Church 05 | 10,328 | 1.25% | 0.46% | 64% | 0.999 |
+| Christ Church 06 | 24,255 | 2.61% | 2.22% | 15% | 1.000 |
+| Keble 05 | 896 | 0.18% | 0.03% | 81% | 1.000 |
+| Blenheim 05 | 3,570 | 0.71% | 0.27% | 62% | 1.000 |
+
+- (a) median fall 50%; (b) median S 0.999, lowest 0.999; (c) G falls for all six.
+- There was little to take out (G is 0.2 to 2.6%), since the sessions are hours or two days apart. What stands is kept,
+  and that is the part this site could show; change over seasons it cannot.

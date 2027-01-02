@@ -205,7 +205,8 @@ live export do not change.
 On NCLT, nine sessions each judged the map of the sessions before them. The share of the map they
 saw through as gone was 26% lower in the persistent layer (median; 8% to 42%), and it kept 97% of
 what they saw standing (at least 96%). So it takes out about a quarter of what is gone, not all of
-it ([the check](roadmap/long-term-mapping-2026-11.md)).
+it ([the check](roadmap/long-term-mapping-2026-11.md)). On Oxford Spires (handheld, sessions hours or two
+days apart) six sessions judged it the same way: 50% lower (8% to 81%), with 99.9% kept.
 
 - A new wall is left out until 70% of the votes on it are occupied; use the live map for what is
   there now.
@@ -404,6 +405,10 @@ that really was off, on the store the method was built on, came from 1.23 to 0.4
 hold the heights. A session with no stretch within 1 m of its place cannot be repaired
 ([measurements](roadmap/long-term-mapping-2026-11.md)).
 
+On Oxford Spires (handheld), where nothing was tuned, 9 of the 11 sessions called off were repaired, all to within
+0.2 m where they share ground with the map (median 0.05 m turned, 0.13 m drifted). The other two shared too little structure.
+None of the 10 sessions left as they were was called off.
+
 Tracing the removals again from the repaired place was tried twice and is not done: more of them were wrong than
 in a session that was placed well (18% and 23% against 12%).
 
@@ -415,6 +420,10 @@ in a session that was placed well (18% and 23% against 12%).
   cubes and their neighbours (on NCLT up to 4 m, as the ground truth): a session placed further
   off is caught by the fits instead (all six moved by 1 m and 3° fail them). The 1 m and 30% are
   set on NCLT: 2012-03-25 (27%) is close to them.
+
+- **A session that drifts slowly can pass the check.** On Oxford Spires, five of eight sessions
+  given a slow drift were not called off, with errors of 1.0 to 1.4 m across: too few of their
+  cells were more than 1 m off. `store repair` leaves such a session alone.
 
 - **The update check traces submaps, not scans.** Each earlier submap is traced from its
   origin, so a point the submap took from elsewhere in it can mark space free that was not; the
@@ -434,6 +443,7 @@ in a session that was placed well (18% and 23% against 12%).
   a verified place. A session that is in the store only for a short while may not give them:
   on NCLT, 2012-04-29, which is in a new store for a few seconds and then for its last 20 s,
   did not anchor in real time, and 2012-02-12 anchored only at the end of its first 17 s visit.
+  On Oxford Spires, Keble College 04 never anchored although half of its path is on the map.
   The search itself is fast enough at the shipped Scan Context gate (the median search takes
   0.05-2.3 s per session in real time).
 - **A second site.** On Oxford Spires (handheld), with stacked levels kept apart, the six Christ
