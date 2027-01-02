@@ -63,6 +63,7 @@ def case(job):
     from repair_eval import displaced
     from scipy.spatial import cKDTree
     from lidarslam import _core, session_repair as sr
+    from lidarslam.update_assessment import horizontal_offsets
     source, out, k, variant, truth, to_truth = job
     path = Path(out) / f'{k:04d}_{variant}.json'
     if path.is_file():
@@ -86,7 +87,7 @@ def case(job):
                                  transforms=[np.asarray(entry.get('store_from_session', np.eye(4)))],
                                  optimized_poses=[list(at)])
         own['session'] = np.full(len(own['state']), k)
-        return sr.horizontal_offsets(before, own, k, sr.ASSESS['cell_m'])
+        return horizontal_offsets(before, own, k, sr.ASSESS['cell_m'])
 
     fit = cells(start, before)
     del before
@@ -123,6 +124,7 @@ def main():
     parser.add_argument('out')
     parser.add_argument('sequences', nargs='+')
     parser.add_argument('--ks', nargs='*', type=int)
+    parser.add_argument('--variants', default=','.join(VARIANTS))
     parser.add_argument('--jobs', type=int, default=2)
     args = parser.parse_args()
     store = Store.open(args.store)
@@ -134,7 +136,7 @@ def main():
     Path(args.out).mkdir(parents=True, exist_ok=True)
     jobs = [(args.store, args.out, k, variant,
              (data[ids[k]]['index'], data[ids[k]]['truth']) if ids[k] in data else None, to_truth)
-            for k in (args.ks or range(1, len(ids))) for variant in VARIANTS
+            for k in (args.ks or range(1, len(ids))) for variant in args.variants.split(',')
             if variant == 'natural' or ids[k] in data]
     with ProcessPoolExecutor(args.jobs, multiprocessing.get_context('spawn'), max_tasks_per_child=1) as pool:
         for done in as_completed([pool.submit(case, job) for job in jobs]):

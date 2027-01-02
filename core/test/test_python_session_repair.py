@@ -31,6 +31,19 @@ def test_a_session_is_off_when_enough_of_its_cells_are() -> None:
     assert not session_repair.is_off({})
 
 
+def test_a_slow_drift_is_off_where_the_map_fits_together() -> None:
+    drifted = _cells(*[0.7] * 4, *[0.1] * 6)
+    assert session_repair.is_off(drifted, lambda: 0.1)
+    # A map whose own sessions lie 0.3 m apart does not tell it from another of them.
+    assert not session_repair.is_off(drifted, lambda: 0.3)
+    assert not session_repair.is_off(_cells(*[0.7] * 2, *[0.1] * 8), lambda: 0.1)
+
+    def unused():
+        raise AssertionError('measured although it cannot matter')
+    assert not session_repair.is_off(_cells(*[0.4] * 10), unused)
+    assert session_repair.is_off(_cells(*[1.5] * 10), unused)
+
+
 def test_a_placement_must_be_better_in_the_median_and_in_the_mean() -> None:
     before = _cells(*[0.5] * 12)
     assert session_repair.is_better(before, _cells(*[0.1] * 12))
@@ -96,8 +109,8 @@ def shifted(two_sessions: Path, tmp_path: Path, monkeypatch) -> tuple[Path, np.n
     np.save(directories[1] / 'store_submap_poses.npy', moved)
     # Three times the distance: past the 1 m that calls a session off.
     monkeypatch.setattr(
-        session_repair, 'horizontal_offsets',
-        lambda before, after, target, cell_m: _cells(
+        session_repair.StructureMap, 'offsets',
+        lambda self, after, cell_m: _cells(
             *[3 * abs(after['xyz'][:, 0].mean() - true_x)] * 12))
     monkeypatch.setitem(session_repair.DEFAULTS, 'stride', 1)
     return path, placed

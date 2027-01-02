@@ -4,8 +4,8 @@
 session that lies off the store".
 
 A session is *off* by the rule of ``store assess``: at least ``max_horizontal_off_cells`` of its
-cells with structure lie more than ``inspect_horizontal_offset_m`` across from the map. Others are
-left alone. An off session is aligned in rounds. In each, every fifth submap is registered against
+cells with structure lie more than ``inspect_horizontal_offset_m`` across from the map, or more than
+``drift_offset_m`` and clearly more than the map's sessions lie off each other. Others are left alone. An off session is aligned in rounds. In each, every fifth submap is registered against
 up to eight of the earlier sessions, those that land close to where the submap is now are kept, and
 the session's submaps are solved with them; the earlier sessions do not move. The submaps move
 across and turn about the vertical only: their heights and tilts were fitted to the stored ground
@@ -20,16 +20,18 @@ together (:func:`lidarslam.update_assessment.horizontal_offsets`), in the median
 
 from __future__ import annotations
 
+from functools import lru_cache
 from pathlib import Path
 import shutil
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 
 from lidarslam import _core
 from lidarslam.map_changes import EVIDENCE_FILE
 from lidarslam.relocalization import tracked_poses
-from lidarslam.update_assessment import DEFAULTS as ASSESS, horizontal_offsets
+from lidarslam.update_assessment import (DEFAULTS as ASSESS, horizontal_limit, map_spread,
+                                         StructureMap)
 
 WINDOWS_FILE = 'keyframe_windows.npz'
 POSES_FILE = 'store_submap_poses.npy'
@@ -47,11 +49,12 @@ DEFAULTS = {
 Offsets = dict[tuple[int, int], tuple[float, float, int]]
 
 
-def is_off(offsets: Offsets) -> bool:
-    """Whether a session with these offsets from the map is off, by the rule of ``assess``."""
-    far = [np.hypot(x, y) > ASSESS['inspect_horizontal_offset_m']
-           for x, y, points in offsets.values() if points >= ASSESS['min_structure_points']]
-    return bool(far and sum(far) >= ASSESS['max_horizontal_off_cells'] * len(far))
+def is_off(offsets: Offsets, spread: Callable[[], float] = lambda: 0.0) -> bool:
+    """Whether a session with these offsets from the map is off, by the rule of ``assess``.
+    ``spread``: :func:`lidarslam.update_assessment.map_spread` of the map."""
+    lengths = [float(np.hypot(x, y)) for x, y, points in offsets.values()
+               if points >= ASSESS['min_structure_points']]
+    return horizontal_limit(lengths, spread, ASSESS) is not None
 
 
 def is_better(before: Offsets, after: Offsets, params: dict[str, Any] = DEFAULTS) -> bool:
@@ -164,15 +167,21 @@ def repair(store: Any, params: dict[str, Any] | None = None, log=None) -> dict[s
     earlier, extra = store._session_args(sessions[:-1])
     before = _core.store_points(earlier, **extra)
 
+    laid = StructureMap(before, target)
+
+    @lru_cache(maxsize=None)
+    def spread() -> float:
+        return map_spread(before, target, ASSESS)
+
     def offsets(poses: np.ndarray) -> Offsets:
         own = _core.store_points([directories[-1]], transforms=[transforms[-1]],
                                  optimized_poses=[list(poses)])
         own['session'] = np.full(len(own['state']), target)
-        return horizontal_offsets(before, own, target, ASSESS['cell_m'])
+        return laid.offsets(own, ASSESS['cell_m'])
 
     start = poses = submap_poses(directories, transforms)[-1]
     fit = offsets(poses)
-    result: dict[str, Any] = {'session': session_id, 'off': is_off(fit), 'repaired': False,
+    result: dict[str, Any] = {'session': session_id, 'off': is_off(fit, spread), 'repaired': False,
                               'rounds': []}
     if not result['off']:
         return result
@@ -195,7 +204,7 @@ def repair(store: Any, params: dict[str, Any] | None = None, log=None) -> dict[s
         return result
     moved = np.linalg.norm(poses[:, :2, 3] - start[:, :2, 3], axis=1)
     summary = {'repaired_from': session_id, 'median_moved_m': round(float(np.median(moved)), 3),
-               'max_moved_m': round(float(moved.max()), 3), 'still_off': is_off(fit)}
+               'max_moved_m': round(float(moved.max()), 3), 'still_off': is_off(fit, spread)}
     new_id = _write(store, sessions[-1], poses, summary, seen)
     result.update(repaired=True, new_session=new_id, **summary)
     return result
