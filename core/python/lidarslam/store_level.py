@@ -1,15 +1,15 @@
 """The vertical of a session from its IMU, to make the map of a new store level.
 
 A session's odometry frame is level only as far as the first IMU samples tell. Started while
-moving, it was 2 to 9 degrees off the vertical on most recordings measured, and as the first session
-of a store it tilts the whole map with it. Over the whole session the vertical is known much better:
-the accelerometer, turned into the odometry frame, adds up to gravity plus the change of velocity,
-which the odometry measures, too.
+moving, it was 2 to 9 degrees off the vertical on most recordings measured, and as the first
+session of a store it tilts the whole map with it. Over the whole session the vertical is known
+much better: the accelerometer, turned into the odometry frame, adds up to gravity plus the change
+of velocity, which the odometry measures, too.
 
-:func:`estimate` solves that for the vertical and a constant accelerometer bias (which also takes up
-most of a small error of the IMU's mounting), in spans of ``SPAN_S``. The shape of the trajectory
-is not changed, unlike with the backend's ``imu_smoothing``: the session is turned as a whole. It
-stays as it is when the estimate is not to be trusted: the vertical of each half of the
+:func:`estimate` solves that for the vertical and a constant accelerometer bias (which also takes
+up most of a small error of the IMU's mounting), in spans of ``SPAN_S``. The shape of the
+trajectory is not changed, unlike with the backend's ``imu_smoothing``: the session is turned as a
+whole. It stays as it is when the estimate is not to be trusted: the vertical of each half of the
 session must be nearer to that of the whole than the frame's own z is.
 """
 
@@ -33,6 +33,7 @@ VELOCITY_SIGMA = 0.1  # m/s, of the change of velocity over a span
 BIAS_SIGMA = 0.2  # m/s^2
 GRAVITY_SIGMA = 0.005  # m/s^2
 ITERATIONS = 8
+MAX_TILT_DEG = 30.0  # the odometry starts nearer to the vertical than this (18 at most, measured)
 MAX_BIAS = 1.0  # m/s^2: no IMU has more, the mounting or the clock is wrong
 
 
@@ -82,7 +83,8 @@ def _increasing(tum: np.ndarray) -> np.ndarray:
     return tum[np.r_[True, np.diff(tum[:, 0]) > 0]] if len(tum) else tum
 
 
-def _solve(odometry: np.ndarray, samples: np.ndarray, imu2base) -> tuple[np.ndarray, np.ndarray, float]:
+def _solve(odometry: np.ndarray, samples: np.ndarray,
+           imu2base) -> tuple[np.ndarray, np.ndarray, float]:
     """The vertical in the odometry's frame (unit), the accelerometer's bias and the share of the
     time with samples."""
     t = odometry[:, 0]
@@ -142,8 +144,9 @@ def estimate(odometry: np.ndarray, samples: np.ndarray, imu2base=None) -> dict[s
     ``imu2base`` ([qx, qy, qz, qw, x, y, z]). ``up`` is None when it cannot be told (``reason``);
     ``tilt_deg`` is the angle from the frame's z, ``halves_deg`` how far the vertical of either
     half of the session is from ``up``."""
-    imu2base = np.array([0., 0., 0., 1., 0., 0., 0.] if imu2base is None else imu2base, dtype=float)
-    odometry, samples = _increasing(np.asarray(odometry, dtype=float)), np.asarray(samples, dtype=float)
+    imu2base = np.array([0., 0., 0., 1., 0., 0., 0.] if imu2base is None else imu2base, float)
+    odometry = _increasing(np.asarray(odometry, dtype=float))
+    samples = np.asarray(samples, dtype=float)
     if len(odometry) < 4 or odometry[-1, 0] - odometry[0, 0] < MIN_SECONDS:
         return {'up': None, 'reason': f'the session is shorter than {MIN_SECONDS:.0f} s'}
     if len(samples) < 2:
@@ -157,7 +160,8 @@ def estimate(odometry: np.ndarray, samples: np.ndarray, imu2base=None) -> dict[s
     try:
         up, bias, covered = _solve(odometry, samples, imu2base)
         halves = max(angle_deg(up, _solve(part, samples, imu2base)[0])
-                     for part in (odometry[odometry[:, 0] <= middle], odometry[odometry[:, 0] >= middle]))
+                     for part in (odometry[odometry[:, 0] <= middle],
+                                  odometry[odometry[:, 0] >= middle]))
     except ValueError as error:
         return {'up': None, 'reason': str(error)}
     tilt = angle_deg(up, np.array([0., 0., 1.]))
@@ -165,6 +169,9 @@ def estimate(odometry: np.ndarray, samples: np.ndarray, imu2base=None) -> dict[s
               'accel_bias': [round(float(b), 3) for b in bias]}
     if covered < MIN_COVERED:
         return {**result, 'up': None, 'reason': f'the IMU covers {covered:.0%} of the session'}
+    if tilt > MAX_TILT_DEG:
+        return {**result, 'up': None,
+                'reason': f'the frame would be {tilt:.0f} degrees off (wrong mounting?)'}
     if np.linalg.norm(bias) > MAX_BIAS:
         return {**result, 'up': None,
                 'reason': 'it needs an accelerometer bias no IMU has (wrong mounting or clock?)'}
@@ -190,8 +197,9 @@ def level(up: np.ndarray, raw: np.ndarray, optimized: np.ndarray) -> np.ndarray:
     return transform
 
 
-def from_run(out: str | Path, samples: np.ndarray, imu2base=None) -> tuple[np.ndarray | None, dict[str, Any]]:
-    """The levelling transform of a finished ``live`` run (None: leave it as it is) and a summary."""
+def from_run(out: str | Path, samples: np.ndarray,
+             imu2base=None) -> tuple[np.ndarray | None, dict[str, Any]]:
+    """The levelling transform of a finished ``live`` run (None: leave it) and a summary."""
     def read(name: str) -> np.ndarray:
         return np.loadtxt(Path(out) / name, comments='#', ndmin=2)
     result = estimate(read('odometry_tum.txt'), samples, imu2base)

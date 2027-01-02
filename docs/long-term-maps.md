@@ -21,6 +21,15 @@ python -m lidarslam live first.bag --out run1 --store STORE \
 
 `live` plays the log as a live session and adds the session to `STORE` when it finishes.
 
+The map takes its frame from this session, with the tilt its odometry started with. A recording that starts while the sensor
+moves was typically 2 to 9 degrees off the vertical, and 5 degrees are 9 m of height over 100 m. `--level` (experimental, off by
+default) finds the vertical from the accelerometer over the whole session and turns the session to it before it
+starts the store. It does nothing for later sessions, nor for a store that exists. On seven Oxford Spires sessions not used to develop it,
+0.6 to 11.6 degrees became 0.02 to 0.17. On 29 NCLT sessions the median fell from 4.6 to 0.6, but two stayed 1.7 and 1.9 off and
+it is not clear how level the ground truth is there, so it missed the limit set for turning it on by default
+([the check](roadmap/long-term-mapping-2026-11.md)). It needs at least a minute of data and a right IMU mounting, and is not used with GNSS;
+`store_level` in the summary says what was done. Start standing still where you can.
+
 ## Add a session
 
 ```bash

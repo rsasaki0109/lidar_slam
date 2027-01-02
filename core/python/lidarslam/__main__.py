@@ -180,9 +180,10 @@ def main(argv: list[str] | None = None) -> int:
     live.add_argument('--no-tilt-correction', dest='correct_tilt', action='store_false',
                       help='add an anchored session at its anchor transform, without fitting its '
                            'roll, pitch and height to the stored sessions where the paths overlap')
-    live.add_argument('--no-level', dest='level_first', action='store_false',
-                      help='keep the map of a new store in the frame of its first odometry, '
-                           'without making it level by the IMU')
+    live.add_argument('--level', dest='level_first', action='store_true',
+                      help='for the session that starts a store: make the map level by the IMU of '
+                           'the whole session (experimental; a recording started while moving '
+                           'tilts the map by several degrees)')
     live.add_argument('--no-height-profile', dest='height_profile', action='store_false',
                       help='do not lower the submaps of an anchored session by a height offset '
                            'fitted along the session to the stored sessions')

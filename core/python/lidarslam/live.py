@@ -197,9 +197,10 @@ class Session:
     height that best fit its submaps to the stored sessions' where the paths overlap
     (:func:`lidarslam.height_check.correct`; not with store tracking, whose submap poses are
     stored as tracked).
-    ``level_first`` turns the session that starts a store so that its map is level, by the vertical
-    its IMU gives over the whole session (:mod:`lidarslam.store_level`; not with GNSS, which gives
-    the map its frame). Its entry then has a ``store_from_session``, too.
+    ``level_first`` (off by default) turns the session that starts a store so that its map is
+    level, by the vertical its IMU gives over the whole session (:mod:`lidarslam.store_level`; not
+    with GNSS, which gives the map its frame). Its entry then has a ``store_from_session``, too.
+    Later sessions keep the frame of the store.
     ``height_profile`` then also lowers each submap by a height offset fitted along the session
     (:func:`lidarslam.height_check.profile`), for drift that grows inside it.
     ``start_near_first_submap`` searches for a verified startup pose within 5 m of the first
@@ -253,7 +254,7 @@ class Session:
                  relocalize_anywhere: bool = False, background_search: bool = False,
                  max_height_drift: float | None = MAX_HEIGHT_DRIFT_M,
                  correct_tilt: bool = True, height_profile: bool = True,
-                 level_first: bool = True,
+                 level_first: bool = False,
                  assess_update: bool = False, rollback_unless_update: bool = False,
                  keep_poses: bool = True, wait_for_initial_pose: bool = False,
                  commit: str = 'always', spill_clouds: bool = False,
@@ -358,7 +359,7 @@ class Session:
                                                   self.out / 'change_scans')
         # The first session of a store gives the map its vertical: take it from the IMU.
         self._accelerometer = None
-        if level_first and self._store is not None and not self._store.sessions and commit != 'never':
+        if level_first and self._store is not None and not self._store.sessions:
             from lidarslam.store_level import Accelerometer
             self._accelerometer = Accelerometer()
         self._track_shared_surfaces = track_shared_surfaces
@@ -964,7 +965,7 @@ def replay(log_path: str | Path, odometry_params: dict[str, Any],
            relocalize_anywhere: bool = False,
            max_height_drift: float | None = MAX_HEIGHT_DRIFT_M,
            correct_tilt: bool = True, height_profile: bool = True,
-           level_first: bool = True,
+           level_first: bool = False,
            assess_update: bool = False, rollback_unless_update: bool = False,
            extensions: Iterable[Extension] | None = None) -> dict[str, Any]:
     """Plays a sensor log into a :class:`Session` and writes its live trajectory and timing.
