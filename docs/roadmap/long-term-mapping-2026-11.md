@@ -4825,3 +4825,41 @@ On the new sites alone Bodleian 02 is the slow one: its anchor comes after 9.0 i
 `--relocalize-anywhere` now does this by itself. **Keble 04 through `live`** from its recording, on the store of Keble 02 and 03: it anchors after
 57.8 s. With the store laid on the ground truth by sessions 02 and 03, session 04 is 0.074 m off across (RMSE, at most 0.134 m)
 and 0.153 m in height (at most 0.483 m, all of it away from the earlier paths, where nothing holds the height; on them at most 0.069 m).
+
+### Calling off a session that drifted slowly (preregistered 2027-01-02, before the check's stores are looked at)
+
+At the second site `store assess` passed five of eight sessions given a slow drift of up to 3 m, 1.0 to 1.4 m off (RMSE). It calls
+a session off when at least 30% of its cells lie more than 1 m across from the map, and a slow drift leaves too few cells so far off.
+
+**Development** (`lifelong/slow_drift/`, `measure.py`, `rules.py`; results in `dev/`). Every session after the first of NCLT areas F (20 sessions in
+one store), G, H, I, J and of the Oxford stores, where the store holds it and displaced. Half a metre instead of a metre separates them well on
+every store but F. There the sessions lie 0.4 to 0.5 m off each other, and 9 of its 20 would be called off as they are. So the limit has to know
+how well the map's own sessions fit each other.
+
+**The rule.** A session is also off when at least 30% of its cells lie more than 0.5 m across from the map **and** more than 2.5 times
+the map's spread. The spread is what 30% of an earlier session's cells lie off the sessions before it, in the median over up to eight earlier
+sessions. It is measured only when the session passes the 0.5 m, so others cost nothing extra. The old rule stays.
+
+| called off | sessions | before | with the rule |
+|---|---|---|---|
+| where the store holds them | 57 | 1 (F 2012-11-16, truly 1.23 m off) | the same 1 |
+| drift of up to 1.5 m | 57 | 22 | 37 |
+| drift of up to 2 m | 57 | 32 | 47 |
+| drift of up to 3 m | 57 | 43 | 55 |
+| drift of up to 5 m | 57 | 52 | 57 |
+
+`store repair` uses the same rule. Of the five Oxford sessions it had left alone it now repairs four: 1.20 to 0.35 m, 1.02 to 0.04, 0.96 to
+0.12 and 1.44 to 1.11 m (not much, and it is no longer called off). The fifth (Keble 05) stays at 1.19 m, its repair refused.
+
+**The check.** Data not used for the rule: two new NCLT areas, **M** (20 sessions, x -60..90, y -420..-270 m) and **N** (12, x -390..-240,
+y -660..-510 m), chosen from ground-truth positions only (`select_windows.py`), and the Oxford stores of **New College** (4) and the **Bodleian Library** (2).
+Every session after the first (34 if all anchor), as it is and displaced, with other shapes of the drift (`--seed 100`). The rule is **kept** when all hold:
+
+- **(a)** of the sessions as they are, at most one is called off that was not before and is not truly off. Truly off: at least 1.0 m RMSE against
+  the ground truth (NCLT; the Oxford ones have none for the first session, so any call there counts as false);
+- **(b)** with a drift of up to 3 m, at least 90% are called off, and the sessions missed are at most half of those missed before;
+- **(c)** `store repair` on the 3 m drifts that only the new rule calls off: the RMSE from where the session was committed falls to at most half in
+  the median, and no repair taken raises it by more than 0.05 m. If there are fewer than four such cases, those of 2 m count as well;
+- **(d)** on the last session of M, the largest store, measuring the spread takes at most 60 s.
+
+A session that does not anchor is left out and counted. If one fails, the rule is taken out again. There is no second check of this rule.
