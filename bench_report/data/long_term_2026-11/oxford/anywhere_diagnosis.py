@@ -45,6 +45,7 @@ def queries(directory, local, every=1):
 
 
 def main():
+    from lidarslam import _core
     from lidarslam.height_check import submap_poses
     from lidarslam.relocalization import StartupRelocalization
     from lidarslam.store import Store
@@ -63,7 +64,7 @@ def main():
     anchored = {e['id'] for e in store.map_sessions}
     before = [e for e in store.sessions[:args.k] if e['id'] in anchored]
     directory = str(store.session_dir(entry['id']))
-    local = submap_poses([directory], [np.eye(4)])[0]
+    local = np.array(_core.store_submap_poses([directory], [np.eye(4)], [[]])[0])  # as it saw them
     if entry['id'] in anchored:
         true = submap_poses([directory], [np.asarray(entry['store_from_session'])])[0]
     else:

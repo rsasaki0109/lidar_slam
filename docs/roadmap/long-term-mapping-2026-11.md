@@ -4722,3 +4722,49 @@ about 1.5 m, and the repair, which starts only when it calls a session off, leav
 - (a) median fall 50%; (b) median S 0.999, lowest 0.999; (c) G falls for all six.
 - There was little to take out (G is 0.2 to 2.6%), since the sessions are hours or two days apart. What stands is kept,
   and that is the part this site could show; change over seasons it cannot.
+
+### Anchoring a session whose odometry starts tilted (2027-01-02)
+
+**Why Keble 04 did not anchor** (`oxford/anywhere_diagnosis.py`, every fourth stored keyframe). The right place was there:
+in 30 of 37 keyframes it was among the eight closest in Scan Context, mostly the closest, and the registration
+from it verified within 0.2 m. But its distance was 0.19 to 0.48, never under the gate of 0.18, so nothing was registered.
+No wrong place was verified.
+
+The distances are large because the session's frame is **tilted**. Scan Context compares heights in frames taken to be level.
+The handheld recordings start in motion, and their odometry frames are off the vertical: 0.6 to 11.6 degrees
+against the ground truth's world, and 1.3 to 14.2 degrees between a session and its store. `anywhere_replay.py`
+repeats the search of `live` from the stored keyframes (it gives the recorded anchor times within 1.2 s).
+Seconds to the anchor on Keble, known data:
+
+| Session | as it is | tilt taken out (from the truth) | one more place tried | both |
+|---|---|---|---|---|
+| 03 | 49.1 | 5.2 | 7.9 | 2.8 |
+| 04 | none | 22.9 | 17.7 | 15.1 |
+| 05 | 172.6 | 16.9 | 11.6 | 8.5 |
+
+NCLT area K's second session (2012-02-02), which had not anchored either, does after 96.5 s with one more place.
+
+**The change.** When no stored keyframe is under the gate, the closest one is registered all the same, with 3000 points
+of the query, and verified again with all of them if it fits. Everything after that stays: a second stored keyframe must
+confirm it, and two searches must agree. Widening the gate had failed on the time of wrong candidates (up to eight, all
+points); this is one candidate with few points, 0.3 to 0.5 s a search. Three places instead of one gave the same anchors on
+the four sessions above at twice the time. One is taken. The gate stays at 0.18. Taking the tilt out at its source is the
+better cure, but needs the vertical of the session and of the store; that is a separate step.
+
+**The check (preregistered 2027-01-02, before the runs)**, `oxford/anywhere_check.sh`. Replays on stores the change has
+not seen: Christ Church, Blenheim and Observatory (8 sessions after the first) and NCLT areas G, H, I, J, L (34). Each is searched
+among the sessions before it, with and without the change, in line and as on the worker of `live --realtime` (a search ends its
+measured seconds later). Then where the store is not: the 15 Oxford sessions in each of the other three
+sites' stores (45), and the last session of each NCLT area in the other four areas' stores (20).
+
+The change is **adopted**, on by default for `--relocalize-anywhere`, when all hold:
+
+- **(a)** no wrong anchor: each anchor in its own store is within 1.0 m across and 5 degrees of where the store holds that keyframe,
+  and none of the 65 elsewhere anchors. NCLT areas may touch: an anchor there is wrong unless the
+  NCLT ground truth puts that keyframe within 2 m of it;
+- **(b)** no session that anchors without the change fails to anchor with it, in line and in real time;
+- **(c)** over the sessions that take more than 20 s without the change (or never anchor, counted as their whole length), the
+  median time to the anchor is at most half, and no session anchors more than 10 s later, in line and in real time;
+- **(d)** the median search takes at most 1.0 s in every session.
+
+If it is adopted, Keble 04 is run once more through `live` from its recording. Nothing is varied after the runs.

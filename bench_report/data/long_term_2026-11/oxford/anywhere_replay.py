@@ -21,7 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
 def main():
-    from anywhere_diagnosis import queries
+    from anywhere_diagnosis import apart, queries
+    from lidarslam import _core
     from lidarslam.height_check import submap_poses
     from lidarslam.relocalization import (_agrees, ANYWHERE_DESCRIPTOR_GATE, ANYWHERE_INTERVAL_SEC,
                                           ANYWHERE_MAX_INTERVAL_SEC, StartupRelocalization)
@@ -36,18 +37,28 @@ def main():
     parser.add_argument('--beyond', nargs='+', type=int, default=[0, 3])
     parser.add_argument('--label', default='')
     parser.add_argument('--slowdown', type=float, default=0.)
+    parser.add_argument('--level', type=float, nargs=9, help='a rotation applied to the session first')
     args = parser.parse_args()
     source, store = Store.open(args.query_store), Store.open(args.store)
     directory = str(source.session_dir(args.query))
-    local = submap_poses([directory], [np.eye(4)])[0]
+    # As the session saw them: not placed in its store, so with the tilt its odometry started with.
+    local = np.array(_core.store_submap_poses([directory], [np.eye(4)], [[]])[0])
+    if args.level:
+        # Without that tilt against the map: the heading stays, the anchor is another one.
+        turn = np.array(args.level, dtype=float).reshape(3, 3)
+        local = np.array([np.block([[turn, np.zeros((3, 1))], [np.zeros((1, 3)), 1.]]) @ pose for pose in local])
     stamps = submap_stamps(directory)
+    entry = next(e for e in source.sessions if e['id'] == args.query)
+    placed = None
+    if Path(args.query_store).resolve() == Path(args.store).resolve() and 'store_from_session' in entry:
+        placed = submap_poses([directory], [np.asarray(entry['store_from_session'])])[0]
     entries = store.map_sessions[:args.count]
     matcher = StartupRelocalization(
         [(str(store.session_dir(e['id'])), np.asarray(e.get('store_from_session', np.eye(4)))) for e in entries],
         None, anywhere=True).matcher
     for beyond in args.beyond:
         interval, due, candidate, pending, found = ANYWHERE_INTERVAL_SEC, -np.inf, None, None, []
-        took, anchor = [], None
+        took, anchor, off = [], None, None
         for index, points, frame in queries(directory, local):
             stamp = float(stamps[index])
             if pending is None:
@@ -58,26 +69,30 @@ def main():
                 took.append(time.perf_counter() - began)
                 gated = match is None and matcher.rank_anywhere(points, 1)[0][0] <= ANYWHERE_DESCRIPTOR_GATE
                 session = None if match is None else np.asarray(match[1]) @ np.linalg.inv(frame)
-                pending = (stamp + args.slowdown * took[-1], stamp, session, gated)
+                pending = (stamp + args.slowdown * took[-1], stamp, session, gated, index)
                 if args.slowdown:
                     continue
             if stamp < pending[0]:
                 continue
-            _, searched, session, gated = pending
+            _, searched, session, gated, at = pending
             pending = None
             if session is not None:
                 interval = ANYWHERE_INTERVAL_SEC
                 found.append([round(searched - float(stamps[0]), 1), np.round(session, 4).tolist()])
                 if candidate is not None and _agrees(candidate, session, .5, 2.):
                     anchor = stamp
+                    if placed is not None:
+                        # Across and in heading, from where the store holds that keyframe now.
+                        here = session @ local[at]
+                        off = [round(float(np.hypot(*(here - placed[at])[:2, 3])), 3), apart(here, placed[at])[1]]
                     break
                 candidate = session
             elif gated:
                 interval = min(2 * interval, ANYWHERE_MAX_INTERVAL_SEC)
             due = searched + interval
-        row = {'label': args.label, 'beyond': beyond, 'slowdown': args.slowdown,
+        row = {'label': args.label, 'beyond': beyond, 'level': bool(args.level), 'slowdown': args.slowdown,
                'anchor_after_s': None if anchor is None else round(anchor - float(stamps[0]), 1),
-               'data_s': round(float(stamps[-1] - stamps[0]), 1), 'searches': len(took),
+               'off_m_deg': off, 'data_s': round(float(stamps[-1] - stamps[0]), 1), 'searches': len(took),
                'search_s_median': round(float(np.median(took)), 3), 'search_s_max': round(max(took), 2),
                'search_s_total': round(sum(took), 1), 'found': found}
         with open(args.out, 'a') as out:
