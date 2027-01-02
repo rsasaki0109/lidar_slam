@@ -145,7 +145,7 @@ public:
   // Search every stored keyframe: the eight closest Scan Context candidates are each verified
   // by registration (with corroboration from a neighbouring keyframe), and the match is refused
   // when two verified candidates disagree. When no candidate is close enough in Scan Context to
-  // be registered, the closest `beyond` places are tried with at most `max_points` of the query's
+  // be registered, the closest `beyond` places a little farther than that are tried with at most `max_points` of the query's
   // points, and one that fits is verified again with all of them.
   std::optional<Match> matchAnywhere(
     const Keyframe & query, std::size_t beyond = 0, std::size_t max_points = 3000)
@@ -163,6 +163,8 @@ public:
     if (beyond > 0) {
       const auto ranked = rankAnywhere(query, 8);
       if (!ranked.empty() && std::get<0>(ranked.front()) > max_descriptor_distance) {
+        // Farther ones are not: between two Oxford colleges, arcades that look alike verified
+        // from 0.28 on, over tens of metres.
         return matchBeyond(query, ranked, beyond, max_points);
       }
     }
@@ -281,6 +283,10 @@ private:
     const Keyframe & query, const std::vector<std::tuple<double, std::size_t, int>> & ranked,
     std::size_t places, std::size_t max_points)
   {
+    constexpr double max_distance = 0.26;
+    if (ranked.empty() || std::get<0>(ranked.front()) > max_distance) {
+      return std::nullopt;
+    }
     const auto source = prepare(query);
     if (source.cloud->empty()) {
       return std::nullopt;
@@ -289,6 +295,9 @@ private:
     std::optional<Match> consensus;
     std::vector<Eigen::Isometry3d> tried;
     for (const auto & [distance, i, shift] : ranked) {
+      if (distance > max_distance) {
+        break;
+      }
       const Eigen::Isometry3d seed = seedPose(i, shift);
       if (std::any_of(tried.begin(), tried.end(), [&seed](const auto & other) {
           return agrees(other, seed, 1.0, 10.0);

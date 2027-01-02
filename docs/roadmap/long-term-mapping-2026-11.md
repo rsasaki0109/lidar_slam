@@ -4768,3 +4768,38 @@ The change is **adopted**, on by default for `--relocalize-anywhere`, when all h
 - **(d)** the median search takes at most 1.0 s in every session.
 
 If it is adopted, Keble 04 is run once more through `live` from its recording. Nothing is varied after the runs.
+
+**Result: not adopted** (`oxford/anywhere/check.jsonl`, `anywhere_rules.py`). (b) and (c) hold, (a) and (d) fail.
+
+- **(a)** All 42 sessions in their own store anchor at the right place (at most 0.36 m and 0.3 degrees off), but of the 65 searches
+  elsewhere **four anchor: Christ Church 01, 04, 05 and 06 in the store of Keble College**, after 138 to 754 s.
+- (b) No session is lost. (c) The 31 sessions slow in real time go from 60.6 to 34.6 s in the median (in line, 28: 52.7 to 29.6 s);
+  none is later by more than 10 s.
+- **(d)** The median search takes longer than 1.0 s in several sessions, up to 8 s in two; but so it does without the change, in
+  the same ones, so the limit was set wrongly: those seconds are of searches that find their place.
+
+**What the wrong anchors are** (looked at afterwards, `oxford/anywhere/all_matches.jsonl`). Two colleges have arcades and
+quadrangles that fit each other, for up to 30 m of walking and seven searches in a row. So neither two agreeing searches
+nor agreement after 5 to 20 m of walking keeps them out. Their Scan Context distances do: 0.28 to 0.47. The right matches
+start lower, and every session in its own store has two agreeing ones up to 0.26, the widest gate studied on NCLT
+(no wrong place there).
+
+**Taking the tilt out** by the ground truth, with the gate alone (`anywhere_level.py`, `oxford/anywhere/level.jsonl`), does not
+settle it either. Keble 04 anchors after 22.9 s and most others earlier, but Christ Church 02 no longer does: also
+between level frames the same place is often 0.2 to 0.3 apart.
+
+**Second check (preregistered 2027-01-02, before the runs and before the new recordings were fetched).** The change as above, with
+one thing added: the closest place is tried only up to a distance of 0.26. New data: **New College** 01-04 (2024-07-09, a
+college with a cloister and quadrangles, never used here) and **Bodleian Library** 01, 02 (stores by
+`second_site_chain.sh`, with the code of `develop`). Adopted when all hold:
+
+- **(a)** no wrong anchor (as above) in: the 4 new sessions in their own stores (a session `develop` does not anchor is
+  judged by the ground truth, 1.0 m and 5 degrees); the 6 new ones in the four old Oxford stores and the 15 old ones in the two new stores,
+  and the new ones in each other's (60 searches); the 42 and the 65 of the first check again;
+- **(b)** no session that anchors without the change fails to with it, in line and in real time, among the 4 and the 42;
+- **(c)** over the sessions slow without the change (over 20 s or never), the median time is at most 0.75 of that without, and none is later by
+  more than 10 s; in real time as well. The share is less strict than before, since the limit takes some of the gain away
+  (known from Oxford); Keble 04 must anchor;
+- **(d)** where the store is not, the median search takes at most 1.0 s in every case (that is the cost of looking in vain).
+
+There is no third check of this change.

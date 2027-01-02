@@ -53,5 +53,7 @@ for site in "$@"; do
     keble) run_site keble 2024-03-12-keble-college-0{2,3,4,5} ;;
     blenheim) run_site blenheim 2024-03-14-blenheim-palace-0{1,2,5} ;;
     observatory) run_site observatory 2024-03-13-observatory-quarter-0{1,2} ;;
+    new_college) run_site new_college 2024-07-09-new-college-0{1,2,3,4} ;;
+    bodleian) run_site bodleian 2024-03-15-bodleian-library-01 2024-05-20-bodleian-library-02 ;;
   esac
 done

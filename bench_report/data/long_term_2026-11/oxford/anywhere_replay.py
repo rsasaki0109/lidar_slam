@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 def main():
     from anywhere_diagnosis import apart, queries
-    from lidarslam import _core
+    from lidarslam import _core, relocalization
     from lidarslam.height_check import submap_poses
     from lidarslam.relocalization import (_agrees, ANYWHERE_DESCRIPTOR_GATE, ANYWHERE_INTERVAL_SEC,
                                           ANYWHERE_MAX_INTERVAL_SEC, StartupRelocalization)
@@ -37,7 +37,10 @@ def main():
     parser.add_argument('--beyond', nargs='+', type=int, default=[0, 3])
     parser.add_argument('--label', default='')
     parser.add_argument('--slowdown', type=float, default=0.)
+    parser.add_argument('--all', type=float, metavar='SECONDS',
+                        help='log every match of this much data instead of stopping at the anchor')
     parser.add_argument('--level', type=float, nargs=9, help='a rotation applied to the session first')
+    parser.add_argument('--level-map', type=float, nargs=9, help='and one applied to the whole store')
     args = parser.parse_args()
     source, store = Store.open(args.query_store), Store.open(args.store)
     directory = str(source.session_dir(args.query))
@@ -53,14 +56,24 @@ def main():
     if Path(args.query_store).resolve() == Path(args.store).resolve() and 'store_from_session' in entry:
         placed = submap_poses([directory], [np.asarray(entry['store_from_session'])])[0]
     entries = store.map_sessions[:args.count]
+    if Path(args.query_store).resolve() == Path(args.store).resolve():
+        entries = [e for e in entries if e['id'] < args.query]
+    whole = np.eye(4)
+    if args.level_map:
+        whole[:3, :3] = np.reshape(args.level_map, (3, 3))
+        read = relocalization.tracked_poses
+        relocalization.tracked_poses = lambda path: [whole @ pose for pose in read(path)]
+        placed = None if placed is None else whole @ placed
     matcher = StartupRelocalization(
-        [(str(store.session_dir(e['id'])), np.asarray(e.get('store_from_session', np.eye(4)))) for e in entries],
-        None, anywhere=True).matcher
+        [(str(store.session_dir(e['id'])), whole @ np.asarray(e.get('store_from_session', np.eye(4))))
+         for e in entries], None, anywhere=True).matcher
     for beyond in args.beyond:
         interval, due, candidate, pending, found = ANYWHERE_INTERVAL_SEC, -np.inf, None, None, []
         took, anchor, off = [], None, None
         for index, points, frame in queries(directory, local):
             stamp = float(stamps[index])
+            if args.all and stamp - float(stamps[0]) > args.all:
+                break
             if pending is None:
                 if stamp < due:
                     continue
@@ -79,6 +92,13 @@ def main():
             if session is not None:
                 interval = ANYWHERE_INTERVAL_SEC
                 found.append([round(searched - float(stamps[0]), 1), np.round(session, 4).tolist()])
+                if args.all:
+                    distance = matcher.rank_anywhere(points, 1)[0][0] if at == index else None
+                    found[-1] += [distance, np.round(local[at][:3, 3], 2).tolist()]
+                    if placed is not None:
+                        found[-1] += [*apart(session @ local[at], placed[at])]
+                    due = searched + interval
+                    continue
                 if candidate is not None and _agrees(candidate, session, .5, 2.):
                     anchor = stamp
                     if placed is not None:
