@@ -844,12 +844,16 @@ class Session:
         recommendation = assessment['recommendation']
         summary['store_update'] = {'recommendation': recommendation,
                                    'reasons': assessment['reasons'],
+                                   'notes': assessment['notes'],
+                                   'possible_drift': assessment['possible_drift'],
                                    'cells': assessment['cells'],
                                    'voxels': assessment['voxels'], 'report': str(report)}
         if self._log is not None:
             level = 'INFO' if recommendation in ('keep', 'update') else 'WARN'
             self._log(level, f'store: session {session_id}: {recommendation} '
                              f'({"; ".join(assessment["reasons"])})')
+            if assessment['possible_drift']:
+                self._log('WARN', f'store: session {session_id}: {assessment["notes"][-1]}')
         if not self._rollback_unless_update or recommendation not in ('keep', 'inspect'):
             return False
         if self._store.sessions[-1]['id'] != session_id:

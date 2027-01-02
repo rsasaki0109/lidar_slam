@@ -265,6 +265,12 @@ points onto the map's surfaces, or fewer than as placed, is not judged across) o
 `cells.csv` to `--out`. Without change evidence (a session added without `--detect-changes`)
 removals are not assessed and the report says so.
 
+The report also notes when a session **may have drifted slowly**: at least 30% of the cells with structure in both lie more than
+0.5 m off across, and more than 2.5 times what the sessions of the map usually lie off each other. The recommendation stays as it
+is, because well placed sessions show this at times, too. Look at the walls in the `horizontal_off` cells of the report, and take the session off
+with `store rollback` if they are doubled. On 34 sessions not used to set it, the limit was passed by all of them when given a drift of up to
+3 m, by one that really was 1.9 m off, and by three others ([the check](roadmap/long-term-mapping-2026-11.md)).
+
 On NCLT (each update session starts from the dataset's ground truth, then `live
 --detect-changes --refine-visibility --assess-update`), and on the same stores with the update
 moved by 1 m and 3°. "Paths only" is `live` comparing heights where the paths overlap, as before
@@ -424,6 +430,9 @@ in a session that was placed well (18% and 23% against 12%).
 - **A session that drifts slowly can pass the check.** On Oxford Spires, five of eight sessions
   given a slow drift were not called off, with errors of 1.0 to 1.4 m across: too few of their
   cells were more than 1 m off. `store repair` leaves such a session alone.
+  It happens without a made drift, too: NCLT 2012-11-16 is `keep` in a store of 20 sessions while 1.9 m off. The
+  report notes a possible slow drift for these; a stricter recommendation would also have called off sessions that were well placed
+  ([the check](roadmap/long-term-mapping-2026-11.md)).
 
 - **The update check traces submaps, not scans.** Each earlier submap is traced from its
   origin, so a point the submap took from elsewhere in it can mark space free that was not; the

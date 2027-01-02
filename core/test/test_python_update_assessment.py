@@ -193,6 +193,46 @@ def test_the_shift_across_onto_the_map_structure():
         assert abs(dx) < 0.05 and abs(dy) < 0.05
 
 
+def test_a_slow_drift_gives_a_note_and_no_other_recommendation():
+    def corner(c):
+        along_y = wall(c)[:, [1, 0, 2]] + [CELL_VOXELS * c - 10 + 20, -CELL_VOXELS * c, 0]
+        return np.concatenate([wall(c), along_y])
+    old = np.concatenate([corner(c) for c in range(3)])
+    params = dict(ua.DEFAULTS)
+
+    def assess(second, third):
+        before = points((old, 0, KEPT), (old + second, 1, KEPT))
+        after = points((old, 0, KEPT), (old + second, 1, KEPT), (old + third, 2, KEPT))
+        return before, ua.assess_points(before, after, 2, ENTRY,
+                                        seen_free=lambda v: np.zeros(len(v), dtype=bool))
+
+    def drift(summary):
+        return [note for note in summary['notes'] if 'drifted slowly' in note]
+    # 0.9 m off a map whose two sessions agree: a note, and the recommendation as without it.
+    before, summary = assess([0, 0, 0], [6, 0, 0])
+    assert ua.map_spread(before, 2, params) < 0.05
+    assert drift(summary) and summary['recommendation'] != 'inspect' and summary['possible_drift']
+    assert '3 of the 3' in drift(summary)[0]
+    assert not drift(assess([0, 0, 0], [0, 0, 0])[1])
+    # The map's sessions lie 0.6 m off each other: 0.9 m says nothing.
+    before, summary = assess([4, 0, 0], [6, 0, 0])
+    assert abs(ua.map_spread(before, 2, params) - 0.6) < 0.1
+    assert not drift(summary) and not summary['possible_drift']
+
+
+def test_the_spread_is_only_measured_where_it_matters():
+    def cells(offset_m):
+        return [{'structure_points': 500, 'horizontal_offset_x_m': offset_m,
+                 'horizontal_offset_y_m': 0.0}] * 8
+
+    def unused():
+        raise AssertionError('measured although it cannot matter')
+    assert ua.drift_note(cells(0.4), unused, ua.DEFAULTS) is None
+    assert ua.drift_note(cells(0.7), lambda: 0.3, ua.DEFAULTS) is None
+    assert 'about 0.20 m off each other' in ua.drift_note(cells(0.7), lambda: 0.2, ua.DEFAULTS)
+    assert ua.drift_note([], unused, ua.DEFAULTS) is None
+
+
 def test_a_session_off_across_in_a_third_of_its_cells_is_to_inspect():
     # Most of what it saw lands near the map's surfaces (dense surroundings), but its structure
     # sits 1.2 m off the map's in three of eight cells. Off by 0.8 m, as the sessions of a

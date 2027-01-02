@@ -66,7 +66,8 @@ and the session one recommendation:
   across still has most of what it saw within ``match_m`` of the map's surfaces in dense
   surroundings, so the fits above pass it. A metre, not the cells' half: the sessions of a long-term
   store disagree among themselves by 0.3-0.5 m, and on NCLT's 20-session store a third to
-  half of the cells of most sessions were off by more than 0.5 m against the ground truth;
+  half of the cells of most sessions were off by more than 0.5 m against the ground truth. A slow
+  drift can stay under it, so half a metre gives a note (:func:`drift_note`), no recommendation;
 * ``keep``: no new area and fewer than ``min_update_cells`` of the cells it saw changed (a
   parked car, a door): the map is current, the session changes nothing
   worth a new map version (``store rollback`` keeps the map as it was);
@@ -125,6 +126,9 @@ DEFAULTS = {
     'inspect_horizontal_offset_m': 1.0,
     'min_structure_points': 200,
     'max_horizontal_off_cells': 0.3,
+    'drift_offset_m': 0.5,  # the same share of cells off by this is a sign of a slow drift ...
+    'drift_spread_ratio': 2.5,  # ... if it is also this many times what the map's sessions have
+    'spread_sessions': 8,  # measured on at most so many of them
 }
 
 
@@ -360,11 +364,13 @@ def horizontal_offsets(before: dict[str, np.ndarray], after: dict[str, np.ndarra
         if not keep.any():
             return np.zeros((0, 3))
         xyz = np.asarray(points['xyz'], dtype=np.float64)[keep]
-        _, first = np.unique(np.asarray(points['voxel'], dtype=np.int64)[keep], axis=0,
+        # One number per voxel, in the order of its three: much faster than rows.
+        voxel = np.asarray(points['voxel'], dtype=np.int64)[keep] + (1 << 20)
+        _, first = np.unique((voxel[:, 0] << 42) | (voxel[:, 1] << 21) | voxel[:, 2],
                              return_index=True)
         xyz = xyz[first]
-        _, inverse = np.unique(np.floor(xyz[:, :2]).astype(np.int64), axis=0,
-                               return_inverse=True)
+        column = np.floor(xyz[:, :2]).astype(np.int64) + (1 << 20)
+        _, inverse = np.unique((column[:, 0] << 21) | column[:, 1], return_inverse=True)
         inverse = inverse.ravel()
         low = np.full(inverse.max() + 1, np.inf)
         np.minimum.at(low, inverse, xyz[:, 2])
@@ -408,6 +414,51 @@ def horizontal_offsets(before: dict[str, np.ndarray], after: dict[str, np.ndarra
         if settled:
             offsets[(int(cx), int(cy))] = (float(shift[0]), float(shift[1]), len(part))
     return offsets
+
+
+def map_spread(before: dict[str, np.ndarray], target: int, params: dict[str, Any]) -> float:
+    """How far across the sessions of the map lie off each other (m): the offset from the
+    sessions before it that ``max_horizontal_off_cells`` of a session's cells exceed, in the median
+    over up to ``spread_sessions`` of the sessions 1..``target`` - 1, evenly spread. 0 if none
+    shares structure with an earlier one."""
+    chosen = np.linspace(1, target - 1, min(target - 1, params['spread_sessions']))
+    typical = []
+    for session in sorted(set(chosen.round().astype(int).tolist())):
+        lengths = [np.hypot(x, y) for x, y, points in horizontal_offsets(
+            before, before, session, params['cell_m']).values()
+            if points >= params['min_structure_points']]
+        if lengths:
+            typical.append(np.quantile(lengths, 1.0 - params['max_horizontal_off_cells']))
+    return float(np.median(typical)) if typical else 0.0
+
+
+def drift_note(cells: list[dict[str, Any]], spread: Callable[[], float],
+               params: dict[str, Any]) -> str | None:
+    """A note when the session may have drifted slowly: ``max_horizontal_off_cells`` of its cells
+    lie more than ``drift_offset_m`` off the map across, and ``drift_spread_ratio`` times the
+    map's ``spread`` (:func:`map_spread`, slow: only called where it matters). Not a
+    recommendation: about one in ten well placed sessions has it, too."""
+    lengths = [float(np.hypot(c['horizontal_offset_x_m'], c['horizontal_offset_y_m']))
+               for c in cells if c['structure_points'] >= params['min_structure_points']]
+
+    def off(limit: float) -> int:
+        count = sum(length > limit for length in lengths)
+        return count if count >= params['max_horizontal_off_cells'] * len(lengths) else 0
+
+    if not off(params['drift_offset_m']):
+        return None
+    usual = spread()
+    limit = max(params['drift_offset_m'], params['drift_spread_ratio'] * usual)
+    count = off(limit)
+    if not count:
+        return None
+    compared = (f' The sessions of the map lie about {usual:.2f} m off each other.'
+                if usual > 0 else '')
+    return (f'The session may have drifted slowly: in {count} of the {len(lengths)} cells with '
+            f'structure in both, its structure lies more than {limit:.2g} m off the map\'s across.'
+            f'{compared} Well placed sessions show this at times, so the recommendation does not '
+            'count it: look at the walls in the `horizontal_off` cells before you keep the '
+            'session.')
 
 
 def judge_cell(counts: dict[str, int], params: dict[str, Any]) -> dict[str, Any]:
@@ -563,6 +614,10 @@ def assess_points(before: dict[str, np.ndarray], after: dict[str, np.ndarray], t
     if not entry.get('map_change_evidence'):
         notes.append('The session has no change evidence (it was added without '
                      '--detect-changes): removals were not assessed.')
+    drift = (drift_note(cells, lambda: map_spread(before, target, params), params)
+             if recommendation != 'inspect' else None)
+    if drift:
+        notes.append(drift)
     totals = {kind: int(len(v)) for kind, v in voxels.items()}
     decisions = {d: sum(c['decision'] == d for c in cells) for d in DECISIONS}
     return {
@@ -570,6 +625,7 @@ def assess_points(before: dict[str, np.ndarray], after: dict[str, np.ndarray], t
         'recommendation': recommendation,
         'reasons': reasons,
         'notes': notes,
+        'possible_drift': drift is not None,
         'voxels': totals,
         'cells': decisions,
         'changed_cells': [c for c in cells

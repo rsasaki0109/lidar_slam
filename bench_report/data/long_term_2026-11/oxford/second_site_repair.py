@@ -63,7 +63,8 @@ def case(job):
     from repair_eval import displaced
     from scipy.spatial import cKDTree
     from lidarslam import _core, session_repair as sr
-    source, out, k, variant, truth, to_truth = job
+    from lidarslam.update_assessment import horizontal_offsets
+    source, out, k, variant, truth, to_truth, seed = job
     path = Path(out) / f'{k:04d}_{variant}.json'
     if path.is_file():
         return
@@ -71,7 +72,7 @@ def case(job):
     from lidarslam.store import Store
     committed = placed(Store.open(source))
     poses = committed[k]
-    start = poses if variant == 'natural' else displaced(poses, k, variant)
+    start = poses if variant == 'natural' else displaced(poses, k + seed, variant)
     work = Path(out) / f'store_{k}_{variant}'
     store = cut_store(source, k, None if variant == 'natural' else start, work)
     earlier = np.concatenate([p[:, :3, 3] for p in committed[:k]])
@@ -86,7 +87,7 @@ def case(job):
                                  transforms=[np.asarray(entry.get('store_from_session', np.eye(4)))],
                                  optimized_poses=[list(at)])
         own['session'] = np.full(len(own['state']), k)
-        return sr.horizontal_offsets(before, own, k, sr.ASSESS['cell_m'])
+        return horizontal_offsets(before, own, k, sr.ASSESS['cell_m'])
 
     fit = cells(start, before)
     del before
@@ -99,6 +100,9 @@ def case(job):
     row['heading_left_deg'] = [round(float(np.median(np.abs(heading(p, poses)[near]))), 3) if near.any()
                                else None for p in (start, end)]
     row['height_moved_m'] = round(float(np.abs(end[:, 2, 3] - start[:, 2, 3]).max()), 4)
+    if near.any():  # from where the session was committed
+        row['from_committed_m'] = [round(float(np.sqrt(np.mean(np.sum(
+            (p - poses)[near, :2, 3] ** 2, axis=1)))), 4) for p in (start, end)]
     if truth is not None:
         rotation, translation = to_truth
         index, target = truth
@@ -121,21 +125,23 @@ def main():
     parser.add_argument('store')
     parser.add_argument('gt')
     parser.add_argument('out')
-    parser.add_argument('sequences', nargs='+')
+    parser.add_argument('sequences', nargs='*', help='none: no ground truth is used')
+    parser.add_argument('--seed', type=int, default=0, help='other shapes of the drift')
     parser.add_argument('--ks', nargs='*', type=int)
+    parser.add_argument('--variants', default=','.join(VARIANTS))
     parser.add_argument('--jobs', type=int, default=2)
     args = parser.parse_args()
     store = Store.open(args.store)
     ids = [e['id'] for e in store.sessions]
     if [e['id'] for e in store.map_sessions] != ids:
         raise SystemExit('every session must be anchored')
-    data = collect(store, args.gt, args.sequences)
-    to_truth = transform(data)
+    data = collect(store, args.gt, args.sequences) if args.sequences else {}
+    to_truth = transform(data) if data else None
     Path(args.out).mkdir(parents=True, exist_ok=True)
     jobs = [(args.store, args.out, k, variant,
-             (data[ids[k]]['index'], data[ids[k]]['truth']) if ids[k] in data else None, to_truth)
-            for k in (args.ks or range(1, len(ids))) for variant in VARIANTS
-            if variant == 'natural' or ids[k] in data]
+             (data[ids[k]]['index'], data[ids[k]]['truth']) if ids[k] in data else None, to_truth, args.seed)
+            for k in (args.ks or range(1, len(ids))) for variant in args.variants.split(',')
+            if variant == 'natural' or not data or ids[k] in data]
     with ProcessPoolExecutor(args.jobs, multiprocessing.get_context('spawn'), max_tasks_per_child=1) as pool:
         for done in as_completed([pool.submit(case, job) for job in jobs]):
             done.result()
